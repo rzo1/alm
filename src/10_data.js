@@ -1,0 +1,252 @@
+// ---------------------------------------------------------------------------
+// SPIELDATEN: Waren, Gebäude, Wetter, Jahreszeiten, Kampagnen und Missionen.
+// Missionen sind rein datengetrieben (Startbedingungen, Schritte, Ziele, Dialoge,
+// Aktionen) – neue Kampagnen kommen ohne Umbau der Engine hinzu.
+// ---------------------------------------------------------------------------
+const RES = {
+  taler:     { name: 'Taler' },
+  bretter:   { name: 'Bretter' },
+  proviant:  { name: 'Proviant' },
+  milch:     { name: 'Milch' },
+  kaese:     { name: 'Jungkäse' },
+  bergkaese: { name: 'Bergkäse (gereift)' },
+  holunder:  { name: 'Holunder' },
+  sirup:     { name: 'Holundersirup' },
+};
+const RES_ORDER = ['taler', 'bretter', 'proviant', 'milch', 'kaese', 'bergkaese', 'holunder', 'sirup'];
+
+const BUILDINGS = {
+  almhaus:     { name: 'Altes Almhaus', size: [10, 8], h: 6.5, fixed: true, housing: 2, comfort: 60,
+                 desc: 'Großvaters Almhaus. Verwittert, aber standhaft – Lager, Vorratskammer und Handelsplatz der Alm.' },
+  kapelle:     { name: 'Bergkapelle', size: [5, 7], h: 9, fixed: true, faith: 80,
+                 desc: 'Die kleine Kapelle auf dem Hügel. Ihr Glöcklein gibt den Bewohnern Zuversicht.' },
+  heustadel:   { name: 'Heustadel', size: [6, 5], h: 4.5, fixed: true,
+                 desc: 'Ein alter Stadel voll duftendem Bergheu.' },
+  holzfaeller: { name: 'Holzfällerhütte', size: [6, 5], h: 4, cost: { bretter: 4 }, buildTime: 7, worker: 'Holzknecht', look: 'knecht',
+                 desc: 'Der Holzknecht fällt Bäume in der Umgebung und sägt sie zu Brettern. Am besten nah am Wald bauen.' },
+  wohnhuette:  { name: 'Wohnhütte', size: [7, 6], h: 5.5, cost: { bretter: 8 }, buildTime: 9, housing: 2, comfort: 100,
+                 desc: 'Bietet Platz für zwei Knechte. Neue Bewohner steigen aus dem Tal herauf.' },
+  weide:       { name: 'Weide', size: [18, 14], h: 1.5, cost: { bretter: 6 }, buildTime: 5, open: true,
+                 desc: 'Eingezäunte Almwiese. Hier grasen die Kühe und geben Milch.' },
+  stall:       { name: 'Kuhstall', size: [10, 7], h: 6, cost: { bretter: 10 }, buildTime: 10, worker: 'Hirte', look: 'hirte', cows: 6,
+                 desc: 'Heimat der Kühe. Der Hirte melkt die Tiere und bringt die Milch in den Stall.' },
+  sennerei:    { name: 'Sennerei', size: [7, 6], h: 5.5, cost: { bretter: 12 }, buildTime: 10, worker: 'Sennerin', look: 'knecht',
+                 desc: 'Im Kupferkessel wird aus zwei Kannen Milch ein Laib Käse. Kurze Wege zum Stall sparen Zeit.' },
+  kaesekeller: { name: 'Käsekeller', size: [7, 7], h: 4, cost: { bretter: 10 }, buildTime: 9, slots: 8,
+                 desc: 'Im kühlen Keller reift Jungkäse zu würzigem Bergkäse heran. Fasst acht Laibe.' },
+  sudhuette:   { name: 'Sudhütte', size: [6, 5], h: 4.5, cost: { bretter: 8 }, buildTime: 8, worker: 'Sirupkocher', look: 'knecht',
+                 desc: 'Der Knecht erntet Holunder von den Sträuchern und kocht daraus Sirup.' },
+  // Gesamtvision – in späteren Kampagnen freigeschaltet
+  raeucherkammer: { name: 'Räucherkammer', future: true }, saegewerk: { name: 'Sägewerk', future: true },
+  brennerei: { name: 'Brennerei', future: true }, wirtshaus: { name: 'Wirtshaus', future: true },
+  markt: { name: 'Markt', future: true }, lager: { name: 'Lager', future: true }, wachturm: { name: 'Wachturm', future: true },
+};
+const BUILD_ORDER = ['holzfaeller', 'wohnhuette', 'weide', 'stall', 'sennerei', 'kaesekeller', 'sudhuette'];
+
+const BALANCE = {
+  dayLength: 720,          // Sekunden pro Spieltag bei 1×
+  nightSpeed: 2.6,         // Nächte vergehen schneller
+  walkSpeed: 3.6, cowSpeed: 1.5,
+  boardsPerTree: 3, treeRegrow: 240,
+  milkTime: 20, milkMax: 2, cowPrice: 15,
+  milkPerCheese: 2, ripenTime: 60,
+  berriesPerTrip: 2, bushMax: 4, bushRegrow: 28,
+  eatInterval: 45, eatPerHead: 0.4, rations: [0.5, 1, 2], rationNames: ['Karg', 'Normal', 'Üppig'], rationFood: [55, 85, 100],
+  immigration: 14,
+  prices: { bergkaese: 12, sirup: 8, kaese: 4, milch: 1 },
+  buy: { proviant: 2, bretter: 3 },
+};
+
+const WEATHER = {
+  clear:   { name: 'Sonnig',        cover: 0.18, rain: 0,   dark: 0,    wind: 0.6 },
+  cloudy:  { name: 'Bewölkt',       cover: 0.62, rain: 0,   dark: 0.2,  wind: 0.9 },
+  rain:    { name: 'Regen',         cover: 0.9,  rain: 0.6, dark: 0.45, wind: 1.1 },
+  brewing: { name: 'Gewitter zieht auf', cover: 0.85, rain: 0, dark: 0.6, wind: 1.5 },
+  storm:   { name: 'Gewitter',      cover: 1.0,  rain: 1.0, dark: 0.85, wind: 2.2 },
+};
+// Jahreszeiten sind vorgesehen – das Tutorial spielt im Sommer.
+const SEASONS = {
+  fruehling: { name: 'Frühling', grass: [0.9, 1.1, 0.8], snowLine: 190, milk: 0.9 },
+  sommer:    { name: 'Sommer',   grass: [1, 1, 1],       snowLine: 205, milk: 1.0 },
+  herbst:    { name: 'Herbst',   grass: [1.25, 0.95, 0.6], snowLine: 200, milk: 0.8 },
+  winter:    { name: 'Winter',   grass: [1.6, 1.7, 1.9], snowLine: 20,  milk: 0.4 },
+};
+
+const NAMES = { knecht: ['Hias', 'Girgl', 'Wastl', 'Toni', 'Lenz', 'Flori', 'Korbi', 'Naz', 'Bertl', 'Schorsch'], cow: ['Liesl', 'Resi', 'Zenzi', 'Burgl', 'Mirl', 'Gretl'] };
+
+const PORTRAITS = { sepp: 'Sepp', vroni: 'Vroni', xaver: 'Händler Xaver' };
+
+// ------------------------------- Missionen ---------------------------------
+const MISSIONS = {};
+
+MISSIONS.tutorial = {
+  id: 'tutorial', campaign: 'kaese', title: 'Die verlassene Alm', season: 'sommer',
+  start: {
+    clock: 7.5, weather: 'clear',
+    res: { taler: 60, bretter: 12, proviant: 50 },
+    buildings: [{ type: 'almhaus', x: -8, z: -3, rot: 0 }, { type: 'kapelle', x: -40, z: -36, rot: 0 }, { type: 'heustadel', x: -27, z: 17, rot: 1 }],
+    agents: [{ name: 'Vroni', look: 'vroni', x: -5, z: 6 }, { name: 'Sepp', look: 'sepp', x: -1, z: 5 }],
+    ration: 0, camera: { x: -4, z: 2, dist: 58, az: 0.35 },
+  },
+  steps: [
+    { id: 'kamera', chapter: 1, title: 'Die Alm erkunden',
+      intro: [
+        { who: 'sepp', text: 'Ja mei, d\'Vroni! Griaß di! Guat, dass d\' endlich da bist. I bin da Sepp – i hab scho deim Großvater g\'holfen, Gott hab ihn selig.' },
+        { who: 'vroni', text: 'Griaß di, Sepp. Die Alm schaut ja arg mitgenommen aus … Ob wir das wirklich schaffen?' },
+        { who: 'sepp', text: 'Freilich schaff ma des! Mit a bisserl Fleiß steht d\'Alm bald wieder da wia früher. Aber z\'erst schaust di amoi g\'scheit um, Madl.' },
+      ],
+      goals: [
+        { id: 'pan', type: 'flag', key: 'camPan', text: 'Verschiebe die Ansicht (W A S D / Pfeiltasten oder mit gedrückter linker Maustaste ziehen)', textTouch: 'Verschiebe die Ansicht (mit einem Finger ziehen)' },
+        { id: 'zoom', type: 'flag', key: 'camZoom', text: 'Zoome heran und heraus (Mausrad)', textTouch: 'Zoome mit zwei Fingern' },
+        { id: 'rot', type: 'flag', key: 'camRot', text: 'Drehe die Ansicht (rechte Maustaste ziehen oder Q / E)', textTouch: 'Drehe die Ansicht (zwei Finger drehen)' },
+      ],
+      outro: [{ who: 'sepp', text: 'Schee is, gell? Der Hausberg, der Bach, die Wiesn … Und jetzt pack ma\'s o!' }],
+    },
+    { id: 'holz', chapter: 2, title: 'Holz für die Alm',
+      unlock: ['holzfaeller'],
+      intro: [
+        { who: 'sepp', text: 'Ohne Holz geht auf da Alm gar nix. Bau a Holzfällerhütt\'n drent am Waldrand – dann schneid i dir Bretter, so vui\'st brauchst.' },
+        { who: 'sepp', text: 'Unt in da Bauleist\'n findst d\'Hütt\'n. Mit R drahst as, mit am Klick steht\'s.' },
+      ],
+      goals: [
+        { id: 'b', type: 'built', b: 'holzfaeller', n: 1, text: 'Baue eine Holzfällerhütte am Waldrand', hl: '[data-build="holzfaeller"]', mark: [-36, -6] },
+        { id: 'w', type: 'stat', key: 'produced.bretter', n: 6, text: 'Gewinne 6 Bretter' },
+      ],
+      outro: [{ who: 'sepp', text: 'Na schau, es geht ja no! A bisserl zwickt\'s im Kreiz, aber d\'Sag lauft wia g\'schmiert.' }],
+    },
+    { id: 'wohnen', chapter: 3, title: 'Ein Dach überm Kopf',
+      unlock: ['wohnhuette'],
+      intro: [{ who: 'sepp', text: 'Mir zwoa alloa dapacken des ned. Bau a Wohnhütt\'n – dann kimmt a Knecht aus\'m Tal aufi und hilft uns.' }],
+      goals: [
+        { id: 'b', type: 'built', b: 'wohnhuette', n: 1, text: 'Baue eine Wohnhütte', hl: '[data-build="wohnhuette"]' },
+        { id: 'p', type: 'stat', key: 'arrived', n: 1, text: 'Warte, bis ein Knecht einzieht' },
+      ],
+      outro: [{ who: 'sepp', text: 'Der Bua is fleißig, den kenn i. Und wo a Bett frei is, kimmt bald no oana nach.' }],
+    },
+    { id: 'kuehe', chapter: 4, title: 'Kühe auf die Alm',
+      unlock: ['weide', 'stall'],
+      intro: [
+        { who: 'sepp', text: 'Jetzt brauch ma des Wichtigste: d\'Küah! Zäun a Weide ei und bau an Stall glei daneb\'n.' },
+        { who: 'sepp', text: 'Wenn da Stall steht, klickst\'n o und holst drei Küah vom Tal aufi. Oana von de Knecht macht dann an Hirten.' },
+      ],
+      goals: [
+        { id: 'w', type: 'built', b: 'weide', n: 1, text: 'Lege eine Weide an', hl: '[data-build="weide"]' },
+        { id: 's', type: 'built', b: 'stall', n: 1, text: 'Baue einen Kuhstall neben der Weide', hl: '[data-build="stall"]' },
+        { id: 'c', type: 'cows', n: 3, text: 'Hole drei Kühe (Stall anwählen → „Kuh holen“)', mark: 'building:stall', hl: '[data-act="buycow"]' },
+        { id: 'm', type: 'stat', key: 'produced.milch', n: 3, text: 'Lass die Kühe grasen und gewinne 3 Kannen Milch' },
+      ],
+      outro: [{ who: 'sepp', text: 'Hörst es, d\'Glock\'n? Jetzt is\'s wieder a richtige Alm! D\'Liesl, d\'Resi und d\'Zenzi – brave Viecher.' }],
+    },
+    { id: 'sennerei', chapter: 5, title: 'Aus Milch wird Käse',
+      unlock: ['sennerei'],
+      intro: [{ who: 'sepp', text: 'Aus da Milli mach ma jetzt an Kaas. Bau a Sennerei, am besten nah beim Stall – am Kessel stehst natürlich du selber, Vroni!' },
+              { who: 'vroni', text: 'Das hat mir der Großvater noch beigebracht: zwei Kannen Milch, ein Laib Käse. Und rühren, rühren, rühren!' }],
+      goals: [
+        { id: 'b', type: 'built', b: 'sennerei', n: 1, text: 'Baue eine Sennerei', hl: '[data-build="sennerei"]' },
+        { id: 'k', type: 'stat', key: 'produced.kaese', n: 2, text: 'Stelle 2 Laibe Jungkäse her' },
+      ],
+      outro: [{ who: 'sepp', text: 'Mmh, der riacht scho guat! Aber a junger Kaas is no nix B\'sonders …' }],
+    },
+    { id: 'keller', chapter: 6, title: 'Gut Ding will Weile haben',
+      unlock: ['kaesekeller'],
+      intro: [{ who: 'sepp', text: 'A g\'scheiter Bergkaas muaß reifen! Bau an Kaaskeller – was drin liegt, wird mit da Zeit würzig, und da Händler zahlt des Dreifache dafür.' }],
+      goals: [
+        { id: 'b', type: 'built', b: 'kaesekeller', n: 1, text: 'Baue einen Käsekeller', hl: '[data-build="kaesekeller"]' },
+        { id: 'r', type: 'stat', key: 'produced.bergkaese', n: 1, text: 'Lass einen Laib reifen (Fortschritt: Käsekeller anwählen)', mark: 'building:kaesekeller' },
+      ],
+      outro: [{ who: 'vroni', text: 'Goldgelb und würzig – genau wie beim Großvater!' }],
+    },
+    { id: 'holunder', chapter: 7, title: 'Holunder am Bach',
+      unlock: ['sudhuette'],
+      onStart: [{ do: 'focus', x: 29, z: 30, dist: 46 }],
+      intro: [{ who: 'sepp', text: 'Siehgst de Hollerstaud\'n drunt am Bach? Aus de Beer\'n koch ma an Sirup – der geht im Tal weg wia de warma Semmeln.' },
+              { who: 'sepp', text: 'Bau a Sudhütt\'n in da Näh. Wenn no a Knecht frei is, brockt er d\'Dolden und stellt si an Kessel.' }],
+      goals: [
+        { id: 'b', type: 'built', b: 'sudhuette', n: 1, text: 'Baue eine Sudhütte nahe den Holundersträuchern', hl: '[data-build="sudhuette"]', mark: [29, 30] },
+        { id: 'h', type: 'stat', key: 'harvested.holunder', n: 4, text: 'Ernte 4 Körbe Holunder' },
+        { id: 's', type: 'stat', key: 'produced.sirup', n: 1, text: 'Koche eine Flasche Holundersirup' },
+      ],
+      outro: [{ who: 'sepp', text: 'Süaß und guat! Aber oans derfst nia vergessen, Vroni …' }],
+    },
+    { id: 'beduerfnisse', chapter: 8, title: 'Zufriedene Leut, fleißige Leut',
+      intro: [{ who: 'sepp', text: '… a Knecht mit laarem Mag\'n arbeit\' schlecht! Dei Großvater war a Sparfuchs – d\'Rationen san allweil no auf „karg“ g\'stellt.' },
+              { who: 'sepp', text: 'Klick amoi oan von de Leut o. Da siehgst, wia\'s eahm geht: Essen, Unterkunft, Glaube und Feiern. Je z\'friedener, desto g\'schwinder geht d\'Arbeit.' }],
+      goals: [
+        { id: 'c', type: 'flag', key: 'inspectedResident', text: 'Wähle einen Bewohner an und sieh dir seine Bedürfnisse an', mark: 'agent' },
+        { id: 'r', type: 'ration', n: 1, text: 'Stelle die Rationen mindestens auf „Normal“', hl: '[data-act="ration1"]' },
+        { id: 's', type: 'sat', n: 70, text: 'Erreiche 70 % Zufriedenheit' },
+      ],
+      outro: [{ who: 'sepp', text: 'So g\'fallt ma des! Aber schau auf\'n Proviant – wenn der gar is, essen d\'Leut Milli und Kaas. Beim Händler kriagst an Nachschub.' }],
+    },
+    { id: 'gewitter', chapter: 9, title: 'Ein Gewitter zieht auf',
+      onStart: [{ do: 'weather', type: 'brewing', dur: 75, then: 'storm', thenDur: 42 }],
+      intro: [{ who: 'sepp', text: 'Oha – schau zum Hausberg aufi, da braut si was z\'samm! A Gwitter! D\'Küah müaßn sofort in Stall, sunst rennan\'s uns no davon!' },
+              { who: 'sepp', text: 'Wähl den Stall o und läut d\'Glock\'n – dann treibt da Hirt d\'Viecher eini.' }],
+      goals: [
+        { id: 'in', type: 'sheltered', text: 'Bringe alle Kühe in den Stall (Stall anwählen → „Kühe in den Stall“)', mark: 'building:stall', hl: '[data-act="shelter"]' },
+      ],
+      onComplete: [{ do: 'weather', type: 'storm', dur: 40 }],
+    },
+    { id: 'gewitter2', chapter: 9, title: 'Blitz und Donner',
+      intro: [{ who: 'sepp', text: 'Grad no derwischt! Jetzt kann\'s kracha, wia\'s mog. Wart ma, bis\'s vorbei is.' }],
+      goals: [
+        { id: 'over', type: 'weather', is: ['clear', 'cloudy'], text: 'Warte das Gewitter ab' },
+        { id: 'out', type: 'grazing', text: 'Lass die Kühe danach wieder auf die Weide', mark: 'building:stall', hl: '[data-act="shelter"]', after: 'over' },
+      ],
+      outro: [{ who: 'sepp', text: 'Vorbei is\'s. Und wia guat d\'Luft jetzt riacht! Nach am Gwitter schmeckt\'s Gras de Küah doppelt so guat.' }],
+    },
+    { id: 'markt', chapter: 10, title: 'Markttag',
+      onStart: [{ do: 'trader' }, { do: 'focus', x: 2, z: 16, dist: 52 }],
+      intro: [{ who: 'sepp', text: 'Heit is Markttag! Da Händler Xaver kimmt mit seim Muli an Saumpfad aufi.' },
+              { who: 'sepp', text: 'Verkauf eahm zehn Loab g\'reiften Bergkaas und fünf Flaschl Hollersirup – dann hamma\'s g\'schafft, Vroni!' }],
+      goals: [
+        { id: 'a', type: 'flag', key: 'traderArrived', text: 'Warte auf den Händler am Almhaus' },
+        { id: 'k', type: 'stat', key: 'sold.bergkaese', n: 10, text: 'Verkaufe 10 Laibe gereiften Bergkäse (Händler anklicken)', mark: 'trader', after: 'a' },
+        { id: 's', type: 'stat', key: 'sold.sirup', n: 5, text: 'Verkaufe 5 Flaschen Holundersirup', after: 'a' },
+      ],
+      outro: [
+        { who: 'xaver', text: 'So an Bergkaas hab i seit Jahren nimmer kriagt! Vroni, i kimm jede Woch – des sag i dir.' },
+        { who: 'sepp', text: 'Dei Großvater waar stolz auf di, Madl. D\'Alm lebt wieder!' },
+        { who: 'vroni', text: 'Dank dir, Sepp. Ohne dich hätt ich das nie geschafft. Und das ist erst der Anfang …' },
+      ],
+    },
+  ],
+  victory: { title: 'Die Alm lebt wieder!', text: 'Du hast das Tutorial gemeistert. Vronis Alm ist erwacht – Käse reift im Keller, der Holunder duftet, und im Tal spricht man schon von ihrem Bergkäse.' },
+};
+
+// Lebendige Almszene für das Hauptmenü (läuft als normale Simulation ohne Ziele)
+MISSIONS.menu = {
+  id: 'menu', title: 'Titelbild', season: 'sommer',
+  start: {
+    clock: 17.6, weather: 'clear', frozenClock: true,
+    res: { taler: 100, bretter: 30, proviant: 500, milch: 6 },
+    buildings: [
+      { type: 'almhaus', x: -8, z: -3, rot: 0 }, { type: 'kapelle', x: -40, z: -36, rot: 0 }, { type: 'heustadel', x: -27, z: 17, rot: 1 },
+      { type: 'wohnhuette', x: 9, z: -19, rot: 0 }, { type: 'wohnhuette', x: -22, z: -22, rot: 0 }, { type: 'holzfaeller', x: -42, z: -4, rot: 1 },
+      { type: 'weide', x: 30, z: -24, rot: 0 }, { type: 'stall', x: 28, z: -8, rot: 0 }, { type: 'sennerei', x: 13, z: 1, rot: 0 },
+      { type: 'kaesekeller', x: 2, z: -30, rot: 0 }, { type: 'sudhuette', x: 17, z: 20, rot: 3 },
+    ],
+    agents: [{ name: 'Vroni', look: 'vroni', x: -5, z: 6 }, { name: 'Sepp', look: 'sepp', x: -1, z: 5 }],
+    knechte: 4, cows: 5, ration: 2,
+  },
+  steps: [],
+};
+
+// ------------------------------- Kampagnen ---------------------------------
+const CAMPAIGNS = [
+  { id: 'kaese', title: 'Käse und Holunder', color: '#d9a441',
+    desc: 'Milchwirtschaft aufbauen, Bergkäse reifen lassen, Holunder zu Sirup und Schnaps verarbeiten. Höhepunkt: der große Markttag im Tal.',
+    missions: [{ id: 'tutorial', title: 'Die verlassene Alm', available: true }, { title: 'Der erste Almsommer' }, { title: 'Holunderblüte' }, { title: 'Schnaps und Schulden' }, { title: 'Der große Markttag' }] },
+  { id: 'speck', title: 'Speck und Gaudi', color: '#c0563a',
+    desc: 'Schweinehaltung, Räucherkammern und Speck. Wirtshaus, Musikanten und Almfeste steigern Ruf und Tourismus – doch zu viel Gaudi senkt die Arbeitsmoral.',
+    missions: [{ title: 'Sauwetter' }, { title: 'Rauch überm Dach' }, { title: 'Der Wirt von der Hochalm' }, { title: 'Musikantenstadl' }, { title: 'Das größte Almfest' }] },
+  { id: 'schafe', title: 'Schafe und Gletscher', color: '#7fb4c9',
+    desc: 'Hochgebirge: Schafherden über Gletscherpässe treiben, Wolle verarbeiten, Spalten, Steinschlag und Wetterstürzen trotzen. Neu: Bergführer und Hirtenhunde.',
+    missions: [{ title: 'Über den Pass' }, { title: 'Wolle und Wetter' }, { title: 'Der Hirtenhund' }, { title: 'Steinschlag' }, { title: 'Der lange Trieb' }, { title: 'Im ewigen Eis' }] },
+  { id: 'schmuggel', title: 'Schmugglerwaren', color: '#7a6ca8',
+    desc: 'Grenzgebiet: Kaffee, Tabak, Salz und Saccharin über geheime Pfade. Grenzwächter patrouillieren, Verstecke wollen gebaut sein – mit dem Gewinn steigt das Risiko.',
+    missions: [{ title: 'Die Grenze' }, { title: 'Salz bei Nacht' }, { title: 'Das Versteck' }, { title: 'Doppeltes Spiel' }, { title: 'Die Bande' }, { title: 'Der Zöllner' }, { title: 'Über alle Berge' }] },
+  { id: 'krise', title: 'Unsichere Zeiten', color: '#8a8f86',
+    desc: 'Krisenfinale: Missernten, Seuchen, Plünderer, Requirierungen und harte Winter. Vorräte anlegen, Palisaden bauen, Bündnisse schließen – mehrere Enden.',
+    missions: [{ title: 'Das schlechte Jahr' }, { title: 'Die Seuche' }, { title: 'Soldaten im Tal' }, { title: 'Palisaden' }, { title: 'Der Nachbar' }, { title: 'Der harte Winter' }, { title: 'Was bleibt' }] },
+];

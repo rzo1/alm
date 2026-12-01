@@ -1,0 +1,70 @@
+// Spielt das Tutorial im echten Browser durch (über die Oberfläche + Zeitraffer) und macht Screenshots.
+import { chromium } from 'playwright-core';
+import { fileURLToPath } from 'node:url';
+const out = process.argv[2] || '/tmp', q = process.argv[3] || 'high', stopAt = process.argv[4] || '';
+const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
+const page = await browser.newPage({ viewport: { width: 1440, height: 810 } });
+const seen = new Set();
+page.on('console', m => { if (m.type() !== 'error' && m.type() !== 'warning') return; const t = m.text().slice(0, 400); if (seen.has(t)) return; seen.add(t); console.log('[' + m.type() + ']', t); });
+page.on('pageerror', e => console.log('[pageerror]', e.message, (e.stack || '').split('\n').slice(1, 4).join(' | ')));
+page.on('dialog', d => d.accept());
+await page.goto('file://' + fileURLToPath(new URL('../index.html', import.meta.url)) + '?q=' + q);
+await page.waitForFunction(() => window.ALM && ALM.Game.state === 'menu', null, { timeout: 30000 });
+await page.waitForTimeout(1500);
+const shot = async n => { await page.waitForTimeout(700); await page.screenshot({ path: `${out}/${n}.png` }); console.log('shot', n); };
+const ev = (fn, arg) => page.evaluate(fn, arg);
+const skip = async () => { for (let i = 0; i < 12; i++) { const open = await ev(() => { if (ALM.UI.dialogOpen()) { ALM.UI.nextDialog(); ALM.UI.nextDialog(); return true; } return false; }); if (!open) break; await page.waitForTimeout(120); } };
+const ff = async (sec) => { for (let t = 0; t < sec; t += 10) { await ev(n => { for (let i = 0; i < n * 30; i++) ALM.Sim.update(1 / 30); }, Math.min(10, sec - t)); await page.waitForTimeout(60); } };
+const step = () => ev(() => { const S = ALM.Sim.S; return S.tut.step + ':' + S.tut.phase; });
+const until = async (label, cond, max = 900) => { let t = 0; while (!(await ev(cond))) { await ff(5); t += 5; await skip(); if (t > max) { console.log('TIMEOUT', label, await step()); await shot('timeout-' + label); process.exit(1); } } console.log('ok', label.padEnd(24), 'nach', t, 's Zeitraffer; Schritt', await step()); };
+const build = async (type, cx, cz) => {
+  const r = await ev(([type, cx, cz]) => {
+    ALM.Game.startPlacing(type); const p = ALM.Game.placing; if (!p) return 'kein Baumodus';
+    for (let r = 0; r < 60; r += 2) for (let a = 0; a < 6.28; a += 0.3) { const x = Math.round(cx + Math.cos(a) * r), z = Math.round(cz + Math.sin(a) * r); if (ALM.Sim.canPlace(type, x, z, 0).ok) { p.x = x; p.z = z; p.touched = true; ALM.Game.confirmPlacing(false); return [x, z, ALM.Game.placing ? 'NICHT gebaut' : 'gebaut']; } }
+    return 'kein Platz';
+  }, [type, cx, cz]);
+  console.log('  baue', type, JSON.stringify(r));
+};
+const waitStep = async (n) => { for (let i = 0; i < 60; i++) { await skip(); const s = await step(); if (s === n + ':goals') return; await page.waitForTimeout(250); } console.log('Schritt nicht erreicht', n, await step()); };
+await shot('00-menu');
+await page.click('[data-m="start"]'); await page.waitForTimeout(1800);
+await shot('01-intro-dialog');
+await skip(); await page.waitForTimeout(400); await shot('02-kamera');
+// Kamera: echte Eingaben
+await page.mouse.move(700, 450); await page.mouse.down(); await page.mouse.move(500, 380, { steps: 8 }); await page.mouse.up();
+await page.mouse.wheel(0, -500); await page.waitForTimeout(200); await page.mouse.wheel(0, 300);
+await page.keyboard.down('q'); await page.waitForTimeout(700); await page.keyboard.up('q');
+await page.waitForTimeout(1600); await waitStep(1); await shot('03-holz');
+await build('holzfaeller', -36, -6); await until('6 Bretter', () => ALM.Sim.stat('produced.bretter') >= 6); await shot('04-holz-laeuft');
+await waitStep(2); await until('8 Bretter', () => ALM.Sim.S.res.bretter >= 8); await build('wohnhuette', 10, -16); await until('Knecht', () => ALM.Sim.stat('arrived') >= 1); await shot('05-wohnen');
+await waitStep(3); await until('16 Bretter', () => ALM.Sim.S.res.bretter >= 16); await build('weide', 30, -22); await build('stall', 26, -6);
+await until('Stall fertig', () => ALM.Sim.builtOf('stall').length > 0);
+await ev(() => { const b = ALM.Sim.builtOf('stall')[0]; ALM.UI.select({ kind: 'building', ref: b }); }); await page.waitForTimeout(500); await shot('06-stall-info');
+for (let i = 0; i < 3; i++) { await page.click('[data-act="buycow"]'); await page.waitForTimeout(250); }
+await until('3 Milch', () => ALM.Sim.stat('produced.milch') >= 3); await ev(() => { const c = ALM.Sim.S.cows[0]; ALM.Gfx.Cam.set({ x: c.x, z: c.z, dist: 26 }, true); }); await shot('07-kuehe');
+if (stopAt === 'kuehe') { await browser.close(); process.exit(0); }
+await waitStep(4); await until('12 Bretter', () => ALM.Sim.S.res.bretter >= 12); await build('sennerei', 12, 2); await until('2 Käse', () => ALM.Sim.stat('produced.kaese') >= 2);
+await ev(() => { const b = ALM.Sim.builtOf('sennerei')[0]; ALM.Gfx.Cam.set({ x: b.x, z: b.z + 2, dist: 22, az: 0.5 }, true); }); await shot('08-sennerei');
+await waitStep(5); await until('10 Bretter', () => ALM.Sim.S.res.bretter >= 10); await build('kaesekeller', -2, -24); await until('Keller fertig', () => ALM.Sim.builtOf('kaesekeller').length > 0);
+await ff(20); await ev(() => { const b = ALM.Sim.builtOf('kaesekeller')[0]; ALM.UI.select({ kind: 'building', ref: b }); ALM.Gfx.Cam.set({ x: b.x, z: b.z + 2, dist: 20, az: 0.3 }, true); }); await shot('09-keller');
+await until('1 Bergkäse', () => ALM.Sim.stat('produced.bergkaese') >= 1);
+await waitStep(6); await shot('10-holunder'); await until('8 Bretter', () => ALM.Sim.S.res.bretter >= 8); await build('sudhuette', 22, 22); await until('1 Sirup', () => ALM.Sim.stat('produced.sirup') >= 1); await shot('11-sirup');
+await waitStep(7); await ev(() => ALM.UI.select({ kind: 'agent', ref: ALM.Sim.S.agents[0] })); await page.waitForTimeout(500); await shot('12-beduerfnisse');
+await page.click('[data-act="ration1"]'); await until('70% Zufriedenheit', () => ALM.Sim.S.sat >= 70);
+await waitStep(8); await page.waitForTimeout(400); await ff(30); await ev(() => ALM.Gfx.Cam.set({ dist: 90 }, true)); await shot('13-gewitter-zieht-auf');
+await ev(() => ALM.UI.select({ kind: 'building', ref: ALM.Sim.builtOf('stall')[0] })); await page.waitForTimeout(400); await page.click('[data-act="shelter"]');
+await until('Kühe im Stall', () => ALM.Sim.cowsSheltered()); await waitStep(9); await ff(14); await page.waitForTimeout(2500); await shot('14-gewitter');
+await until('Gewitter vorbei', () => ['clear', 'cloudy'].includes(ALM.Sim.S.weather.type)); await page.waitForTimeout(500);
+await ev(() => ALM.UI.select({ kind: 'building', ref: ALM.Sim.builtOf('stall')[0] })); await page.waitForTimeout(400); await page.click('[data-act="shelter"]');
+await waitStep(10); await until('Händler da', () => ALM.Sim.S.flags.traderArrived); await page.waitForTimeout(600); await shot('15-haendler');
+await page.click('#trade-btn'); await page.waitForTimeout(500); await shot('16-handel');
+await ev(() => ALM.UI.closeModal());
+await until('Waren bereit', () => ALM.Sim.S.res.bergkaese + ALM.Sim.stat('sold.bergkaese') >= 10 && ALM.Sim.S.res.sirup + ALM.Sim.stat('sold.sirup') >= 5, 2500);
+await page.click('#trade-btn'); await page.waitForTimeout(300); await page.click('[data-sell="bergkaese:999"]'); await page.click('[data-sell="sirup:999"]'); await page.waitForTimeout(300); await ev(() => ALM.UI.closeModal());
+await page.waitForTimeout(2500); await skip(); await page.waitForTimeout(600);
+console.log('Zustand nach Sieg:', await ev(() => ALM.Game.state), await ev(() => JSON.stringify(ALM.Sim.S.res)));
+await page.waitForTimeout(7000); await shot('17-outro-a'); await page.waitForTimeout(9000); await shot('18-outro-b'); await page.waitForTimeout(20000); await shot('19-sieg');
+await page.click('[data-v="endless"]'); await page.waitForTimeout(1500); await shot('20-endlos');
+const fps = await ev(() => new Promise(r => { let n = 0; const t0 = performance.now(); const f = () => { n++; if (performance.now() - t0 > 3000) r(n / 3); else requestAnimationFrame(f); }; f(); }));
+console.log('FPS (headless):', fps.toFixed(1), 'save vorhanden:', await ev(() => !!localStorage.getItem('almsim.save.v1')));
+await browser.close();

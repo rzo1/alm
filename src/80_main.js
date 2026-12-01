@@ -1,0 +1,259 @@
+// ---------------------------------------------------------------------------
+// SPIELABLAUF: Start, Hauptmenü, Eingabe (Maus, Tastatur, Touch), Bauen,
+// Speichern/Laden, Spielgeschwindigkeit, Abschluss-Sequenz, Hauptschleife
+// ---------------------------------------------------------------------------
+const Game = (() => {
+  const LS = { save: 'almsim.save.v1', settings: 'almsim.settings.v1', progress: 'almsim.progress.v1' };
+  const canvas = document.getElementById('view'), Cam = Gfx.Cam;
+  let state = 'boot', speed = 1, lastSpeed = 1, placing = null, saveT = 30, clockTween = null, audioStarted = false;
+  let settings = { quality: 'high', master: 0.8, music: 0.6, sfx: 0.8, auto: true }, progress = { tutorialDone: false };
+  const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }, del(k) { try { localStorage.removeItem(k); } catch (e) { /* egal */ } } };
+  const hasSave = () => { try { return !!localStorage.getItem(LS.save); } catch (e) { return false; } };
+
+  // -------------------------------- Start ----------------------------------
+  async function boot() {
+    const fill = document.getElementById('boot-fill'), text = document.getElementById('boot-text');
+    const step = async (p, t) => { fill.style.width = p + '%'; text.textContent = t; await new Promise(r => setTimeout(r, 40)); };
+    Object.assign(settings, store.get(LS.settings) || {}); Object.assign(progress, store.get(LS.progress) || {});
+    const q = new URLSearchParams(location.search).get('q'); if (QUALITY[q]) settings.quality = q;
+    await step(10, 'Berge werden aufgefaltet …');
+    Gfx.init(canvas);
+    await step(55, 'Wälder wachsen, Gras sprießt …');
+    Gfx.resize(innerWidth, innerHeight); Gfx.setQuality(settings.quality);
+    await step(75, 'Hütten werden gezimmert …');
+    UI.init(); bindInput(); bindBus();
+    Sound.setVolume(settings);
+    await step(90, 'Die Kühe werden aufgetrieben …');
+    startMenu(true);
+    requestAnimationFrame(frame);
+    await step(100, 'Griaß di auf der Alm!');
+    const b = document.getElementById('boot'); b.style.opacity = 0; setTimeout(() => b.remove(), 950);
+  }
+  function startAudio() { if (audioStarted) { Sound.init(); return; } audioStarted = true; Sound.init(); Sound.setVolume(settings); Sound.setMusic(true); }
+  function startMenu(first) {
+    const go = () => {
+      Tutorial.stop(); UI.reset(); cancelPlacing(); UI.cinematic(false);
+      Sim.newGame(MISSIONS.menu);
+      Cam.cine = null; Cam.orbit = { speed: 0.035, pitch: 0.2 }; Cam.set({ x: 6, z: -8, dist: 78, az: 0.9, tilt: 0 }, true); Cam.lift = Cam.tlift = 15;
+      UI.showMenu(hasSave(), progress); state = 'menu'; speed = 1; Cam.tfade = 1;
+    };
+    if (first) { Cam.fade = 0; go(); } else transition(go);
+  }
+  function transition(fn) { Cam.tfade = 0; setTimeout(() => { fn(); Cam.tfade = 1; }, 650); }
+  function enterGame() { Cam.orbit = null; Cam.cine = null; Cam.lift = Cam.tlift = 0; UI.hideMenu(); UI.showHUD(true); state = 'game'; speed = 1; saveT = 30; UI.setBuildList(Sim.S.unlocked); }
+  function startTutorial() {
+    transition(() => {
+      UI.reset(); const m = MISSIONS.tutorial;
+      Sim.newGame(m); Cam.orbit = null; Cam.set(Object.assign({ tilt: 0 }, m.start.camera), true);
+      enterGame(); Tutorial.start(m);
+    });
+  }
+  function continueGame() {
+    const d = store.get(LS.save); if (!d || !d.sim) { UI.toast('Kein Spielstand gefunden.'); return; }
+    transition(() => {
+      UI.reset(); Sim.load(d.sim); Cam.orbit = null; Cam.set(Object.assign({ tilt: 0 }, d.cam), true); enterGame();
+      if (Sim.S.mode === 'tutorial' && MISSIONS[Sim.S.mission]) Tutorial.start(MISSIONS[Sim.S.mission]);
+      UI.toast('Spielstand geladen.');
+    });
+  }
+  function save(manual) {
+    if (state !== 'game' || !Sim.S || Sim.S.mode === 'menu') return;
+    const ok = store.set(LS.save, { sim: Sim.S, cam: { x: Cam.tx, z: Cam.tz, dist: Cam.tdist, az: Cam.taz } });
+    if (manual) UI.toast(ok ? 'Spiel gespeichert.' : 'Speichern nicht möglich (Browserspeicher gesperrt).', ok ? 'good' : 'warn');
+  }
+
+  // --------------------------- Abschluss-Sequenz ---------------------------
+  function outro() {
+    state = 'cine'; cancelPlacing(); UI.select(null); UI.cinematic(true); speed = 1;
+    const S = Sim.S; S.celebrate = true; Sim.setWeather('clear'); S.frozenClock = true;
+    const fwd = ((20.2 - S.clock) % 24 + 24) % 24; clockTween = { to: 20.2, dir: fwd <= 15 ? 1 : -1 };
+    progress.tutorialDone = true; store.set(LS.progress, progress);
+    let cx = 0, cz = 0, n = 0; for (const b of S.buildings) { cx += b.x; cz += b.z; n++; } cx /= n; cz /= n;
+    const a = Cam.az;
+    Cam.cine = { t: 0, dur: 34, keys: [
+      { x: Cam.x, z: Cam.z, dist: Cam.dist, az: a, pitch: Cam.pitch },
+      { x: cx - 6, z: cz + 8, dist: 30, az: a + 0.9, pitch: 0.2 },
+      { x: cx + 10, z: cz - 6, dist: 40, az: a + 2.0, pitch: 0.16 },
+      { x: cx + 4, z: cz + 2, dist: 58, az: a + 3.2, pitch: 0.2 },
+      { x: cx, z: cz, dist: 84, az: a + 4.3, pitch: 0.24 },
+      { x: cx, z: cz - 4, dist: 118, az: a + 5.0, pitch: 0.3 },
+    ], onDone: () => {
+      Cam.orbit = { speed: 0.03, pitch: 0.3 }; Cam.taz = Cam.az;
+      UI.victory(MISSIONS.tutorial.victory, { kaese: Sim.stat('sold.bergkaese'), sirup: Sim.stat('sold.sirup'), taler: Math.floor(S.res.taler), tage: S.day });
+    } };
+    Cam.dofBoost = 0.12; Cam.tlift = 7;
+    setTimeout(() => Sound.play('fanfare'), 600); setTimeout(() => Sound.play('yodel'), 5200); setTimeout(() => Sound.play('chapel'), 14000);
+  }
+  function afterVictory(choice) {
+    const S = Sim.S; S.celebrate = false; S.frozenClock = false; Cam.dofBoost = 0; clockTween = null;
+    if (choice === 'endless') {
+      S.mode = 'endless'; if (S.trader) S.trader.t = 120; Sim.setWeather('clear', 200);
+      Cam.orbit = null; Cam.tlift = 0; Cam.set({ dist: 70, tilt: 0 }); UI.cinematic(false); state = 'game'; Tutorial.stop(); UI.setBuildList(S.unlocked);
+      UI.toast('Endlosspiel: Die Alm gehört dir. Wetter und Händler kommen und gehen.', 'good'); save();
+    } else { S.mode = 'endless'; state = 'game'; save(); startMenu(); }
+  }
+
+  // --------------------------------- Bauen ---------------------------------
+  function startPlacing(type) {
+    if (state !== 'game') return;
+    if (placing && placing.type === type) { cancelPlacing(); return; }
+    UI.select(null);
+    placing = { type, rot: 0, x: Math.round(Cam.x), z: Math.round(Cam.z), ok: false, why: '', touched: !IS_TOUCH };
+    updateGhost(); UI.setPlacing(type, placing.why);
+  }
+  function cancelPlacing() { if (!placing) return; placing = null; Gfx.setGhost(null); if (Sim.S) UI.setPlacing(null); }
+  function updateGhost() {
+    const p = placing, r = Sim.canPlace(p.type, p.x, p.z, p.rot), aff = Sim.canAfford(p.type);
+    p.ok = r.ok && aff; const why = !aff ? 'Zu wenig Bretter' : r.why;
+    if (why !== p.why) { p.why = why; UI.setPlacing(p.type, why); }
+    Gfx.setGhost(p.type, p.x, p.z, p.rot, p.ok);
+  }
+  function movePlacing(sx, sy) { const g = Gfx.groundAt(sx, sy); if (g && placing) { placing.x = Math.round(g.x); placing.z = Math.round(g.z); placing.touched = true; updateGhost(); } }
+  function confirmPlacing(keep) {
+    const p = placing; if (!p) return;
+    updateGhost();
+    if (!p.ok) { Sound.play('error'); UI.toast(p.why || 'Hier kann nicht gebaut werden.', 'warn'); return; }
+    const b = Sim.place(p.type, p.x, p.z, p.rot);
+    if (b) { if (!keep || !Sim.canAfford(p.type)) cancelPlacing(); else updateGhost(); }
+  }
+
+  // -------------------------------- Eingabe --------------------------------
+  const keys = new Set(), ptrs = new Map();
+  let drag = null, pinch = null, panAcc = 0, zoomAcc = 0, rotAcc = 0;
+  const flag = (k) => { if (Sim.S && state === 'game') Sim.S.flags[k] = true; };
+  function panBy(dx, dy) {
+    const k = Cam.dist * 2 * Math.tan(19 * Math.PI / 180) / innerHeight, c = Math.cos(Cam.az), s = Math.sin(Cam.az), f = 1 / Math.max(0.35, Math.sin(Cam.pitch));
+    Cam.tx += (-c * dx - s * dy * f) * k; Cam.tz += (s * dx - c * dy * f) * k;
+    panAcc += Math.abs(dx) + Math.abs(dy); if (panAcc > 160) flag('camPan');
+  }
+  function rotBy(d, tilt) { Cam.taz += d; Cam.ttilt += tilt || 0; rotAcc += Math.abs(d); if (rotAcc > (IS_TOUCH ? 0.2 : 0.5)) flag('camRot'); }
+  function zoomBy(f) { Cam.tdist *= f; zoomAcc += Math.abs(Math.log(f)); if (zoomAcc > (IS_TOUCH ? 0.25 : 0.45)) flag('camZoom'); }
+  function onClick(sx, sy, touch) {
+    if (placing) { if (touch) movePlacing(sx, sy); else { movePlacing(sx, sy); confirmPlacing(keys.has('shift')); } return; }
+    const hit = Gfx.pick(sx, sy);
+    if (!hit) { UI.select(null); return; }
+    Sound.play('click');
+    if (hit.kind === 'trader' && hit.ref.state === 'waiting') { UI.select(null); UI.openTrade(); return; }
+    if (hit.kind === 'cow') Sound.play('moo', 0.5);
+    UI.select(hit);
+  }
+  function bindInput() {
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
+    canvas.addEventListener('pointerdown', e => {
+      startAudio(); canvas.setPointerCapture(e.pointerId);
+      ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+      if (state !== 'game') return;
+      if (ptrs.size === 1) drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, btn: e.button, moved: false, touch: e.pointerType === 'touch' };
+      else if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), a: Math.atan2(b.y - a.y, b.x - a.x), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 }; if (drag) drag.moved = true; }
+    });
+    canvas.addEventListener('pointermove', e => {
+      const p = ptrs.get(e.pointerId);
+      if (state !== 'game') return;
+      if (!p) { if (e.pointerType === 'mouse') { if (placing) movePlacing(e.clientX, e.clientY); else { const h = Gfx.pick(e.clientX, e.clientY); Gfx.setHover(h); canvas.style.cursor = h ? 'pointer' : 'default'; } } return; }
+      p.x = e.clientX; p.y = e.clientY;
+      if (ptrs.size === 2 && pinch) {
+        const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y), an = Math.atan2(b.y - a.y, b.x - a.x), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+        if (pinch.d > 10 && d > 10) zoomBy(pinch.d / d);
+        let da = an - pinch.a; if (da > Math.PI) da -= TAU; if (da < -Math.PI) da += TAU; rotBy(-da);
+        panBy(cx - pinch.cx, cy - pinch.cy);
+        pinch = { d, a: an, cx, cy };
+      } else if (drag && ptrs.size === 1) {
+        const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+        if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > (drag.touch ? 10 : 5)) drag.moved = true;
+        if (drag.moved) { if (drag.btn === 0) panBy(dx, dy); else rotBy(-dx * 0.006, dy * 0.004); }
+        drag.x = e.clientX; drag.y = e.clientY;
+      }
+    });
+    const up = e => {
+      if (!ptrs.has(e.pointerId)) return;
+      ptrs.delete(e.pointerId); pinch = null;
+      if (state === 'game' && drag && ptrs.size === 0) {
+        if (!drag.moved) { if (drag.btn === 0) onClick(e.clientX, e.clientY, drag.touch); else if (drag.btn === 2) { if (placing) cancelPlacing(); else UI.select(null); } }
+      }
+      if (ptrs.size === 0) drag = null; else if (drag) drag.moved = true;
+    };
+    canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+    canvas.addEventListener('wheel', e => { e.preventDefault(); if (state === 'game') zoomBy(Math.exp(clamp(e.deltaY, -240, 240) * 0.0016)); }, { passive: false });
+    window.addEventListener('keydown', e => {
+      if (e.target.tagName === 'INPUT') return;
+      const k = e.key.toLowerCase(); keys.add(k); startAudio();
+      if (k === ' ') { e.preventDefault(); if (UI.dialogOpen()) UI.nextDialog(); else if (state === 'game' && !UI.modal) setSpeed(speed ? 0 : (lastSpeed || 1)); }
+      if (k === 'enter' && UI.dialogOpen()) UI.nextDialog();
+      if (state !== 'game') return;
+      if (k === 'escape') { if (UI.modal) { UI.closeModal(); } else if (placing) cancelPlacing(); else if (UI.selection) UI.select(null); else UI.openPause(); }
+      if (UI.modal) return;
+      if (k === '1' || k === '2' || k === '3') setSpeed(+k);
+      if (k === 'r' && placing) { placing.rot = (placing.rot + 1) % 4; updateGhost(); Sound.play('click'); }
+      if (k === 'b' && Sim.S.unlocked.length && !placing) startPlacing(BUILD_ORDER.find(t => Sim.S.unlocked.includes(t)));
+      if (k === 'f5' || (k === 's' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); save(true); }
+    });
+    window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+    window.addEventListener('blur', () => { keys.clear(); });
+    const layout = () => { Gfx.resize(innerWidth, innerHeight); const tb = document.getElementById('topbar'); document.documentElement.style.setProperty('--top', ((tb && tb.offsetHeight) || 50) + 16 + 'px'); };
+    window.addEventListener('resize', layout); setInterval(layout.bind(null), 1500);
+    window.addEventListener('pointerdown', startAudio, { capture: true });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+    window.addEventListener('beforeunload', () => save());
+  }
+  function keyControls(dt) {
+    if (state !== 'game' || UI.modal) return;
+    let dx = 0, dy = 0;
+    if (keys.has('a') || keys.has('arrowleft')) dx += 1; if (keys.has('d') || keys.has('arrowright')) dx -= 1;
+    if (keys.has('w') || keys.has('arrowup')) dy += 1; if (keys.has('s') || keys.has('arrowdown')) dy -= 1;
+    if (dx || dy) panBy(dx * dt * 900, dy * dt * 700);
+    if (keys.has('q')) rotBy(dt * 1.6); if (keys.has('e')) rotBy(-dt * 1.6);
+    if (keys.has('+') || keys.has('=')) zoomBy(Math.exp(-dt * 1.4)); if (keys.has('-')) zoomBy(Math.exp(dt * 1.4));
+  }
+  function setSpeed(s) { if (s) lastSpeed = s; speed = s; Sound.play('click'); }
+
+  function bindBus() {
+    Bus.on('ui:menu', m => {
+      startAudio();
+      if (m === 'start') { const go = () => { store.del(LS.save); startTutorial(); }; if (hasSave()) UI.confirm('Neues Tutorial starten?', 'Dein gespeicherter Spielstand wird dabei überschrieben.', 'Neu beginnen', go); else go(); }
+      else if (m === 'continue') continueGame();
+      else if (m === 'settings') openSettings();
+    });
+    Bus.on('ui:speed', setSpeed);
+    Bus.on('ui:pause', () => { if (state === 'game') UI.openPause(); });
+    Bus.on('ui:pausemenu', p => { if (p === 'save') save(true); else if (p === 'settings') openSettings(() => UI.openPause()); else if (p === 'menu') { save(); startMenu(); } });
+    Bus.on('ui:build', startPlacing);
+    Bus.on('ui:place', a => { if (!placing) return; if (a === 'rot') { placing.rot = (placing.rot + 1) % 4; updateGhost(); } else if (a === 'ok') { if (!placing.touched) UI.toast('Tippe zuerst auf die Stelle, an der gebaut werden soll.'); else confirmPlacing(false); } else cancelPlacing(); });
+    Bus.on('ui:victory', afterVictory);
+    Bus.on('tutorial:won', outro);
+    Bus.on('autosave', () => save());
+    Bus.on('agent:arrived', a => UI.toast(`Knecht ${a.name} ist eingezogen.`, 'good'));
+    Bus.on('agent:job', (a, b) => { if (Sim.S.mode !== 'menu' && Sim.S.t > 1) UI.toast(`${a.name} arbeitet jetzt: ${BUILDINGS[b.type].worker} (${BUILDINGS[b.type].name}).`); });
+    Bus.on('trader:arrived', () => { if (Sim.S.mode !== 'menu') { UI.toast('Händler Xaver ist am Almhaus angekommen!', 'good'); Sound.play('bell', 0.8, 700); } });
+    Bus.on('weather', t => { if (state !== 'game') return; if (t === 'brewing') UI.toast('Dunkle Wolken ziehen auf – ein Gewitter naht!', 'warn'); else if (t === 'storm') UI.toast('Das Gewitter ist da!', 'warn'); });
+    Bus.on('building:done', b => { if (state === 'game' && Sim.S.t > 1) UI.toast(`${BUILDINGS[b.type].name} ist fertig.`, 'good'); });
+  }
+  function openSettings(back) {
+    UI.openSettings(settings, k => { if (k === 'quality') { settings.auto = false; Gfx.setQuality(settings.quality); } else Sound.setVolume(settings); store.set(LS.settings, settings); }, back);
+  }
+
+  // ----------------------------- Hauptschleife -----------------------------
+  let last = performance.now(), fpsT = 0, fpsN = 0, fpsWarm = 4;
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    const S = Sim.S; if (!S) return;
+    const paused = state === 'game' && (UI.modal === 'pause' || UI.modal === 'settings' || UI.modal === 'trade');
+    const sp = state === 'game' ? (paused ? 0 : speed) : 1;
+    if (sp > 0) { const simDt = dt * sp, n = Math.ceil(simDt / (1 / 30)); for (let i = 0; i < n; i++) Sim.update(simDt / n); }
+    keyControls(dt);
+    if (state === 'game') {
+      Tutorial.update(dt, !!placing);
+      if (placing && Math.random() < dt * 4) updateGhost();
+      saveT -= dt; if (saveT <= 0) { saveT = 30; save(); }
+    }
+    if (clockTween) { const d = ((clockTween.to - S.clock) * clockTween.dir % 24 + 24) % 24; if (d < 0.08 || d > 23.9) { S.clock = clockTween.to; clockTween = null; } else S.clock = ((S.clock + clockTween.dir * Math.min(d, dt * 2.6)) % 24 + 24) % 24; }
+    for (const b of S.buildings) if (b.prog < 1 && Math.random() < dt * 3.2 * Math.max(sp, 0)) Sound.playAt('hammer', b.x, b.z, 130);
+    Gfx.update(dt, S); Sound.update(dt, S, Cam); UI.update(dt, S, speed); Gfx.render();
+    // Grafikstufe bei schwacher Leistung einmalig automatisch senken
+    if (fpsWarm > 0) fpsWarm -= dt; else { fpsT += dt; fpsN++; if (fpsT > 4) { const fps = fpsN / fpsT; fpsT = fpsN = 0;
+      if (settings.auto && fps < 27 && !document.hidden) { const order = Object.keys(QUALITY), i = order.indexOf(settings.quality); if (i > 0) { settings.quality = order[i - 1]; Gfx.setQuality(settings.quality); store.set(LS.settings, settings); fpsWarm = 3; if (state === 'game') UI.toast(`Grafikstufe automatisch auf „${QUALITY[settings.quality].name}“ gesenkt.`); } } } }
+  }
+  boot();
+  return { get state() { return state; }, startTutorial, startMenu, save, setSpeed, startPlacing, confirmPlacing, outro, get placing() { return placing; } };
+})();
+window.ALM = { Game, Sim, Gfx, UI, Tutorial, Sound, Terrain, World, MISSIONS, BUILDINGS, Bus };

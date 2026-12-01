@@ -1,0 +1,371 @@
+// ---------------------------------------------------------------------------
+// BENUTZEROBERFLÄCHE: Hauptmenü, Ressourcen- und Bauleiste, Infofenster, Dialoge,
+// Aufgaben, Handel, Einstellungen. Reines DOM – spricht nur über Bus/Sim mit dem Spiel.
+// ---------------------------------------------------------------------------
+const Icons = (() => {
+  const cache = {};
+  const D = {
+    taler(g) { const gr = g.createRadialGradient(26, 24, 4, 32, 32, 26); gr.addColorStop(0, '#fff3b0'); gr.addColorStop(0.6, '#e2b23a'); gr.addColorStop(1, '#9a6a14'); g.fillStyle = gr; g.beginPath(); g.arc(32, 32, 24, 0, TAU); g.fill(); g.strokeStyle = '#7a520e'; g.lineWidth = 3; g.stroke(); g.beginPath(); g.arc(32, 32, 17, 0, TAU); g.lineWidth = 1.5; g.stroke(); g.fillStyle = '#7a520e'; g.font = 'bold 24px Georgia'; g.textAlign = 'center'; g.fillText('T', 32, 41); },
+    bretter(g) { for (let i = 0; i < 4; i++) { g.save(); g.translate(32, 46 - i * 10); g.rotate((i % 2 ? -1 : 1) * 0.06); g.fillStyle = i % 2 ? '#c99a5b' : '#b98649'; g.fillRect(-26, -5, 52, 9); g.strokeStyle = '#6b4a22'; g.lineWidth = 1.5; g.strokeRect(-26, -5, 52, 9); g.fillStyle = '#e2bd86'; g.beginPath(); g.ellipse(-20, -0.5, 4, 3.4, 0, 0, TAU); g.fill(); g.restore(); } },
+    proviant(g) { g.fillStyle = '#b8793a'; g.beginPath(); g.ellipse(32, 36, 25, 17, 0, 0, TAU); g.fill(); g.fillStyle = '#d99a52'; g.beginPath(); g.ellipse(32, 32, 23, 13, 0, 0, TAU); g.fill(); g.strokeStyle = '#8a5524'; g.lineWidth = 3; for (const x of [20, 32, 44]) { g.beginPath(); g.moveTo(x - 4, 25); g.lineTo(x + 4, 37); g.stroke(); } },
+    milch(g) { const gr = g.createLinearGradient(16, 0, 48, 0); gr.addColorStop(0, '#8d9399'); gr.addColorStop(0.4, '#e9edf0'); gr.addColorStop(1, '#7c8288'); g.fillStyle = gr; g.beginPath(); g.moveTo(18, 56); g.lineTo(18, 28); g.quadraticCurveTo(18, 20, 25, 16); g.lineTo(25, 9); g.lineTo(39, 9); g.lineTo(39, 16); g.quadraticCurveTo(46, 20, 46, 28); g.lineTo(46, 56); g.closePath(); g.fill(); g.strokeStyle = '#4d5257'; g.lineWidth = 2; g.stroke(); g.fillStyle = '#fff'; g.fillRect(24, 6, 16, 5); g.strokeRect(24, 6, 16, 5); },
+    wheel(g, c1, c2, holes) { g.fillStyle = c2; g.beginPath(); g.ellipse(32, 38, 25, 15, 0, 0, TAU); g.fill(); g.fillStyle = c1; g.beginPath(); g.ellipse(32, 30, 25, 15, 0, 0, TAU); g.fill(); g.strokeStyle = 'rgba(80,50,10,.7)'; g.lineWidth = 1.5; g.stroke(); if (holes) { g.fillStyle = c2; for (const [x, y, r] of [[22, 28, 3.5], [36, 25, 2.6], [40, 34, 3.2], [28, 36, 2.2]]) { g.beginPath(); g.ellipse(x, y, r, r * 0.7, 0, 0, TAU); g.fill(); } } },
+    kaese(g) { D.wheel(g, '#f6eec0', '#d9cc8e', false); },
+    bergkaese(g) { D.wheel(g, '#f0b93c', '#b9801c', true); },
+    holunder(g) { g.strokeStyle = '#7a2f3a'; g.lineWidth = 2; for (const [x, y] of [[20, 40], [32, 46], [44, 40], [26, 30], [38, 30]]) { g.beginPath(); g.moveTo(32, 12); g.lineTo(x, y); g.stroke(); } for (const [x, y] of [[20, 40], [32, 46], [44, 40], [26, 30], [38, 30], [14, 32], [50, 32], [32, 36], [24, 48], [40, 48]]) { const gr = g.createRadialGradient(x - 2, y - 2, 1, x, y, 7); gr.addColorStop(0, '#7c5aa8'); gr.addColorStop(1, '#22102e'); g.fillStyle = gr; g.beginPath(); g.arc(x, y, 6.5, 0, TAU); g.fill(); } g.fillStyle = '#3d7a2c'; g.beginPath(); g.ellipse(42, 13, 10, 5, -0.4, 0, TAU); g.fill(); },
+    sirup(g) { const gr = g.createLinearGradient(20, 0, 44, 0); gr.addColorStop(0, '#3b1140'); gr.addColorStop(0.45, '#9a3fa0'); gr.addColorStop(1, '#3b1140'); g.fillStyle = gr; g.beginPath(); g.moveTo(21, 58); g.lineTo(21, 30); g.quadraticCurveTo(21, 23, 28, 20); g.lineTo(28, 10); g.lineTo(36, 10); g.lineTo(36, 20); g.quadraticCurveTo(43, 23, 43, 30); g.lineTo(43, 58); g.closePath(); g.fill(); g.strokeStyle = '#1d0820'; g.lineWidth = 2; g.stroke(); g.fillStyle = '#c9a66b'; g.fillRect(27, 4, 10, 7); g.fillStyle = '#f1e7cf'; g.fillRect(23, 34, 18, 13); g.fillStyle = '#5b1f55'; g.beginPath(); g.arc(32, 40.5, 4, 0, TAU); g.fill(); },
+    pop(g) { g.fillStyle = '#f3e3bd'; g.beginPath(); g.arc(32, 20, 11, 0, TAU); g.fill(); g.beginPath(); g.moveTo(10, 58); g.quadraticCurveTo(10, 34, 32, 34); g.quadraticCurveTo(54, 34, 54, 58); g.closePath(); g.fill(); g.fillStyle = '#38543b'; g.beginPath(); g.ellipse(32, 12, 15, 4, 0, 0, TAU); g.fill(); g.fillRect(23, 2, 18, 10); },
+    sat(g) { g.fillStyle = '#f0c95a'; g.beginPath(); g.arc(32, 32, 24, 0, TAU); g.fill(); g.strokeStyle = '#7a520e'; g.lineWidth = 3; g.stroke(); g.fillStyle = '#5a3a0a'; g.beginPath(); g.arc(23, 26, 3.4, 0, TAU); g.arc(41, 26, 3.4, 0, TAU); g.fill(); g.beginPath(); g.arc(32, 33, 13, 0.2, Math.PI - 0.2); g.stroke(); },
+    lock(g) { g.strokeStyle = '#c9c2b2'; g.lineWidth = 6; g.beginPath(); g.arc(32, 26, 11, Math.PI, 0); g.stroke(); g.fillStyle = '#c9c2b2'; g.beginPath(); g.roundRect(15, 26, 34, 28, 5); g.fill(); g.fillStyle = '#2a2622'; g.beginPath(); g.arc(32, 38, 4, 0, TAU); g.fill(); g.fillRect(30, 38, 4, 9); },
+    clear(g) { g.fillStyle = '#ffd24a'; g.beginPath(); g.arc(32, 32, 13, 0, TAU); g.fill(); g.strokeStyle = '#ffd24a'; g.lineWidth = 4; for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; g.beginPath(); g.moveTo(32 + Math.cos(a) * 19, 32 + Math.sin(a) * 19); g.lineTo(32 + Math.cos(a) * 27, 32 + Math.sin(a) * 27); g.stroke(); } },
+    cloudShape(g, c) { g.fillStyle = c; g.beginPath(); g.arc(22, 36, 11, 0, TAU); g.arc(34, 28, 14, 0, TAU); g.arc(46, 36, 10, 0, TAU); g.fill(); g.fillRect(22, 34, 24, 13); },
+    cloudy(g) { g.fillStyle = '#ffd24a'; g.beginPath(); g.arc(44, 20, 10, 0, TAU); g.fill(); D.cloudShape(g, '#eef2f6'); },
+    rain(g) { D.cloudShape(g, '#b9c3cf'); g.strokeStyle = '#7fb4e0'; g.lineWidth = 3; for (const x of [22, 33, 44]) { g.beginPath(); g.moveTo(x, 50); g.lineTo(x - 4, 60); g.stroke(); } },
+    brewing(g) { D.cloudShape(g, '#6d7480'); g.fillStyle = '#ffd24a'; g.font = 'bold 22px Georgia'; g.fillText('!', 30, 62); },
+    storm(g) { D.cloudShape(g, '#59606c'); g.fillStyle = '#ffe14a'; g.beginPath(); g.moveTo(34, 44); g.lineTo(24, 56); g.lineTo(31, 56); g.lineTo(27, 64); g.lineTo(41, 51); g.lineTo(33, 51); g.closePath(); g.fill(); },
+  };
+  return name => { if (!cache[name]) { const c = Tex.mk(64), g = c.getContext('2d'); g.lineJoin = g.lineCap = 'round'; D[name](g); cache[name] = c.toDataURL(); } return cache[name]; };
+})();
+
+const Portraits = (() => {
+  const cache = {};
+  function draw(who) {
+    const c = Tex.mk(200), g = c.getContext('2d'), P = {
+      sepp: { skin: '#dba27c', hair: '#d9d9d4', hat: '#38543b', coat: '#4f5b3b', shirt: '#efe9da', beard: '#e2e2dc', brow: '#bdbdb6' },
+      vroni: { skin: '#f0c3a2', hair: '#e2b84c', coat: '#a3242b', shirt: '#f6f1e6', female: true, brow: '#b98a2c' },
+      xaver: { skin: '#d9a682', hair: '#2b2019', hat: '#1d1d22', coat: '#2f4d80', shirt: '#e9e4d8', beard: '#3a2a1f', brow: '#2b2019', tall: true },
+    }[who];
+    // Hintergrund: Himmel und Berge
+    const sky = g.createLinearGradient(0, 0, 0, 200); sky.addColorStop(0, '#6f9fd1'); sky.addColorStop(0.7, '#d7e6ee'); g.fillStyle = sky; g.fillRect(0, 0, 200, 200);
+    g.fillStyle = '#8fa3b0'; g.beginPath(); g.moveTo(0, 130); g.lineTo(40, 70); g.lineTo(70, 105); g.lineTo(120, 50); g.lineTo(165, 100); g.lineTo(200, 80); g.lineTo(200, 200); g.lineTo(0, 200); g.fill();
+    g.fillStyle = '#f4f7fa'; g.beginPath(); g.moveTo(120, 50); g.lineTo(104, 68); g.lineTo(118, 64); g.lineTo(126, 72); g.lineTo(136, 66); g.fill();
+    g.fillStyle = '#4f7a3a'; g.beginPath(); g.ellipse(100, 215, 170, 60, 0, 0, TAU); g.fill();
+    // Schultern
+    g.fillStyle = P.coat; g.beginPath(); g.moveTo(22, 200); g.quadraticCurveTo(26, 142, 76, 136); g.lineTo(124, 136); g.quadraticCurveTo(174, 142, 178, 200); g.fill();
+    g.fillStyle = P.shirt; g.beginPath(); g.moveTo(78, 136); g.lineTo(100, 178); g.lineTo(122, 136); g.fill();
+    if (P.female) { g.fillStyle = P.shirt; g.beginPath(); g.ellipse(44, 160, 22, 26, 0.3, 0, TAU); g.ellipse(156, 160, 22, 26, -0.3, 0, TAU); g.fill(); g.strokeStyle = '#2f6b4a'; g.lineWidth = 3; for (let i = 0; i < 4; i++) { g.beginPath(); g.moveTo(88, 150 + i * 12); g.lineTo(112, 156 + i * 12); g.stroke(); } }
+    else { g.fillStyle = '#2a1d14'; g.fillRect(70, 150, 6, 50); g.fillRect(124, 150, 6, 50); }
+    // Hals & Kopf
+    g.fillStyle = P.skin; g.fillRect(86, 116, 28, 28);
+    if (P.female) { g.fillStyle = P.hair; g.beginPath(); g.ellipse(100, 84, 47, 50, 0, 0, TAU); g.fill(); }
+    g.fillStyle = P.skin; g.beginPath(); g.ellipse(100, 90, 38, 44, 0, 0, TAU); g.fill();
+    g.fillStyle = 'rgba(214,110,90,0.35)'; g.beginPath(); g.ellipse(74, 102, 10, 7, 0, 0, TAU); g.ellipse(126, 102, 10, 7, 0, 0, TAU); g.fill();
+    g.fillStyle = P.skin; g.beginPath(); g.ellipse(62, 92, 6, 10, 0, 0, TAU); g.ellipse(138, 92, 6, 10, 0, 0, TAU); g.fill();
+    // Haare / Hut
+    if (P.female) {
+      g.fillStyle = P.hair; g.beginPath(); g.moveTo(60, 84); g.quadraticCurveTo(64, 40, 100, 44); g.quadraticCurveTo(136, 40, 140, 84); g.quadraticCurveTo(120, 58, 100, 62); g.quadraticCurveTo(80, 58, 60, 84); g.fill();
+      for (const s of [-1, 1]) { g.save(); g.translate(100 + s * 46, 100); for (let i = 0; i < 6; i++) { g.fillStyle = i % 2 ? '#c99a34' : P.hair; g.beginPath(); g.ellipse(s * i * 1.5, i * 14, 9, 9, 0, 0, TAU); g.fill(); } g.fillStyle = '#a3242b'; g.beginPath(); g.ellipse(s * 9, 86, 8, 5, 0, 0, TAU); g.fill(); g.restore(); }
+    } else {
+      g.fillStyle = P.hair; g.beginPath(); g.ellipse(100, 62, 39, 22, 0, Math.PI, 0); g.fill(); g.fillRect(61, 60, 8, 34); g.fillRect(131, 60, 8, 34);
+      g.fillStyle = P.hat; g.beginPath(); g.ellipse(100, 58, 62, 12, 0, 0, TAU); g.fill(); g.beginPath(); g.moveTo(66, 58); g.quadraticCurveTo(68, P.tall ? 4 : 18, 100, P.tall ? 2 : 16); g.quadraticCurveTo(132, P.tall ? 4 : 18, 134, 58); g.fill();
+      g.fillStyle = who === 'sepp' ? '#b8862e' : '#8c2f25'; g.fillRect(67, 46, 66, 7);
+      if (who === 'sepp') { g.fillStyle = '#f1ece0'; g.beginPath(); g.moveTo(128, 48); g.quadraticCurveTo(150, 20, 142, 4); g.quadraticCurveTo(132, 22, 122, 46); g.fill(); }
+    }
+    // Gesicht
+    for (const s of [-1, 1]) { g.fillStyle = '#fff'; g.beginPath(); g.ellipse(100 + s * 15, 88, 7, 5, 0, 0, TAU); g.fill(); g.fillStyle = who === 'vroni' ? '#3b6ea8' : '#4a3a28'; g.beginPath(); g.arc(100 + s * 15, 88, 3.6, 0, TAU); g.fill(); g.strokeStyle = P.brow; g.lineWidth = who === 'sepp' ? 5 : 3; g.beginPath(); g.moveTo(100 + s * 6, 78 + (who === 'sepp' ? 2 : 0)); g.quadraticCurveTo(100 + s * 16, 73, 100 + s * 25, 79); g.stroke(); }
+    g.strokeStyle = 'rgba(120,70,50,0.8)'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(100, 90); g.quadraticCurveTo(106, 104, 98, 106); g.stroke();
+    if (P.beard) {
+      g.fillStyle = P.beard; g.beginPath(); g.moveTo(64, 100); g.quadraticCurveTo(66, 150, 100, 156); g.quadraticCurveTo(134, 150, 136, 100); g.quadraticCurveTo(120, 118, 100, 112); g.quadraticCurveTo(80, 118, 64, 100); g.fill();
+      g.beginPath(); g.ellipse(88, 112, 15, 6, -0.2, 0, TAU); g.ellipse(112, 112, 15, 6, 0.2, 0, TAU); g.fill();
+      g.strokeStyle = '#8a4a3a'; g.lineWidth = 2; g.beginPath(); g.arc(100, 116, 8, 0.25, Math.PI - 0.25); g.stroke();
+    } else { g.strokeStyle = '#b5524a'; g.lineWidth = 3.5; g.beginPath(); g.arc(100, 110, 11, 0.3, Math.PI - 0.3); g.stroke(); }
+    if (who === 'sepp') { g.strokeStyle = 'rgba(120,80,60,0.45)'; g.lineWidth = 1.5; for (const s of [-1, 1]) { g.beginPath(); g.moveTo(100 + s * 26, 86); g.lineTo(100 + s * 34, 82); g.moveTo(100 + s * 26, 90); g.lineTo(100 + s * 34, 92); g.stroke(); } }
+    // Vignette
+    const v = g.createRadialGradient(100, 95, 60, 100, 100, 140); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(30,15,0,0.55)'); g.fillStyle = v; g.fillRect(0, 0, 200, 200);
+    return c.toDataURL();
+  }
+  return who => cache[who] || (cache[who] = draw(who));
+})();
+
+const UI = (() => {
+  const $ = s => document.querySelector(s), el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
+  let root, hl = null, hlSel = null, infoSel = null, infoHTML = '', infoT = 0, thumbs = {}, lastRes = {}, dlg = null, floaters = [], modalKind = null, demolishArm = 0;
+  const ic = (n, cls = '') => `<img class="ic ${cls}" src="${Icons(n)}" alt="">`;
+  const bar = (v, cls = '') => `<span class="bar ${cls}"><i style="width:${clamp(v, 0, 100).toFixed(0)}%"></i></span>`;
+  const click = () => Sound.play('click');
+
+  function init() {
+    root = $('#ui');
+    // Holztextur für die geschnitzte Oberfläche
+    const w = Tex.wood(), c = Tex.mk(256), g = c.getContext('2d');
+    g.drawImage(w, 0, 0); g.globalCompositeOperation = 'multiply'; g.fillStyle = '#8a5a30'; g.fillRect(0, 0, 256, 256);
+    document.documentElement.style.setProperty('--wood', `url(${c.toDataURL()})`);
+    g.fillStyle = '#6b5a4a'; g.fillRect(0, 0, 256, 256);
+    document.documentElement.style.setProperty('--wood-dark', `url(${c.toDataURL()})`);
+
+    root.innerHTML = `
+      <div id="hud" class="hidden">
+        <div id="topbar" class="wood">
+          <div id="resbar">${RES_ORDER.map(r => `<div class="res" data-res="${r}" title="${RES[r].name}">${ic(r)}<b>0</b></div>`).join('')}</div>
+          <div class="res" id="pop" title="Bewohner / Schlafplätze">${ic('pop')}<b>0</b></div>
+          <div class="res" id="sat" title="Zufriedenheit">${ic('sat')}<b>0%</b></div>
+          <div class="grow"></div>
+          <div id="clock"><img class="ic" id="wx"><div><b id="clock-time">08:00</b><small id="clock-day">Tag 1 · Sommer</small></div></div>
+          <div id="speed">${[['0', '❚❚', 'Pause (Leertaste)'], ['1', '▶', 'Normal (1)'], ['2', '▶▶', 'Schnell (2)'], ['3', '▶▶▶', 'Sehr schnell (3)']].map(s => `<button class="ibtn" data-speed="${s[0]}" title="${s[2]}">${s[1]}</button>`).join('')}</div>
+          <button class="ibtn" id="btn-menu" title="Menü (Esc)">☰</button>
+        </div>
+        <div id="objectives" class="wood panel hidden"></div>
+        <div id="info" class="wood panel hidden"></div>
+        <div id="buildbar" class="wood hidden"></div>
+        <div id="placebar" class="wood hidden"><span id="place-hint"></span><button class="btn" data-place="rot">⟳ Drehen (R)</button><button class="btn gold" data-place="ok">✓ Bauen</button><button class="btn" data-place="cancel">✕ Abbrechen</button></div>
+        <button id="trade-btn" class="btn gold hidden">${ic('taler')} Mit dem Händler handeln</button>
+        <div id="dialog" class="wood hidden"><img id="dlg-portrait"><div id="dlg-body"><div id="dlg-name"></div><div id="dlg-text"></div></div><button class="btn gold" id="dlg-next">Weiter ▸</button></div>
+      </div>
+      <div id="toasts"></div><div id="floaters"></div>
+      <div id="arrow" class="hidden"><svg viewBox="0 0 40 48"><path d="M20 46 L4 22 H14 V2 H26 V22 H36 Z" fill="#f2c94c" stroke="#5a3a0a" stroke-width="3" stroke-linejoin="round"/></svg></div>
+      <div id="letterbox"><i></i><i></i></div>
+      <div id="menu" class="hidden"></div>
+      <div id="modal" class="hidden"><div id="modal-box" class="wood panel"></div></div>`;
+
+    $('#speed').addEventListener('click', e => { const b = e.target.closest('[data-speed]'); if (b) { click(); Bus.emit('ui:speed', +b.dataset.speed); } });
+    $('#btn-menu').addEventListener('click', () => { click(); Bus.emit('ui:pause'); });
+    $('#buildbar').addEventListener('click', e => { const b = e.target.closest('[data-build]'); if (b) { click(); Bus.emit('ui:build', b.dataset.build); } });
+    $('#placebar').addEventListener('click', e => { const b = e.target.closest('[data-place]'); if (b) { click(); Bus.emit('ui:place', b.dataset.place); } });
+    $('#trade-btn').addEventListener('click', () => { click(); openTrade(); });
+    $('#dlg-next').addEventListener('click', nextDialog);
+    $('#dialog').addEventListener('click', e => { if (e.target.id !== 'dlg-next') nextDialog(); });
+    $('#info').addEventListener('click', onInfoClick);
+    $('#modal').addEventListener('click', e => { if (e.target.id === 'modal' && modalKind !== 'victory') closeModal(); });
+    for (const id of ['hud', 'menu', 'modal']) $('#' + id).addEventListener('pointerdown', e => e.stopPropagation());
+    Bus.on('toast', toast);
+    Bus.on('produced', (res, n, at) => { if (Sim.S.mode !== 'menu') floater(`+${n} ${ic(res)}`, at.x, at.z); });
+    Bus.on('sold', () => { infoHTML = ''; });
+  }
+  const show = (sel, on) => $(sel).classList.toggle('hidden', !on);
+
+  // -------------------------------- Menü -----------------------------------
+  function showMenu(hasSave, progress) {
+    const m = $('#menu');
+    m.innerHTML = `
+      <div id="title"><div class="title-sub">Eine Wirtschaftssimulation in den Alpen</div><h1>ALMSIMULATOR</h1><div class="title-orn"><i></i><span>✦</span><i></i></div></div>
+      <div id="menu-main" class="wood panel">
+        <button class="btn gold big" data-m="start">Tutorial starten</button>
+        <button class="btn big" data-m="continue" ${hasSave ? '' : 'disabled'}>Fortsetzen</button>
+        <button class="btn big" data-m="settings">Einstellungen</button>
+      </div>
+      <div id="campaigns">${CAMPAIGNS.map((c, i) => `
+        <div class="camp wood ${i ? 'locked' : ''}" style="--cc:${c.color}">
+          <div class="camp-n">Kampagne ${['I', 'II', 'III', 'IV', 'V'][i]}</div><h3>${c.title}</h3><p>${c.desc}</p>
+          <div class="camp-f">${i ? `${ic('lock')}<span>Demnächst</span>` : `<span>${progress.tutorialDone ? '✔ Tutorial gemeistert' : 'Tutorial: Die verlassene Alm'}</span>`}<small>${c.missions.length} Missionen</small></div>
+        </div>`).join('')}</div>
+      <div id="menu-foot">Alles in diesem Spiel – Landschaft, Figuren, Klänge und Musik – entsteht prozedural im Browser.</div>`;
+    m.onclick = e => { const b = e.target.closest('[data-m]'); if (b && !b.disabled) { click(); Bus.emit('ui:menu', b.dataset.m); } };
+    show('#menu', true); show('#hud', false);
+  }
+  function hideMenu() { show('#menu', false); }
+  function showHUD(on) { show('#hud', on); }
+
+  // ------------------------------- Bauleiste -------------------------------
+  function setBuildList(unlocked) {
+    const bb = $('#buildbar');
+    if (!unlocked.length) { show('#buildbar', false); return; }
+    bb.innerHTML = `<div class="bb-title">Bauen</div>` + BUILD_ORDER.filter(t => unlocked.includes(t)).map(t => {
+      const d = BUILDINGS[t]; if (!thumbs[t]) thumbs[t] = Gfx.thumbnail(t);
+      return `<button class="bbtn" data-build="${t}" title="${d.desc}"><img src="${thumbs[t]}"><span>${d.name}</span><em>${Object.keys(d.cost).map(k => `${ic(k)}${d.cost[k]}`).join(' ')}</em></button>`;
+    }).join('') + `<div class="bbtn soon" title="Räucherkammer, Sägewerk, Brennerei, Wirtshaus, Markt, Lager, Wachturm – in späteren Kampagnen">${ic('lock')}<span>Weitere</span><em>Demnächst</em></div>`;
+    show('#buildbar', true);
+  }
+  function setPlacing(type, why) {
+    show('#placebar', !!type); show('#buildbar', !type && Sim.S.unlocked.length > 0);
+    if (type) $('#place-hint').innerHTML = `<b>${BUILDINGS[type].name}</b> ${why ? `<span class="bad">– ${why}</span>` : IS_TOUCH ? '– Tippe auf die Wiese, dann „Bauen“' : '– Klicken zum Bauen, Rechtsklick bricht ab'}`;
+    document.querySelectorAll('.bbtn').forEach(b => b.classList.toggle('active', b.dataset.build === type));
+  }
+
+  // -------------------------------- Dialog ---------------------------------
+  function dialog(lines, onDone) {
+    if (!lines || !lines.length) { if (onDone) onDone(); return; }
+    dlg = { lines, i: -1, onDone, shown: 0, full: '' }; show('#dialog', true); nextDialog(true);
+  }
+  function nextDialog(first) {
+    if (!dlg) return;
+    if (first !== true && dlg.shown < dlg.full.length) { dlg.shown = dlg.full.length; $('#dlg-text').textContent = dlg.full; return; }
+    if (first !== true) click();
+    dlg.i++;
+    if (dlg.i >= dlg.lines.length) { const cb = dlg.onDone; dlg = null; show('#dialog', false); if (cb) cb(); return; }
+    const l = dlg.lines[dlg.i];
+    $('#dlg-portrait').src = Portraits(l.who); $('#dlg-name').textContent = PORTRAITS[l.who]; dlg.full = l.text; dlg.shown = 0; dlg.tick = 0; $('#dlg-text').textContent = '';
+    $('#dlg-next').textContent = dlg.i === dlg.lines.length - 1 ? 'Auf geht’s ▸' : 'Weiter ▸';
+    const d = $('#dialog'); d.classList.remove('pop'); void d.offsetWidth; d.classList.add('pop');
+  }
+  const dialogOpen = () => !!dlg;
+
+  // ------------------------------- Aufgaben --------------------------------
+  function setObjectives(step, total, goals) {
+    const o = $('#objectives');
+    if (!step) { show('#objectives', false); return; }
+    const html = `<div class="obj-h"><small>Schritt ${step.chapter} von ${total}</small><h3>${step.title}</h3></div>` +
+      goals.map(g => `<div class="goal ${g.done ? 'done' : ''} ${g.locked ? 'locked' : ''}"><i>${g.done ? '✔' : ''}</i><span>${g.text}${g.prog ? ` <b>${g.prog}</b>` : ''}</span></div>`).join('');
+    if (o.dataset.h !== html) { o.dataset.h = html; o.innerHTML = html; }
+    show('#objectives', true);
+  }
+  function highlight(sel) { if (hlSel === sel) return; hlSel = sel; if (hl) hl.classList.remove('hl'); hl = null; }
+  function updateHighlight() {
+    const a = $('#arrow');
+    if (hl && !hl.isConnected) hl = null;
+    if (hlSel && !hl) { const e = document.querySelector(hlSel); if (e && e.offsetParent) { hl = e; e.classList.add('hl'); } }
+    if (!hl || !hlSel || dlg || modalKind) { a.classList.add('hidden'); return; }
+    const r = hl.getBoundingClientRect(); if (!r.width) { a.classList.add('hidden'); return; }
+    const above = r.top > innerHeight * 0.4;
+    a.classList.remove('hidden'); a.classList.toggle('up', !above);
+    a.style.left = (r.left + r.width / 2 - 20) + 'px'; a.style.top = (above ? r.top - 58 : r.bottom + 10) + 'px';
+  }
+
+  // ------------------------------ Infofenster ------------------------------
+  const STATE_COW = { graze: 'Grast auf der Weide', path: 'Ist unterwegs', inStall: 'Steht im Stall', wait: 'Wird gemolken', panic: 'In Panik!' };
+  function rationCtl(S) { return `<div class="row"><span>Rationen</span><div class="seg">${BALANCE.rationNames.map((n, i) => `<button class="${S.ration === i ? 'on' : ''}" data-act="ration${i}">${n}</button>`).join('')}</div></div>`; }
+  function needsBlock(S, a) {
+    const n = S.needs, m = a ? a.mood : 0;
+    return `<div class="needs">${[['Nahrung', n.food], ['Unterkunft', a && !a.home ? 20 : n.housing], ['Glaube', n.faith], ['Feiern', n.fest]].map(([k, v]) => `<div class="row"><span>${k}</span>${bar(v + m, v < 45 ? 'low' : '')}</div>`).join('')}</div>
+      <div class="row big"><span>${ic('sat')} Zufriedenheit</span><b>${clamp(S.sat + m, 0, 100).toFixed(0)} %</b></div>
+      <div class="row"><span>Arbeitsleistung</span><b>${(S.workSpeed * 100).toFixed(0)} %</b></div>`;
+  }
+  function infoFor(sel) {
+    const S = Sim.S;
+    if (sel.kind === 'agent') {
+      const a = sel.ref; if (!S.agents.includes(a)) return null;
+      const job = a.job && Sim.getB(a.job), role = a.base === 'vroni' ? 'Sennerin' : job ? BUILDINGS[job.type].worker : a.base === 'sepp' ? 'Altknecht' : 'Knecht';
+      return `<h3>${a.name}</h3><div class="sub">${role}${job ? ' · ' + BUILDINGS[job.type].name : ''}</div><div class="status">${a.status}</div>${needsBlock(S, a)}${rationCtl(S)}<div class="hint">Satte, gut untergebrachte Leute arbeiten schneller.</div>`;
+    }
+    if (sel.kind === 'cow') {
+      const c = sel.ref; if (!S.cows.includes(c)) return null;
+      return `<h3>${c.name}</h3><div class="sub">Milchkuh</div><div class="status">${STATE_COW[c.state] || ''}</div><div class="row"><span>${ic('milch')} Milch</span>${bar(c.milk / BALANCE.milkMax * 100)}</div><div class="hint">Kühe geben nur auf der Weide Milch. Bei Gewitter gehören sie in den Stall.</div>`;
+    }
+    if (sel.kind === 'bush') { const b = S.bushes[sel.ref]; return `<h3>Holunderstrauch</h3><div class="sub">Wild gewachsen am Bach</div><div class="row"><span>${ic('holunder')} Reife Dolden</span>${bar(b.n / BALANCE.bushMax * 100)}</div><div class="hint">Eine Sudhütte in der Nähe erntet die Dolden und kocht Sirup daraus.</div>`; }
+    if (sel.kind === 'trader') return `<h3>Händler Xaver</h3><div class="sub">Fahrender Händler aus dem Tal</div><div class="status">${sel.ref.state === 'waiting' ? 'Wartet am Almhaus auf Kundschaft' : sel.ref.state === 'coming' ? 'Steigt den Saumpfad herauf' : 'Zieht zurück ins Tal'}</div>${sel.ref.state === 'waiting' ? `<button class="btn gold wide" data-act="trade">${ic('taler')} Handeln</button>` : ''}`;
+    const b = sel.ref; if (!S.buildings.includes(b)) return null;
+    const d = BUILDINGS[b.type]; let h = `<h3>${d.name}</h3><div class="desc">${d.desc}</div>`;
+    if (b.prog < 1) return h + `<div class="row"><span>Im Bau …</span>${bar(b.prog * 100)}</div>`;
+    if (d.worker) { const w = b.worker && Sim.getA(b.worker); h += w ? `<div class="row"><span>${d.worker}</span><b>${w.name}</b></div><div class="status">${w.status}</div>` : `<div class="status bad">Kein Arbeiter frei – baue eine Wohnhütte, dann zieht ein Knecht zu.</div>`; }
+    if (d.housing) { const res = S.agents.filter(a => a.home === b.id); h += `<div class="row"><span>${ic('pop')} Bewohner</span><b>${res.length} / ${d.housing}</b></div><div class="list">${res.map(a => a.name).join(', ') || '– noch niemand –'}</div>`; }
+    if (b.type === 'almhaus') h += `<div class="row big"><span>${ic('sat')} Zufriedenheit</span><b>${S.sat.toFixed(0)} %</b></div>` + rationCtl(S) + `<div class="hint">Vorräte: ${ic('proviant')} ${Math.floor(S.res.proviant)} – reichen die nicht, essen deine Leute Milch und Jungkäse.</div>`;
+    if (b.type === 'kapelle') h += `<div class="row"><span>Glaube</span>${bar(S.needs.faith)}</div>`;
+    if (b.type === 'stall') {
+      const cows = S.cows.filter(c => c.stall === b.id), hasW = Sim.builtOf('weide').length > 0;
+      h += `<div class="row"><span>Kühe</span><b>${cows.length} / ${d.cows}</b></div>` + cows.map(c => `<div class="row sm"><span>${c.name}</span>${bar(c.milk / BALANCE.milkMax * 100)}</div>`).join('');
+      h += `<button class="btn gold wide" data-act="buycow" ${hasW && S.res.taler >= BALANCE.cowPrice && cows.length < d.cows ? '' : 'disabled'}>Kuh holen (${ic('taler')} ${BALANCE.cowPrice})</button>`;
+      if (!hasW) h += `<div class="status bad">Erst eine Weide anlegen!</div>`;
+      if (cows.length) h += `<button class="btn wide" data-act="shelter">${b.shelter ? 'Kühe auf die Weide lassen' : 'Glocke läuten: Kühe in den Stall'}</button>`;
+    }
+    if (b.slots) h += `<div class="row"><span>Reifende Laibe</span><b>${b.slots.length} / ${d.slots}</b></div><div class="slots">${Array.from({ length: d.slots }, (_, i) => b.slots[i] === undefined ? '<div class="slot"></div>' : `<div class="slot full" style="--p:${(b.slots[i] * 100).toFixed(0)}%"><span>${(b.slots[i] * 100).toFixed(0)}%</span></div>`).join('')}</div><div class="hint">Jungkäse wandert von selbst in den Keller. Gereifter ${ic('bergkaese')} Bergkäse bringt beim Händler das Dreifache.</div>`;
+    if (!d.fixed) h += `<button class="btn danger wide" data-act="demolish">${demolishArm > 0 ? 'Wirklich abreißen?' : 'Abreißen (halbe Kosten zurück)'}</button>`;
+    return h;
+  }
+  function onInfoClick(e) {
+    if (e.target.closest('.close')) { click(); select(null); return; }
+    const b = e.target.closest('[data-act]'); if (!b || b.disabled || !infoSel) return;
+    const act = b.dataset.act, S = Sim.S; click();
+    if (act.startsWith('ration')) Sim.setRation(+act.slice(6));
+    else if (act === 'buycow') { if (Sim.buyCow(infoSel.ref.id)) { Sound.play('moo', 0.6); toast('Eine Kuh ist unterwegs – sie steigt vom Tal herauf.'); } else Sound.play('error'); }
+    else if (act === 'shelter') Sim.setShelter(infoSel.ref.id, !infoSel.ref.shelter);
+    else if (act === 'trade') openTrade();
+    else if (act === 'demolish') { if (demolishArm > 0) { Sim.demolish(infoSel.ref.id); select(null); } else demolishArm = 3; }
+    infoHTML = ''; refreshInfo();
+  }
+  function select(sel) {
+    infoSel = sel; Gfx.setSelection(sel); demolishArm = 0; infoHTML = '';
+    if (sel && sel.kind === 'agent') Sim.S.flags.inspectedResident = true;
+    refreshInfo();
+  }
+  function refreshInfo() {
+    const p = $('#info');
+    const h = infoSel ? infoFor(infoSel) : null;
+    if (!h) { if (infoSel) { infoSel = null; Gfx.setSelection(null); } show('#info', false); return; }
+    if (h !== infoHTML) { infoHTML = h; p.innerHTML = `<button class="close" title="Schließen">✕</button>` + h; }
+    show('#info', true);
+  }
+
+  // ------------------------------ Meldungen --------------------------------
+  function toast(text, kind) {
+    const t = el('div', 'toast wood ' + (kind || ''), text); $('#toasts').appendChild(t);
+    if (kind === 'warn') Sound.play('error');
+    setTimeout(() => t.classList.add('out'), 5200); setTimeout(() => t.remove(), 5900);
+    while ($('#toasts').children.length > 4) $('#toasts').firstChild.remove();
+  }
+  function floater(html, x, z) { const e = el('div', 'floater', html); $('#floaters').appendChild(e); floaters.push({ e, x, z, t: 0 }); }
+
+  // -------------------------------- Modal ----------------------------------
+  function openModal(kind, html) { modalKind = kind; $('#modal-box').innerHTML = html; $('#modal-box').className = 'wood panel m-' + kind; show('#modal', true); Bus.emit('ui:modal', true); }
+  function closeModal() { if (!modalKind) return; modalKind = null; show('#modal', false); Bus.emit('ui:modal', false); }
+  function tradeHTML() {
+    const S = Sim.S, t = S.trader; if (!t || t.state !== 'waiting') return null;
+    const goal = (k, n) => S.mode === 'tutorial' ? `<small>verkauft ${Math.min(Sim.stat('sold.' + k), n)} / ${n}</small>` : '';
+    const row = (k, extra) => `<div class="trow">${ic(k, 'lg')}<div class="tn"><b>${RES[k].name}</b>${extra || ''}</div><div class="ts">Vorrat <b>${Math.floor(S.res[k])}</b></div><div class="tp">${ic('taler')} ${t.prices[k]}</div>
+      <div class="tb">${[1, 5, 999].map(n => `<button class="btn" data-sell="${k}:${n}" ${S.res[k] >= 1 ? '' : 'disabled'}>${n === 999 ? 'Alle' : n}</button>`).join('')}</div></div>`;
+    const brow = k => `<div class="trow">${ic(k, 'lg')}<div class="tn"><b>${RES[k].name}</b></div><div class="ts">Vorrat <b>${Math.floor(S.res[k])}</b></div><div class="tp">${ic('taler')} ${BALANCE.buy[k]}</div>
+      <div class="tb">${[1, 5, 20].map(n => `<button class="btn" data-buy="${k}:${n}" ${S.res.taler >= BALANCE.buy[k] ? '' : 'disabled'}>${n}</button>`).join('')}</div></div>`;
+    return `<button class="close">✕</button><div class="t-head"><img src="${Portraits('xaver')}"><div><h2>Händler Xaver</h2><p>„Griaß di! Was host heit Guats für mi?“</p></div><div class="t-gold">${ic('taler', 'lg')}<b>${Math.floor(S.res.taler)}</b></div></div>
+      <h4>Verkaufen</h4>${row('bergkaese', goal('bergkaese', 10))}${row('sirup', goal('sirup', 5))}${row('kaese')}${row('milch')}
+      <h4>Kaufen</h4>${brow('proviant')}${brow('bretter')}`;
+  }
+  function openTrade() {
+    const h = tradeHTML(); if (!h) { toast('Der Händler ist noch nicht da.'); return; }
+    openModal('trade', h); Sound.play('open');
+    $('#modal-box').onclick = e => {
+      if (e.target.closest('.close')) { click(); closeModal(); return; }
+      const s = e.target.closest('[data-sell]'), b = e.target.closest('[data-buy]');
+      if (s && !s.disabled) { const [k, n] = s.dataset.sell.split(':'); Sim.sell(k, +n); } else if (b && !b.disabled) { const [k, n] = b.dataset.buy.split(':'); Sim.buy(k, +n); } else return;
+      const nh = tradeHTML(); if (nh) $('#modal-box').innerHTML = nh; else closeModal();
+    };
+  }
+  function openSettings(set, onChange, back) {
+    const html = () => `<button class="close">✕</button><h2>Einstellungen</h2>
+      <div class="row"><span>Grafikstufe</span><div class="seg">${Object.keys(QUALITY).map(q => `<button class="${set.quality === q ? 'on' : ''}" data-q="${q}">${QUALITY[q].name}</button>`).join('')}</div></div>
+      ${[['master', 'Gesamtlautstärke'], ['music', 'Musik'], ['sfx', 'Geräusche & Atmosphäre']].map(([k, n]) => `<div class="row"><span>${n}</span><input type="range" min="0" max="100" value="${Math.round(set[k] * 100)}" data-v="${k}"></div>`).join('')}
+      <div class="hint">Niedrig: ohne Nachbearbeitung, wenig Gras · Ultra: volle Auflösung, Umgebungsverdeckung, Tiefenunschärfe, dichtes Gras.</div>
+      <button class="btn gold wide" data-x="1">Fertig</button>`;
+    openModal('settings', html());
+    const box = $('#modal-box');
+    box.onclick = e => { const q = e.target.closest('[data-q]'); if (q) { click(); set.quality = q.dataset.q; onChange('quality'); box.innerHTML = html(); } else if (e.target.closest('.close,[data-x]')) { click(); closeModal(); if (back) back(); } };
+    box.oninput = e => { const k = e.target.dataset.v; if (k) { set[k] = e.target.value / 100; onChange(k); } };
+  }
+  function openPause(endless) {
+    openModal('pause', `<h2>Pause</h2><button class="btn gold wide" data-p="resume">Weiterspielen</button><button class="btn wide" data-p="save">Spiel speichern</button><button class="btn wide" data-p="settings">Einstellungen</button><button class="btn wide" data-p="menu">Speichern & zum Hauptmenü</button><div class="hint">Das Spiel speichert automatisch im Browser.</div>`);
+    $('#modal-box').onclick = e => { const b = e.target.closest('[data-p]'); if (b) { click(); const p = b.dataset.p; if (p !== 'save') closeModal(); Bus.emit('ui:pausemenu', p); } };
+  }
+  function victory(v, stats) {
+    openModal('victory', `<div class="v-orn">✦ ✦ ✦</div><h2>${v.title}</h2><p>${v.text}</p>
+      <div class="v-stats"><div>${ic('bergkaese', 'lg')}<b>${stats.kaese}</b><small>Laibe Bergkäse verkauft</small></div><div>${ic('sirup', 'lg')}<b>${stats.sirup}</b><small>Flaschen Sirup verkauft</small></div><div>${ic('taler', 'lg')}<b>${stats.taler}</b><small>Taler in der Kasse</small></div><div>${ic('pop', 'lg')}<b>${stats.tage}</b><small>Tage auf der Alm</small></div></div>
+      <p class="v-next">Die Kampagne <b>„Käse und Holunder“</b> geht bald weiter. Bis dahin gehört die Alm dir.</p>
+      <button class="btn gold wide" data-v="endless">Weiterspielen (Endlosspiel)</button><button class="btn wide" data-v="menu">Zum Hauptmenü</button>`);
+    $('#modal-box').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { click(); closeModal(); Bus.emit('ui:victory', b.dataset.v); } };
+  }
+  function confirm(title, text, yes, onYes) {
+    openModal('confirm', `<h2>${title}</h2><p style="text-align:center;line-height:1.45">${text}</p><button class="btn gold wide" data-c="yes">${yes}</button><button class="btn wide" data-c="no">Abbrechen</button>`);
+    $('#modal-box').onclick = e => { const b = e.target.closest('[data-c]'); if (b) { click(); closeModal(); if (b.dataset.c === 'yes') onYes(); } };
+  }
+  function cinematic(on) { document.body.classList.toggle('cine', on); }
+
+  // ------------------------------ Aktualisieren ----------------------------
+  let lastSpeed = -1, lastWx = '', slow = 0;
+  function update(dt, S, speed) {
+    if (dlg && dlg.shown < dlg.full.length) {
+      dlg.tick += dt * 55; const n = Math.min(dlg.full.length, Math.floor(dlg.tick));
+      if (n !== dlg.shown) { if (n % 4 === 0) Sound.play('talk', dlg.lines[dlg.i].who); dlg.shown = n; $('#dlg-text').textContent = dlg.full.slice(0, n); }
+    }
+    for (let i = floaters.length - 1; i >= 0; i--) {
+      const f = floaters[i]; f.t += dt;
+      const p = Gfx.toScreen(f.x, Terrain.h(f.x, f.z) + 3.5 + f.t * 2.2, f.z);
+      f.e.style.transform = `translate(${p.x.toFixed(0)}px,${p.y.toFixed(0)}px) translate(-50%,-50%)`; f.e.style.opacity = p.ok ? clamp(2.2 - f.t, 0, 1) : 0;
+      if (f.t > 2.2) { f.e.remove(); floaters.splice(i, 1); }
+    }
+    updateHighlight();
+    slow -= dt; if (slow > 0) return; slow = 0.2;
+    if (demolishArm > 0) { demolishArm -= 0.2; if (demolishArm <= 0) infoHTML = ''; }
+    for (const r of RES_ORDER) {
+      const v = Math.floor(S.res[r]);
+      if (lastRes[r] !== v) { const e = root.querySelector(`[data-res="${r}"]`); e.querySelector('b').textContent = v; if (lastRes[r] !== undefined) { e.classList.remove('bump'); void e.offsetWidth; e.classList.add('bump'); } e.classList.toggle('zero', v === 0 && r !== 'taler'); lastRes[r] = v; }
+    }
+    const hs = Sim.housing(); $('#pop b').textContent = `${S.agents.length} / ${hs.cap}`;
+    $('#sat b').textContent = S.sat.toFixed(0) + ' %'; $('#sat').classList.toggle('low', S.sat < 50);
+    const hh = Math.floor(S.clock), mm = Math.floor((S.clock % 1) * 6) * 10;
+    $('#clock-time').textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`; $('#clock-day').textContent = `Tag ${S.day} · ${SEASONS[S.season].name}`;
+    if (lastWx !== S.weather.type) { lastWx = S.weather.type; $('#wx').src = Icons(lastWx); $('#wx').title = WEATHER[lastWx].name; }
+    if (lastSpeed !== speed) { lastSpeed = speed; document.querySelectorAll('[data-speed]').forEach(b => b.classList.toggle('on', +b.dataset.speed === speed)); }
+    document.querySelectorAll('.bbtn[data-build]').forEach(b => b.classList.toggle('poor', !Sim.canAfford(b.dataset.build)));
+    show('#trade-btn', !!(S.trader && S.trader.state === 'waiting') && !dlg && S.mode !== 'menu');
+    if (infoSel) refreshInfo();
+  }
+  function reset() { lastRes = {}; select(null); highlight(null); floaters.forEach(f => f.e.remove()); floaters = []; $('#toasts').innerHTML = ''; dlg = null; show('#dialog', false); setObjectives(null); closeModal(); }
+  return { init, update, reset, showMenu, hideMenu, showHUD, setBuildList, setPlacing, dialog, dialogOpen, nextDialog, setObjectives, highlight, select, toast, floater,
+    openTrade, openSettings, openPause, victory, confirm, cinematic, closeModal, get modal() { return modalKind; }, get selection() { return infoSel; } };
+})();
