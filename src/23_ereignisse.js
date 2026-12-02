@@ -85,7 +85,7 @@ BALANCE.events = {
 
   function removeAgent(a) {
     const S = Sim.S, i = S.agents.indexOf(a); if (i < 0) return;
-    X.freeAgent(a); a.duty = null; S.agents.splice(i, 1); Bus.emit('agent:remove', a);
+    X.endDuty(a, 'fort'); X.freeAgent(a); S.agents.splice(i, 1); Bus.emit('agent:remove', a);
   }
 
   // ------------------------------ Lebenszyklus -----------------------------
@@ -272,9 +272,11 @@ BALANCE.events = {
   function infect(a, o = {}) {
     const S = Sim.S, P = E.plague;
     if (!a || a.sick > 0 || a.arriving || (!o.force && S.t < a.immune)) return false;
+    if (a.duty && a.duty.k === 'wegbau' && a.duty.st === 'work') return false;   // arbeitet gerade im Tal: Das Fieber auf der Alm erreicht ihn dort nicht
     a.sick = P.dur * (0.8 + Math.random() * 0.4); a.sickAge = 0; a.crisis = 0; a.med = false;
     a.sev = !core(a) && (o.severe !== undefined ? !!o.severe : Math.random() < P.severe * (S.fed < 0.5 ? 2 : 1)) ? 1 : 0;
     const jb = a.job && Sim.getB(a.job); if (jb) a.wasJob = jb.type; else delete a.wasJob;   // die Stelle wird jetzt frei – für agent:died merken
+    X.endDuty(a, 'krank');   // fremder Auftrag (Wehr, Turm, Eier …) endet sauber: das Gewehr geht zurück, Vormerkungen werden frei
     X.freeAgent(a); a.duty = { k: 'krank' }; a.plan = []; a.status = 'Fühlt sich krank';
     if (!find('plague')) begin('plague', { warn: 0, n: 0 });
     Bus.emit('agent:sick', a);
@@ -336,7 +338,7 @@ BALANCE.events = {
   function cureCow(c) { delete c.sick; delete c.sev; delete c.crisis; delete c.iso; c.immune = Sim.S.t + E.cattle.immune; Bus.emit('cow:cured', c); }
   function removeCow(c, cause) {
     const S = Sim.S, i = S.cows.indexOf(c); if (i < 0) return;
-    S.cows.splice(i, 1); Sim.addStat('ev.cowsLost', 1); Bus.emit('cow:died', c, cause);
+    Sim.removeCow(c, cause); Sim.addStat('ev.cowsLost', 1); Bus.emit('cow:died', c, cause);
   }
   function stepCattle(S) {      // einmal je Sekunde
     const C = E.cattle; let n = 0;
@@ -377,6 +379,9 @@ BALANCE.events = {
     return food / need;
   }
   const mealText = m => { const n = Math.max(1, Math.round(m)); return n === 1 ? 'eine Mahlzeit' : n + ' Mahlzeiten'; };
+  X.DUTY_END.loeschen = a => { if (a.carry === 'eimer') a.carry = null; };
+  X.DUTY_END.leave = a => { if (a.carry === 'buendel') a.carry = null; };
+  X.DUTY_END.wegbau = a => { if (a.carry === 'werkzeug') a.carry = null; };
   X.DUTIES.leave = a => [X.go(Terrain.pathX(20), 20, 'Verlässt hungrig die Alm'), X.act('evTrail')];
   X.ACTIONS.evTrail = a => {    // den Saumpfad hinunter ins Tal
     const pts = []; for (let z = 25; z <= X.VALLEY.z; z += 5) pts.push([Terrain.pathX(z), z]);
@@ -416,7 +421,7 @@ BALANCE.events = {
       if (ev.leaveT <= 0) {
         ev.leaveT = H.leaveEvery;
         const c = S.agents.filter(a => !core(a) && !a.arriving && !(a.duty && (a.duty.k === 'leave' || a.duty.k === 'wegbau')) && !(a.sick > 0));
-        if (c.length) { const a = pick(c); X.freeAgent(a); a.duty = { k: 'leave' }; a.plan = []; a.asleep = false; a.carry = 'buendel'; toast(`${a.name} hat genug vom Hungern und zieht ins Tal.`, 'warn'); }
+        if (c.length) { const a = pick(c); X.endDuty(a, 'abwanderung'); X.freeAgent(a); a.duty = { k: 'leave' }; a.plan = []; a.asleep = false; a.carry = 'buendel'; toast(`${a.name} hat genug vom Hungern und zieht ins Tal.`, 'warn'); }
       }
     }
     if (stage >= 3) {
@@ -720,6 +725,8 @@ BALANCE.events = {
       },
       step(e, dt, S) {
         const a = e.sent && Sim.getA(e.sent), on = !!a && !!a.duty && a.duty.k === 'wegbau';
+        // Im Winter kommt ohnehin kein Händler: Bis zum Frühling ist jeder Grund behoben – die Sperre zählt keine Frühjahrsmärkte mehr
+        if (S.seasons && SEASONS[S.season].trader === false && e.left > 0 && !e.sent) { e.left = 0; e.until = 0; e.snow = 1; }
         if (e.sent && !on) {      // der Entsandte ist ausgefallen (krank geworden, umgekommen …)
           e.sent = null;
           if (e.fixed) { e.cleared = 1; if (S.nextMarket > S.day + 1) S.nextMarket = S.day + 1; toast('Der Weg ins Tal ist frei – der Händler kommt bald wieder.', 'good'); }
@@ -731,7 +738,7 @@ BALANCE.events = {
         }
         return !!e.cleared || (!e.sent && e.left <= 0 && S.day >= e.until);
       },
-      end(e) { if (!e.cleared) toast('Der Weg ins Tal ist wieder frei – zum nächsten Markttag kommt der Händler.', 'good'); },
+      end(e) { if (e.snow) toast('Die Wegsperre im Tal hat sich über den Winter erledigt – im Frühling kommt der Händler wieder.'); else if (!e.cleared) toast('Der Weg ins Tal ist wieder frei – zum nächsten Markttag kommt der Händler.', 'good'); },
     },
     famine: {
       name: e => e.phase === 'warn' ? 'Vorräte knapp' : 'Hunger', manual: true,

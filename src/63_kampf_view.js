@@ -222,7 +222,7 @@ const KampfView = (() => {
 
   Gfx.hooks.reset.push(S => {
     if (!ready) { initScene(); ready = true; }
-    for (const o of fObj.values()) Gfx.scene.remove(o.root); fObj.clear();
+    for (const o of fObj.values()) Gfx.drop(o.root); fObj.clear();
     for (const p of pulses) { p.t = 0; p.m.visible = false; }
     for (const f of S.foes || []) addFoe(f);
     initDom(); hookInput();
@@ -252,8 +252,8 @@ const KampfView = (() => {
       if (o.dying >= 0) {
         o.dying += dt; o.root.rotation.z = Math.min(1, o.dying / 0.35) * 1.5;
         if (o.dying > 5) o.root.position.y -= dt * 0.35;
-        if (o.dying > 8) { Gfx.scene.remove(o.root); fObj.delete(id); }
-      } else if (o.seen !== frame) { Gfx.scene.remove(o.root); fObj.delete(id); }
+        if (o.dying > 8) { Gfx.drop(o.root); fObj.delete(id); }
+      } else if (o.seen !== frame) { Gfx.drop(o.root); fObj.delete(id); }
     }
     // Bewohner: Waffen, Turmwächter, Verwundete, Auswahlringe
     for (const a of S.agents) {
@@ -358,8 +358,8 @@ const KampfView = (() => {
     sel.ref.ids = list.map(a => a.id);
     if (!list.length) return null;
     let h;
-    if (list.length === 1) { const a = list[0]; h = `<h3>${a.name}</h3><div class="sub">Wehrmann · ${wName(a)}</div><div class="status">${a.status}</div><div class="row"><span>Gesundheit</span>${hpBar(kf.hpOf(a))}</div>`; }
-    else h = `<h3>${list.length} Wehrleute</h3><div class="sub">Aufgebot der Alm</div>` + list.slice(0, 9).map(a => `<div class="row sm"><span>${a.name} · ${K.weapons[d2(a)].name}</span>${hpBar(kf.hpOf(a))}</div>`).join('') + (list.length > 9 ? `<div class="row sm"><span>… und ${list.length - 9} weitere</span></div>` : '');
+    if (list.length === 1) { const a = list[0]; h = `<h3>${esc(a.name)}</h3><div class="sub">Wehrmann · ${wName(a)}</div><div class="status">${esc(a.status)}</div><div class="row"><span>Gesundheit</span>${hpBar(kf.hpOf(a))}</div>`; }
+    else h = `<h3>${list.length} Wehrleute</h3><div class="sub">Aufgebot der Alm</div>` + list.slice(0, 9).map(a => `<div class="row sm"><span>${esc(a.name)} · ${K.weapons[d2(a)].name}</span>${hpBar(kf.hpOf(a))}</div>`).join('') + (list.length > 9 ? `<div class="row sm"><span>… und ${list.length - 9} weitere</span></div>` : '');
     if (list.some(a => a.duty.arm === 'gewehr')) h += `<div class="row"><span>${UI.ic('munition')} Munition</span><b class="${S.res.munition < 1 ? 'bad' : ''}">${Math.floor(S.res.munition)}</b></div>`;
     return h + `<button class="btn wide" data-act="kHold">Stellung halten${IS_TOUCH ? '' : ' (H)'}</button><button class="btn gold wide" data-act="kDismissSel">Zurück an die Arbeit</button><div class="hint">${hintText()}</div>`;
   };
@@ -421,7 +421,7 @@ const KampfView = (() => {
   // Liste aller Wehrfähigen mit Zustand und Knopf je Person (full = als Dialog mit Alarmknopf)
   function rosterHTML(S, full) {
     const list = kf.roster(), on = kf.alarmed();
-    const rows = list.map(r => `<div class="kampf-ros"><span><b>${r.name}</b> <small>${ROS[r.state] || r.state}${r.state === 'wehr' || r.can ? ' · ' + ((K.weapons[r.weapon] || {}).name || '') : ''}</small></span>${r.state === 'wehr' ? `<button class="btn" data-kwho="${r.id}">Entlassen</button>` : `<button class="btn gold" data-kwho="${r.id}" ${r.can ? '' : 'disabled'}>Aufbieten</button>`}</div>`).join('');
+    const rows = list.map(r => `<div class="kampf-ros"><span><b>${esc(r.name)}</b> <small>${ROS[r.state] || r.state}${r.state === 'wehr' || r.can ? ' · ' + ((K.weapons[r.weapon] || {}).name || '') : ''}</small></span>${r.state === 'wehr' ? `<button class="btn" data-kwho="${r.id}">Entlassen</button>` : `<button class="btn gold" data-kwho="${r.id}" ${r.can ? '' : 'disabled'}>Aufbieten</button>`}</div>`).join('');
     if (!full) return `<h4>Wehrfähige</h4>${rows || '<div class="hint">Niemand da.</div>'}`;
     return `<button class="close">✕</button><h2>Wehr-Übersicht</h2>${rows || '<div class="hint">Es ist niemand auf der Alm, der zu den Waffen greifen könnte.</div>'}
       <button class="btn ${on ? '' : 'gold'} wide" data-k="alarm">🔔 ${on ? 'Entwarnung – alle entlassen' : 'Sturm läuten – alle wecken und aufbieten'}</button><button class="btn wide" data-k="close">Schließen</button>
@@ -640,9 +640,12 @@ const KampfView = (() => {
     });
     window.addEventListener('keydown', e => {
       if (e.key === 'Shift') shiftDown = true;
-      if (e.target.tagName === 'INPUT' || G.state !== 'game' || UI.modal || UI.dialogOpen() || G.placing || e.ctrlKey || e.metaKey) return;
+      // In der Wehr-Übersicht (Dialog 'kampf') gilt L ebenfalls – sie hat denselben Alarmknopf; andere Dialoge sperren die Tasten
+      const ros = UI.modal === 'kampf';
+      if (e.target.tagName === 'INPUT' || G.state !== 'game' || (UI.modal && !ros) || UI.dialogOpen() || G.placing || e.ctrlKey || e.metaKey || e.repeat) return;
       const k = e.key.toLowerCase();
-      if (k === 'l' && active(Sim.S)) toggleAlarm();
+      if (k === 'l' && active(Sim.S)) { toggleAlarm(); if (ros) document.getElementById('modal-box').innerHTML = rosterHTML(Sim.S, true); }
+      else if (ros) return;
       else if (k === 'g' && kf.wehr().length) selectAll();
       else if (k === 'h' && selIds().length) { kf.order(selIds(), { hold: true }); Sound.play('click'); }
     });

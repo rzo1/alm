@@ -163,7 +163,7 @@ SEASONS.herbst.buy = { proviant: 1.5, mehl: 1.5 };
   const starveRate = c => 0.8 + ((c.id * 7) % 5) * 0.1;   // nicht alle Tiere halten gleich lang durch
   function die(S, c) {
     Bus.emit('cow:died', c, 'hunger');
-    const i = S.cows.indexOf(c); if (i >= 0) S.cows.splice(i, 1);
+    Sim.removeCow(c, 'verhungert');
     Sim.addStat('jahr.starved', 1);
     warn(S, `${c.name} ist im Winterstall verhungert.`, 'warn');
   }
@@ -222,7 +222,7 @@ SEASONS.herbst.buy = { proviant: 1.5, mehl: 1.5 };
   function abtrieb() {
     const S = Sim.S; if (abtriebBlock()) return 0;
     const cost = abtriebCost(); S.res.taler -= cost; Sim.addStat('jahr.kostgeld', cost);
-    for (const c of S.cows) sendDown(S, c);
+    for (const c of S.cows) if (!c.thief) sendDown(S, c);   // was ein Dieb gerade wegtreibt, zieht nicht mit
     for (const b of S.buildings) if (b.type === 'stall' && b.worker) { const w = Sim.getA(b.worker); if (w) { X.releaseHolds(w); w.plan = []; w.carry = null; } }
     S.festBoost = Math.max(S.festBoost, J.festAbtrieb);
     Sim.addStat('jahr.abtrieb', 1);
@@ -235,10 +235,10 @@ SEASONS.herbst.buy = { proviant: 1.5, mehl: 1.5 };
     for (let i = S.cows.length - 1; i >= 0; i--) {
       const c = S.cows[i]; if (!c.abtrieb) continue;
       if (c.state === 'tal') {
-        S.cows.splice(i, 1); arrived = true;
+        Sim.removeCow(c, 'tal'); arrived = true;
         S.jahr.tal.push({ id: c.id, name: c.name, hue: c.hue, stall: c.stall });
         Bus.emit('cow:left', c);
-      } else { moving = true; if (c.state !== 'path' || c.next !== 'tal') sendDown(S, c); }   // unterwegs umgelenkt (Abendtrieb, Glocke): weiter ins Tal
+      } else { moving = true; if (!c.thief && (c.state !== 'path' || c.next !== 'tal')) sendDown(S, c); }   // unterwegs umgelenkt (Abendtrieb, Glocke): weiter ins Tal
     }
     if (arrived && !moving) warn(S, 'Die Herde ist wohlbehalten im Tal angekommen und überwintert dort.');
   }
@@ -352,6 +352,23 @@ SEASONS.herbst.buy = { proviant: 1.5, mehl: 1.5 };
   }
   Sim.hooks.newGame.push(S => init(S, true));
   Sim.hooks.migrate.push(S => init(S, false));
+  // Übergang ins Endlosspiel (nach einer Mission lief das Jahr nicht, im Stadel liegt nichts): Heu wie bei alten Ständen – der Grundstock
+  // und der Bedarf des ersten Winters, soweit die Lager reichen. Beginnt das Endlosspiel im Winter (nach „Der große Markttag“), fängt der
+  // Winter erst an, und was das Heu nicht ernährt, nimmt der Händler mit ins Winterquartier im Tal (kommt beim Almauftrieb zurück).
+  Sim.hooks.endless.push(S => {
+    init(S, false);
+    const Y = S.jahr, perCow = J.hayPerCowDay * Sim.diff('hay'), W = SEASONS.winter.days;
+    Y.clock = S.clock; Y.stage = 0; Y.low = false; tick = 0;
+    for (const k of perishables()) { Y.seen[k] = S.res[k] || 0; Y.age[k] = 0; Y.rot[k] = 0; }   // Vorräte gelten zu Beginn als frisch
+    const want = Math.min(hayCap(S), J.hayStart + S.cows.length * perCow * W);
+    if (S.res.heu < want) S.res.heu = want;
+    if (S.season !== 'winter') return;
+    S.seasonDay = 0;
+    const keep = perCow > 0 ? Math.floor(S.res.heu / (perCow * W) + 1e-9) : S.cows.length, go = S.cows.filter(c => !c.thief).slice(keep);
+    for (const c of go) { Sim.removeCow(c, 'tal'); Y.tal.push({ id: c.id, name: c.name, hue: c.hue, stall: c.stall }); Bus.emit('cow:left', c); }
+    if (go.length) Sim.addStat('jahr.abtrieb', 1);
+    warn(S, `Der Winter ist da. ${go.length ? `Das Heu im Stadel reicht für ${S.cows.length} ${S.cows.length === 1 ? 'Kuh' : 'Kühe'} – die übrigen ${go.length} nimmt der Xaver mit ins Winterquartier im Tal, im Frühling kommen sie wieder. ` : ''}Jedes bewohnte Haus braucht jetzt Brennholz: Halte Bretter vorrätig!`, 'warn');
+  });
   Sim.hooks.update.push((dt, S) => {
     const Y = S.jahr;
     let dh = S.frozenClock ? 0 : S.clock - Y.clock; if (dh < 0) dh += 24; if (dh > 0.5) dh = 0; Y.clock = S.clock;

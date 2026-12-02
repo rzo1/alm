@@ -105,7 +105,7 @@
     const a = b.rot * Math.PI / 2, c = Math.cos(a), s = Math.sin(a), dx = x - b.x, dz = z - b.z, lx = dx * c - dz * s, lz = dx * s + dz * c;
     return Math.abs(lx) < 5.5 && lz > -0.8 && lz < 4.6 ? o.y0 + TY : Math.abs(lx) < 1.4 && lz >= 4.6 && lz < 5.3 ? o.y0 + TY * 0.5 : -1e9;
   }
-  Gfx.hooks.reset.push(() => { for (const o of objs.values()) Gfx.scene.remove(o.h.root); objs.clear(); });
+  Gfx.hooks.reset.push(() => { for (const o of objs.values()) Gfx.drop(o.h.root); objs.clear(); });
   Gfx.hooks.update.push((S, dt) => {
     const list = S.guests || [];
     for (const g of list) {
@@ -124,7 +124,7 @@
       if (sit) { h.legL.rotation.x = h.legR.rotation.x = -1.5; h.body.rotation.x = 0.04; }
       if (g.anim === 'eat' && !walking) { const s = Math.sin(h.t * 2.4 + g.id); h.armR.rotation.x = s > 0.2 ? -1.9 : -0.9; h.armL.rotation.x = -0.7; h.head.rotation.y = 0; h.head.rotation.x = s > 0.2 ? -0.1 : 0.2; }
     }
-    if (objs.size > list.length) for (const [id, o] of objs) if (!list.some(g => g.id === id)) { Gfx.scene.remove(o.h.root); objs.delete(id); }
+    if (objs.size > list.length) for (const [id, o] of objs) if (!list.some(g => g.id === id)) { Gfx.drop(o.h.root); objs.delete(id); }
     // der Wirt steht auf der Terrasse, nicht im Sockel
     for (const b of S.buildings) {
       if (b.type !== 'wirtshaus' || !b.worker) continue;
@@ -170,7 +170,7 @@
   UI.ext.sel.guest = (sel, S) => {
     const g = sel.ref; if (!S.guests || !S.guests.includes(g) || g.state === 'away') return null;
     const plain = g.cos || g.goal === 'durch';
-    return `<h3>${g.name}</h3><div class="sub">${plain ? 'Wanderer' : 'Gast'} aus ${g.from}</div><div class="status">${g.status || 'Ist unterwegs'}</div>
+    return `<h3>${esc(g.name)}</h3><div class="sub">${plain ? 'Wanderer' : 'Gast'} aus ${g.from}</div><div class="status">${g.status || 'Ist unterwegs'}</div>
       <div class="row"><span>Vorhaben</span><b style="text-align:right">${Sim.gaeste.goalText(g)}</b></div>
       ${plain ? '' : `<div class="row"><span>Stimmung</span>${UI.bar(g.mood, g.mood < 40 ? 'low' : '')}</div><div class="row"><span>${UI.ic('taler')} Dagelassen</span><b>${g.paid}</b></div>`}
       <div class="hint">${plain ? 'Durchwanderer bringen nichts ein. Ein Berggasthaus lädt sie zur Einkehr.' : 'Gut bewirtete Gäste erzählen im Tal von der Alm – enttäuschte auch.'}</div>`;

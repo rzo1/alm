@@ -56,6 +56,7 @@ test('Winter: die Arbeit geht langsamer, Häuser brauchen Brennholz, ohne Holz w
   assert.equal(g.S().warm, 1);
   assert.ok(g.S().workSpeed < summer * 0.8, `Winter bremst: ${g.S().workSpeed.toFixed(2)} statt ${summer.toFixed(2)}`);
   const cold = endless({ res: { bretter: 0, proviant: 5000 }, buildings: ALM.buildings.filter(b => b.type !== 'holzfaeller') });
+  cold.S().unlocked = cold.S().unlocked.filter(t => t !== 'holzfaeller');   // ohne den Notnagel „Bruchholz“ (2d_bruchholz.js) – hier geht es um das Frieren
   cold.S().season = 'winter'; cold.run(30); const h0 = cold.S().needs.housing;
   cold.run(cold.BALANCE.heatInterval + 30);
   assert.equal(cold.S().warm, 0);

@@ -50,13 +50,55 @@ function makeNoise(seed) {
   return { n2, fbm, ridged };
 }
 
-// Einfacher Ereignisbus – entkoppelt Spiellogik von Rendering, Audio und Oberfläche
+// Einfacher Ereignisbus – entkoppelt Spiellogik von Rendering, Audio und Oberfläche.
+// Wirft ein Empfänger, bekommen die übrigen das Ereignis trotzdem (der Fehler geht an Guard.fail, siehe unten).
+let __MOD = '';   // Datei, die gerade geladen wird (build.mjs setzt sie vor jeder Quelldatei) – so tragen Haken und Empfänger ihren Modulnamen
 const Bus = (() => {
   const map = {};
   return {
-    on(ev, fn) { (map[ev] || (map[ev] = [])).push(fn); },
-    emit(ev, a, b, c) { const l = map[ev]; if (l) for (let i = 0; i < l.length; i++) l[i](a, b, c); },
+    on(ev, fn) { Guard.tag(fn); (map[ev] || (map[ev] = [])).push(fn); },
+    // ein einziges try je Aufruf (nicht je Empfänger): nach einem Wurf geht es beim nächsten Empfänger weiter
+    emit(ev, a, b, c) {
+      const l = map[ev]; if (!l) return;
+      let i = 0;
+      while (i < l.length) { try { for (; i < l.length; i++) l[i](a, b, c); } catch (e) { Guard.fail('Ereignis „' + ev + '“', l[i], e, false); i++; } }
+    },
   };
 })();
+
+// Absicherung der Erweiterungspunkte: Ein Fehler in einem Modul darf weder die Simulation noch das Bild anhalten.
+//   Guard.list()                 Hakenliste (Array), deren Einträge beim Anmelden den Modulnamen bekommen
+//   Guard.run(liste, wo, a…d)    ruft alle Haken; wirft einer, laufen die übrigen weiter. Nach Guard.LIMIT Würfen wird der Haken abgeschaltet
+//   Guard.call(wo, fn, a…d)      einzelner abgesicherter Aufruf (liefert undefined nach einem Wurf)
+//   Guard.strict = true          schaltet die Absicherung ab (Fehler fliegen wie früher durch) – so bleiben Tests und Dauerlauf scharf
+//   Guard.fail(wo, fn, e, aus)   Fehler melden: Konsole behält den Stack (höchstens dreimal je Funktion), der Spieler erfährt es einmal
+//                                über Bus 'guard' ({ where, mod, msg, off, n })
+const Guard = (() => {
+  const seen = new Map(), LIMIT = 5;
+  let total = 0, strict = false;   // strict (Tests, Dauerlauf): Fehler nicht abfangen, sondern durchreichen
+  function fail(where, fn, e, canOff) {
+    if (strict) throw e;
+    const n = (seen.get(fn) || 0) + 1; seen.set(fn, n); total++;
+    const mod = (fn && fn.__mod) || '', msg = (e && e.message) || String(e);
+    if (n <= 3 && typeof console !== 'undefined') console.error(`[ALM] Fehler in ${where}${mod ? ' (' + mod + ')' : ''}:`, e);
+    const off = !!canOff && n >= LIMIT && !!fn; if (off) fn.__off = true;
+    if (n === 1 || off) Bus.emit('guard', { where, mod, msg, off, n });
+  }
+  function run(list, where, a, b, c, d) {
+    let i = 0;
+    while (i < list.length) {
+      try { for (; i < list.length; i++) { const f = list[i]; if (f.__off !== true) f(a, b, c, d); } }
+      catch (e) { fail(where, list[i], e, true); i++; }
+    }
+  }
+  function call(where, fn, a, b, c, d) { try { return fn(a, b, c, d); } catch (e) { fail(where, fn, e, false); } }
+  const tag = f => { if (typeof f === 'function' && __MOD && !f.__mod) f.__mod = __MOD; return f; };
+  function list() { const l = []; l.push = function () { for (let i = 0; i < arguments.length; i++) Array.prototype.push.call(this, tag(arguments[i])); return this.length; }; return l; }
+  return { run, call, fail, tag, list, LIMIT, get total() { return total; }, get strict() { return strict; }, set strict(v) { strict = !!v; } };
+})();
+
+// Text gefahrlos in HTML-Vorlagen einsetzen (Namen und Statuszeilen stammen aus dem Spielstand)
+const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const esc = s => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, c => ESC[c]);
 
 const IS_TOUCH = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;

@@ -246,14 +246,15 @@ Sim.kampf = (() => {
     if (a.hp > 0) return;
     if (a.base === 'vroni' || a.base === 'sepp') {   // die beiden sterben nie: sie gehen zu Boden und erholen sich
       const back = isWehr(a) ? a.duty : null;
-      a.duty = null; leaveTower(a); X.freeAgent(a);
+      if (back) a.duty = null; else X.endDuty(a, 'verwundet');   // als Wehrmann behält er Waffe und Posten für später (duty.back)
+      leaveTower(a); X.freeAgent(a);
       a.hp = 0.02; a.asleep = false; a.anim = 'idle'; a.status = 'Liegt verwundet am Boden';
       a.duty = { k: 'down', t: K.downTime, back }; a.plan = [];
       Bus.emit('agent:down', a, cause); toast(`${a.name} ist verwundet zu Boden gegangen!`, 'warn');
       return;
     }
     const job = jobOf(a);   // die Stelle merken, bevor sie frei wird (drittes Argument von agent:dead)
-    a.duty = null; leaveTower(a); X.freeAgent(a);   // Stelle, Vormerkungen und – über a.home – das Bett werden frei
+    X.endDuty(a, 'tod'); leaveTower(a); X.freeAgent(a);   // Auftrag (das Gewehr geht zurück ins Lager), Stelle, Vormerkungen und – über a.home – das Bett werden frei
     S.agents.splice(S.agents.indexOf(a), 1); S.jobT = 0;
     Sim.addStat('kampf.gefallen', 1);
     Bus.emit('agent:dead', a, cause, job);
@@ -277,7 +278,7 @@ Sim.kampf = (() => {
     c.hp = (c.hp === undefined ? 1 : c.hp) - frac;
     Bus.emit('cow:hurt', c);
     if (c.hp > 0) { if (c.state === 'graze' || c.state === 'wait' || c.state === 'panic') panic(c); return; }
-    dropPlans(c); S.cows.splice(S.cows.indexOf(c), 1);
+    Sim.removeCow(c, 'gerissen');
     Sim.addStat('kampf.kuhGerissen', 1);
     Bus.emit('cow:dead', c, f ? f.kind : 'wolf');
     toast(`Die Wölfe haben ${c.name} gerissen!`, 'warn');
@@ -309,7 +310,7 @@ Sim.kampf = (() => {
     const list = who === 'all' ? S.agents.filter(a => eligible(a) && (!a.duty || isHiding(a))) : [Sim.getA(who)].filter(a => eligible(a) && (!a.duty || a.duty.k === 'turm' || isHiding(a)));
     for (const a of list) {
       const melee = meleeFor(a), was = jobOf(a);
-      a.duty = null; leaveTower(a); X.freeAgent(a);
+      X.endDuty(a, 'wehr'); leaveTower(a); X.freeAgent(a);
       let arm = melee;
       if (hasArmory() && S.res.gewehr >= 1) { S.res.gewehr -= 1; arm = 'gewehr'; }
       a.asleep = false; a.plan = []; a.status = 'Hält Wache';
@@ -325,16 +326,22 @@ Sim.kampf = (() => {
     const list = who === 'all' ? S.agents.filter(mine) : [Sim.getA(who)].filter(mine);
     for (const a of list) {
       if (isDown(a)) {   // liegt verwundet am Boden: steht später als Zivilist wieder auf, nicht als Wehrmann
-        if (a.duty.back.arm === 'gewehr') S.res.gewehr += 1;
+        giveBack(a.duty.back);
         a.duty.back = null; n++; Bus.emit('kampf:dismiss', a); continue;
       }
-      if (a.duty.arm === 'gewehr') S.res.gewehr += 1;
-      a.duty = null; a.plan = []; a.anim = 'idle'; a.status = 'Ohne Arbeit';
+      X.endDuty(a, 'entlassen'); a.plan = []; a.anim = 'idle'; a.status = 'Ohne Arbeit';
       n++; Bus.emit('kampf:dismiss', a);
     }
     if (n) S.jobT = 0;
     return n;
   }
+  // Aufräumen, wenn ein Auftrag dieses Moduls endet – auch durch andere Module (Krankheit, Abwanderung …, siehe X.endDuty):
+  // das Gewehr geht zurück ins Lager, der Turmwächter steigt herunter
+  const giveBack = d => { if (d && d.arm === 'gewehr') { d.arm = d.melee; Sim.S.res.gewehr = (Sim.S.res.gewehr || 0) + 1; } };
+  X.DUTY_END.wehr = (a, d) => giveBack(d);
+  X.DUTY_END.down = (a, d) => giveBack(d.back);
+  X.DUTY_END.turm = a => leaveTower(a);
+  X.DUTY_END.flucht = a => { a.asleep = false; };
   function order(ids, o) {
     const list = (Array.isArray(ids) ? ids : [ids]).map(id => Sim.getA(id)).filter(isWehr);
     if (!list.length || !o) return 0;
@@ -360,7 +367,7 @@ Sim.kampf = (() => {
   X.DUTIES.flucht = () => [{ k: 'wehr' }];
   X.DUTIES.turm = a => {
     const b = Sim.getB(a.duty.b);
-    if (!b || a.job !== b.id || !Sim.usable(b)) { a.duty = null; leaveTower(a); return null; }
+    if (!b || a.job !== b.id || !Sim.usable(b)) { X.endDuty(a, 'turm'); return null; }
     if (a.onTower) return [X.wait(2)];
     const d = Sim.doorOf(b);
     return [X.go(d[0], d[1], 'Steigt auf den Wachturm'), X.act('turmAuf', { b: b.id })];
@@ -453,7 +460,7 @@ Sim.kampf = (() => {
   }
   function stepTurm(a, dt, S) {
     const d = a.duty, b = Sim.getB(d.b);
-    if (!b || a.job !== b.id || !Sim.usable(b)) { a.duty = null; leaveTower(a); a.plan = []; return; }
+    if (!b || a.job !== b.id || !Sim.usable(b)) { X.endDuty(a, 'turm'); a.plan = []; return; }
     d.cd = Math.max(0, (d.cd || 0) - dt);
     const w = S.res.munition >= 1 ? W.turm : W.steine;
     const f = S.foes.length ? nearestFoe(a.x, a.z, w.range, q => sight(a.x, a.z, q.x, q.z, K.towerEye, b.id)) : null;   // von oben über niedrige Dächer hinweg
@@ -962,7 +969,7 @@ Sim.kampf = (() => {
       for (const b of S.buildings) {   // Turmwächter: Dienst rund um die Uhr
         if (b.type !== 'wachturm' || !b.worker || !Sim.usable(b)) continue;
         const a = Sim.getA(b.worker);
-        if (a && (!a.duty || isHiding(a)) && !a.arriving) { a.duty = { k: 'turm', b: b.id, cd: 0 }; a.plan = []; a.asleep = false; }
+        if (a && (!a.duty || isHiding(a)) && !a.arriving) { X.endDuty(a, 'turm'); a.duty = { k: 'turm', b: b.id, cd: 0 }; a.plan = []; a.asleep = false; }
       }
       if (S.res.gewehr >= 1 && hasArmory()) for (const a of S.agents) {   // Gewehre nachträglich ausgeben
         if (S.res.gewehr < 1) break;
@@ -1017,7 +1024,7 @@ Sim.kampf = (() => {
       const c = S.cows[i];
       if (c.state === 'gone') {
         const f = S.foes.find(q => q.id === c.thief); if (f) f.gone = true;
-        S.cows.splice(i, 1); Sim.addStat('kampf.kuhGestohlen', 1);
+        Sim.removeCow(c, 'gestohlen'); Sim.addStat('kampf.kuhGestohlen', 1);
         Bus.emit('cow:stolen', c); toast(`${c.name} ist gestohlen worden!`, 'warn');
       } else if (c.thief && !getFoe(c.thief)) releaseCow(c);
     }

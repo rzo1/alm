@@ -138,6 +138,8 @@ Sim.kadaver = (() => {
   // ------------------------------- Wegräumen -------------------------------
   const mine = st => st.kad !== undefined;
   // Träger lösen (ohne den Kadaver zu entfernen); liegt er auf der Trage, bleibt er an Ort und Stelle liegen
+  // Endet der Trageauftrag von außen (Krankheit, Aufbieten, Tod …), bleibt der Kadaver liegen und wird wieder frei
+  X.DUTY_END.kadaver = (a, d) => { const c = get(d.c); if (c && c.by === a.id) { a.duty = d; release(c); } else if (a.carry === 'kadaver') a.carry = null; };
   function release(c) {
     const a = c.by && Sim.getA(c.by);
     if (a && a.duty && a.duty.k === 'kadaver' && a.duty.c === c.id) {

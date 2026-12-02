@@ -180,6 +180,8 @@ const RECIPES = [
     const b = Sim.getB(d.stall); if (b && b.col === a.id) b.col = null;
     a.duty = null;
   }
+  // endet der Auftrag von außen (X.endDuty: Krankheit, Aufbieten …), gehen die Eier im Korb nicht verloren und das Nest wird wieder frei
+  X.DUTY_END.eier = (a, d) => { a.duty = d; endDuty(a); };
   function storeEggs(a, n) {
     S().res.ei += n; Sim.addStat('produced.ei', n); if (a.carry === 'korb') a.carry = null;
     if (a.duty && a.duty.k === 'eier') a.duty.n = 0;
@@ -341,9 +343,10 @@ const RECIPES = [
     for (const k in r.in) S().res[k] -= r.in[k];
     if (r.in.milch) X.trimMilk();   // die Milch in den Ställen kann nie mehr sein als der Gesamtvorrat
     a.carry = 'korb'; b.ri = (RECIPES.indexOf(r) + 1) % RECIPES.length;
+    b.pot = { r: r.id, by: a.id };   // Zutaten sind aus dem Vorrat genommen – wird die Köchin weggerufen, gehen sie zurück (stepPots)
   };
   X.ACTIONS.cookDone = (a, st) => {
-    const r = RECIPES.find(q => q.id === st.r), b = Sim.getB(st.b); a.carry = null; if (!r) return;
+    const r = RECIPES.find(q => q.id === st.r), b = Sim.getB(st.b); a.carry = null; if (b) delete b.pot; if (!r) return;
     S().res[r.id] = (S().res[r.id] || 0) + r.n; Sim.addStat('produced.' + r.id, r.n); Sim.addStat('cooked', r.n);
     Bus.emit('produced', r.id, r.n, a); Bus.emit('cooked', r.id, b, a);
   };
@@ -368,7 +371,20 @@ const RECIPES = [
   };
   Sim.hooks.newGame.push(init);
   Sim.hooks.migrate.push(init);
+  // Geholte Zutaten, die nicht mehr verkocht werden (Köchin aufgeboten, krank, umgekommen, Plan verworfen), kommen zurück in den Vorrat
+  let potT = 0;
+  function stepPots(s) {
+    for (const b of s.buildings) {
+      if (!b.pot) continue;
+      const a = Sim.getA(b.pot.by);
+      if (a && a.plan.some(st => st.f === 'cookDone' && st.b === b.id)) continue;
+      const r = RECIPES.find(q => q.id === b.pot.r); delete b.pot;
+      if (r) for (const k in r.in) s.res[k] = (s.res[k] || 0) + r.in[k];
+      if (a && a.carry === 'korb') a.carry = null;
+    }
+  }
   Sim.hooks.update.push((dt, s) => {
+    potT -= dt; if (potT <= 0) { potT = 1; stepPots(s); }
     if (s.hens.length) {
       stepWolves(dt, s);
       const night = X.isNight(), wantIn = dusk() || s.weather.rain > 0.5;

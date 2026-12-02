@@ -94,7 +94,7 @@ const ZombieView = (() => {
     const want = new Map(), own = !Sim.kadaver;   // mit Kadaver-Modul zeigt dieses die Toten
     if (own && zs.enabled()) for (const f of S.zombie.fallen) want.set('f' + f.aid, f);
     (S.zombie.graves || []).forEach((g, i) => want.set(`g${i}:${Math.round(g.x)}:${Math.round(g.z)}`, g));
-    for (const [k, m] of marks) if (!want.has(k)) { Gfx.scene.remove(m); marks.delete(k); }
+    for (const [k, m] of marks) if (!want.has(k)) { Gfx.drop(m); marks.delete(k); }
     for (const [k, e] of want) if (!marks.has(k)) {
       const m = markObj(k[0]); m.position.set(e.x, Terrain.h(e.x, e.z), e.z); m.rotation.y = (e.x * 7.3 + e.z * 3.1) % TAU;
       Gfx.scene.add(m); marks.set(k, m);
@@ -127,7 +127,7 @@ const ZombieView = (() => {
   UI.ext.sel.gefallen = (sel, S) => {
     const f = sel.ref; if (!S.zombie.fallen.includes(f)) return null;
     const c = Z.buryCost, can = Object.keys(c).every(k => S.res[k] >= c[k]);
-    return `<h3>${f.name}</h3><div class="sub">Gefallen in ${f.night ? 'Nacht ' + f.night : 'den ersten Tagen'}</div><div class="status bad">Liegt unbestattet da</div>
+    return `<h3>${esc(f.name)}</h3><div class="sub">Gefallen in ${f.night ? 'Nacht ' + f.night : 'den ersten Tagen'}</div><div class="status bad">Liegt unbestattet da</div>
       <button class="btn gold wide" data-act="zBury" ${can ? '' : 'disabled'}>Bestatten (${Object.keys(c).map(k => `${UI.ic(k)} ${c[k]}`).join(' ')})</button>
       <div class="hint">Wer bis zur nächsten Nacht kein Grab hat, steht als Untoter wieder auf.</div>`;
   };
@@ -171,8 +171,8 @@ const ZombieView = (() => {
       eyeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.1, 3.2, 0.9) }); eyeMatRed = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.4, 1.0, 0.4) });
       ready = true;
     }
-    for (const o of zObj.values()) Gfx.scene.remove(o.root); zObj.clear();
-    for (const m of marks.values()) Gfx.scene.remove(m); marks.clear();
+    for (const o of zObj.values()) Gfx.drop(o.root); zObj.clear();
+    for (const m of marks.values()) Gfx.drop(m); marks.clear();
     for (const u of S.zombies || []) figure(u);
     initDom(); lastTxt = null; endShown = false; syncT = 0; moanT = 5;
     if (zs.enabled() && S.zombie.night === 0 && S.t < 2) setTimeout(() => { if (Sim.S === S) UI.toast('☾ Unheimliche Nächte: Tagsüber gehört die Alm dir. Nachts hält ein Feuer am Dorfplatz fern, was aus dem Wald kommt – und wer fällt, will begraben sein.', 'warn'); }, 4500);
@@ -217,8 +217,8 @@ const ZombieView = (() => {
       if (o.dying >= 0) {
         o.dying += dt; o.root.rotation.z = Math.min(1, o.dying / 0.4) * 1.5;
         if (o.dying > 3) o.root.position.y -= dt * 0.4;
-        if (o.dying > 6) { Gfx.scene.remove(o.root); zObj.delete(id); }
-      } else if (o.seen !== frame) { Gfx.scene.remove(o.root); zObj.delete(id); }
+        if (o.dying > 6) { Gfx.drop(o.root); zObj.delete(id); }
+      } else if (o.seen !== frame) { Gfx.drop(o.root); zObj.delete(id); }
     }
     for (let i = barN; i < bars.length; i++) bars[i].bg.visible = bars[i].fg.visible = false;
     if (S.zombies.length) { moanT -= dt; if (moanT <= 0) { moanT = 3.5 + Math.random() * 6; const u = pick(S.zombies); Sound.playAt('moan', u.x, u.z, 260); } }

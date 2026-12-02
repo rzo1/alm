@@ -51,7 +51,7 @@
     Gfx.scene.add(g, pole);
     o = { g, pole, s: 0 }; piles.set(b.id, o); return o;
   }
-  function dropPile(id) { const o = piles.get(id); if (o) { Gfx.scene.remove(o.g, o.pole); piles.delete(id); } }
+  function dropPile(id) { const o = piles.get(id); if (o) { Gfx.drop(o.g); Gfx.drop(o.pole); piles.delete(id); } }
   // Kopfschmuck für den Almabtrieb: Tannenbuschen mit Blumenkranz und Bändern
   const FLOWERS = [0xd12a2a, 0xf2c230, 0xf4f1e6, 0x3f6fc4, 0xe46a9c];
   function crown() {
@@ -146,7 +146,7 @@
     const h = Y.hay(), w = b.worker && Sim.getA(b.worker), mow = b.mow !== false, win = S.season === 'winter';
     let s = `<div class="row"><span>${ic('heu')} Heu</span><b>${Math.floor(h.n)} / ${h.cap}</b></div><div class="row">${UI.bar(h.cap ? h.n / h.cap * 100 : 0, h.cows && h.n < h.winterNeed ? 'low' : '')}</div>`;
     s += `<div class="row"><span>Mahd</span><div class="seg"><button class="${mow ? 'on' : ''}" data-act="jahrmow1">An</button><button class="${mow ? '' : 'on'}" data-act="jahrmow0">Aus</button></div></div>`;
-    s += w ? `<div class="row"><span>${BUILDINGS[b.type].hand}</span><b>${w.name}</b></div><div class="status">${w.status}</div>`
+    s += w ? `<div class="row"><span>${BUILDINGS[b.type].hand}</span><b>${esc(w.name)}</b></div><div class="status">${esc(w.status)}</div>`
       : `<div class="status">${!mow ? 'Die Mahd ruht – hier wird kein Knecht gebraucht.' : win ? 'Im Winter ruht die Mahd.' : 'Kein Knecht frei – gemäht wird erst, wenn alle anderen Stellen besetzt sind.'}</div>`;
     if (h.cows) s += `<div class="row"><span>Winterbedarf (${h.cows} ${h.cows === 1 ? 'Kuh' : 'Kühe'})</span><b class="${h.n < h.winterNeed ? 'bad' : ''}">${Math.ceil(h.winterNeed)} Heu</b></div>`;
     if (h.cows && win) s += `<div class="status${h.days < 1 ? ' bad' : ''}">${h.n >= 1 ? `Das Heu reicht noch ${days(h.days)}.` : 'Kein Heu mehr – die Kühe hungern!'}</div>`;
@@ -163,7 +163,7 @@
       const hungry = mine.filter(c => c.hunger > 0);
       s += `<div class="status${h.n < 1 ? ' bad' : ''}">Winter: Die Kühe stehen im Stall und fressen Heu. ${h.n >= 1 ? `${ic('heu')} ${Math.floor(h.n)} – reicht noch ${days(h.days)}.` : 'Der Stadel ist leer!'}</div>`;
       if (hungry.length) s += `<div class="status bad">${hungry.length === 1 ? hungry[0].name + ' hungert' : hungry.length + ' Kühe hungern'}${hungry.some(c => c.hunger >= 0.5) ? ' und magert ab – ohne Heu verendet das Vieh bald!' : ' und geben keine Milch.'}</div>` +
-        hungry.map(c => `<div class="row sm"><span>${c.name}: Hunger</span>${UI.bar(c.hunger * 100, 'low')}</div>`).join('');
+        hungry.map(c => `<div class="row sm"><span>${esc(c.name)}: Hunger</span>${UI.bar(c.hunger * 100, 'low')}</div>`).join('');
     }
     if (trek) s += `<div class="status">Almabtrieb: ${trek} ${trek === 1 ? 'Kuh ist' : 'Kühe sind'} unterwegs ins Tal.</div>`;
     if (tal.length) s += `<div class="row"><span>Im Tal über den Winter</span><b>${tal.length} ${tal.length === 1 ? 'Kuh' : 'Kühe'}</b></div>` +

@@ -1,7 +1,7 @@
 // Headless-Test der Spiellogik: spielt die Produktionsketten ohne Grafik durch.
 import { readFileSync, readdirSync } from 'node:fs';
 const src = readdirSync(new URL('../src/', import.meta.url)).filter(f => /^[0-2][0-9a-z]_.*\.js$/.test(f)).sort().map(f => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8')).join('\n');
-const g = new Function('window', 'navigator', src + '\nreturn {Sim,Bus,World,Terrain,MISSIONS,BUILDINGS,BALANCE};')({}, { maxTouchPoints: 0 });
+const g = new Function('window', 'navigator', src + '\nGuard.strict = true;\nreturn {Sim,Bus,World,Terrain,MISSIONS,BUILDINGS,BALANCE};')({}, { maxTouchPoints: 0 });
 const { Sim, Bus, World, Terrain, MISSIONS } = g;
 Bus.on('toast', t => console.log('  TOAST', t));
 Sim.newGame(MISSIONS.tutorial);

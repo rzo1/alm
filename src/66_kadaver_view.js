@@ -90,9 +90,9 @@ const KadaverView = (() => {
 
   Gfx.hooks.reset.push(S => {
     ready = true;
-    for (const o of cObj.values()) Gfx.scene.remove(o.root); cObj.clear();
-    for (const o of gObj.values()) Gfx.scene.remove(o.m); gObj.clear();
-    for (const q of mounds) Gfx.scene.remove(q.m); mounds.length = 0;
+    for (const o of cObj.values()) Gfx.drop(o.root); cObj.clear();
+    for (const o of gObj.values()) Gfx.drop(o.m); gObj.clear();
+    for (const q of mounds) Gfx.drop(q.m); mounds.length = 0;
     bundles = 0;
     for (const c of S.corpses || []) addCorpse(c);
     for (const g of S.graves || []) addGrave(g, S);
@@ -100,7 +100,7 @@ const KadaverView = (() => {
   Gfx.hooks.update.push((S, dt) => {
     if (!ready || !S.corpses) return;
     for (const q of mounds) { q.t -= dt; if (q.t < 30) q.m.scale.y = Math.max(0.05, q.t / 30); }
-    if (mounds.length && mounds[0].t <= 0) Gfx.scene.remove(mounds.shift().m);
+    if (mounds.length && mounds[0].t <= 0) Gfx.drop(mounds.shift().m);
     if (!S.corpses.length && !cObj.size && !bundles) return;
     flyT -= dt; const fly = flyT <= 0; if (fly) flyT = 0.09;
     for (const c of S.corpses) {
@@ -116,7 +116,7 @@ const KadaverView = (() => {
           { life: 0.45 + Math.random() * 0.5, vx: Math.cos(a) * 1.6, vy: (Math.random() - 0.5) * 1.4, vz: -Math.sin(a) * 1.6, s0: 0.075, s1: 0.06, a: 1, r: 0.02, g: 0.02, b: 0.02 });
       }
     }
-    if (cObj.size > S.corpses.length) for (const [id, o] of cObj) if (!S.corpses.includes(o.c)) { Gfx.scene.remove(o.root); cObj.delete(id); }
+    if (cObj.size > S.corpses.length) for (const [id, o] of cObj) if (!S.corpses.includes(o.c)) { Gfx.drop(o.root); cObj.delete(id); }
     // Traglasten
     let n = 0;
     for (const a of S.agents) {
@@ -136,7 +136,7 @@ const KadaverView = (() => {
   // ------------------------------- Ereignisse ------------------------------
   Bus.on('corpse:add', c => { if (ready && !cObj.has(c.id)) addCorpse(c, c.cause === 'kampf' && c.kind !== 'mensch' && c.age < 0.05 ? 5 : 0); });   // gefallene Feinde: erst das Umfallen des Kampfmoduls abwarten
   Bus.on('corpse:cleared', (c, how) => {
-    const o = cObj.get(c.id); if (o) { Gfx.scene.remove(o.root); cObj.delete(c.id); }
+    const o = cObj.get(c.id); if (o) { Gfx.drop(o.root); cObj.delete(c.id); }
     if (!ready) return;
     const sel = UI.selection; if (sel && sel.kind === 'kadaver' && sel.ref === c) UI.select(null);
     Gfx.setHover(null);
@@ -152,7 +152,7 @@ const KadaverView = (() => {
   Bus.on('loot', (c, got) => { if (ready && got.some(l => l.res === 'taler')) Sound.play('coin'); });
   Bus.on('newday', () => {   // frische Erde wächst nach ein paar Tagen zu
     const S = Sim.S; if (!ready || !S.graves) return;
-    for (const g of S.graves) { const o = gObj.get(g.id); if (o && o.fresh && S.day - (g.at || g.day) >= 3) { Gfx.scene.remove(o.m); gObj.delete(g.id); addGrave(g, S); } }
+    for (const g of S.graves) { const o = gObj.get(g.id); if (o && o.fresh && S.day - (g.at || g.day) >= 3) { Gfx.drop(o.m); gObj.delete(g.id); addGrave(g, S); } }
   });
 
   // ------------------------------ Oberfläche -------------------------------
@@ -164,7 +164,7 @@ const KadaverView = (() => {
     const sub = c.kind === 'mensch' ? `${c.title} · † Tag ${c.day}` : c.kind === 'kuh' ? 'Milchkuh' : c.kind === 'wolf' ? 'Erlegter Räuber aus dem Bergwald' : 'Liegt erschlagen auf der Alm';
     const cause = c.kind === 'mensch' && c.cause === 'plague' ? 'am Fieber gestorben' : c.kind === 'mensch' && c.cause === 'wolf' ? 'von Wölfen getötet' : c.kind === 'kuh' && c.cause === 'plague' ? 'an der Seuche verendet' : CAUSE[c.cause] || '';
     const state = c.rot ? 'Verwest – Seuchengefahr!' : c.age >= K.warnAt ? 'Beginnt bald zu verwesen' : 'Frisch';
-    const who = a ? `${a.name}${c.carried ? ' (trägt ihn)' : a.plan.some(st => st.kad === c.id) ? ' (unterwegs)' : ' (nach seinem Arbeitsgang)'}` : why === 'nacht' ? 'niemand – Nachtruhe' : why === 'gefahr' ? 'niemand – erst wenn die Gefahr vorbei ist' : 'noch niemand frei';
+    const who = a ? `${esc(a.name)}${c.carried ? ' (trägt ihn)' : a.plan.some(st => st.kad === c.id) ? ' (unterwegs)' : ' (nach seinem Arbeitsgang)'}` : why === 'nacht' ? 'niemand – Nachtruhe' : why === 'gefahr' ? 'niemand – erst wenn die Gefahr vorbei ist' : 'noch niemand frei';
     let hint;
     if (c.kind === 'mensch') hint = `Ein Bewohner trägt den Leichnam zur Kapelle und begräbt ihn dort. Bis dahin trauern die Leute (Zufriedenheit −${K.sat.mensch} %).`;
     else if (c.kind === 'kuh') hint = c.cause === 'cull' ? 'Das Fleisch ist schon verwertet – der Rest wird am Waldrand verscharrt.' : c.tainted ? 'Verseucht – zu retten ist da nichts mehr. Verscharren, bevor sich andere anstecken.' : !c.rot && c.age <= K.meatHours ? `Rasch geborgen, lässt sich noch Fleisch retten (noch etwa ${Math.max(1, Math.ceil(K.meatHours - c.age))} Std.).` : 'Für Fleisch ist es zu spät – er wird am Waldrand verscharrt.';
@@ -181,14 +181,14 @@ const KadaverView = (() => {
   UI.ext.sel.grab = (sel, S) => {
     const g = sel.ref; if (!S.graves || !S.graves.includes(g)) return null;
     const kap = S.buildings.some(b => b.type === 'kapelle');
-    return `<h3>Grab von ${g.name}</h3><div class="sub">${kap ? 'Friedhof an der Bergkapelle' : 'Einsames Grab am Waldrand'}</div><div class="desc">„${g.text}“</div><div class="hint">Gräber bleiben – die Alm vergisst ihre Toten nicht.</div>`;
+    return `<h3>Grab von ${esc(g.name)}</h3><div class="sub">${kap ? 'Friedhof an der Bergkapelle' : 'Einsames Grab am Waldrand'}</div><div class="desc">„${g.text}“</div><div class="hint">Gräber bleiben – die Alm vergisst ihre Toten nicht.</div>`;
   };
   const prevKap = UI.ext.info.kapelle;
   UI.ext.info.kapelle = (b, S) => {
     const n = (S.graves || []).length, open = (S.corpses || []).filter(c => c.kind === 'mensch').length;
     return (prevKap ? prevKap(b, S) || '' : '') + (n || open ? `<div class="row"><span>Friedhof</span><b>${n} ${n === 1 ? 'Grab' : 'Gräber'}</b></div>` : '') +
       (open ? `<div class="status bad">${open === 1 ? 'Ein Toter wartet' : open + ' Tote warten'} noch auf das Begräbnis.</div>` : '') +
-      (n ? `<div class="list">${S.graves.slice(-6).map(g => `${g.name} († Tag ${g.day})`).join(', ')}${n > 6 ? ' …' : ''}</div>` : '');
+      (n ? `<div class="list">${S.graves.slice(-6).map(g => `${esc(g.name)} († Tag ${g.day})`).join(', ')}${n > 6 ? ' …' : ''}</div>` : '');
   };
   UI.ext.agent.push((a, S) => {
     const m = kd.malus(); if (!(m >= 0.5)) return '';

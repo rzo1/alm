@@ -92,7 +92,12 @@ const Tutorial = (() => {
     return () => { const b = Sim.S.buildings.find(b => b.type === type && !b.host) || Sim.S.buildings.find(b => b.type === type); return b && { x: b.x, z: b.z, h: BUILDINGS[type].h + 3 }; };
   }
   const tut = () => { const t = Sim.S.tut; if (!t.fired) t.fired = {}; if (t.t0 === undefined) t.t0 = Sim.S.t; return t; };
-  function start(mission) { M = mission; waiting = false; token++; tipped = {}; lastDone = -1; total = Math.max(...M.steps.map(s => s.chapter)); enter(); }
+  function start(mission) {
+    M = mission; waiting = false; token++; tipped = {}; lastDone = -1; total = Math.max(...M.steps.map(s => s.chapter));
+    // Eine verlorene Mission bleibt verloren: Der Stand merkt sich die Niederlage (S.tut.lost) und zeigt sie nach dem Laden wieder
+    const lost = Sim.S.tut && Sim.S.tut.lost; if (lost) { const m = M; stop(); Bus.emit('tutorial:lost', lost, m); return; }
+    enter();
+  }
   function stop() { M = null; token++; UI.setObjectives(null); UI.highlight(null); Gfx.setMarker(null); }
   function enter() {
     const S = Sim.S, T = tut(), st = M.steps[T.step];
@@ -118,8 +123,8 @@ const Tutorial = (() => {
     const S = Sim.S; if (S.mode !== 'tutorial') return;
     const T = tut(), st = M.steps[T.step]; if (!st) return;
     // Niederlage: Stichtag, Bedingungen der Mission und des laufenden Schritts ({ test: S => bool, text })
-    if (deadlineOver(S)) { const m = M, f = { text: M.deadline.text }; stop(); Bus.emit('tutorial:lost', f, m); return; }
-    for (const f of (M.fail || []).concat(st.fail || [])) if (f.test(S)) { const m = M; stop(); Bus.emit('tutorial:lost', f, m); return; }
+    if (deadlineOver(S)) { const m = M, f = { text: M.deadline.text }; T.lost = { text: f.text }; stop(); Bus.emit('tutorial:lost', f, m); return; }
+    for (const f of (M.fail || []).concat(st.fail || [])) if (f.test(S)) { const m = M; T.lost = { text: f.text || '' }; stop(); Bus.emit('tutorial:lost', f, m); return; }
     if (st.tick) st.tick(S);   // läuft in jedem Bild der Zielphase (z. B. Schonung im Tutorial)
     // Zeitgeber des Schritts
     const tm = S.t - T.t0;

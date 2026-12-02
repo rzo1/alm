@@ -5,8 +5,18 @@
 const Sim = (() => {
   let S = null;
   // Erweiterungspunkte für Module in eigenen Dateien (siehe src/ERWEITERN.md)
-  const HOOKS = { newGame: [], migrate: [], update: [], demolish: [], canPlace: [], market: [], marketSkip: [], clearSite: [] };
+  const HOOKS = { newGame: [], migrate: [], update: Guard.list(), demolish: [], canPlace: [], market: [], marketSkip: [], clearSite: [], endless: [] };
   const DUTIES = {};   // Sonderaufträge: a.duty = { k, … } → DUTIES[k](a) liefert den Plan, geht Arbeit und Nachtruhe vor
+  // Aufräumen je Auftragsart: DUTY_END[k](a, auftrag, grund) läuft, wenn ein Sonderauftrag über endDuty endet (Gewehr zurück, Vormerkung frei …)
+  const DUTY_END = {};
+  // Beendet den Sonderauftrag eines Bewohners – auch den eines fremden Moduls. Wer a.duty überschreibt (Krankheit, Abwanderung, Tod,
+  // Aufbieten), ruft vorher endDuty, damit das Modul des alten Auftrags aufräumen kann. Liefert den beendeten Auftrag oder null.
+  function endDuty(a, why) {
+    const d = a && a.duty; if (!d) return null;
+    a.duty = null;
+    const f = DUTY_END[d.k]; if (f) f(a, d, why || '');
+    return d;
+  }
   const NIGHT = {};    // Nachtarbeit: NIGHT[typ](a, b) === true → der Arbeiter dieses Gebäudes plant auch nachts wie am Tag (z. B. Jäger bei Wolfsalarm)
   // Wegegitter: Zellen à 2 m über die Spielfläche der aktiven Karte (klein: 112×112). Wird bei jedem Kartenwechsel
   // ('map:build') neu angelegt – samt der Arbeitsfelder der Wegsuche.
@@ -579,7 +589,8 @@ const Sim = (() => {
     },
     takeMilk(a, st) {
       const c = S.cows.find(c => c.id === st.cow);
-      if (c) { c.milk = Math.max(0, c.milk - 1); c.hold = null; if (c.state === 'wait') { c.state = 'graze'; c.t = 2; } }
+      if (!c) { a.plan = []; a.carry = null; return; }   // die Kuh gibt es nicht mehr (gekeult, verendet, gestohlen): keine Milch
+      c.milk = Math.max(0, c.milk - 1); c.hold = null; if (c.state === 'wait') { c.state = 'graze'; c.t = 2; }
       a.carry = 'milch';
     },
     pick(a, st) {
@@ -682,10 +693,20 @@ const Sim = (() => {
       for (const b of S.buildings) if (b.type === 'stall' && b.prog >= 1 && stallRoom(b) > 0) { const d = dist2(b.x, b.z, c.x, c.z); if (d < bd) { bd = d; best = b; } }
       if (!best) continue;
       c.stall = best.id;
-      if (best.shelter) driveToStall(c, best);
+      if (best.shelter && !c.thief) driveToStall(c, best);
       else if (c.state === 'graze') { c.moving = false; c.t = 0; }
       Bus.emit('cow:adopted', c, best);
     }
+  }
+  // Nimmt eine Kuh aus dem Spiel (verendet, gekeult, gestohlen, ins Tal gezogen): räumt die Pläne der Bewohner, die gerade zu ihr
+  // unterwegs sind oder sie melken. Meldungen und Bus-Ereignisse bleiben Sache des aufrufenden Moduls. Liefert die Kuh oder null.
+  function removeCow(ref, why) {
+    const c = typeof ref === 'object' ? ref : S.cows.find(q => q.id === ref), i = c ? S.cows.indexOf(c) : -1;
+    if (i < 0) return null;
+    for (const a of S.agents) if (a.plan.some(st => st.cow === c.id)) { a.plan = []; if (a.carry === 'milch') a.carry = null; }
+    c.hold = null; c.gone = why || 'weg';
+    S.cows.splice(i, 1);
+    return c;
   }
   function buyCow(stallId) {
     const b = getB(stallId);
@@ -720,7 +741,7 @@ const Sim = (() => {
     const b = getB(stallId); if (!done(b)) return;
     b.shelter = on; const d = doorOf(b);
     for (const c of S.cows) {
-      if (c.stall !== b.id) continue;
+      if (c.stall !== b.id || c.thief) continue;   // eine Kuh in der Hand eines Diebs hört nicht auf die Glocke
       if (on && c.state !== 'inStall') driveToStall(c, b);
       else if (!on && (c.state === 'inStall' || c.next === 'inStall')) {
         if (c.state === 'inStall') { c.x = d[0]; c.z = d[1]; }
@@ -804,7 +825,8 @@ const Sim = (() => {
   // ------------------------------- Händler ---------------------------------
   const MARKET = [3.5, 13.5];
   function spawnTrader() {
-    if (S.trader) return;
+    // steigt der Händler gerade ab, kommt er gleich danach wieder herauf (Missionsschritt mit { do: 'trader' } geht nie leer aus)
+    if (S.trader) { if (S.trader.state === 'leaving') S.trader.again = true; return; }
     // Läuft das Jahr, schwanken die Preise mit der Jahreszeit (SEASONS[k].sell / .buy = { Ware: Faktor })
     const sf = (S.seasons && SEASONS[S.season].sell) || {}, bf = S.seasons && SEASONS[S.season].buy;
     const prices = {}; for (const k in BALANCE.prices) prices[k] = Math.max(1, Math.round(BALANCE.prices[k] * (0.9 + Math.random() * 0.25) * (sf[k] || 1)));
@@ -830,7 +852,7 @@ const Sim = (() => {
       if (S.mode === 'endless') { t.t -= dt; if (t.t <= 0 || S.clock >= BALANCE.marketTo || S.clock < BALANCE.marketFrom - 2) { t.state = 'leaving'; t.path = t.path.slice().reverse(); t.pi = 0; Bus.emit('toast', 'Der Händler zieht wieder ins Tal.'); } }
     } else if (t.state === 'leaving') {
       t.anim = 'walk';
-      if (follow(t, t.path, 2.9, dt)) { S.trader = null; Bus.emit('trader:gone'); }
+      if (follow(t, t.path, 2.9, dt)) { S.trader = null; Bus.emit('trader:gone'); if (t.again) spawnTrader(); }
     }
   }
   // Tage bis zum nächsten Markttag (0 = heute), -1 = vorerst keiner (Winter) bzw. außerhalb des Endlosspiels unbestimmt
@@ -999,6 +1021,15 @@ const Sim = (() => {
     for (const a of S.agents) { if (seenA.includes(a.name) || a.name === 'Knecht') a.name = freshName(NAMES.knecht, seenA.concat(S.agents.map(q => q.name)), NAMES.hof); seenA.push(a.name); }
     for (const c of S.cows) { if (seenC.includes(c.name) || c.name === 'Kuh') c.name = freshName(NAMES.cow, seenC.concat(S.cows.map(q => q.name))); seenC.push(c.name); }
   }
+  // Texte aus dem Spielstand landen in der Oberfläche: Spitzklammern überall entfernen, Namen auf harmlose Zeichen beschränken
+  function cleanText(o, depth = 0) {
+    if (!o || typeof o !== 'object' || depth > 12) return;
+    for (const k in o) {
+      const v = o[k];
+      if (typeof v === 'string') { if (k === 'name') o[k] = v.replace(/[<>&"'`\\]/g, '').slice(0, 48); else if (v.indexOf('<') >= 0 || v.indexOf('>') >= 0) o[k] = v.replace(/[<>]/g, ''); }
+      else if (v && typeof v === 'object') cleanText(v, depth + 1);
+    }
+  }
   function load(json) {
     // Scheitert das Laden (kaputt, zu neu, nicht migrierbar), bleibt der laufende Zustand unberührt und der Aufrufer bekommt den Fehler
     const prev = S;
@@ -1007,6 +1038,7 @@ const Sim = (() => {
       if (!S || typeof S !== 'object' || !S.res || !Array.isArray(S.buildings) || !Array.isArray(S.agents)) throw new Error('Spielstand ist unvollständig');
       if ((S.v || 1) > SAVE_VERSION) throw new Error('Spielstand stammt aus einer neueren Spielversion');
       // Zuerst die Welt dieses Stands aufbauen (alte Stände: klein) – alles Weitere rechnet schon mit Gelände und Wegegitter
+      cleanText(S);
       const m = Terrain.sizeOf(S.map); S.map = { size: m.size, seed: m.seed };
       Terrain.configure(S.map);
       migrate();
@@ -1057,7 +1089,7 @@ const Sim = (() => {
     for (const b of S.bushes) if (b.n < BALANCE.bushMax) { b.t += dt * grow; if (b.t >= BALANCE.bushRegrow) { b.t = 0; b.n++; } }
     for (const k in S.trees) if (S.trees[k] > 0) { S.trees[k] -= dt * grow; if (S.trees[k] <= 0) { delete S.trees[k]; Bus.emit('tree:regrow', +k); } }
     // Zuzug aus dem Tal
-    for (const h of HOOKS.update) h(dt, S);
+    Guard.run(HOOKS.update, 'Sim.hooks.update', dt, S);   // ein Fehler in einem Modul hält die übrigen nicht auf
     const h = housing();
     if (S.agents.length < h.cap && h.free.length) { S.immT -= dt; if (S.immT <= 0) { S.immT = BALANCE.immigration; spawnKnecht(h.free[0]); } }
   }
@@ -1065,18 +1097,19 @@ const Sim = (() => {
   return {
     get S() { return S; }, newGame, load, serialize, update, diff,
     canPlace, canAfford, place, demolish, rectOf, doorOf, localToWorld, getB, getA, builtOf,
-    buyCow, cowBlock, milkCow, milkBlock, adoptStrays, isNight, setShelter, cowsSheltered, cowsGrazing, setWeather, spawnTrader, sell, buy, setRation,
+    buyCow, removeCow, cowBlock, milkCow, milkBlock, adoptStrays, isNight, setShelter, cowsSheltered, cowsGrazing, setWeather, spawnTrader, sell, buy, setRation,
     stat, addStat, housing, findPath, MARKET, marketIn, buyPrice, nightFrom, nightTo, depot,
     // Übergang ins Endlosspiel (nach einer Mission): Jahreslauf und Markttage beginnen
     unlockAll,
-    goEndless() { S.mode = 'endless'; unlockAll(); S.seasons = true; S.nextMarket = Math.max(S.nextMarket || 0, S.day + 1); },
+    // Module richten sich über Sim.hooks.endless darauf ein (z. B. Heu für den ersten Winter, siehe 2a_jahr.js)
+    goEndless() { S.mode = 'endless'; unlockAll(); S.seasons = true; S.nextMarket = Math.max(S.nextMarket || 0, S.day + 1); for (const h of HOOKS.endless) h(S); },
     damage, repair, repairCost, hpOf, usable, SAVE_VERSION,
     setStaff, staffOf, maxStaff, crewOf,
     setKeepKaese(n) { S.keepKaese = clamp(Math.round(n), 0, 20); },
     prop, upgrade, nextLevel, annexesOf, annexOptions, addAnnex,
     hooks: HOOKS,
     // Innenleben für Erweiterungsmodule (nicht für Oberfläche/Grafik gedacht)
-    X: { PLANNERS, ACTIONS, DUTIES, NIGHT, depot, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley,
+    X: { PLANNERS, ACTIONS, DUTIES, DUTY_END, endDuty, NIGHT, depot, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley,
       done, isNight, driveToStall, trimMilk, get navWater() { return navWater; }, cellX, cellZ, pasturePoint, freshName, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
       blocked: (x, z) => { const c = cellOf(x, z); return c < 0 || !!nav[c]; },
       // Palisaden: Wege der Feinde (null = nicht erreichbar), Weg ohne Wände (zum Durchbrechen), Wandstück an einer Stelle, Raster-Einrasten

@@ -7,7 +7,7 @@ const rd = p => readFileSync(join(root, p), 'utf8');
 let three = rd('vendor/three.min.js').replace(/^console\.warn\([^\n]*\n/, '0,\n');
 const css = rd('src/style.css');
 const js = readdirSync(join(root, 'src')).filter(f => f.endsWith('.js')).sort()
-  .map(f => `\n/* ===================== ${f} ===================== */\n` + rd('src/' + f)).join('\n');
+  .map(f => `\n/* ===================== ${f} ===================== */\n` + (f > '00_core.js' ? `__MOD = '${f.replace(/\.js$/, '')}';\n` : '') + rd('src/' + f)).join('\n') + `\n__MOD = '';`;
 if (/<\/script/i.test(three + js)) throw new Error('</script> im Code gefunden');
 const html = rd('src/index.tpl.html')
   .replace('/*__CSS__*/', () => css)

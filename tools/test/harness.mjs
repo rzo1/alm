@@ -41,8 +41,9 @@ Bus.on('tutorial:won', () => { __ui.won = true; }); Bus.on('tutorial:lost', f =>
 // opt.missions: lädt zusätzlich 6c_missionen.js und 70_tutorial.js (g.Tutorial, g.CAMPAIGNS, g.ui); die Mission läuft mit g.tick weiter
 export function boot(start, seed = 1, opt = {}) {
   Math.random = seeded(seed);
-  const names = 'Sim,Bus,World,Terrain,MISSIONS,BUILDINGS,BUILD_ORDER,BALANCE,NAMES,RES,RES_ORDER,FOOD,WEATHER,SEASONS,SEASON_ORDER,CAMPAIGNS,PORTRAITS' + (opt.missions ? ',Tutorial,ui:__ui' : '');
+  const names = 'Guard,Sim,Bus,World,Terrain,MISSIONS,BUILDINGS,BUILD_ORDER,BALANCE,NAMES,RES,RES_ORDER,FOOD,WEATHER,SEASONS,SEASON_ORDER,CAMPAIGNS,PORTRAITS' + (opt.missions ? ',Tutorial,ui:__ui' : '');
   const g = new Function('window', 'navigator', src + (opt.missions ? MISSION_SRC : '') + `\nreturn {${names}};`)({}, { maxTouchPoints: 0 });
+  g.Guard.strict = !opt.guard;   // Tests sollen Fehler in Haken sehen: die Absicherung (00_core.js) greift nur mit opt.guard
   const toasts = []; g.Bus.on('toast', t => toasts.push(t));
   const mission = typeof start === 'string' ? g.MISSIONS[start] : start ? { id: 'test', season: 'sommer', mode: start.mode, seasons: start.seasons, map: start.map, start: Object.assign({ buildings: [], res: {} }, start), steps: [] } : g.MISSIONS.tutorial;
   g.Sim.newGame(mission);

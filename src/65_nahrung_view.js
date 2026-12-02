@@ -147,7 +147,7 @@
   }
   const gObj = new Map();
   function addGameObj(g) { const q = deer(g.kind, g.id); q.root.position.set(g.x, Terrain.h(g.x, g.z), g.z); q.root.rotation.y = g.hd; Gfx.scene.add(q.root); gObj.set(g.id, q); return q; }
-  function clearGameObjs() { for (const q of gObj.values()) Gfx.scene.remove(q.root); gObj.clear(); }
+  function clearGameObjs() { for (const q of gObj.values()) Gfx.drop(q.root); gObj.clear(); }
 
   // ----------------------- Berufsausrüstung der Figuren --------------------
   function extras(h) {
@@ -245,7 +245,7 @@
       q.root.rotation.z = q.dead * 1.45; if (dead) { q.root.rotation.x = 0; q.root.position.y += 0.22 * q.dead; }
       animateDeer(q, g.anim, dt);
     }
-    if (gObj.size !== S.game.length) for (const [id, q] of gObj) if (!S.game.some(g => g.id === id)) { Gfx.scene.remove(q.root); gObj.delete(id); }
+    if (gObj.size !== S.game.length) for (const [id, q] of gObj) if (!S.game.some(g => g.id === id)) { Gfx.drop(q.root); gObj.delete(id); }
     updateAgents(S, dt);
     updateWater(S, dt);
   });

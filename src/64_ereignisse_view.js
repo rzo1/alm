@@ -117,7 +117,7 @@
   // Zusätze in den Infofenstern
   const pct = v => Math.round(v * 100) + ' %';
   function cowRow(c, S) {
-    return `<div class="row sm"><span class="bad">${c.name}: ${c.sev && c.crisis >= E.cattle.crisisWarn ? 'schwer krank' : 'krank'}${c.iso ? ' · abgesondert' : ''}</span></div>
+    return `<div class="row sm"><span class="bad">${esc(c.name)}: ${c.sev && c.crisis >= E.cattle.crisisWarn ? 'schwer krank' : 'krank'}${c.iso ? ' · abgesondert' : ''}</span></div>
       <div class="ev-btns"><button class="btn" data-ev="iso:${c.id}">${c.iso ? 'Zur Herde lassen' : 'Absondern'}</button><button class="btn" data-ev="treat:${c.id}" ${S.res.medizin >= 1 ? '' : 'disabled'}>${UI.ic('medizin')} Medizin</button><button class="btn danger" data-ev="cull:${c.id}">Notschlachten</button></div>`;
   }
   function buildingInfo(b, S) {
@@ -172,7 +172,8 @@
   let flames = [], floodMesh = null, floodU = null, floodLvl = 0, rocks = [], marks = [], snd = { cr: 0, al: 0, ru: 0, wa: 0 };
   function buildScene() {
     const scene = Gfx.scene;
-    for (const f of flames) scene.remove(f.g); for (const r of rocks) scene.remove(r); for (const m of marks) scene.remove(m); if (floodMesh) scene.remove(floodMesh);
+    if (buildScene.geo) for (const k of ['cone', 'disc', 'rock', 'mark']) Gfx.share(buildScene.geo[k]);   // gemeinsame Formen des Vorrats bleiben
+    for (const f of flames) Gfx.drop(f.g); for (const r of rocks) Gfx.drop(r); for (const m of marks) Gfx.drop(m); if (floodMesh) Gfx.drop(floodMesh);
     flames = []; rocks = []; marks = [];
     if (!buildScene.geo) {
       const c = Tex.mk(64), g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 2, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,.8)'); gr.addColorStop(0.35, 'rgba(255,255,255,.3)'); gr.addColorStop(0.7, 'rgba(255,255,255,.08)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64);

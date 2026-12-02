@@ -28,6 +28,11 @@ BUILD_ORDER.push('fischer');                                        // erscheint
 - `Sim.hooks.migrate.push(S => …)` – fehlende Felder in geladenen Ständen ergänzen. Läuft bei **jedem** Laden, muss mehrfach aufrufbar sein.
 - `Sim.hooks.update.push((dt, S) => …)` – jeder Simulationsschritt.
 - `Sim.hooks.demolish.push((b, destroyed) => …)` – kurz bevor ein Gebäude verschwindet.
+- `Sim.hooks.endless.push(S => …)` – Übergang einer gewonnenen Mission ins Endlosspiel (`Sim.goEndless()`): Was das Modul nur im Endlosspiel
+  führt, richtet es hier ein (Beispiel `2a_jahr.js`: Heu für den ersten Winter; beginnt das Endlosspiel im Winter, zieht ein Teil der Herde ins Tal).
+- **Absicherung** (`Guard` in `00_core.js`): `Sim.hooks.update`, `Gfx.hooks.update/reset/pick` und alle Bus-Empfänger sind abgesichert – wirft ein
+  Haken, laufen die übrigen weiter, nach `Guard.LIMIT` Würfen wird er abgeschaltet, der Spieler bekommt eine Meldung mit Modulnamen (Bus `guard`).
+  In Tests und im Dauerlauf ist `Guard.strict = true` gesetzt: Dort fliegt jeder Fehler wie gewohnt durch (`boot(…, { guard: true })` schaltet die Absicherung ein).
 - `Sim.hooks.canPlace.push((typ, x, z, rot, rect) => 'Grund' | { ok, why } | undefined)` – Platzierungsregel: ein Text verbietet den Bauplatz (erscheint in der Bauleiste), `{ ok: true }` erlaubt ihn endgültig (z. B. Brücke im Bach), `undefined`/`null` überlässt es der Standardprüfung.
   `Sim.canPlace(typ, x, z, rot, opt)` reicht `opt` als sechstes Argument an die Hooks durch; `{ ignoreAlm: true }` prüft ohne die Alm-Regeln (Einzugsgebiet, Gebäudegrenze, Brücke) – für Tests und Missionsaufbau.
 - Almen (`26_almen.js`): Gebaut wird nur im Einzugsgebiet einer Alm, je Alm höchstens `BALANCE.alm.main` Hauptgebäude. Kleinbauten, die nicht mitzählen sollen, bekommen `BUILDINGS.x.small = true`. Abfragen über `Sim.almen` (`list()`, `of(x, z)`, `count(id)`, `bridged()`, `canFound()`).
@@ -38,6 +43,12 @@ BUILD_ORDER.push('fischer');                                        // erscheint
 - `Sim.X.ACTIONS.name = (a, st) => …` – eigene Aktionen; `deliver` (`{ res, n }`) und `take` gibt es schon.
 - `Sim.X.DUTIES.k = a => [Schritte] | null` – Sonderauftrag. Ist `a.duty = { k, … }` gesetzt, geht er normaler Arbeit **und der Nachtruhe** vor
   und der Bewohner bekommt keine neue Stelle. Aufheben mit `a.duty = null`. Vor dem Setzen ggf. `X.freeAgent(a)` (gibt Stelle und Vormerkungen frei) und `a.plan = []`.
+  **Fremde Aufträge nie einfach überschreiben:** Wer einem Bewohner einen Auftrag gibt oder ihn entfernt, obwohl er schon einen (fremden) haben kann
+  (Krankheit, Abwanderung, Tod, Aufbieten), ruft vorher `X.endDuty(a, grund)`. Das Modul des alten Auftrags räumt in `X.DUTY_END.k = (a, auftrag, grund) => …`
+  auf (Gewehr zurück ins Lager, Turm verlassen, Vormerkung am Kadaver/Nest lösen, Getragenes ablegen).
+- Kühe verschwinden nur über `Sim.removeCow(kuhOderId, grund)` (räumt die Pläne der Bewohner, die sie gerade melken); Meldung und Bus-Ereignis macht das
+  aufrufende Modul. Eine Kuh mit `c.thief` (wird von einem Dieb weggetrieben) darf kein Modul umlenken – weder Glocke noch Abendtrieb noch Almabtrieb.
+- Bruchholz (`2d_bruchholz.js`): Ohne benutzbare Holzfällerhütte und ohne Bretter für eine neue sammelt ein Bewohner langsam Holz (`a.duty.k = 'bruchholz'`).
 - Gebäudeschaden: `Sim.damage(id, anteil, ursache)` (0…1; unter 0.5 steht der Betrieb still, bei 0 zerstört → `building:destroyed`),
   `Sim.repair(id)`, `Sim.hpOf(b)`, `Sim.usable(b)`. Die Oberfläche zeigt Zustand und „Reparieren“ schon an.
 - Wege: `Sim.findPath(ax, az, bx, bz)`, `X.follow(e, path, speed, dt)` (braucht `e.pi`), `X.blocked(x, z)`, `X.trailFromValley(tx, tz)`; Tal-Eingang `X.VALLEY`.
@@ -136,7 +147,10 @@ BUILD_ORDER.push('fischer');                                        // erscheint
 - Figuren-Aussehen: `Models.LOOKS.name = rnd => ({ shirt, vest, pants, hair, sock, hat, beard, cape })`; Wechsel über `a.look = '…'; Bus.emit('agent:look', a)`.
 - Eigene Szenenobjekte: `Gfx.hooks.reset.push(S => …)` (alles neu aufbauen), `Gfx.hooks.update.push((S, dt, night) => …)`,
   `Gfx.hooks.pick.push((ray, test, sphereT, big) => test(sphereT(ray, x, y, z, radius) - 3, 'art', ref))`.
+  **Entfernen immer mit `Gfx.drop(objekt)`** statt `scene.remove(…)`: Es nimmt das Objekt aus der Szene und gibt seine Geometrien frei (sonst bleiben die
+  Puffer in der Grafikkarte liegen). Geometrien, die sich mehrere Objekte teilen (ein Vorrat, eine gemeinsame Form), vorher mit `Gfx.share(geo)` kennzeichnen.
   Zugriff: `Gfx.scene`, `Gfx.camera`, `Gfx.buildingObj(id)` (`.g` = Gruppe, `.y0`), `Gfx.agentObj(id)`, `Gfx.cowObj(id)`, Partikel `Gfx.emit/smoke/dust`.
+- Namen und Statuszeilen stammen aus dem Spielstand: in HTML-Vorlagen immer `${esc(a.name)}` (Helfer `esc` aus `00_core.js`); Meldungen (`UI.toast`) sind reiner Text.
 - Oberfläche: `UI.ext.info.typ = (b, S) => html` (Zusatz im Gebäudefenster), `UI.ext.sel.art = (sel, S) => html|null` (eigene Auswahl-Art),
   `UI.ext.act.name = (sel, S) => …` (Klick auf `data-act="name"`), `UI.ext.agent.push((a, S) => html)`, `UI.ext.cow.push((c, S) => html)` (Zusatz im Kuhfenster). Helfer `UI.ic(ware)`, `UI.bar(prozent)`, `UI.toast`, `UI.openModal`.
 - Einstellungen: `UI.ext.settings.push({ key, label, hint, type: 'toggle' })` – zusätzlicher Schalter ganz unten im Einstellungsdialog. Der Wert liegt in den

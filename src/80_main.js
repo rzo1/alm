@@ -7,6 +7,8 @@ const Game = (() => {
   const canvas = document.getElementById('view'), Cam = Gfx.Cam;
   let state = 'boot', speed = 1, lastSpeed = 1, placing = null, saveT = 30, clockTween = null, audioStarted = false;
   let settings = { quality: 'high', master: 0.8, music: 0.6, sfx: 0.8, auto: true }, progress = { tutorialDone: false, done: {} };
+  // Absicherung: simBad = Sim.update hat geworfen (kein automatisches Speichern mehr über den guten Stand), simErr = Würfe in Folge, simHalt = angehalten
+  let simBad = false, simErr = 0, simHalt = false, guardTold = 0;
   const ALL = new URLSearchParams(location.search).has('alle');   // ?alle schaltet zum Testen alle vorhandenen Missionen frei
   const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }, del(k) { try { localStorage.removeItem(k); } catch (e) { /* egal */ } } };
   const hasSave = () => { try { return !!localStorage.getItem(LS.save); } catch (e) { return false; } };
@@ -32,17 +34,18 @@ const Game = (() => {
     const b = document.getElementById('boot'); b.style.opacity = 0; setTimeout(() => b.remove(), 950);
   }
   function startAudio() { if (audioStarted) { Sound.init(); return; } audioStarted = true; Sound.init(); Sound.setVolume(settings); Sound.setMusic(true); }
-  function startMenu(first) {
+  function startMenu(first, after) {
     const go = () => {
-      Tutorial.stop(); UI.reset(); cancelPlacing(); UI.cinematic(false);
+      Tutorial.stop(); UI.reset(); cancelPlacing(); UI.cinematic(false); simBad = simHalt = false; simErr = 0; guardTold = 0;
       Sim.newGame(MISSIONS.menu);
       Cam.cine = null; Cam.orbit = { speed: 0.035, pitch: 0.2 }; Cam.set({ x: 6, z: -8, dist: 78, az: 0.9, tilt: 0 }, true); Cam.lift = Cam.tlift = 15;
       UI.showMenu(hasSave(), progress, ALL); state = 'menu'; speed = 1; Cam.tfade = 1;
+      if (after) after();
     };
     if (first) { Cam.fade = 0; go(); } else transition(go);
   }
   function transition(fn) { Cam.tfade = 0; setTimeout(() => { fn(); Cam.tfade = 1; }, 650); }
-  function enterGame() { Cam.orbit = null; Cam.cine = null; Cam.lift = Cam.tlift = 0; UI.hideMenu(); UI.showHUD(true); state = 'game'; speed = 1; saveT = 30; UI.setBuildList(Sim.S.unlocked); }
+  function enterGame() { simBad = simHalt = false; simErr = 0; guardTold = 0; Cam.orbit = null; Cam.cine = null; Cam.lift = Cam.tlift = 0; UI.hideMenu(); UI.showHUD(true); state = 'game'; speed = 1; saveT = 30; UI.setBuildList(Sim.S.unlocked); }
   const startTutorial = () => startMission('tutorial');
   function startMission(id, opt) {
     let m = MISSIONS[id]; if (!m || id === 'menu') return;
@@ -62,8 +65,9 @@ const Game = (() => {
       UI.reset();
       try { Sim.load(d.sim); } catch (e) {
         // Nicht übernehmbarer Stand: beiseitelegen statt bei jedem Start erneut daran zu scheitern
-        store.set(LS.backup, d); store.del(LS.save); startMenu();
-        UI.toast(`Der alte Spielstand passt nicht zu dieser Version (${e.message}). Er wurde beiseitegelegt – bitte beginne ein neues Spiel.`, 'warn');
+        // (als Dialog im Hauptmenü, der bleibt, bis er bestätigt ist – eine Meldung ginge beim Wechsel ins Menü sofort wieder verloren)
+        store.set(LS.backup, d); store.del(LS.save);
+        startMenu(false, () => UI.notice('Spielstand nicht ladbar', `Der gespeicherte Spielstand passt nicht zu dieser Version (${e.message}). Er wurde beiseitegelegt und nicht gelöscht – bitte beginne ein neues Spiel.`));
         return;
       }
       Cam.orbit = null; Cam.set(Object.assign({ tilt: 0 }, d.cam), true); enterGame();
@@ -73,6 +77,8 @@ const Game = (() => {
   }
   function save(manual) {
     if (state !== 'game' || !Sim.S || Sim.S.mode === 'menu') return;
+    // Nach einem Fehler in der Simulation bleibt der Stand von vor dem Fehler erhalten: gespeichert wird dann nur noch auf ausdrücklichen Wunsch
+    if (simBad && !manual) return;
     const ok = store.set(LS.save, { v: Sim.SAVE_VERSION, at: Date.now(), sim: Sim.S, cam: { x: Cam.tx, z: Cam.tz, dist: Cam.tdist, az: Cam.taz } });
     if (manual) UI.toast(ok ? 'Spiel gespeichert.' : 'Speichern nicht möglich (Browserspeicher gesperrt).', ok ? 'good' : 'warn');
   }
@@ -215,7 +221,7 @@ const Game = (() => {
       if (k === ' ') { e.preventDefault(); if (UI.dialogOpen()) UI.nextDialog(); else if (state === 'game' && !UI.modal) setSpeed(speed ? 0 : (lastSpeed || 1)); }
       if (k === 'enter' && UI.dialogOpen()) UI.nextDialog();
       if (state !== 'game') return;
-      if (k === 'escape') { if (UI.modal) { UI.closeModal(); } else if (placing) cancelPlacing(); else if (UI.selection) UI.select(null); else UI.openPause(); }
+      if (k === 'escape') { if (UI.modal) { if (!(UI.modal === 'victory' || (UI.modal === 'defeat' && Sim.S.tut && Sim.S.tut.lost))) UI.closeModal(); }   /* Sieg und Niederlage verlangen eine Entscheidung */ else if (placing) cancelPlacing(); else if (UI.selection) UI.select(null); else UI.openPause(); }
       if (UI.modal) return;
       if (k === '1' || k === '2' || k === '3') setSpeed(+k);
       if (k === 'r' && placing) { placing.rot = (placing.rot + 1) % 4; updateGhost(); Sound.play('click'); }
@@ -262,6 +268,7 @@ const Game = (() => {
     Bus.on('tutorial:lost', (f, m) => { cancelPlacing(); UI.select(null); Sound.play('error'); UI.defeat('Mission gescheitert', f.text || 'Die Alm ist verloren.'); });
     Bus.on('ui:defeat', c => { const id = Sim.S.mission; store.del(LS.save); if (c === 'retry') startMission(id); else startMenu(); });
     Bus.on('autosave', () => save());
+    Bus.on('guard', onGuard);
     Bus.on('agent:arrived', a => UI.toast(`Knecht ${a.name} ist eingezogen.`, 'good'));
     Bus.on('agent:job', (a, b) => { if (Sim.S.mode !== 'menu' && Sim.S.t > 1) UI.toast(`${a.name} arbeitet jetzt: ${BUILDINGS[b.type].worker} (${BUILDINGS[b.type].name}).`); });
     Bus.on('trader:arrived', () => { if (Sim.S.mode !== 'menu') { UI.toast('Händler Xaver ist am Almhaus angekommen!', 'good'); Sound.play('bell', 0.8, 700); } });
@@ -272,29 +279,48 @@ const Game = (() => {
     UI.openSettings(settings, k => { if (k === 'quality') { settings.auto = false; Gfx.setQuality(settings.quality); } else Sound.setVolume(settings); store.set(LS.settings, settings); Bus.emit('settings', k, settings[k]); }, back);
   }
 
+  // Ein Modul (oder die Simulation) hat geworfen: Der Spieler erfährt es einmal je Stelle, die Konsole behält den Stack (Guard in 00_core.js)
+  function onGuard(g) {
+    if (state !== 'game' && state !== 'cine') return;
+    if (g.where === 'Sim.update') { if (g.n === 1) UI.toast(`Fehler in der Simulation (${g.msg}). Der Spielstand von vor dem Fehler bleibt erhalten – es wird nicht mehr automatisch gespeichert.`, 'warn'); return; }
+    if (guardTold >= 4 && !g.off) return; guardTold++;
+    const wer = g.mod ? `im Modul „${g.mod}“` : `in ${g.where}`;
+    UI.toast(g.off ? `Wiederholter Fehler ${wer}: Dieser Teil wurde abgeschaltet, das Spiel läuft ohne ihn weiter (${g.msg}).` : `Fehler ${wer} (${g.msg}) – das Spiel läuft weiter.`, 'warn');
+  }
+  function simFail(e) {
+    simBad = true; simErr++;
+    Guard.fail('Sim.update', Sim.update, e, false);
+    if (simErr >= 3 && !simHalt) {
+      simHalt = true;
+      UI.notice('Simulation angehalten', `Die Simulation ist wiederholt auf einen Fehler gelaufen (${(e && e.message) || e}) und wurde angehalten. Der Spielstand von vor dem Fehler bleibt erhalten: Über Pause → Hauptmenü → „Fortsetzen“ lädst du ihn neu.`);
+    }
+  }
   // ----------------------------- Hauptschleife -----------------------------
-  let last = performance.now(), fpsT = 0, fpsN = 0, fpsWarm = 4;
+  let last = performance.now(), fpsT = 0, fpsN = 0, fpsWarm = 4, hamT = 0;
   function frame(now) {
     requestAnimationFrame(frame);
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
     const S = Sim.S; if (!S) return;
     const paused = state === 'game' && (UI.modal === 'pause' || UI.modal === 'settings' || UI.modal === 'trade' || UI.modal === 'defeat' || UI.modal === 'almanach');
     const sp = state === 'game' ? (paused ? 0 : speed) : 1;
-    if (sp > 0) { const simDt = dt * sp, n = Math.ceil(simDt / (1 / 30)); for (let i = 0; i < n; i++) Sim.update(simDt / n); }
+    if (sp > 0 && !simHalt) { const simDt = dt * sp, n = Math.ceil(simDt / (1 / 30)); try { for (let i = 0; i < n; i++) Sim.update(simDt / n); simErr = 0; } catch (e) { simFail(e); } }
     keyControls(dt);
     if (state === 'game') {
-      Tutorial.update(dt, !!placing);
+      Guard.call('Tutorial.update', Tutorial.update, dt, !!placing);
       if (placing && Math.random() < dt * 4) updateGhost();
       saveT -= dt; if (saveT <= 0) { saveT = 30; save(); }
     }
     if (clockTween) { const d = ((clockTween.to - S.clock) * clockTween.dir % 24 + 24) % 24; if (d < 0.08 || d > 23.9) { S.clock = clockTween.to; clockTween = null; } else S.clock = ((S.clock + clockTween.dir * Math.min(d, dt * 2.6)) % 24 + 24) % 24; }
-    for (const b of S.buildings) if (b.prog < 1 && Math.random() < dt * 3.2 * Math.max(sp, 0)) Sound.playAt('hammer', b.x, b.z, 130);
-    Gfx.update(dt, S); Sound.update(dt, S, Cam); UI.update(dt, S, speed); Gfx.render();
+    // Hammerschläge: je Baustelle wie bisher, zusammen aber höchstens etwa acht je Sekunde – eine Palisadenlinie hat Dutzende Baustellen zugleich
+    hamT -= dt;
+    if (hamT <= 0) { let site = null, ns = 0; for (const b of S.buildings) if (b.prog < 1 && Math.random() < 1 / ++ns) site = b; if (site && Math.random() < dt * 3.2 * Math.max(sp, 0) * ns) { hamT = 0.12; Sound.playAt('hammer', site.x, site.z, 130); } }
+    // jeder Teil für sich abgesichert: Ein Fehler in Darstellung, Klang oder Oberfläche friert das Bild nicht ein
+    Guard.call('Gfx.update', Gfx.update, dt, S); Guard.call('Sound.update', Sound.update, dt, S, Cam); Guard.call('UI.update', UI.update, dt, S, speed); Guard.call('Gfx.render', Gfx.render);
     // Grafikstufe bei schwacher Leistung einmalig automatisch senken
     if (fpsWarm > 0) fpsWarm -= dt; else { fpsT += dt; fpsN++; if (fpsT > 4) { const fps = fpsN / fpsT; fpsT = fpsN = 0;
       if (settings.auto && fps < 27 && !document.hidden) { const order = Object.keys(QUALITY), i = order.indexOf(settings.quality); if (i > 0) { settings.quality = order[i - 1]; Gfx.setQuality(settings.quality); store.set(LS.settings, settings); fpsWarm = 3; if (state === 'game') UI.toast(`Grafikstufe automatisch auf „${QUALITY[settings.quality].name}“ gesenkt.`); } } } }
   }
   boot();
-  return { startMission, hooks: HOOKS, canvas, get speed() { return speed; }, get state() { return state; }, startTutorial, startMenu, save, setSpeed, startPlacing, confirmPlacing, outro, get placing() { return placing; } };
+  return { startMission, hooks: HOOKS, canvas, get speed() { return speed; }, get state() { return state; }, startTutorial, startMenu, save, setSpeed, get simBad() { return simBad; }, get simHalt() { return simHalt; }, startPlacing, confirmPlacing, outro, get placing() { return placing; } };
 })();
 window.ALM = { Game, Sim, Gfx, UI, Tutorial, Sound, Terrain, World, MISSIONS, BUILDINGS, BALANCE, Bus, Almanach, WaldView };

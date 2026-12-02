@@ -230,7 +230,7 @@ const UI = (() => {
   function updateAlmCount() {
     const e = $('#buildbar .bb-alm'); if (!e) return;
     const l = Sim.almen && Sim.S.mode !== 'menu' ? Sim.almen.list().filter(a => a.founded) : [], flat = !buildCats();
-    const h = l.filter(a => !flat || a.main >= a.mainMax - 2).map(a => `<span class="${a.main >= a.mainMax ? 'bad' : ''}" title="Hauptgebäude dieser Alm – Kleinbauten, Weiden und Einbauten zählen nicht mit">${a.name} <b>${a.main} / ${a.mainMax}</b></span>`).join('');
+    const h = l.filter(a => !flat || a.main >= a.mainMax - 2).map(a => `<span class="${a.main >= a.mainMax ? 'bad' : ''}" title="Hauptgebäude dieser Alm – Kleinbauten, Weiden und Einbauten zählen nicht mit">${esc(a.name)} <b>${a.main} / ${a.mainMax}</b></span>`).join('');
     if (h !== almHTML) { almHTML = h; e.innerHTML = h; e.classList.toggle('hidden', !h); }
   }
   function setPlacing(type, why, note) {
@@ -306,11 +306,11 @@ const UI = (() => {
       const a = sel.ref; if (!S.agents.includes(a)) return null;
       const job = a.job && Sim.getB(a.job), role = a.base === 'vroni' ? 'Sennerin' : job ? BUILDINGS[job.type].worker || BUILDINGS[job.type].hand : a.base === 'sepp' ? 'Altknecht' : 'Knecht';
       const idle = !job && !a.duty && !a.arriving && a.base !== 'vroni';
-      return `<h3>${a.name}</h3><div class="sub">${role}${job ? ' · ' + BUILDINGS[job.type].name : idle ? ' · <span class="idle">ohne Arbeit</span>' : ''}</div>${idle ? '<div class="hint idle-hint">Hat gerade keine Stelle. Ein Betrieb mit freiem Arbeitsplatz gibt ihm zu tun.</div>' : ''}<div class="status">${a.status}</div>${EXT.agent.map(f => f(a, S) || '').join('')}${needsBlock(S, a)}${rationCtl(S)}<div class="hint">Satte, gut untergebrachte Leute arbeiten schneller.</div>`;
+      return `<h3>${esc(a.name)}</h3><div class="sub">${role}${job ? ' · ' + BUILDINGS[job.type].name : idle ? ' · <span class="idle">ohne Arbeit</span>' : ''}</div>${idle ? '<div class="hint idle-hint">Hat gerade keine Stelle. Ein Betrieb mit freiem Arbeitsplatz gibt ihm zu tun.</div>' : ''}<div class="status">${esc(a.status)}</div>${EXT.agent.map(f => f(a, S) || '').join('')}${needsBlock(S, a)}${rationCtl(S)}<div class="hint">Satte, gut untergebrachte Leute arbeiten schneller.</div>`;
     }
     if (sel.kind === 'cow') {
       const c = sel.ref; if (!S.cows.includes(c)) return null;
-      return `<h3>${c.name}</h3><div class="sub">Milchkuh${c.stall ? '' : ' · herrenlos'}</div><div class="status${c.stall ? '' : ' bad'}">${c.stall ? STATE_COW[c.state] || '' : 'Hat keinen Stall – ein Kuhstall mit freiem Platz nimmt sie auf.'}</div><div class="row"><span>${ic('milch')} Milch</span>${bar(c.milk / BALANCE.milkMax * 100)}</div>${EXT.cow.map(f => f(c, S) || '').join('')}<button class="btn gold wide" data-act="milk" ${Sim.milkBlock(c.id) ? 'disabled' : ''} title="${Sim.milkBlock(c.id)}">${ic('milch')} Selber melken</button><div class="hint">${Sim.milkBlock(c.id) || 'Eine Kanne ist bereit.'} Kühe geben nur auf der Weide Milch. Bei Gewitter gehören sie in den Stall.</div>`;
+      return `<h3>${esc(c.name)}</h3><div class="sub">Milchkuh${c.stall ? '' : ' · herrenlos'}</div><div class="status${c.stall ? '' : ' bad'}">${c.stall ? STATE_COW[c.state] || '' : 'Hat keinen Stall – ein Kuhstall mit freiem Platz nimmt sie auf.'}</div><div class="row"><span>${ic('milch')} Milch</span>${bar(c.milk / BALANCE.milkMax * 100)}</div>${EXT.cow.map(f => f(c, S) || '').join('')}<button class="btn gold wide" data-act="milk" ${Sim.milkBlock(c.id) ? 'disabled' : ''} title="${Sim.milkBlock(c.id)}">${ic('milch')} Selber melken</button><div class="hint">${Sim.milkBlock(c.id) || 'Eine Kanne ist bereit.'} Kühe geben nur auf der Weide Milch. Bei Gewitter gehören sie in den Stall.</div>`;
     }
     if (sel.kind === 'bush') { const b = S.bushes[sel.ref]; return `<h3>Holunderstrauch</h3><div class="sub">Wild gewachsen am Bach</div><div class="row"><span>${ic('holunder')} Reife Dolden</span>${bar(b.n / BALANCE.bushMax * 100)}</div><div class="hint">Eine Sudhütte in der Nähe erntet die Dolden und kocht Sirup daraus.</div>`; }
     if (sel.kind === 'trader') return `<h3>Händler Xaver</h3><div class="sub">Fahrender Händler aus dem Tal</div><div class="status">${sel.ref.state === 'waiting' ? 'Wartet am Almhaus auf Kundschaft' : sel.ref.state === 'coming' ? 'Steigt den Saumpfad herauf' : 'Zieht zurück ins Tal'}</div>${sel.ref.state === 'waiting' ? `<button class="btn gold wide" data-act="trade">${ic('taler')} Handeln</button>` : ''}`;
@@ -326,7 +326,7 @@ const UI = (() => {
     }
     if (d.worker) {
       const crew = Sim.crewOf(b), want = Sim.staffOf(b), max = Sim.maxStaff(b);
-      h += crew.map(w => `<div class="row"><span>${d.worker}</span><b>${w.name}</b></div><div class="status">${w.status}</div>`).join('');
+      h += crew.map(w => `<div class="row"><span>${d.worker}</span><b>${esc(w.name)}</b></div><div class="status">${esc(w.status)}</div>`).join('');
       if (max > 1 || want === 0) h += `<div class="row"><span>${ic('pop')} Personal</span><div class="seg"><button data-act="staff-" ${want > 0 ? '' : 'disabled'}>−</button><button class="on" disabled>${crew.length} / ${want}</button><button data-act="staff+" ${want < max ? '' : 'disabled'}>+</button></div></div>`;
       if (want === 0) h += `<div class="status">Der Betrieb ruht – niemand ist zugeteilt.</div>`;
       else if (crew.length < want) h += `<div class="status bad">${crew.length ? 'Es fehlen Leute' : 'Kein Arbeiter frei'} – baue oder erweitere eine Wohnhütte, dann zieht ein Knecht zu.</div>`;
@@ -338,7 +338,7 @@ const UI = (() => {
     if (b.type === 'kapelle') h += `<div class="row"><span>Glaube</span>${bar(S.needs.faith)}</div>`;
     if (b.type === 'stall') {
       const cows = S.cows.filter(c => c.stall === b.id), block = Sim.cowBlock(b.id);
-      h += `<div class="row"><span>Kühe</span><b>${cows.length} / ${d.cows}</b></div>` + cows.map(c => `<div class="row sm"><span>${c.name}</span>${bar(c.milk / BALANCE.milkMax * 100)}</div>`).join('');
+      h += `<div class="row"><span>Kühe</span><b>${cows.length} / ${d.cows}</b></div>` + cows.map(c => `<div class="row sm"><span>${esc(c.name)}</span>${bar(c.milk / BALANCE.milkMax * 100)}</div>`).join('');
       h += `<div class="row"><span>${ic('milch')} Milch im Stall</span><b>${Math.floor(b.milk || 0)}</b></div>`;
       h += `<button class="btn gold wide" data-act="buycow" ${block ? 'disabled' : ''}>Kuh holen (${ic('taler')} ${BALANCE.cowPrice})</button>`;
       if (block) h += `<div class="status bad">${block}</div>`;
@@ -403,7 +403,7 @@ const UI = (() => {
     lastToast = text; lastToastT = nowT;
     if (pop !== 'log' && kind === 'warn' && !dup) { unread++; updateBadge(); }
     if (dup) return;
-    const t = el('div', 'toast wood ' + (kind || ''), text); $('#toasts').appendChild(t);
+    const t = el('div', 'toast wood ' + (kind || '')); t.textContent = text; $('#toasts').appendChild(t);   // Meldungen sind reiner Text (Namen aus dem Spielstand)
     if (kind === 'warn') Sound.play('error');
     setTimeout(() => t.classList.add('out'), 5200); setTimeout(() => t.remove(), 5900);
     while ($('#toasts').children.length > (small() ? 2 : 3)) $('#toasts').firstChild.remove();
@@ -411,7 +411,7 @@ const UI = (() => {
   function updateBadge() { const b = $('#btn-log .badge'); b.textContent = unread > 9 ? '9+' : unread; b.classList.toggle('hidden', !unread); }
   const hhmm = c => `${String(Math.floor(c)).padStart(2, '0')}:${String(Math.floor((c % 1) * 6) * 10).padStart(2, '0')}`;
   function logHTML() {
-    return `<button class="close" title="Schließen">✕</button><h3>Meldungen</h3>` + (log.length ? log.map(m => `<div class="lrow ${m.kind}"><small>Tag ${m.day} · ${hhmm(m.clock)}${m.n > 1 ? ' · ' + m.n + '×' : ''}</small>${m.text}</div>`).join('') : '<div class="hint">Noch ist nichts vorgefallen.</div>');
+    return `<button class="close" title="Schließen">✕</button><h3>Meldungen</h3>` + (log.length ? log.map(m => `<div class="lrow ${m.kind}"><small>Tag ${m.day} · ${hhmm(m.clock)}${m.n > 1 ? ' · ' + m.n + '×' : ''}</small>${esc(m.text)}</div>`).join('') : '<div class="hint">Noch ist nichts vorgefallen.</div>');
   }
 
   // ------------------------------ Vorratsfenster ----------------------------
@@ -540,6 +540,11 @@ const UI = (() => {
     openModal('confirm', `<h2>${title}</h2><p style="text-align:center;line-height:1.45">${text}</p><button class="btn gold wide" data-c="yes">${yes}</button><button class="btn wide" data-c="no">Abbrechen</button>`);
     $('#modal-box').onclick = e => { const b = e.target.closest('[data-c]'); if (b) { click(); closeModal(); if (b.dataset.c === 'yes') onYes(); } };
   }
+  // Hinweis, der bleibt, bis er bestätigt ist (z. B. „Spielstand beiseitegelegt“ im Hauptmenü)
+  function notice(title, text, ok, onOk) {
+    openModal('confirm', `<h2>${esc(title)}</h2><p style="text-align:center;line-height:1.45">${esc(text)}</p><button class="btn gold wide" data-c="ok">${esc(ok || 'Verstanden')}</button>`);
+    $('#modal-box').onclick = e => { const b = e.target.closest('[data-c]'); if (b) { click(); closeModal(); if (onOk) onOk(); } };
+  }
   function cinematic(on) { document.body.classList.toggle('cine', on); }
 
   // ------------------------------ Aktualisieren ----------------------------
@@ -580,5 +585,5 @@ const UI = (() => {
   }
   function reset() { lastRes = {}; log = []; unread = 0; updateBadge(); lastToast = ''; hlAuto = ''; bbOpen = false; if (pop) togglePop(''); select(null); highlight(null); floaters.forEach(f => f.e.remove()); floaters = []; $('#toasts').innerHTML = ''; dlg = null; show('#dialog', false); setObjectives(null); closeModal(); }
   return { init, update, reset, showMenu, hideMenu, showHUD, setBuildList, setPlacing, dialog, dialogOpen, nextDialog, setObjectives, highlight, select, toast, floater,
-    openTrade, openSettings, openPause, openEndless, victory, defeat, confirm, cinematic, closeModal, openModal, ext: EXT, ic, bar, thumb, dock, togglePop, get log() { return log; }, refresh() { infoHTML = ''; refreshInfo(); }, get modal() { return modalKind; }, get selection() { return infoSel; } };
+    openTrade, openSettings, openPause, openEndless, victory, defeat, confirm, notice, cinematic, closeModal, openModal, ext: EXT, ic, bar, thumb, dock, togglePop, get log() { return log; }, refresh() { infoHTML = ''; refreshInfo(); }, get modal() { return modalKind; }, get selection() { return infoSel; } };
 })();

@@ -10,7 +10,16 @@ const Gfx = (() => {
   let sel = null, hover = null;
   const v3 = new THREE.Vector3(), v3b = new THREE.Vector3();
   // Erweiterungspunkte: reset(S) nach Laden/Neustart, update(S, dt, night) je Bild, pick(ray, test, sphereT, big) für eigene anklickbare Dinge
-  const HOOKS = { reset: [], update: [], pick: [] };
+  const HOOKS = { reset: Guard.list(), update: Guard.list(), pick: Guard.list() };   // abgesichert: ein Fehler in einem Modul hält die übrigen nicht auf
+  // Szenenobjekt entfernen und seine Geometrien freigeben (scene.remove allein lässt die Puffer in der Grafikkarte liegen).
+  // Geometrien, die sich mehrere Objekte teilen, kennzeichnet ihr Besitzer mit share(geo) – sie bleiben erhalten. Materialien bleiben
+  // unberührt (sie werden durchweg geteilt).
+  const share = geo => { if (geo) geo.userData.shared = true; return geo; };
+  function drop(obj) {
+    if (!obj) return;
+    if (obj.parent) obj.parent.remove(obj);
+    obj.traverse(c => { const g = c.geometry; if (g && !g.userData.shared) g.dispose(); });
+  }
 
   // ------------------------------- Kamera ----------------------------------
   const Cam = {
@@ -136,10 +145,10 @@ const Gfx = (() => {
   }
   const setMarker = fn => { markerFn = typeof fn === 'function' ? fn : fn ? () => fn : null; };
   function setGhost(type, x, z, rot, ok) {
-    if (!type) { if (ghost) { scene.remove(ghost); ghost = null; ghostType = null; } return; }
+    if (!type) { if (ghost) { drop(ghost); ghost = null; ghostType = null; } return; }
     const key = BUILDINGS[type].open ? `${x}|${z}|${rot}` : type;
     if (ghostType !== type || key !== ghostKey) {
-      if (ghost) scene.remove(ghost);
+      if (ghost) drop(ghost);
       const fake = { type, x, z, rot }, y0 = baseY(fake);
       ghost = Models.ghost(type, (lx, lz) => { const w = Sim.localToWorld(fake, lx, lz); return Terrain.h(w[0], w[1]) - y0; });
       ghostType = type; ghostKey = key; scene.add(ghost);
@@ -160,8 +169,8 @@ const Gfx = (() => {
   // Teile daran und merken sich das Objekt o.
   function setModel(o) {
     const b = o.b, g = o.g;
-    for (const c of g.children.slice()) if (c.userData.mdl) { g.remove(c); if (c.geometry) c.geometry.dispose(); }
-    for (const w of o.wheels) g.remove(w); o.wheels = [];
+    for (const c of g.children.slice()) if (c.userData.mdl) drop(c);
+    for (const w of o.wheels) drop(w); o.wheels = [];
     const m = Models.building(b.type, o.hAt, { lvl: b.lvl || 0 });
     o.fix = []; o.reveal = !m.children.some(c => c.userData.fix) && (!!BUILDINGS[b.type].open || m.children.some(c => { c.geometry.computeBoundingBox(); return c.geometry.boundingBox.min.y < -0.7; }));
     for (const c of m.children.slice()) { c.userData.mdl = 1; if (c.userData.fix) o.fix.push(c); g.add(c); }
@@ -172,7 +181,7 @@ const Gfx = (() => {
   }
   // Einbauten (Gebäude mit b.host) als Anbauteile am Wirtsgebäude: fester Platz je Einbau, im Bau ein Gerüst
   function setAnnexes(o, skipId) {
-    const g = o.g; for (const a of o.annex || []) { g.remove(a); a.traverse(c => { if (c.geometry && c.userData.mdl) c.geometry.dispose(); }); }
+    const g = o.g; for (const a of o.annex || []) drop(a);
     o.annex = []; o.aw = [];
     const list = Sim.S ? Sim.S.buildings.filter(q => q.host === o.b.id && q.id !== skipId) : [];
     let sm = o.smoke0;
@@ -203,14 +212,14 @@ const Gfx = (() => {
   function addAgent(a) { const h = Models.human(a.look, a.id); h.root.position.set(a.x, Terrain.h(a.x, a.z), a.z); h.tr = 0; scene.add(h.root); aObj.set(a.id, h); }
   function addCow(c) { const q = Models.quadruped('cow', c.hue); scene.add(q.root); cObj.set(c.id, q); }
   function clearAll() {
-    for (const o of bObj.values()) scene.remove(o.g); bObj.clear();
-    for (const o of aObj.values()) scene.remove(o.root); aObj.clear();
-    for (const o of cObj.values()) scene.remove(o.root); cObj.clear();
+    for (const o of bObj.values()) drop(o.g); bObj.clear();
+    for (const o of aObj.values()) drop(o.root); aObj.clear();
+    for (const o of cObj.values()) drop(o.root); cObj.clear();
     for (const f of falling) scene.remove(f.m); falling.length = 0;
     removeTrader(); setGhost(null); setMarker(null); selRing.visible = hoverRing.visible = false; sel = hover = null;
     for (const d of P.data) d.life = 0;
   }
-  function removeTrader() { if (traderObj) { scene.remove(traderObj.root); scene.remove(muleObj.root); traderObj = muleObj = mule = null; } }
+  function removeTrader() { if (traderObj) { drop(traderObj.root); drop(muleObj.root); traderObj = muleObj = mule = null; } }
   function addTrader(t) { removeTrader(); traderObj = Models.human('haendler', 99); muleObj = Models.quadruped('mule'); mule = { x: t.x, z: t.z + 3, hd: t.hd }; scene.add(traderObj.root, muleObj.root); }
   function reset(S) {
     clearAll();
@@ -219,7 +228,7 @@ const Gfx = (() => {
     for (const a of S.agents) addAgent(a);
     for (const c of S.cows) addCow(c);
     if (S.trader) addTrader(S.trader);
-    for (const h of HOOKS.reset) h(S);
+    Guard.run(HOOKS.reset, 'Gfx.hooks.reset', S);
   }
   function place(obj, x, z, hd, dt, lean) {
     const y = Terrain.h(x, z);
@@ -255,7 +264,7 @@ const Gfx = (() => {
     }
     for (const a of S.agents) {
       let h = aObj.get(a.id); if (!h) { addAgent(a); h = aObj.get(a.id); }
-      if (h.look !== a.look) { scene.remove(h.root); aObj.delete(a.id); addAgent(a); h = aObj.get(a.id); }
+      if (h.look !== a.look) { drop(h.root); aObj.delete(a.id); addAgent(a); h = aObj.get(a.id); }
       h.root.visible = !a.asleep;   // wer schläft, ist im Haus
       if (!h.root.visible) continue;
       place(h.root, a.x, a.z, a.hd, dt);
@@ -263,7 +272,7 @@ const Gfx = (() => {
       if (a.anim === 'walk' || a.anim === 'carry') { h.tr -= dt; if (h.tr <= 0) { h.tr = 0.45; GfxWorld.trample(a.x, a.z); } }
       if (a.anim === 'chop' && (h.t * 1.05) % 1 > 0.7 && (h.t * 1.05) % 1 < 0.7 + dt * 1.2) { const st = a.plan[0]; if (st && st.fx !== undefined) chips(st.fx, Terrain.h(st.fx, st.fz) + 1, st.fz); }
     }
-    for (const [id, h] of aObj) if (!S.agents.some(a => a.id === id)) { scene.remove(h.root); aObj.delete(id); }
+    for (const [id, h] of aObj) if (!S.agents.some(a => a.id === id)) { drop(h.root); aObj.delete(id); }
     for (const c of S.cows) {
       let q = cObj.get(c.id); if (!q) { addCow(c); q = cObj.get(c.id); }
       q.root.visible = c.state !== 'inStall';
@@ -271,7 +280,7 @@ const Gfx = (() => {
       place(q.root, c.x, c.z, c.hd, dt, true);
       Models.animateQuad(q, c.state === 'graze' && !c.moving ? c.anim : c.anim, dt, 1);
     }
-    for (const [id, q] of cObj) if (!S.cows.some(c => c.id === id)) { scene.remove(q.root); cObj.delete(id); }
+    for (const [id, q] of cObj) if (!S.cows.some(c => c.id === id)) { drop(q.root); cObj.delete(id); }
     const t = S.trader;
     if (t && !traderObj) addTrader(t);
     if (!t && traderObj) removeTrader();
@@ -324,7 +333,7 @@ const Gfx = (() => {
     for (const c of S.cows) if (c.state !== 'inStall') test(sphereT(r, c.x, Terrain.h(c.x, c.z) + 1.0, c.z, 1.3 * big) - 3, 'cow', c);
     if (S.trader) { test(sphereT(r, S.trader.x, Terrain.h(S.trader.x, S.trader.z) + 1.1, S.trader.z, 1.2 * big) - 3, 'trader', S.trader); if (mule) test(sphereT(r, mule.x, Terrain.h(mule.x, mule.z) + 1.1, mule.z, 1.4 * big) - 3, 'trader', S.trader); }
     World.bushes.forEach((b, i) => test(sphereT(r, b.x, Terrain.h(b.x, b.z) + 1.7, b.z, 1.9), 'bush', i));
-    for (const h of HOOKS.pick) h(r, test, sphereT, big);
+    Guard.run(HOOKS.pick, 'Gfx.hooks.pick', r, test, sphereT, big);
     for (const b of S.buildings) {
       const rc = Sim.rectOf(b.type, b.x, b.z, b.rot), o = bObj.get(b.id); if (!o) continue;
       const lo = [rc.x0, o.y0 - 1, rc.z0], hi = [rc.x1, o.y0 + BUILDINGS[b.type].h, rc.z1], or = [r.origin.x, r.origin.y, r.origin.z], di = [r.direction.x, r.direction.y, r.direction.z];
@@ -405,7 +414,7 @@ const Gfx = (() => {
     Bus.on('season', s => { GfxWorld.WU.uSnow.value = SEASONS[s].snowLine; });
     Bus.on('building:add', b => { if (!bObj.has(b.id)) addBuilding(b); });
     Bus.on('building:done', b => { const h = b.host && bObj.get(b.host); if (h) { setAnnexes(h); dust(h.b.x, h.y0 + 1, h.b.z, 10, 5); } });
-    Bus.on('building:remove', b => { const h = b.host && bObj.get(b.host); if (h) setAnnexes(h, b.id); const o = bObj.get(b.id); if (o) { scene.remove(o.g); bObj.delete(b.id); dust(b.x, o.y0 + 1, b.z, 24, 6); } GfxWorld.rebuildMask(Sim.S.buildings); });
+    Bus.on('building:remove', b => { const h = b.host && bObj.get(b.host); if (h) setAnnexes(h, b.id); const o = bObj.get(b.id); if (o) { drop(o.g); bObj.delete(b.id); dust(b.x, o.y0 + 1, b.z, 24, 6); } GfxWorld.rebuildMask(Sim.S.buildings); });
     Bus.on('building:upgraded', b => { const o = bObj.get(b.id); if (o) { setModel(o); o.pop = 1; dust(b.x, o.y0 + 1, b.z, 18, 5); } });   // neues Modell der Ausbaustufe
     Bus.on('agent:add', a => { if (!aObj.has(a.id)) addAgent(a); });
     Bus.on('cow:add', c => { if (!cObj.has(c.id)) addCow(c); });
@@ -426,13 +435,13 @@ const Gfx = (() => {
     GfxCore.updateEnvironment(S.clock, S.weather, focus, Cam.dist, dt);
     GfxWorld.update(dt, focus, S.weather.rain, Cam.dist);
     updateEntities(S, dt, GfxCore.env.night);
-    for (const h of HOOKS.update) h(S, dt, GfxCore.env.night);
+    Guard.run(HOOKS.update, 'Gfx.hooks.update', S, dt, GfxCore.env.night);
     updateFx(dt); updateParticles(dt, S.weather.wind);
     ringOn(selRing, sel); ringOn(hoverRing, hover && (!sel || hover.ref !== sel.ref) ? hover : null);
     if (rainMat) { rainMat.uniforms.uRain.value = S.weather.rain; camera.getWorldDirection(v3b); rainMat.uniforms.uC.value.copy(camera.position).addScaledVector(v3b, 38); rainMesh.visible = S.weather.rain > 0.01; }
   }
   function render() { GfxCore.render(Cam.dist, clamp(smooth(75, 20, Cam.dist) * 0.9 + 0.12 + Cam.dofBoost, 0, 1.4), Cam.fade); }
-  return { init, update, render, Cam, pick, groundAt, toScreen, setGhost, setMarker, thumbnail, dust, smoke, emit, chips, place, hooks: HOOKS,
+  return { init, update, render, Cam, pick, groundAt, toScreen, setGhost, setMarker, thumbnail, dust, smoke, emit, chips, place, drop, share, hooks: HOOKS,
     get scene() { return scene; }, get camera() { return camera; }, buildingObj: id => bObj.get(id), agentObj: id => aObj.get(id), cowObj: id => cObj.get(id),
     // Prüfung für tools/probe-gfx.mjs: Teile des Gebäudes (samt Einbauten) ohne Bodenkontakt; raw = ohne Hangausgleich
     floaters(id, raw) { const o = bObj.get(id); return o ? Models.floaters(o.b.type, o.hAt, { lvl: o.b.lvl || 0, raw, annex: Sim.S.buildings.filter(q => q.host === id && q.prog >= 1).map(q => q.type) }) : null; },

@@ -95,14 +95,14 @@
     g.position.set(b.x, Terrain.h(b.x, b.z), b.z); g.visible = false; Gfx.scene.add(g);
     const o = { g, flames, on: 0, aF: 0, aS: 0, aR: 0, y: g.position.y }; fx.set(b.id, o); return o;
   }
-  function clearFires() { for (const o of fx.values()) Gfx.scene.remove(o.g); fx.clear(); }
+  function clearFires() { for (const o of fx.values()) Gfx.drop(o.g); fx.clear(); }
   Gfx.hooks.reset.push(() => {
     clearFires(); dirt = true;
     // feste Zahl an Punktlichtern (immer in der Szene, sonst unsichtbar dunkel) – so müssen die Materialien nie neu übersetzt werden
     while (lights.length < LIGHTS) { const l = new THREE.PointLight(0xff8a3c, 0, 30, 1.7); l.position.set(0, -50, 0); Gfx.scene.add(l); lights.push(l); }
   });
   Bus.on('building:add', b => { if (b.type === 'feuerstelle') dirt = true; });
-  Bus.on('building:remove', b => { const o = fx.get(b.id); if (o) { Gfx.scene.remove(o.g); fx.delete(b.id); } dirt = true; });
+  Bus.on('building:remove', b => { const o = fx.get(b.id); if (o) { Gfx.drop(o.g); fx.delete(b.id); } dirt = true; });
 
   Gfx.hooks.update.push((S, dt, night) => {
     const time = GfxCore.U.uTime.value, cam = Gfx.Cam, wind = S.weather.wind;

@@ -168,7 +168,7 @@ const Sound = (() => {
   Bus.on('tree:hit', (x, z) => playAt('treefall', x, z, 130));
   Bus.on('lightning', (x, z) => { const d = Math.hypot(x - listener.x, z - listener.z); play('thunder', clamp(1.2 - d / 300, 0.35, 1), d / 340 * 1.2); });
   Bus.on('building:add', b => { if (Sim.S && Sim.S.t > 0.1) play('place'); });
-  Bus.on('building:done', b => { if (Sim.S && Sim.S.t > 0.5) playAt('produce', b.x, b.z, 200); });
+  Bus.on('building:done', b => { if (Sim.S && Sim.S.t > 0.5 && !BUILDINGS[b.type].wall) playAt('produce', b.x, b.z, 200); });   // Wandstücke werden reihenweise fertig: stumm
   Bus.on('sold', () => play('coin')); Bus.on('bought', () => play('coin'));
   // FX: eigene Klänge ergänzen (Sound.FX.name = (a, b) => { … } mit Sound.kit)
   return { init, play, playAt, update, setVolume, setMusic, get ready() { return !!ctx; }, FX, kit: { tone, noise, now, env, get ctx() { return ctx; }, get sfx() { return sfx; } } };

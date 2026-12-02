@@ -56,7 +56,8 @@ BALANCE.fireFestRate = 0.6;        // … je Sekunde
   }
   function calmHerder(b) { const w = herder(b); if (w) { X.releaseHolds(w); w.plan = []; w.carry = null; } }
   function driveIn(S, b) {
-    for (const c of S.cows) if (c.stall === b.id && c.state !== 'inStall' && !(c.state === 'path' && c.next === 'inStall')) X.driveToStall(c, b);
+    // eine Kuh in der Hand eines Diebs (c.thief) folgt dem Hirten nicht – sie ist erst gerettet, wenn der Dieb gestellt ist oder aufgibt
+    for (const c of S.cows) if (c.stall === b.id && !c.thief && c.state !== 'inStall' && !(c.state === 'path' && c.next === 'inStall')) X.driveToStall(c, b);
     calmHerder(b);
   }
   function letOut(S, b) {
@@ -89,7 +90,7 @@ BALANCE.fireFestRate = 0.6;        // … je Sekunde
       } else {
         b.auto = why;   // geht ein Gewitter in die Nacht über (oder umgekehrt), bleiben die Kühe einfach drin
         // Nachzügler (frisch gekauft, zugelaufen, nach einer Panik) holt der Hirte nach
-        if (!b.shelter) for (const c of S.cows) if (c.stall === b.id && c.state === 'graze') X.driveToStall(c, b);
+        if (!b.shelter) for (const c of S.cows) if (c.stall === b.id && c.state === 'graze' && !c.thief) X.driveToStall(c, b);
       }
     }
     if (wxIn && !K.wx && S.mode !== 'menu') { K.wx = true; Bus.emit('toast', 'Der Wetterhahn dreht sich – ein Gewitter zieht auf! Die Hirten treiben die Kühe in den Stall.', 'good'); }
