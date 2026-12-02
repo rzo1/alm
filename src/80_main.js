@@ -9,7 +9,7 @@ const Game = (() => {
   let settings = { quality: 'high', master: 0.8, music: 0.6, sfx: 0.8, auto: true }, progress = { tutorialDone: false, done: {} };
   // Absicherung: simBad = Sim.update hat geworfen (kein automatisches Speichern mehr über den guten Stand), simErr = Würfe in Folge, simHalt = angehalten
   let simBad = false, simErr = 0, simHalt = false, guardTold = 0;
-  const ALL = new URLSearchParams(location.search).has('alle');   // ?alle schaltet zum Testen alle vorhandenen Missionen frei
+  const ALL = new URLSearchParams(location.search).has('alle') || new URLSearchParams(location.search).has('dev');   // ?alle schaltet zum Testen alle vorhandenen Missionen frei
   const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }, del(k) { try { localStorage.removeItem(k); } catch (e) { /* egal */ } } };
   const hasSave = () => { try { return !!localStorage.getItem(LS.save); } catch (e) { return false; } };
 
@@ -84,7 +84,7 @@ const Game = (() => {
   }
 
   // --------------------------- Abschluss-Sequenz ---------------------------
-  function outro() {
+  function outro(fast) {   // fast === true (Entwicklermenü): ohne Kamerafahrt gleich zum Sieg-Bildschirm
     state = 'cine'; cancelPlacing(); UI.select(null); UI.cinematic(true); speed = 1;
     const S = Sim.S; S.celebrate = true; Sim.setWeather('clear'); S.frozenClock = true;
     const fwd = ((20.2 - S.clock) % 24 + 24) % 24; clockTween = { to: 20.2, dir: fwd <= 15 ? 1 : -1 };
@@ -92,7 +92,7 @@ const Game = (() => {
     progress.done[M.id] = true; if (M.id === 'tutorial') progress.tutorialDone = true; store.set(LS.progress, progress);
     let cx = 0, cz = 0, n = 0; for (const b of S.buildings) { cx += b.x; cz += b.z; n++; } cx /= n; cz /= n;
     const a = Cam.az;
-    Cam.cine = { t: 0, dur: 34, keys: [
+    Cam.cine = { t: 0, dur: fast === true ? 0.4 : 34, keys: [
       { x: Cam.x, z: Cam.z, dist: Cam.dist, az: a, pitch: Cam.pitch },
       { x: cx - 6, z: cz + 8, dist: 30, az: a + 0.9, pitch: 0.2 },
       { x: cx + 10, z: cz - 6, dist: 40, az: a + 2.0, pitch: 0.16 },
@@ -105,7 +105,7 @@ const Game = (() => {
       UI.victory(M.victory, M.victory.stats ? M.victory.stats(S) : [['bergkaese', Sim.stat('sold.bergkaese'), 'Laibe Bergkäse verkauft'], ['sirup', Sim.stat('sold.sirup'), 'Flaschen Sirup verkauft'], ['taler', Math.floor(S.res.taler), 'Taler in der Kasse'], ['pop', S.day, 'Tage auf der Alm']], n && n.title);
     } };
     Cam.dofBoost = 0.12; Cam.tlift = 7;
-    setTimeout(() => Sound.play('fanfare'), 600); setTimeout(() => Sound.play('yodel'), 5200); setTimeout(() => Sound.play('chapel'), 14000);
+    setTimeout(() => Sound.play('fanfare'), 600); if (fast === true) return; setTimeout(() => Sound.play('yodel'), 5200); setTimeout(() => Sound.play('chapel'), 14000);
   }
   // Die auf id folgende, bereits vorhandene Mission derselben Kampagne
   function nextMission(id) {
@@ -269,7 +269,7 @@ const Game = (() => {
     Bus.on('ui:build', startPlacing);
     Bus.on('ui:place', a => { if (!placing) return; if (a === 'rot') { placing.rot = (placing.rot + 1) % 4; updateGhost(); } else if (a === 'ok') { if (!placing.touched) UI.toast('Tippe zuerst auf die Stelle, an der gebaut werden soll.'); else confirmPlacing(false); } else cancelPlacing(); });
     Bus.on('ui:victory', afterVictory);
-    Bus.on('tutorial:won', outro);
+    Bus.on('tutorial:won', () => outro(dev.fast));
     Bus.on('tutorial:lost', (f, m) => { cancelPlacing(); UI.select(null); Sound.play('error'); UI.defeat('Mission gescheitert', f.text || 'Die Alm ist verloren.'); });
     Bus.on('ui:defeat', c => { const id = Sim.S.mission; store.del(LS.save); if (c === 'retry') startMission(id); else startMenu(); });
     Bus.on('autosave', () => save());
@@ -326,6 +326,13 @@ const Game = (() => {
       if (settings.auto && fps < 27 && !document.hidden) { const order = Object.keys(QUALITY), i = order.indexOf(settings.quality); if (i > 0) { settings.quality = order[i - 1]; Gfx.setQuality(settings.quality); store.set(LS.settings, settings); fpsWarm = 3; if (state === 'game') UI.toast(`Grafikstufe automatisch auf „${QUALITY[settings.quality].name}“ gesenkt.`); } } } }
   }
   boot();
-  return { startMission, hooks: HOOKS, canvas, get speed() { return speed; }, get state() { return state; }, startTutorial, startMenu, save, setSpeed, get simBad() { return simBad; }, get simHalt() { return simHalt; }, startPlacing, confirmPlacing, outro, get placing() { return placing; } };
+  // Für das Entwicklermenü (6r_dev.js): Fortschritt aller Kampagnen setzen oder löschen, Sieg ohne Kamerafahrt
+  const dev = {
+    unlockAll() { for (const c of CAMPAIGNS) for (const m of c.missions) if (m.id && MISSIONS[m.id]) progress.done[m.id] = true; progress.tutorialDone = true; store.set(LS.progress, progress); },
+    resetProgress() { progress = { tutorialDone: false, done: {} }; store.del(LS.progress); },
+    done: () => Object.assign({}, progress.done),
+    win: () => outro(true), fast: false,   // fast: auch der reguläre Sieg kommt ohne Kamerafahrt
+  };
+  return { dev, startMission, hooks: HOOKS, canvas, get speed() { return speed; }, get state() { return state; }, startTutorial, startMenu, save, setSpeed, get simBad() { return simBad; }, get simHalt() { return simHalt; }, startPlacing, confirmPlacing, outro, get placing() { return placing; } };
 })();
 window.ALM = { Game, Sim, Gfx, UI, Tutorial, Sound, Terrain, World, MISSIONS, BUILDINGS, BALANCE, Bus, Almanach, WaldView };

@@ -177,6 +177,16 @@ const Tutorial = (() => {
   // CHECK/ACT: eigene Zielarten und Aktionen ergänzen (Tutorial.CHECK.art = (g, S) => [erfüllt, 'Fortschritt'])
   // delay: Tests ersetzen es durch den sofortigen Aufruf
   Object.assign(CHECK, MISSION_EXT.check); Object.assign(ACT, MISSION_EXT.act);   // Beiträge der Missionsdateien (6?_missionen*.js)
-  const api = { start, stop, update, CHECK, ACT, delay: (fn, ms) => setTimeout(fn, ms), get active() { return !!M; }, get mission() { return M; } };
+  // Entwicklermenü (?dev): zu einem Schritt springen (i = Anzahl der Schritte → Sieg), den laufenden Schritt erfüllen, Niederlage auslösen.
+  // Springen überspringt, was frühere Schritte auf der Alm angerichtet hätten – der Stand passt dann nicht unbedingt zur Geschichte.
+  function jump(i) {
+    if (!M) return false; const T = tut();
+    token++; waiting = false; T.step = Math.max(0, Math.min(M.steps.length, i)); T.phase = 'intro'; T.done = {}; T.fired = {}; delete T.started; delete T.completed;
+    for (let n = 0; n < 60 && UI.dialogOpen(); n++) UI.nextDialog();
+    enter(); return true;
+  }
+  function finishStep() { if (!M || waiting) return false; const T = tut(), st = M.steps[T.step]; if (!st) return false; for (const g of st.goals) T.done[g.id] = true; return true; }
+  function lose(text) { if (!M) return false; const m = M, f = { text: text || 'Niederlage aus dem Entwicklermenü.' }; tut().lost = { text: f.text }; stop(); Bus.emit('tutorial:lost', f, m); return true; }
+  const api = { start, stop, update, CHECK, ACT, jump, finishStep, lose, delay: (fn, ms) => setTimeout(fn, ms), get active() { return !!M; }, get mission() { return M; } };
   return api;
 })();

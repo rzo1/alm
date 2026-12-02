@@ -66,6 +66,22 @@ Eine Mission wird frei, sobald die vorige gemeistert ist (`?alle` an der Adresse
 auf derselben Alm im Endlosspiel weiterspielen. Auf der Jochalm richtet der Händler beim Übergang ein Lager ein (dort wächst weder
 Nahrung noch Holz). Kampagnen ohne Missionen sind im Hauptmenü als „Demnächst“ sichtbar.
 
+### Entwicklermenü
+
+Mit dem Adress-Parameter `?dev` erscheint unten links der Knopf „DEV“ (Taste F9), und im Hauptmenü sind alle Missionen wählbar.
+Das Menü schaltet alle Kampagnen frei (oder löscht den Fortschritt), startet jede Mission, springt zu jedem Schritt, erfüllt den
+laufenden Schritt, löst Sieg und Niederlage aus, füllt Vorräte auf und spult die Zeit vor. Für Missionen mit mehreren Wegen oder
+Enden lässt sich die Variante vorwählen. Direkteinstieg über die Adresse:
+
+| Adresse | Wirkung |
+|---|---|
+| `index.html?dev` | Entwicklermenü offen, alles wählbar |
+| `index.html?dev&mission=zoellner&schritt=3&weg=gewalt` | Mission starten, Weg setzen, zum dritten Schritt springen (`schritt` = Nummer oder Kennung) |
+| `index.html?dev&ende=talschaft` | ein Ende direkt zeigen – Kampagne V: `davon`, `kapelle`, `fahne`, `talschaft`, `frei`, `offen`, `allein`; Kampagne IV: `rein`, `bande`, `fort` |
+
+Springen überspringt, was frühere Schritte auf der Alm angerichtet hätten; der Stand passt dann nicht unbedingt zur Geschichte.
+Geprüft wird das Menü mit `node tools/probe-dev.mjs <bildordner>`.
+
 ### Was im Spiel steckt
 
 - **Endlosspiel** direkt aus dem Menü, mit Wahl von Jahreszeit, Kartengröße (Klein, Mittel, Groß mit bis zu fünf Almen) und Schwierigkeit (Friedlich, Normal, Hart).

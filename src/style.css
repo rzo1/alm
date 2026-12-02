@@ -198,3 +198,12 @@ textarea.fb-in{resize:vertical;min-height:96px}
 .fb-chk{display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:6px 0;cursor:pointer}.fb-chk input{margin-top:2px;width:18px;height:18px}
 .fb-ctx{max-height:96px;overflow:auto;margin:4px 0 8px;padding:6px 8px;font-size:11px;line-height:1.35;white-space:pre-wrap;word-break:break-word;background:rgba(20,12,5,.5);border-radius:5px;color:var(--cream)}
 .linkbtn{font:inherit;color:var(--gold);background:none;border:0;padding:0 2px;text-decoration:underline;cursor:pointer}
+/* Entwicklermenü (?dev) */
+#dev-btn{position:fixed;left:6px;bottom:6px;z-index:9000;font:700 11px/1 monospace;padding:6px 8px;color:#1b1b1b;background:#ffd24a;border:2px solid #1b1b1b;border-radius:5px;cursor:pointer;opacity:.85}
+#dev-box{position:fixed;left:6px;bottom:38px;z-index:9000;width:min(380px,calc(100vw - 12px));max-height:calc(100vh - 50px);overflow:auto;box-sizing:border-box;padding:8px 10px;font:12px/1.35 system-ui,sans-serif;color:#eee;background:rgba(20,20,24,.94);border:2px solid #ffd24a;border-radius:7px}
+#dev-box .dev-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;color:#ffd24a}
+#dev-box .dev-s{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:5px 0;border-top:1px solid #444}
+#dev-box .dev-s i{flex:1 0 100%;font-style:normal;font-size:11px;color:#aaa}
+#dev-box button,#dev-box select{font:inherit;color:#eee;background:#34343c;border:1px solid #666;border-radius:4px;padding:5px 7px;cursor:pointer;max-width:100%}
+#dev-box button:hover{background:#4a4a55}#dev-box select{flex:1 1 100%}
+#dev-box .dev-n{font-size:10.5px;color:#999;border-top:1px solid #444;padding-top:5px}#dev-box code{color:#ffd24a;word-break:break-all}
