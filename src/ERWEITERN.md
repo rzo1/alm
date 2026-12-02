@@ -29,6 +29,8 @@ BUILD_ORDER.push('fischer');                                        // erscheint
 - `Sim.hooks.update.push((dt, S) => …)` – jeder Simulationsschritt.
 - `Sim.hooks.demolish.push((b, destroyed) => …)` – kurz bevor ein Gebäude verschwindet.
 - `Sim.hooks.canPlace.push((typ, x, z, rot, rect) => { ok, why } | undefined)` – Platzierung entscheiden (endgültig, auch erlauben) oder mit `undefined` der Standardprüfung überlassen.
+  `Sim.canPlace(typ, x, z, rot, opt)` reicht `opt` als sechstes Argument an die Hooks durch; `{ ignoreAlm: true }` prüft ohne die Alm-Regeln (Einzugsgebiet, Gebäudegrenze, Brücke) – für Tests und Missionsaufbau.
+- Almen (`26_almen.js`): Gebaut wird nur im Einzugsgebiet einer Alm, je Alm höchstens `BALANCE.alm.main` Hauptgebäude. Kleinbauten, die nicht mitzählen sollen, bekommen `BUILDINGS.x.small = true`. Abfragen über `Sim.almen` (`list()`, `of(x, z)`, `count(id)`, `bridged()`, `canFound()`).
 - `Sim.X.PLANNERS[typ] = (a, b) => [Schritte]` – Arbeitsablauf für den Arbeiter eines Gebäudes mit `worker`.
   Schritte: `X.go(x, z, 'Status')`, `X.anim('work'|'chop'|'saw'|'milk'|'gather', sek, 'Status', { fx, fz, snd, busy })`, `X.wait(sek, 'Status')`, `X.act('name', {…})`.
 - `Sim.X.ACTIONS.name = (a, st) => …` – eigene Aktionen; `deliver` (`{ res, n }`) und `take` gibt es schon.
@@ -49,7 +51,7 @@ BUILD_ORDER.push('fischer');                                        // erscheint
 - Figuren-Aussehen: `Models.LOOKS.name = rnd => ({ shirt, vest, pants, hair, sock, hat, beard, cape })`; Wechsel über `a.look = '…'; Bus.emit('agent:look', a)`.
 - Eigene Szenenobjekte: `Gfx.hooks.reset.push(S => …)` (alles neu aufbauen), `Gfx.hooks.update.push((S, dt, night) => …)`,
   `Gfx.hooks.pick.push((ray, test, sphereT, big) => test(sphereT(ray, x, y, z, radius) - 3, 'art', ref))`.
-  Zugriff: `Gfx.scene`, `Gfx.camera`, `Gfx.buildingObj(id)` (`.g` = Gruppe, `.y0`), `Gfx.agentObj(id)`, Partikel `Gfx.emit/smoke/dust`.
+  Zugriff: `Gfx.scene`, `Gfx.camera`, `Gfx.buildingObj(id)` (`.g` = Gruppe, `.y0`), `Gfx.agentObj(id)`, `Gfx.cowObj(id)`, Partikel `Gfx.emit/smoke/dust`.
 - Oberfläche: `UI.ext.info.typ = (b, S) => html` (Zusatz im Gebäudefenster), `UI.ext.sel.art = (sel, S) => html|null` (eigene Auswahl-Art),
   `UI.ext.act.name = (sel, S) => …` (Klick auf `data-act="name"`), `UI.ext.agent.push((a, S) => html)`. Helfer `UI.ic(ware)`, `UI.bar(prozent)`, `UI.toast`, `UI.openModal`.
 - Symbole: `Icons.D.name = g => { … }` (Canvas-2D, 64×64). Jede neue Ware braucht ein Symbol gleichen Namens.
