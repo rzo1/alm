@@ -46,6 +46,7 @@ BALANCE.kadaver = {
   plague: 0.05, cattle: 0.07,                // Ansteckungschance je Spielstunde und verwesendem Kadaver (steigt mit der Liegezeit)
   radius: 16, cowRadius: 18,                 // Umkreis, in dem Leute bzw. Vieh gefährdet sind
   wolfChance: 0.3, wolves: [2, 3],           // je verwesendem Kadaver und Nacht; Größe des Rudels
+  lure: [10, 18],                            // so weit vom Kadaver entfernt taucht das angelockte Rudel auf (m)
   loot: { dieb: { taler: [3, 8] }, soeldner: { taler: [8, 20], gewehr: 0.2, gewehrGun: 0.6, munition: 0.5, munitionN: [3, 8] } },
   graveRow: 4, graveGap: 1.8,                // Friedhof: Gräber je Reihe, Abstand
 };
@@ -303,6 +304,17 @@ Sim.kadaver = (() => {
       }
     }
   }
+  // Stelle in Witterungsweite des Kadavers, an der das Rudel aus dem Dunkel tritt: abseits der Häuser, möglichst zum Waldrand hin
+  function lureSpot(c) {
+    const out = Math.atan2(c.x, c.z);
+    for (const r of [K.lure[1], (K.lure[0] + K.lure[1]) / 2, K.lure[0]]) for (const k of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3, Math.PI]) {
+      const x = c.x + Math.sin(out + k) * r, z = c.z + Math.cos(out + k) * r;
+      if (!spotFree(x, z) || Math.hypot(x, z) > Terrain.PLAY_R - 4) continue;
+      if (Sim.S.buildings.some(b => !BUILDINGS[b.type].open && dist2(b.x, b.z, x, z) < 9)) continue;
+      return [x, z];
+    }
+    return null;
+  }
   function wolves(S) {
     if (!X.isNight()) return;
     const id = S.clock >= BALANCE.nightFrom ? S.day : S.day - 1;
@@ -313,7 +325,9 @@ Sim.kadaver = (() => {
     const c = S.corpses.find(q => q.rot);
     toast(`Der Aasgeruch lockt Wölfe an: ${der(c).replace(/^Der |^Ein /, m => m.toLowerCase())} liegt noch immer ${where(c)}!`, 'warn');
     Sim.addStat('kadaver.woelfe', 1);
-    Sim.kampf.spawn('wolf', rnd(K.wolves), { warn: (BALANCE.kampf && BALANCE.kampf.warn.wolf) || 12 });
+    // Das Rudel taucht beim Kadaver auf (Sim.kampf.spawn nimmt einen Ort, aber kein Ziel „Aas“ – danach jagt es wie jedes Rudel)
+    const p = lureSpot(c);
+    Sim.kampf.spawn('wolf', rnd(K.wolves), Object.assign({ warn: (BALANCE.kampf && BALANCE.kampf.warn.wolf) || 12 }, p ? { x: p[0], z: p[1] } : {}));
   }
 
   // --------------------------------- Takt ----------------------------------

@@ -311,8 +311,10 @@ const Gfx = (() => {
     const disc = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.78, R * 0.78, 0.3, 40), new THREE.MeshStandardMaterial({ color: 0x4f7a2a, roughness: 1 })); disc.position.y = -0.2;
     sc.add(disc, g, new THREE.HemisphereLight(0xdfe9ff, 0x5a5238, 1.6)); const dl = new THREE.DirectionalLight(0xfff0d8, 3.2); dl.position.set(-6, 10, 8); sc.add(dl);
     cam.position.set(R * 1.1, R * 1.0, R * 1.5); cam.lookAt(0, BUILDINGS[type].h * 0.3, 0);
-    const oc = renderer.getClearColor(new THREE.Color()).clone(), oa = renderer.getClearAlpha();
+    const oc = renderer.getClearColor(new THREE.Color()).clone(), oa = renderer.getClearAlpha(), wet = GfxCore.U.uWet.value, snw = GfxCore.U.uSnowAmt.value;
+    GfxCore.U.uWet.value = GfxCore.U.uSnowAmt.value = 0;            // Vorschaubilder immer trocken und schneefrei
     renderer.setClearColor(0x000000, 0); renderer.setRenderTarget(rt); renderer.clear(); renderer.render(sc, cam);
+    GfxCore.U.uWet.value = wet; GfxCore.U.uSnowAmt.value = snw;
     const px = new Uint8Array(S * S * 4); renderer.readRenderTargetPixels(rt, 0, 0, S, S, px);
     renderer.setRenderTarget(null); renderer.setClearColor(oc, oa); rt.dispose();
     const c = Tex.mk(S), ctx = c.getContext('2d'), im = ctx.createImageData(S, S);

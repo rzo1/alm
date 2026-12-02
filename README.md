@@ -7,8 +7,19 @@ Alle Modelle, Texturen, Animationen, Klänge und die Musik entstehen prozedural 
 
 ## Stand
 
-Spielbar ist der Prototyp: das Tutorial **„Die verlassene Alm“** (erste Mission der Kampagne „Käse und Holunder“) mit anschließendem Endlosspiel.
-Die Kampagnen „Speck und Gaudi“, „Schafe und Gletscher“, „Schmugglerwaren“ und „Unsichere Zeiten“ sind im Hauptmenü als „Demnächst“ sichtbar.
+Spielbar ist die ganze Kampagne I **„Käse und Holunder“** (fünf Missionen, je etwa 20 bis 40 Minuten) und das Endlosspiel:
+
+| Mission | Neu | Ziel | Bedrohung |
+|---|---|---|---|
+| 1 **Die verlassene Alm** (Tutorial) | Bauen, Kühe, Käse, Sirup, Bedürfnisse, Feierabend am Feuer, Wetterglocke, Wehrleute aufbieten und befehligen | 10 Bergkäse und 5 Sirup verkaufen | Gewitter, ein einzelner Wolf |
+| 2 **Der erste Almsommer** | Ausbauen statt neu bauen, Gebäudegrenze der Alm, Fischer, Hühner und Küche, Wetterhahn | zwei Ställe, zehn Kühe, Vorräte für den Herbst | Hochwasser, Wolfsrudel |
+| 3 **Holunderblüte** | Brücke und zweite Alm, Jagd, Medizin, Reparaturen, Berggasthaus | 80 Flaschen Sirup bis zum Abend des vierten Tages | Fieber, Brand |
+| 4 **Schnaps und Schulden** | Wachturm, Waffenkammer und Gewehre, Einnahmen aus Handel und Gasthaus | 1400 Taler Schulden in drei Raten abzahlen | Viehdiebe, Mure |
+| 5 **Der große Markttag** | alles zusammen, Herbst und früher Winter | Lieferung fürs Tal zusammenbringen und bis zum Markttag schützen | Söldnerüberfall, Wintereinbruch |
+
+Eine Mission wird frei, sobald die vorige gemeistert ist (`?alle` an der Adresse schaltet zum Testen alle frei). Nach jedem Sieg lässt sich
+auf derselben Alm im Endlosspiel weiterspielen. Die Kampagnen „Speck und Gaudi“, „Schafe und Gletscher“, „Schmugglerwaren“ und
+„Unsichere Zeiten“ sind im Hauptmenü als „Demnächst“ sichtbar.
 
 ## Steuerung
 
@@ -36,18 +47,23 @@ Der Quelltext liegt getrennt nach Zuständigkeit in `src/` und wird von `build.m
 | `00_core.js`, `05_terrain.js`, `06_world.js` | Mathe, Rauschen, Ereignisbus; Höhenfunktion; Bäume, Felsen, Sträucher |
 | `10_data.js` | Waren, Gebäude, Wetter, Jahreszeiten, **Kampagnen und datengetriebene Missionen** |
 | `20_sim.js` | Spiellogik ohne Grafik/DOM (Zustand ist reines JSON → Speichern/Laden) |
-| `30_gfx_core.js` – `36_gfx.js` | Renderer, Himmel, Tag/Nacht, Post-Processing, Landschaft, Modelle, Szene |
+| `30_gfx_core.js` – `36_gfx.js` | Renderer, Himmel, Tag/Nacht, Post-Processing; prozedurale PBR-Texturen, Gelände, Bach, Gras, Wald (Jahreszeiten, Nässe, Schnee); Modelle, Szene |
 | `50_audio.js` | Web-Audio: Atmosphäre, Glocken, Jodler, Ländler |
 | `60_ui.js`, `style.css` | Oberfläche |
-| `70_tutorial.js` | Missionssteuerung (arbeitet die Missionsdaten ab) |
+| `6c_missionen.js` | Missionen 2–5 der Kampagne I (Daten: Startaufstellung, Schritte, Dialoge, Ziele, Zeitgeber) |
+| `70_tutorial.js` | Missionssteuerung (arbeitet die Missionsdaten ab; Aufbau der Daten im Dateikopf) |
 | `80_main.js` | Spielablauf, Eingabe, Speichern, Hauptschleife |
 
 ```sh
 node build.mjs                      # index.html neu bauen
 node --test "tools/test/*.test.mjs" # Logiktests (Regressionen, fester Zufalls-Seed)
 node tools/simtest.mjs              # Spiellogik headless durchspielen
+node tools/missionsim.mjs           # alle Missionen ohne Browser durchspielen (Spielzeit je Schritt)
+node tools/dauerlauf.mjs            # Endlosspiel über zwei Spieljahre mit allen Modulen, prüft Invarianten (--seed=, --jahre=, --alle, --status)
 cd tools && npm i && cd ..          # einmalig für die Browser-Tests (nutzt installiertes Chrome)
 node tools/play.mjs /tmp/shots      # Tutorial im Browser automatisch durchspielen (Screenshots)
+node tools/play-mission.mjs sommer /tmp/shots   # eine Mission im Browser durchspielen (sommer, bluete, schulden, markttag)
+node tools/probe-gfx.mjs /tmp/gfx   # Grafik: feste Kamerapositionen, Tageszeiten, Wetter, Jahreszeiten, alle Stufen + Messung
 ```
 
-Eine neue Mission ist ein weiterer Eintrag in `MISSIONS` (Startbedingungen, Schritte mit Dialogen, Zielen, Freischaltungen und Aktionen) plus ein Verweis in `CAMPAIGNS`.
+Eine neue Mission ist ein weiterer Eintrag in `MISSIONS` (Startaufstellung, Schritte mit Dialogen, Zielen, Freischaltungen, Aktionen und Zeitgebern, dazu Stichtag und Niederlage-Bedingungen) plus ein Verweis in `CAMPAIGNS` – und ein Drehbuch in `tools/missionbot.mjs`, mit dem Tests und Browser-Skript sie bis zum Sieg durchspielen.

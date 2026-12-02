@@ -5,8 +5,9 @@
 const Sim = (() => {
   let S = null;
   // Erweiterungspunkte für Module in eigenen Dateien (siehe src/ERWEITERN.md)
-  const HOOKS = { newGame: [], migrate: [], update: [], demolish: [], canPlace: [], market: [] };
+  const HOOKS = { newGame: [], migrate: [], update: [], demolish: [], canPlace: [], market: [], marketSkip: [] };
   const DUTIES = {};   // Sonderaufträge: a.duty = { k, … } → DUTIES[k](a) liefert den Plan, geht Arbeit und Nachtruhe vor
+  const NIGHT = {};    // Nachtarbeit: NIGHT[typ](a, b) === true → der Arbeiter dieses Gebäudes plant auch nachts wie am Tag (z. B. Jäger bei Wolfsalarm)
   const CELL = 2, NH = 112, NN = NH;           // Wegegitter: 112×112 Zellen à 2 m
   const navStatic = new Uint8Array(NN * NN), navWater = new Uint8Array(NN * NN);
   let nav = new Uint8Array(NN * NN);
@@ -150,6 +151,16 @@ const Sim = (() => {
     for (const b of S.buildings) if (b.type === type && b.prog >= 1) { const d = dist2(b.x, b.z, x, z); if (d < bd) { bd = d; best = b; } }
     return best;
   }
+  // Lagerstelle: der nächstgelegene Almmittelpunkt (Almhaus oder Almhütte – BUILDINGS.x.almCenter). Die Waren sind ein gemeinsamer
+  // Vorrat, geholt und geschlafen wird aber dort, wo es am nächsten ist; das eigene Bachufer geht vor (der Weg über die Brücke ist weit).
+  function depot(x, z) {
+    let best = null, bd = 1e9; const west = x < Terrain.streamX(z);
+    for (const b of S.buildings) {
+      if (b.prog < 1 || !(BUILDINGS[b.type].almCenter || b.type === 'almhaus')) continue;
+      const d = dist2(b.x, b.z, x, z) + ((b.x < Terrain.streamX(b.z)) === west ? 0 : 60); if (d < bd) { bd = d; best = b; }
+    }
+    return best;
+  }
   function rebuildNav() {
     nav.set(navStatic); navOpen.set(navStatic); if (wallN) wallId.fill(0); wallN = 0;
     for (const b of S.buildings) {
@@ -258,12 +269,13 @@ const Sim = (() => {
   }
   // Zustand eines Gebäudes: b.hp fehlt oder 1 = heil; unter 0.5 steht der Betrieb still; bei 0 ist es zerstört
   const hpOf = b => b.hp === undefined ? 1 : b.hp;
-  const usable = b => !!b && b.prog >= 1 && hpOf(b) >= 0.5;
+  // Ein eingebauter Betrieb (b.host) steht mit seinem Haus still: in einer Ruine wird weder gekäst noch gekocht
+  const usable = b => !!b && b.prog >= 1 && hpOf(b) >= 0.5 && (!b.host || usable(getB(b.host)));
   function damage(id, amount, cause) {
     const b = getB(id); if (!b || amount <= 0) return false;
     b.hp = Math.max(0, hpOf(b) - amount);
     Bus.emit('building:damaged', b, cause);
-    if (b.hp > 0) { if (b.hp < 0.5 && b.worker) { const a = getA(b.worker); if (a) freeAgent(a); } return true; }
+    if (b.hp > 0) { if (b.hp < 0.5) for (const q of [b].concat(annexesOf(b))) for (const a of crewOf(q)) freeAgent(a); return true; }   // auch die Leute in den Einbauten
     if (BUILDINGS[b.type].fixed) { b.hp = 0.05; return true; }   // Almhaus, Kapelle und Stadel bleiben als Ruine stehen
     Bus.emit('building:destroyed', b, cause);
     demolish(id, true);
@@ -289,7 +301,7 @@ const Sim = (() => {
     for (const q of annexesOf(b)) demolish(q.id, destroyed);   // Einbauten gehen mit dem Haus
     for (const h of HOOKS.demolish) h(b, !!destroyed);
     if (!destroyed) for (const k in def.cost) S.res[k] += Math.floor(def.cost[k] / 2);
-    if (b.worker) { const a = getA(b.worker); if (a) freeAgent(a); }
+    for (const a of crewOf(b)) freeAgent(a);
     for (const a of S.agents) if (a.home === b.id) a.home = null;
     if (b.type === 'stall') for (const c of S.cows) if (c.stall === b.id) { c.stall = null; if (c.state === 'inStall' || c.next === 'inStall') { const d = doorOf(b); if (c.state === 'inStall') { c.x = d[0]; c.z = d[1]; } c.state = 'graze'; c.t = 1; } }
     S.buildings.splice(S.buildings.indexOf(b), 1);
@@ -330,14 +342,41 @@ const Sim = (() => {
   }
   function freeAgent(a) {
     releaseHolds(a);
-    const b = a.job && getB(a.job); if (b) b.worker = null;
+    const b = a.job && getB(a.job);
+    if (b) {   // rückt ein Kollege nach, bleibt der Betrieb besetzt
+      if (b.crew) b.crew = b.crew.filter(id => id !== a.id);
+      if (b.worker === a.id || !getA(b.worker)) b.worker = (b.crew && b.crew.length) ? b.crew.shift() : null;
+    }
     a.job = null; a.plan = []; a.carry = null; a.status = 'Ohne Arbeit';
     if (a.look !== a.base) { a.look = a.base; Bus.emit('agent:look', a); }
   }
+  // ---- Personal: Ein Betrieb hat einen ersten Arbeiter (b.worker) und, wenn der Spieler mehr zuteilt, Kollegen (b.crew).
+  // b.staff = gewünschte Kopfzahl (fehlt = 1, 0 = Betrieb ruht), höchstens BUILDINGS[typ].maxWorkers.
+  const maxStaff = b => BUILDINGS[b.type].worker ? (BUILDINGS[b.type].maxWorkers || 1) : 0;
+  const staffOf = b => clamp(b.staff === undefined ? 1 : b.staff, 0, maxStaff(b));
+  function crewOf(b) {
+    const out = []; const w = b.worker && getA(b.worker); if (w) out.push(w);
+    for (const id of b.crew || []) { const a = getA(id); if (a && a.job === b.id && !out.includes(a)) out.push(a); }
+    return out;
+  }
+  function setStaff(id, n) {
+    const b = getB(id); if (!b || !maxStaff(b)) return false;
+    b.staff = clamp(Math.round(n), 0, maxStaff(b));
+    const crew = crewOf(b);
+    while (crew.length > b.staff) freeAgent(crew.pop());   // zuletzt Gekommene gehen zuerst
+    S.jobT = 0;
+    Bus.emit('building:staff', b);
+    return true;
+  }
   function assignJobs() {
-    for (const b of S.buildings) {
+    // erst bekommt jeder Betrieb seinen ersten Arbeiter, dann werden zusätzliche Stellen besetzt
+    for (let pass = 0; pass < 2; pass++) for (const b of S.buildings) {
       const def = BUILDINGS[b.type];
-      if (!def.worker || !usable(b) || (b.worker && getA(b.worker))) continue;
+      if (!def.worker || !usable(b)) continue;
+      if (b.crew) { b.crew = b.crew.filter(id => { const a = getA(id); return a && a.job === b.id; }); if (!b.crew.length) delete b.crew; }
+      if (b.worker && !getA(b.worker)) b.worker = b.crew && b.crew.length ? b.crew.shift() : null;
+      const have = (b.worker ? 1 : 0) + (b.crew ? b.crew.length : 0), want = pass ? staffOf(b) : Math.min(1, staffOf(b));
+      if (have >= want) continue;
       let best = null, bd = 1e9;
       for (const a of S.agents) {
         if (a.job || a.arriving || a.duty) continue;
@@ -346,7 +385,8 @@ const Sim = (() => {
         const d = dist2(a.x, a.z, b.x, b.z); if (d < bd) { bd = d; best = a; }
       }
       if (!best) continue;
-      best.job = b.id; b.worker = best.id; best.plan = []; releaseHolds(best);
+      best.job = b.id; best.plan = []; releaseHolds(best);
+      if (!b.worker) b.worker = best.id; else (b.crew || (b.crew = [])).push(best.id);
       if (def.look === 'hirte' && best.base === 'knecht') { best.look = 'hirte'; Bus.emit('agent:look', best); }
       Bus.emit('agent:job', best, b);
     }
@@ -400,7 +440,7 @@ const Sim = (() => {
         const m = Math.min(q.milk, BALANCE.milkPerCheese), dd = dist2(q.x, q.z, b.x, b.z);
         if (m > bm || (m === bm && dd < bd)) { bm = m; bd = dd; src = q; }
       }
-      if (!src) src = nearestB('almhaus', b.x, b.z) || nearestB('stall', b.x, b.z);
+      if (!src) src = depot(b.x, b.z) || nearestB('stall', b.x, b.z);
       const sd = src ? doorOf(src) : d;
       const kel = nearestB('kaesekeller', b.x, b.z);
       const plan = [go(sd[0], sd[1], 'Holt Milch'), act('take', { res: 'milch', n: BALANCE.milkPerCheese, from: src && src.id }),
@@ -463,8 +503,8 @@ const Sim = (() => {
       if (p && p.length) { a.asleep = false; a.plan = p; return; }
       if (!f) a.duty = null;
     }
-    if (isNight()) {
-      const home = (a.home && getB(a.home)) || nearestB('almhaus', a.x, a.z), d = home ? doorOf(home) : [a.x, a.z];
+    if (isNight() && !(b && NIGHT[b.type] && usable(b) && NIGHT[b.type](a, b))) {
+      const home = (a.home && getB(a.home)) || depot(a.x, a.z), d = home ? doorOf(home) : [a.x, a.z];
       if (dist2(a.x, a.z, d[0], d[1]) > 1.5) { a.plan = [go(d[0], d[1], 'Geht schlafen')]; return; }
       a.asleep = true; a.plan = [wait(2, 'Schläft')]; return;
     }
@@ -472,7 +512,7 @@ const Sim = (() => {
     if (b && !usable(b)) { freeAgent(a); }
     else if (b && PLANNERS[b.type]) { a.plan = PLANNERS[b.type](a, b); return; }
     // ohne Arbeit: gemütlich ums Haus schlendern
-    const home = (a.home && getB(a.home)) || nearestB('almhaus', a.x, a.z);
+    const home = (a.home && getB(a.home)) || depot(a.x, a.z);
     const d = home ? doorOf(home) : [a.x, a.z];
     const ang = Math.random() * TAU, r = 2 + Math.random() * 6;
     a.plan = [wait(3 + Math.random() * 5, a.base === 'vroni' ? 'Sieht sich auf der Alm um' : 'Wartet auf Arbeit'), go(d[0] + Math.sin(ang) * r, d[1] + 2 + Math.abs(Math.cos(ang)) * r, 'Schlendert umher')];
@@ -522,13 +562,15 @@ const Sim = (() => {
     const r = rectOf(p.type, p.x, p.z, p.rot), m = 2;
     return [lerp(r.x0 + m, r.x1 - m, Math.random()), lerp(r.z0 + m, r.z1 - m, Math.random())];
   }
-  const stallRoom = b => BUILDINGS.stall.cows - S.cows.filter(c => c.stall === b.id).length;
+  // Kühe, die im Tal überwintern (Almabtrieb, 2a_jahr.js), behalten ihren Platz im Stall
+  const awayCows = b => ((S.jahr && S.jahr.tal) || []).filter(o => o.stall === b.id).length;
+  const stallRoom = b => BUILDINGS.stall.cows - S.cows.filter(c => c.stall === b.id).length - awayCows(b);
   // Warum in diesem Stall gerade keine Kuh gekauft werden kann ('' = Kauf möglich)
   function cowBlock(stallId) {
     const b = getB(stallId);
     if (!done(b)) return 'Der Stall ist noch nicht fertig.';
     if (!builtOf('weide').length) return 'Erst eine Weide anlegen!';
-    if (stallRoom(b) <= 0) return `Der Stall ist voll (${BUILDINGS.stall.cows} Kühe) – baue einen weiteren Kuhstall.`;
+    if (stallRoom(b) <= 0) return awayCows(b) ? `Der Stall ist voll (${BUILDINGS.stall.cows} Plätze, ${awayCows(b)} davon hält die Herde im Tal besetzt) – baue einen weiteren Kuhstall.` : `Der Stall ist voll (${BUILDINGS.stall.cows} Kühe) – baue einen weiteren Kuhstall.`;
     if (S.res.taler < BALANCE.cowPrice) return `Zu wenig Taler (${Math.floor(S.res.taler)} von ${BALANCE.cowPrice}).`;
     return '';
   }
@@ -589,7 +631,7 @@ const Sim = (() => {
         const p = pasturePoint(c); c.path = findPath(c.x, c.z, p[0], p[1]); c.pi = 0; c.state = 'path'; c.next = 'graze'; c.hurry = false;
       }
     }
-    const w = b.worker && getA(b.worker); if (w) { releaseHolds(w); w.plan = []; w.carry = null; }
+    for (const w of crewOf(b)) { releaseHolds(w); w.plan = []; w.carry = null; }
     Bus.emit('cow:bellring', b);
   }
   // Herrenlose Kühe haben keinen Stall und zählen hier nicht mit
@@ -698,12 +740,15 @@ const Sim = (() => {
   // Tage bis zum nächsten Markttag (0 = heute), -1 = vorerst keiner (Winter) bzw. außerhalb des Endlosspiels unbestimmt
   function marketIn() {
     if (S.mode !== 'endless') return -1;
-    let d = Math.max(0, S.nextMarket - S.day), season = S.season, left = SEASONS[season].days - S.seasonDay;
-    if (SEASONS[season].trader && d < left) return d;
-    if (!S.seasons) return SEASONS[season].trader ? d : -1;
-    // der Markttag fällt in eine spätere Jahreszeit: bis zur nächsten mit offenem Pfad zählen
-    let skip = 0;
-    for (let i = 0; i < 8; i++) { if (SEASONS[season].trader && d < skip + left) return Math.max(d, skip); skip += left; season = SEASON_ORDER[(SEASON_ORDER.indexOf(season) + 1) % 4]; left = SEASONS[season].days; }
+    // Markttage, die sicher ausfallen (marketSkip-Haken, z. B. „Händler bleibt aus“) – gezählt werden nur Termine bei offenem Saumpfad
+    let skip = 0; for (const h of HOOKS.marketSkip) skip += Math.max(0, h(S) || 0);
+    let season = S.season, left = SEASONS[season].days - S.seasonDay, off = 0;   // off = Tage bis zum Beginn von „season“
+    for (let d = Math.max(0, S.nextMarket - S.day), i = 0; i < 40; i++, d += BALANCE.marketEvery) {
+      if (S.seasons) while (d >= off + left) { off += left; season = SEASON_ORDER[(SEASON_ORDER.indexOf(season) + 1) % 4]; left = SEASONS[season].days; }
+      if (!SEASONS[season].trader) { if (!S.seasons) return -1; continue; }   // im Winter verstreichen die Termine ungenutzt
+      if (skip > 0) { skip--; continue; }
+      return d;
+    }
     return -1;
   }
   // Jahreslauf: nach days Tagen beginnt die nächste Jahreszeit
@@ -754,11 +799,12 @@ const Sim = (() => {
     if (S.eatT <= 0) {
       S.eatT = BALANCE.eatInterval;
       let need = pop * BALANCE.eatPerHead * BALANCE.rations[S.ration], want = need;
-      const worth = f => (BALANCE.prices[f[0]] || 0) / f[1];
+      const worth = f => (BALANCE.prices[f[0]] || 0) / f[1], eaten = {};
       for (const [k, v] of FOOD.slice().sort((a, b) => worth(a) - worth(b))) {
-        const take = Math.min(S.res[k], Math.ceil(need / v)); if (take > 0 && need > 0) { S.res[k] -= take; need -= take * v; }
+        const take = Math.min(S.res[k], Math.ceil(need / v)); if (take > 0 && need > 0) { S.res[k] -= take; need -= take * v; eaten[k] = take; }
       }
       trimMilk();
+      Bus.emit('eaten', eaten, want);   // Mahlzeit: { ware: menge } und der Bedarf in Nährwert (Module: Schmankerl, Statistik)
       S.fed = clamp(1 - Math.max(0, need) / want, 0, 1);
       if (S.fed < 0.5) Bus.emit('toast', 'Die Vorräte sind aufgebraucht – deine Leute hungern!', 'warn');
     }
@@ -914,15 +960,16 @@ const Sim = (() => {
     get S() { return S; }, newGame, load, serialize, update, diff,
     canPlace, canAfford, place, demolish, rectOf, doorOf, localToWorld, getB, getA, builtOf,
     buyCow, cowBlock, milkCow, milkBlock, adoptStrays, isNight, setShelter, cowsSheltered, cowsGrazing, setWeather, spawnTrader, sell, buy, setRation,
-    stat, addStat, housing, findPath, MARKET, marketIn, buyPrice, nightFrom, nightTo,
+    stat, addStat, housing, findPath, MARKET, marketIn, buyPrice, nightFrom, nightTo, depot,
     // Übergang ins Endlosspiel (nach einer Mission): Jahreslauf und Markttage beginnen
     unlockAll,
     goEndless() { S.mode = 'endless'; unlockAll(); S.seasons = true; S.nextMarket = Math.max(S.nextMarket || 0, S.day + 1); },
     damage, repair, repairCost, hpOf, usable, SAVE_VERSION,
+    setStaff, staffOf, maxStaff, crewOf,
     prop, upgrade, nextLevel, annexesOf, annexOptions, addAnnex,
     hooks: HOOKS,
     // Innenleben für Erweiterungsmodule (nicht für Oberfläche/Grafik gedacht)
-    X: { PLANNERS, ACTIONS, DUTIES, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley,
+    X: { PLANNERS, ACTIONS, DUTIES, NIGHT, depot, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley,
       done, isNight, driveToStall, trimMilk, navWater, cellX, cellZ, pasturePoint, freshName, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
       blocked: (x, z) => { const c = cellOf(x, z); return c < 0 || !!nav[c]; },
       // Palisaden: Wege der Feinde (null = nicht erreichbar), Weg ohne Wände (zum Durchbrechen), Wandstück an einer Stelle, Raster-Einrasten
@@ -931,3 +978,5 @@ const Sim = (() => {
       wallCount: () => wallN, snap: gridSnap, NN },
   };
 })();
+// „Händler bleibt aus“ (23_ereignisse.js): Solange die Sperre läuft, fallen ihre restlichen Markttage aus – Sim.marketIn() zählt sie mit.
+Sim.hooks.marketSkip.push(() => { const e = Sim.events && Sim.events.blockade && Sim.events.blockade(); return e && !e.cleared ? e.left || 0 : 0; });

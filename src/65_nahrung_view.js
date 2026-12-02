@@ -310,13 +310,16 @@
     return `<div class="row"><span>${UI.ic('forelle')} Forellen im Bach</span>${UI.bar(r.fish / r.max * 100, r.fish <= r.sections * N.fishKeep ? 'low' : '')}</div>
       <div class="row"><span>Bestand in Reichweite</span><b>${r.fish} / ${r.max}</b></div>
       ${Sim.nahrung.flood() ? '<div class="status bad">Hochwasser – bei Gewitter wird nicht geangelt.</div>' : ''}
-      <div class="hint">Bei Regen und in der Dämmerung beißen die Forellen besser. In jedem Bachabschnitt bleibt ein Fisch stehen, damit sich der Bestand erholt – eine zweite Hütte am selben Bachstück bringt kaum mehr Fang.</div>`;
+      ${S.seasons ? `<div class="row"><span>${SEASONS[S.season].name}</span><b class="${Sim.nahrung.season().fish < 0.5 ? 'bad' : ''}">${Sim.nahrung.season().fishText}</b></div>` : ''}
+      <div class="hint">Bei Regen und in der Dämmerung beißen die Forellen besser. In jedem Bachabschnitt bleibt ein Fisch stehen, damit sich der Bestand erholt – eine zweite Hütte am selben Bachstück bringt kaum mehr Fang. Im Herbst laichen die Forellen, im Winter bleibt nur das Eisloch.</div>`;
   };
   UI.ext.info.jagdhuette = (b, S) => {
     const n = Sim.nahrung.game().length;
     return `<div class="row"><span>${UI.ic('wildbret')} Wild auf der Alm</span>${UI.bar(n / N.gameMax * 100, n <= N.gameKeep ? 'low' : '')}</div>
       <div class="row"><span>Rehe und Gämsen</span><b>${n} / ${N.gameMax}</b></div>
-      <div class="hint">Jedes erlegte Stück gibt ${N.meat} ${UI.ic('wildbret')}. Das Wild vermehrt sich langsam; die letzten ${N.gameKeep} Tiere schont der Jäger. Weite Wege zum Waldrand kosten Zeit.</div>`;
+      ${Sim.nahrung.wolfAlarm() ? '<div class="status bad">Wölfe auf der Alm – der Jäger stellt ihnen nach.</div>' : ''}
+      ${S.seasons ? `<div class="row"><span>${SEASONS[S.season].name}</span><b class="${Sim.nahrung.season().hunt < 0.35 ? 'bad' : ''}">${Sim.nahrung.season().huntText}</b></div>` : ''}
+      <div class="hint">Jedes erlegte Stück gibt ${N.meat} ${UI.ic('wildbret')}. Das Wild vermehrt sich langsam; die letzten ${N.gameKeep} Tiere schont der Jäger. Weite Wege zum Waldrand kosten Zeit. Gejagt wird vor allem im Herbst, im Frühling ist Schonzeit. Kommen Wölfe, geht der Jäger von selbst mit dem Gewehr gegen sie vor.</div>`;
   };
   const GAME_STATE = { graze: 'Äst am Waldrand', walk: 'Zieht umher', flee: 'Flüchtet!', dead: 'Erlegt' };
   UI.ext.sel.game = (sel, S) => {

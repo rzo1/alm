@@ -25,21 +25,22 @@ const BUILDINGS = {
                  desc: 'Die kleine Kapelle auf dem Hügel. Ihr Glöcklein gibt den Bewohnern Zuversicht.' },
   heustadel:   { name: 'Heustadel', size: [6, 5], h: 4.5, fixed: true,
                  desc: 'Ein alter Stadel voll duftendem Bergheu.' },
-  holzfaeller: { name: 'Holzfällerhütte', size: [6, 5], h: 4, cost: { bretter: 4 }, buildTime: 7, worker: 'Holzknecht', look: 'knecht',
+  holzfaeller: { name: 'Holzfällerhütte', size: [6, 5], h: 4, cost: { bretter: 4 }, buildTime: 7, worker: 'Holzknecht', look: 'knecht', maxWorkers: 3,   // maxWorkers: so viele Leute lassen sich dem Betrieb zuteilen
+                
                  desc: 'Der Holzknecht fällt Bäume in der Umgebung und sägt sie zu Brettern. Am besten nah am Wald bauen.' },
   wohnhuette:  { name: 'Wohnhütte', size: [7, 6], h: 5.5, cost: { bretter: 8 }, buildTime: 9, housing: 2, comfort: 100,
                  levels: [{ name: 'Wohnhaus', cost: { bretter: 12 }, time: 10, housing: 4 }, { name: 'Großes Wohnhaus', cost: { bretter: 20, taler: 25 }, time: 14, housing: 6 }],
                  desc: 'Bietet Platz für zwei Knechte. Neue Bewohner steigen aus dem Tal herauf.' },
   weide:       { name: 'Weide', size: [18, 14], h: 1.5, cost: { bretter: 6 }, buildTime: 5, open: true,
                  desc: 'Eingezäunte Almwiese. Hier grasen die Kühe und geben Milch.' },
-  stall:       { name: 'Kuhstall', size: [10, 7], h: 6, cost: { bretter: 10 }, buildTime: 10, worker: 'Hirte', look: 'hirte', cows: 6,
+  stall:       { name: 'Kuhstall', size: [10, 7], h: 6, cost: { bretter: 10 }, buildTime: 10, worker: 'Hirte', look: 'hirte', cows: 6, maxWorkers: 2,
                  desc: 'Heimat der Kühe. Der Hirte melkt die Tiere und bringt die Milch in den Stall.' },
   // annexOf: lässt sich statt als eigenes Gebäude auch in diese Gebäude einbauen (zählt dann nicht als Gebäude der Alm)
-  sennerei:    { name: 'Sennerei', size: [7, 6], h: 5.5, cost: { bretter: 12 }, buildTime: 10, worker: 'Sennerin', look: 'knecht', annexOf: ['almhaus'],
+  sennerei:    { name: 'Sennerei', size: [7, 6], h: 5.5, cost: { bretter: 12 }, buildTime: 10, worker: 'Sennerin', look: 'knecht', maxWorkers: 2, annexOf: ['almhaus'],
                  desc: 'Im Kupferkessel wird aus zwei Kannen Milch ein Laib Käse. Kurze Wege zum Stall sparen Zeit.' },
   kaesekeller: { name: 'Käsekeller', size: [7, 7], h: 4, cost: { bretter: 10 }, buildTime: 9, slots: 8, annexOf: ['almhaus'],
                  desc: 'Im kühlen Keller reift Jungkäse zu würzigem Bergkäse heran. Fasst acht Laibe.' },
-  sudhuette:   { name: 'Sudhütte', size: [6, 5], h: 4.5, cost: { bretter: 8 }, buildTime: 8, worker: 'Sirupkocher', look: 'knecht',
+  sudhuette:   { name: 'Sudhütte', size: [6, 5], h: 4.5, cost: { bretter: 8 }, buildTime: 8, worker: 'Sirupkocher', look: 'knecht', maxWorkers: 2,
                  desc: 'Der Knecht erntet Holunder von den Sträuchern und kocht daraus Sirup.' },
   // Gesamtvision – in späteren Kampagnen freigeschaltet
   raeucherkammer: { name: 'Räucherkammer', future: true }, saegewerk: { name: 'Sägewerk', future: true },
@@ -98,13 +99,15 @@ const NAMES = {
 const PORTRAITS = { sepp: 'Sepp', vroni: 'Vroni', xaver: 'Händler Xaver' };
 
 // ------------------------------- Missionen ---------------------------------
+// Hier steht das Tutorial (Mission 1) samt Endlosspiel und Titelbild; die Missionen 2–5 der Kampagne I liegen in 6c_missionen.js.
+// Aufbau der Missionsdaten: siehe Kopf von 70_tutorial.js.
 const MISSIONS = {};
 
 MISSIONS.tutorial = {
-  id: 'tutorial', campaign: 'kaese', title: 'Die verlassene Alm', season: 'sommer',
+  id: 'tutorial', campaign: 'kaese', title: 'Die verlassene Alm', season: 'sommer', tradeGoals: { bergkaese: 10, sirup: 5 },
   start: {
     clock: 7.5, weather: 'clear',
-    res: { taler: 60, bretter: 12, proviant: 50 },
+    res: { taler: 60, bretter: 12, proviant: 80 },   // reicht auch für die Kapitel Feierabend und Wolf
     buildings: [{ type: 'almhaus', x: -8, z: -3, rot: 0 }, { type: 'kapelle', x: -40, z: -36, rot: 0 }, { type: 'heustadel', x: -27, z: 17, rot: 1 }],
     agents: [{ name: 'Vroni', look: 'vroni', x: -5, z: 6 }, { name: 'Sepp', look: 'sepp', x: -1, z: 5 }],
     ration: 0, camera: { x: -4, z: 2, dist: 58, az: 0.35 },
@@ -149,12 +152,13 @@ MISSIONS.tutorial = {
       intro: [
         { who: 'sepp', text: 'Jetzt brauch ma des Wichtigste: d\'Küah! Zäun a Weide ei und bau an Stall glei daneb\'n.' },
         { who: 'sepp', text: 'Wenn da Stall steht, klickst\'n o und holst drei Küah vom Tal aufi. Oana von de Knecht macht dann an Hirten.' },
+        { who: 'sepp', text: 'Und wennst as ned derwarten kannst: Klick a Kuah o und melk\'s selber – a Kandl gibt\'s, sobald\'s Euter voll is.' },
       ],
       goals: [
         { id: 'w', type: 'built', b: 'weide', n: 1, text: 'Lege eine Weide an', hl: '[data-build="weide"]' },
         { id: 's', type: 'built', b: 'stall', n: 1, text: 'Baue einen Kuhstall neben der Weide', hl: '[data-build="stall"]' },
         { id: 'c', type: 'cows', n: 3, text: 'Hole drei Kühe (Stall anwählen → „Kuh holen“)', mark: 'building:stall', hl: '[data-act="buycow"]' },
-        { id: 'm', type: 'stat', key: 'produced.milch', n: 3, text: 'Lass die Kühe grasen und gewinne 3 Kannen Milch' },
+        { id: 'm', type: 'stat', key: 'produced.milch', n: 3, text: 'Lass die Kühe grasen und gewinne 3 Kannen Milch (Tipp: Kuh anklicken → „Selber melken“)', textTouch: 'Lass die Kühe grasen und gewinne 3 Kannen Milch (Tipp: Kuh antippen → „Selber melken“)' },
       ],
       outro: [{ who: 'sepp', text: 'Hörst es, d\'Glock\'n? Jetzt is\'s wieder a richtige Alm! D\'Liesl, d\'Resi und d\'Zenzi – brave Viecher.' }],
     },
@@ -199,27 +203,79 @@ MISSIONS.tutorial = {
       ],
       outro: [{ who: 'sepp', text: 'So g\'fallt ma des! Aber schau auf\'n Proviant – wenn der gar is, essen d\'Leut Milli und Kaas. Beim Händler kriagst an Nachschub.' }],
     },
-    { id: 'gewitter', chapter: 9, title: 'Ein Gewitter zieht auf',
-      onStart: [{ do: 'weather', type: 'brewing', dur: 75, then: 'storm', thenDur: 42 }],
-      intro: [{ who: 'sepp', text: 'Oha – schau zum Hausberg aufi, da braut si was z\'samm! A Gwitter! D\'Küah müaßn sofort in Stall, sunst rennan\'s uns no davon!' },
-              { who: 'sepp', text: 'Wähl den Stall o und läut d\'Glock\'n – dann treibt da Hirt d\'Viecher eini.' }],
+    // Feierabend: Nachtruhe und Feuerstelle. Damit niemand auf den Abend warten muss, stellt der erste Schritt die Uhr vor.
+    { id: 'feuer', chapter: 9, title: 'Feierabend',
+      unlock: ['feuerstelle'],
+      intro: [{ who: 'sepp', text: 'Schaffa is recht – aber um neune auf d\'Nacht is Schluss. Da leg\'n si d\'Leut aufs Ohr, und d\'Küah treibt da Hirt von selber in Stall.' },
+              { who: 'sepp', text: 'Vorm Schlafa\'geh hockt ma gern no beinand. Bau an Dorfplatz mit a Feuerstell\' – des hebt d\'Stimmung, und koa Wolf traut si ans Feuer hi.' }],
       goals: [
-        { id: 'in', type: 'sheltered', text: 'Bringe alle Kühe in den Stall (Stall anwählen → „Kühe in den Stall“)', mark: 'building:stall', hl: '[data-act="shelter"]' },
+        { id: 'b', type: 'built', b: 'feuerstelle', n: 1, text: 'Baue einen Dorfplatz mit Feuerstelle (nicht zu weit von den Hütten)', hl: '[data-build="feuerstelle"]' },
+      ],
+      onComplete: [{ do: 'give', res: { bretter: 3 } }, { do: 'clock', to: 20.6, unless: [20.6, 22.2], nextDay: true, fade: true, text: 'Der Tag geht zu Ende …' }],
+      outro: [{ who: 'sepp', text: 'Sauber! A paar Scheitl hab i scho herg\'richt. Jetzt wart ma, bis\'s dunkel werd …' }],
+    },
+    { id: 'feierabend', chapter: 9, title: 'Am Feuer',
+      intro: [{ who: 'vroni', text: 'Schau, Sepp – die Sonne geht schon hinterm Hausberg unter. So still wird\'s auf einmal.' }],
+      // Sind die Bretter gerade verbaut, legt Sepp nach – sonst bliebe es bis zur nächsten Nacht dunkel
+      timers: [{ id: 'holz', when: S => Sim.isNight() && S.res.bretter < 2, do: [{ do: 'give', res: { bretter: 3 } }, { do: 'toast', text: 'Sepp legt ein paar Scheite nach.' }] }],
+      goals: [
+        { id: 'f', type: 'fn', test: S => { const lit = !!Sim.komfort && Sim.komfort.fireLit(), n = lit ? S.agents.filter(a => a.duty && a.duty.k === 'feuer' && /am Feuer$/.test(a.status)).length : 0; return [lit && (n >= 1 || S.clock >= 22 || S.clock < 5), lit ? `${n} am Feuer` : '']; },
+          text: 'Warte auf den Feierabend: Um 21 Uhr brennt das Feuer, und die Leute setzen sich dazu', mark: 'building:feuerstelle' },
+      ],
+      outro: [{ who: 'sepp', text: 'So g\'hört si des: tagsüber fleißig, auf d\'Nacht g\'miatlich. A Nacht am Feuer kost\' drei Brettl – wennst sparn muaßt, schaltst as am Dorfplatz aus.' }],
+    },
+    // Das Gewitter soll am Tag kommen: Abends und nachts stehen die Kühe ohnehin im Stall (Abendtrieb), dann springt die Uhr auf den Morgen.
+    { id: 'gewitter', chapter: 10, title: 'Ein Gewitter zieht auf',
+      onStart: [{ do: 'clock', to: 8, when: [17, 6.5], nextDay: true, fade: true, text: 'Am nächsten Morgen …' }, { do: 'weather', type: 'brewing', dur: 75, then: 'storm', thenDur: 42 }],
+      intro: [{ who: 'sepp', text: 'Oha – schau zum Hausberg aufi, da braut si was z\'samm! A Gwitter! D\'Küah müaßn sofort in Stall, sunst rennan\'s uns no davon!' },
+              { who: 'sepp', text: 'Lauf zur Kapelln und läut d\'Wetterglock\'n – de hört a jeder Hirt, und d\'Viecher san im Nu im Stall. Am Stall selber geht\'s aa, aber bloß für den oan.' }],
+      goals: [
+        { id: 'in', type: 'sheltered', manual: true, text: 'Bringe alle Kühe in den Stall (Kapelle anwählen → „Alle in den Stall“)', mark: 'building:kapelle', hl: '[data-act="kfringin"]' },
       ],
       onComplete: [{ do: 'weather', type: 'storm', dur: 40 }],
     },
-    { id: 'gewitter2', chapter: 9, title: 'Blitz und Donner',
+    { id: 'gewitter2', chapter: 10, title: 'Blitz und Donner',
       intro: [{ who: 'sepp', text: 'Grad no derwischt! Jetzt kann\'s kracha, wia\'s mog. Wart ma, bis\'s vorbei is.' }],
       goals: [
         { id: 'over', type: 'weather', is: ['clear', 'cloudy'], text: 'Warte das Gewitter ab' },
-        { id: 'out', type: 'grazing', text: 'Lass die Kühe danach wieder auf die Weide', mark: 'building:stall', hl: '[data-act="shelter"]', after: 'over' },
+        { id: 'out', type: 'grazing', text: 'Lass die Kühe danach wieder auf die Weide (Kapelle → „Alle auf die Weide“)', mark: 'building:kapelle', hl: '[data-act="kfringout"]', after: 'over' },
       ],
       outro: [{ who: 'sepp', text: 'Vorbei is\'s. Und wia guat d\'Luft jetzt riacht! Nach am Gwitter schmeckt\'s Gras de Küah doppelt so guat.' }],
     },
-    { id: 'markt', chapter: 10, title: 'Markttag',
-      onStart: [{ do: 'trader' }, { do: 'focus', x: 2, z: 16, dist: 52 }],
+    // Der Wolf: Aufbieten, Auswählen, Hinschicken. Ein einzelnes, angeschlagenes Tier; es kommt erst, wenn die Kühe im Stall stehen,
+    // und solange der Schritt läuft, kommt niemand ernsthaft zu Schaden (tick).
+    { id: 'wolf', chapter: 11, title: 'Der Wolf',
+      onStart: [{ do: 'clock', to: 19, unless: [18.5, 20.3], nextDay: true, fade: true, text: 'Es wird Abend …' }, { do: 'flag', key: 'wehr' }],
+      intro: [{ who: 'sepp', text: 'Pst, Vroni! Hörst des Heulen drent am Waldrand? A Wolf schleicht um d\'Weid\'! Z\'erst d\'Küah in Stall – läut d\'Wetterglock\'n!' },
+              { who: 'sepp', text: 'Dann biet\'st mi auf: Klick mi o und sag „Aufbieten“. A G\'wehr hamma ned, aber mei Axt duat\'s aa – d\'Knecht nehman Mistgabel und Knüppel.' },
+              { who: 'sepp', text: 'Wer aufbot\'n is, den schickst hi, wo\'st\'n brauchst: Rechtsklick auf d\'Wies\'n – oder glei auf\'n Wolf, des hoaßt: Drauf!' }],
+      timers: [{ id: 'wolf', after: 'in', do: [{ do: 'call', fn: S => {
+        if (!Sim.kampf) { S.flags.wolfDa = true; return; }
+        // ein freier Fleck gut 25 m hinter dem Stall, vom Almhaus aus gesehen
+        const st = Sim.builtOf('stall')[0] || { x: 20, z: -10 }, alm = S.buildings.find(b => b.type === 'almhaus') || { x: 0, z: 0 };
+        const a0 = Math.atan2(st.x - alm.x, st.z - alm.z); let p = null;
+        for (let k = 0; k < 16 && !p; k++) { const a = a0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.35, x = st.x + Math.sin(a) * 26, z = st.z + Math.cos(a) * 26; if (Terrain.inPlay(x, z) && !Terrain.isWater(x, z) && !Sim.X.blocked(x, z)) p = [x, z]; }
+        const f = Sim.kampf.spawn('wolf', 1, p ? { x: p[0], z: p[1], quiet: true } : { quiet: true })[0];
+        if (f) f.hp = Math.min(f.hp, 26);
+        S.flags.wolfDa = true; Bus.emit('toast', 'Der Wolf streicht um den Stall! Biete Sepp auf.', 'warn');
+      } }] }],
+      tick: S => { for (const a of S.agents) if (a.hp < 0.5) a.hp = 0.5; for (const c of S.cows) if (c.hp < 0.5) c.hp = 0.5; },
+      goals: [
+        { id: 'in', type: 'sheltered', text: 'Läute die Wetterglocke: alle Kühe in den Stall (Kapelle anwählen)', mark: 'building:kapelle', hl: '[data-act="kfringin"]' },
+        { id: 'auf', type: 'wehr', n: 1, text: 'Biete Sepp auf (Sepp anklicken → „Aufbieten“)', textTouch: 'Biete Sepp auf (Sepp antippen → „Aufbieten“)', mark: 'agent:sepp', hl: '[data-act="kMuster"]', after: 'in' },
+        { id: 'weg', type: 'fn', test: S => !!S.flags.wolfDa && !(S.foes || []).length, after: 'auf', mark: 'foe',
+          text: 'Vertreibe den Wolf: Wehrmann anklicken, dann Rechtsklick auf die Wiese (hingehen) oder auf den Wolf (angreifen)',
+          textTouch: 'Vertreibe den Wolf: Wehrmann antippen, dann die Wiese (hingehen) oder den Wolf (angreifen) antippen' },
+        { id: 'heim', type: 'wehr', max: 0, text: 'Entlasse die Wehrleute („Zurück an die Arbeit“)', hl: '[data-act="kDismissSel"],[data-act="kDismiss"]', mark: 'agent:sepp', after: 'weg' },
+      ],
+      onComplete: [{ do: 'cowsOut' }],
+      outro: [{ who: 'sepp', text: 'Der kimmt so schnell nimmer! Merk da des, Vroni: Wer aufbot\'n is, arbeit\' ned – drum schick d\'Leut glei wieder hoam. Und a Feuer am Dorfplatz halt d\'Wölf von selber fern.' }],
+    },
+    { id: 'markt', chapter: 12, title: 'Markttag',
+      onStart: [{ do: 'clock', to: 7.5, when: [19, 5], nextDay: true, fade: true, text: 'Am nächsten Morgen …' }, { do: 'trader' }, { do: 'focus', x: 2, z: 16, dist: 52 }],
       intro: [{ who: 'sepp', text: 'Heit is Markttag! Da Händler Xaver kimmt mit seim Muli an Saumpfad aufi.' },
-              { who: 'sepp', text: 'Verkauf eahm zehn Loab g\'reiften Bergkaas und fünf Flaschl Hollersirup – dann hamma\'s g\'schafft, Vroni!' }],
+              { who: 'sepp', text: 'Verkauf eahm zehn Loab g\'reiften Bergkaas und fünf Flaschl Hollersirup – dann hamma\'s g\'schafft, Vroni!' },
+              { who: 'sepp', text: 'Und wennst Brettl übrig host: de nimmt er aa, an Taler fürs Stück. Reich werst davon ned, aber Kloavieh macht aa Mist.' }],
       goals: [
         { id: 'a', type: 'flag', key: 'traderArrived', text: 'Warte auf den Händler am Almhaus' },
         { id: 'k', type: 'stat', key: 'sold.bergkaese', n: 10, text: 'Verkaufe 10 Laibe gereiften Bergkäse (Händler anklicken)', mark: 'trader', after: 'a' },
@@ -269,7 +325,7 @@ MISSIONS.menu = {
 // ------------------------------- Kampagnen ---------------------------------
 const CAMPAIGNS = [
   { id: 'kaese', title: 'Käse und Holunder', color: '#d9a441',
-    desc: 'Milchwirtschaft aufbauen, Bergkäse reifen lassen, Holunder zu Sirup und Schnaps verarbeiten. Höhepunkt: der große Markttag im Tal.',
+    desc: 'Milchwirtschaft aufbauen, Bergkäse reifen lassen, Holunder zu Sirup kochen, eine zweite Alm gründen und ein Gasthaus führen – trotz Wölfen, Hochwasser und alten Schulden. Höhepunkt: der große Markttag im Tal.',
     missions: [{ id: 'tutorial', title: 'Die verlassene Alm' }, { id: 'sommer', title: 'Der erste Almsommer' }, { id: 'bluete', title: 'Holunderblüte' }, { id: 'schulden', title: 'Schnaps und Schulden' }, { id: 'markttag', title: 'Der große Markttag' }] },
   { id: 'speck', title: 'Speck und Gaudi', color: '#c0563a',
     desc: 'Schweinehaltung, Räucherkammern und Speck. Wirtshaus, Musikanten und Almfeste steigern Ruf und Tourismus – doch zu viel Gaudi senkt die Arbeitsmoral.',

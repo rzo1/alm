@@ -23,8 +23,12 @@
 //   income()              { today, yesterday, total } in Talern
 //   enable(on)            zufälligen Zustrom schalten (true/false; null = Vorgabe: nur im Endlosspiel);  enabled()
 //   rate()                erwartete Wandergruppen je Tag unter den jetzigen Bedingungen (0 = es kommt niemand)
-//   menu()                [{ res, price, on, stock }] – was ausgeschenkt werden kann;  price(res)
+//   menu()                [{ res, price, on, stock, dish }] – was ausgeschenkt werden kann;  price(res)
 //   setServe(res, on), serves(res)   Ausschank je Ware freigeben oder sperren
+//   dishes()              Gerichte auf der Karte: alle Waren mit RES.x.dish = true (Almküche, 28_hof.js) – das Beste, was es gibt
+//   demand()              Gerichte, nach denen gerade Gäste fragen und die knapp sind ([Ware, …], knappste zuerst) – danach
+//                         richtet sich die Köchin der Almküche; leer, wenn kein Gast da oder unterwegs ist
+//   MENU                  die ganze Karte (wächst um Gerichte, sobald ein Modul welche kennzeichnet)
 //   seatOf(b, i), open(b), guestsAt(id), goalText(g)
 // Bus:  guest:add (g) · guest:arrived (g, gasthaus) · guest:paid (g, taler, 'bewirtung'|'bett') · guest:hungry (g)
 //       guest:nobed (g) · guest:rated (g, rufÄnderung) · guest:left (g) · guest:rep (ruf)
@@ -32,7 +36,7 @@
 // Missionen:  mission.gaeste = true schaltet den Zustrom ein, mission.start.ruf setzt den Anfangsruf.
 // ---------------------------------------------------------------------------
 BUILDINGS.wirtshaus = { name: 'Berggasthaus', size: [11, 9], h: 6.5, cost: { bretter: 30 }, buildTime: 14, worker: 'Wirt', look: 'knecht', beds: 4, seats: 8, terrace: 0.3,
-  desc: 'Wanderer kehren ein und zahlen gut für Käse, Milch und Sirup von der Alm. Vier Betten für Übernachtungsgäste. Braucht einen Wirt – und Vorräte.' };
+  desc: 'Wanderer kehren ein und zahlen gut für Käse, Milch und Sirup von der Alm – am besten für frisch Gekochtes aus der Almküche. Vier Betten für Übernachtungsgäste. Braucht einen Wirt – und Vorräte.' };
 BUILDINGS.lager_gaeste = { name: 'Matratzenlager', size: [6, 5], h: 4, cost: { bretter: 12 }, buildTime: 8, beds: 6, small: true,
   desc: 'Sechs einfache Schlafplätze für Wanderer. Gehört zum Berggasthaus – ohne Wirt bleibt es leer.' };
 BUILD_ORDER.push('wirtshaus', 'lager_gaeste');
@@ -48,13 +52,15 @@ BALANCE.gaeste = {
   group: [0.45, 0.8],        // Anteil Einzelwanderer, bis hierher Paare, darüber zu dritt
   speed: 2.7,
   markup: 1.6,               // Aufschlag auf den Händlerpreis für Waren ohne eigenen Gasthauspreis
+  dishMarkup: 2,             // … und für Gerichte aus der Almküche (RES.x.dish): frisch gekocht ist am meisten wert
+  dishShare: 0.75,           // so oft bestellt ein Gast ein Gericht, wenn eines auf der Karte steht (sonst Käse, Fisch, Wild)
   prices: { milch: 3, sirup: 13, kaese: 10, bergkaese: 28 },
   bedPrice: 10,
   patience: 60, serveTime: 2.5, eatTime: 32, restTime: 16,
   summitShare: 0.35, summitUntil: 13, awayTime: 70,   // wer bis 13 Uhr oben ist, kann noch auf den Hausberg
   lateFrom: 15.5, bedtime: 20.3, wakeFrom: 6,
-  choice: 3,                 // ab so vielen verschiedenen Waren im Ausschank gilt die Karte als reichhaltig
-  mood: { full: 25, half: 10, nothing: -30, unserved: -30, choice: 8, bed: 12, noBed: -35, chapel: 5, fire: 8, summit: 5, shelter: 5, trouble: -25, closed: -15 },
+  choice: 3, choiceRich: 6,  // ab so vielen verschiedenen Waren im Ausschank gilt die Karte als reichhaltig bzw. als üppig (halber Bonus obendrauf)
+  mood: { full: 25, half: 10, nothing: -30, unserved: -30, choice: 8, dish: 10, bed: 12, noBed: -35, chapel: 5, fire: 8, summit: 5, shelter: 5, trouble: -25, closed: -15 },
   repGain: 0.012, repDrop: 0.04, repWin: 1, repLoss: 2.5,   // Ruf-Änderung je Gast = (Stimmung − 50) × repGain (Ärger wiegt schwerer: × repDrop), begrenzt
   standing: 6,               // Stehplätze auf der Terrasse zusätzlich zu den Sitzplätzen
   menuHikers: 3,             // Wanderer im Titelbild (nur Belebung)
@@ -65,8 +71,15 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
 (() => {
   const X = Sim.X, G = BALANCE.gaeste;
   const st = () => Sim.S;
-  const FOODS = ['bergkaese', 'kaese', 'forelle', 'wildbret'], DRINKS = ['sirup', 'milch'], MENU = FOODS.concat(DRINKS);
-  const price = k => G.prices[k] || Math.max(2, Math.round((BALANCE.prices[k] || 5) * G.markup));
+  const FOODS = ['bergkaese', 'kaese', 'forelle', 'wildbret'], DRINKS = ['sirup', 'milch'], MENU = FOODS.concat(DRINKS), DISHES = [];
+  // Gerichte kennzeichnet das Hof-Modul (RES.x.dish) – es wird erst nach dieser Datei geladen, darum wird die Karte bei Bedarf ergänzt.
+  // Rohe Eier und Mehl kommen nicht auf den Tisch: Eierspeisen gibt es nur gekocht (Kaiserschmarrn, Kuchen).
+  function syncMenu() {
+    for (const k of RES_ORDER) if (RES[k].dish && !DISHES.includes(k)) { DISHES.push(k); FOODS.unshift(k); MENU.unshift(k); }
+    return MENU;
+  }
+  const isDish = k => !!RES[k] && !!RES[k].dish;
+  const price = k => G.prices[k] || Math.max(2, Math.round((BALANCE.prices[k] || 5) * (isDish(k) ? G.dishMarkup : G.markup)));
   const serves = k => st().inn.serve[k] !== false;
   const offered = k => !!RES[k] && serves(k) && st().res[k] >= 1;
   const isInn = b => !!b && b.type === 'wirtshaus';
@@ -75,7 +88,16 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
   const mood = (g, d) => { g.mood = clamp(g.mood + d, 0, 100); };
   const warnOnce = (key, text, kind) => { const I = st().inn; if (I.warned[key]) return; I.warned[key] = 1; Bus.emit('toast', text, kind || 'warn'); };
   // Milch steht auch in den Ställen: über die Kernaktion entnehmen, damit die Stallbestände mitgekürzt werden
-  const takeRes = k => { if (k === 'milch') X.ACTIONS.take({ plan: [] }, { res: 'milch', n: 1 }); else st().res[k] -= 1; };
+  const takeRes = k => { st().res[k] -= 1; if (k === 'milch') X.trimMilk(); };
+  // Wonach gefragt wird: Solange Gäste da oder im Anstieg sind, soll von jedem freigegebenen Gericht genug für die Hungrigen bereitstehen
+  function demand() {
+    const S = st(); syncMenu();
+    if (!DISHES.length || !S.buildings.some(open)) return [];
+    const hungry = S.guests.filter(g => !g.cos && g.goal !== 'durch' && g.inn && !g.meals && (g.state === 'walk' || g.state === 'eat')).length;
+    if (!hungry) return [];
+    return DISHES.filter(k => serves(k) && (S.res[k] || 0) < Math.max(1, Math.ceil(hungry / DISHES.length)))
+      .sort((p, q) => (S.res[p] || 0) - (S.res[q] || 0));
+  }
 
   // ------------------------------- Plätze ----------------------------------
   // Terrasse vor dem Haus (im Grundriss): zwei Tische mit je vier Sitzplätzen, dazu Stehplätze am Geländer
@@ -234,8 +256,11 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
   function serve(g) {
     const S = st();
     g.served = true;
+    syncMenu();
     const foods = FOODS.filter(offered), drinks = DRINKS.filter(offered), order = [];
-    if (foods.length && !g.meals) order.push(pick(foods));
+    // Frisch Gekochtes aus der Almküche geht vor Käse, Fisch und Wild
+    const hot = foods.filter(isDish), plain = foods.filter(k => !isDish(k));
+    if (foods.length && !g.meals) order.push(hot.length && (!plain.length || Math.random() < G.dishShare) ? pick(hot) : pick(plain));
     if (drinks.length) order.push(pick(drinks));
     if (!order.length && foods.length) order.push(pick(foods));
     if (!order.length) {
@@ -245,10 +270,11 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
       return 0;
     }
     let sum = 0;
-    const rich = MENU.filter(offered).length >= G.choice;
+    const kinds = MENU.filter(offered).length;   // Vielfalt der Karte (vor dem Auftragen gezählt), Gerichte zählen mit
     for (const k of order) { takeRes(k); sum += price(k); Sim.addStat('ausgeschenkt.' + k, 1); }
     mood(g, order.length > 1 || g.meals ? G.mood.full : G.mood.half);
-    if (rich) mood(g, G.mood.choice);
+    if (kinds >= G.choice) mood(g, G.mood.choice * (kinds >= G.choiceRich ? 1.5 : 1));
+    if (order.some(isDish)) { mood(g, G.mood.dish); Sim.addStat('guests.dishes', 1); }
     g.meals++; g.t = G.eatTime * (0.8 + 0.4 * Math.random()); g.anim = 'eat';
     g.status = 'Lässt sich ' + order.map(k => RES[k].name.replace(/ \(.*/, '')).join(' und ') + ' schmecken';
     Sim.addStat('guests.served', 1);
@@ -370,9 +396,9 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
       plan.push(X.act('gaestePi'), walkTo(home[0], home[1], 'Geht zur Schank'), X.wait(2.5, n ? 'Schaut nach den Gästen' : SEASONS[S.season].trader === false ? 'Wartet auf den Frühling – im Winter kommt niemand herauf' : 'Wartet auf Gäste'));
       return plan;
     }
-    const food = FOODS.some(offered), any = food || DRINKS.some(offered);
+    const dish = syncMenu() && DISHES.find(offered), food = FOODS.some(offered), any = food || DRINKS.some(offered);
     plan.push(X.act('gaestePi'), walkTo(home[0], home[1], 'Holt die Brotzeit aus der Küche'), X.anim('work', 1.5, 'Richtet die Brotzeit her', { busy: b.id, fx: b.x, fz: b.z }));
-    if (any) plan.push(X.act('carry', { what: food ? 'kaese' : 'milch' }));
+    if (any) plan.push(X.act('carry', { what: dish ? 'korb' : food ? 'kaese' : 'milch' }));
     plan.push(X.act('gaestePi'), walkTo(g.x - Math.sin(g.hd) * 0.8, g.z - Math.cos(g.hd) * 0.8, any ? 'Trägt auf' : 'Muss die Gäste vertrösten'),
       X.anim('idle', G.serveTime, 'Bewirtet ' + g.name, { fx: g.x, fz: g.z, busy: b.id }), X.act('bewirten', { guest: g.id }));
     return plan;
@@ -431,11 +457,12 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     enable(on) { st().inn.on = on === null || on === undefined ? null : !!on; },
     enabled: () => active(st()),
     rate: () => factor() * (G.to - G.from) / 24 * BALANCE.dayLength / G.interval,
-    menu: () => MENU.filter(k => RES[k]).map(k => ({ res: k, price: price(k), on: serves(k), stock: Math.floor(st().res[k] || 0) })),
+    menu: () => syncMenu().filter(k => RES[k]).map(k => ({ res: k, price: price(k), on: serves(k), stock: Math.floor(st().res[k] || 0), dish: isDish(k) })),
+    dishes: () => { syncMenu(); return DISHES.slice(); }, demand,
     price, serves,
     setServe(res, on) { st().inn.serve[res] = !!on; },
     seatOf, open, guestsAt,
     goalText: g => g.cos || g.goal === 'durch' ? 'Wandert nur durch' : g.goal === 'gipfel' ? (g.summited ? 'War auf dem Hausberg, bleibt über Nacht' : 'Will auf den Hausberg und über Nacht bleiben') : g.bed ? 'Bleibt über Nacht' : 'Will einkehren und wieder absteigen',
-    MENU,
+    get MENU() { return syncMenu(); },
   };
 })();

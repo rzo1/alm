@@ -167,6 +167,7 @@
   Gfx.hooks.update.push((S, dt) => { if (!henMesh || !S.hens) return; updateHens(S, dt); updateEagle(S, dt); });
   Bus.on('hen:lost', h => henView.delete(h.id));
   Bus.on('eagle:strike', (e, h) => { feathers(h.x, h.z, 14); Sound.playAt('cluck', h.x, h.z, 160, 1); });
+  Bus.on('hen:wolf', h => { feathers(h.x, h.z, 14); Sound.playAt('cluck', h.x, h.z, 160, 1); });
   Bus.on('eagle:scared', (e, a) => { Sound.playAt('cluck', a.x, a.z, 140, 1); });
 
   // --------------------------------- Klänge --------------------------------
@@ -241,7 +242,7 @@
     h += `<button class="btn gold wide" data-act="buyhen" ${block ? 'disabled' : ''}>Huhn kaufen (${ic('taler')} ${BALANCE.hof.henPrice})</button>`;
     if (block) h += `<div class="status bad">${block}</div>`;
     if (hens.length) h += `<button class="btn wide" data-act="henshut">${b.shut ? 'Hühner herauslassen' : 'Hühner einsperren'}</button>`;
-    return h + `<div class="hint">Die Eier holt jemand ab, sobald er Zeit hat. Im Winter legen die Hennen kaum. Kreist ein Adler, hilft Einsperren – oder ein Bewohner, der bei den Hühnern steht.</div>`;
+    return h + `<div class="hint">Die Eier holt jemand ab, sobald er Zeit hat. Im Winter legen die Hennen kaum. Kreist ein Adler, hilft Einsperren – oder ein Bewohner, der bei den Hühnern steht. Vor Wölfen flüchten die Hennen von selbst in den Stall.</div>`;
   };
   UI.ext.act.buyhen = sel => { if (Sim.hof.buyHen(sel.ref.id)) Sound.play('cluck', 0.9); else Sound.play('error'); };
   UI.ext.act.henshut = sel => { Sim.hof.setShut(sel.ref.id, !sel.ref.shut); Sound.play('cluck', 0.7, !sel.ref.shut ? 0 : 1); };
@@ -252,7 +253,7 @@
       h += `<div class="row"><span>${ic(r.id)} ${RES[r.id].name}</span><div class="seg"><button class="${on ? 'on' : ''}" data-act="rec_${r.id}">${on ? 'wird gekocht' : 'aus'}</button></div></div>
         <div class="row sm"><span>${Object.keys(r.in).map(k => `<span${miss.includes(k) ? ' class="bad"' : ''} title="${RES[k].name}">${r.in[k]} ${ic(k)}</span>`).join(' ')}</span><b>Vorrat ${Math.floor(S.res[r.id])}</b></div>`;
     }
-    return h + `<div class="hint">Die Köchin kocht reihum, wofür alle Zutaten da sind. ${ic('mehl')} Mehl bringt der Händler mit. Gerichte sättigen viel besser als ihre Zutaten und heben die Stimmung.</div>`;
+    return h + `<div class="hint">Die Köchin kocht reihum, wofür alle Zutaten da sind – sind Gäste im Berggasthaus, zuerst das, wonach dort gefragt wird. Auf Halde kocht sie nicht (höchstens ${BALANCE.hof.dishStock} je Gericht) – Gekochtes verdirbt. ${ic('mehl')} Mehl bringt der Händler mit. Gerichte sättigen viel besser als ihre Zutaten und heben die Stimmung.</div>`;
   };
   for (const r of Sim.hof.recipes()) UI.ext.act['rec_' + r.id] = sel => Sim.hof.setRecipe(sel.ref.id, r.id, !Sim.hof.recipeOn(sel.ref, r.id));
 })();

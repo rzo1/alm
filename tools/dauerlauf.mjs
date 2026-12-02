@@ -1,0 +1,342 @@
+// Dauerlauf: spielt ein Endlosspiel mit allen Modulen über mehrere Spieljahre (ohne Grafik) und prüft dabei laufend
+// Invarianten zwischen den Modulen. Bricht beim ersten Verstoß mit einer klaren Meldung ab (Exit-Code 1).
+//
+//   node tools/dauerlauf.mjs [--seed=1] [--jahre=2] [--alle] [--ohne-zwang] [--leise] [--dt=0.05]
+//     --alle        nicht abbrechen, sondern alle Verstöße sammeln und am Ende auflisten (je Art einmal, mit Anzahl)
+//     --ohne-zwang  nur die Zufallsereignisse des Endlosspiels, keine zusätzlich ausgelösten Überfälle/Katastrophen
+//     --leise       keine Tageszeilen
+//     --status      am Ende auflisten, womit die Bewohner ihre Zeit verbracht haben (Status nach Sekunden), und die häufigsten Meldungen
+//     --zombie      mit dem Easter Egg „Unheimliche Nächte“ (2b_zombie.js)
+//
+// Aufbau: eine ordentlich ausgebaute Heimalm (alle Betriebe, Einbauten in Almhaus und Gasthaus), dazu Brücke und zweite Alm
+// am Ostufer. Ein einfacher „Spieler“ handelt am Markttag, repariert, bietet bei Überfällen auf, schickt bei Wegsperre einen
+// Knecht ins Tal, treibt im ersten Herbst die Herde ab und speichert/lädt alle paar Tage.
+//
+// Geprüft wird jede Spielsekunde (siehe check()): Waren (negativ, NaN, unbegrenzt), Bewohner (Plan, Stelle, Sonderaufträge mit
+// Höchstdauer, festgelaufene Wege), Kühe, Hühner, Gäste, Feinde, Einbauten (b.host), Kadaver, Milchbestände, Meldungsfluten –
+// und einmal je Spieltag, ob der Spielstand sauberes JSON ist (kein NaN/undefined) und sich laden lässt.
+import { readFileSync, readdirSync } from 'node:fs';
+
+const arg = (k, d) => { const a = process.argv.find(q => q.startsWith('--' + k + '=')); return a ? a.split('=')[1] : d; };
+const flag = k => process.argv.includes('--' + k);
+const SEED = +arg('seed', 1), YEARS = +arg('jahre', 2), ALL = flag('alle'), FORCE = !flag('ohne-zwang'), QUIET = flag('leise'), DT = +arg('dt', 0.05);
+
+const src = readdirSync(new URL('../src/', import.meta.url)).filter(f => /^[0-2][0-9a-z]_.*\.js$/.test(f)).sort().map(f => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8')).join('\n');
+function seeded(seed) {
+  let a = seed >>> 0;
+  return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+Math.random = seeded(SEED);
+const g = new Function('window', 'navigator', src + '\nreturn {Sim,Bus,World,Terrain,MISSIONS,BUILDINGS,BUILD_ORDER,BALANCE,RES,RES_ORDER,FOOD,SEASONS,SEASON_ORDER};')({}, { maxTouchPoints: 0 });
+const { Sim, Bus, Terrain, MISSIONS, BUILDINGS, BALANCE, RES_ORDER, SEASONS, SEASON_ORDER } = g;
+
+// ------------------------------- Protokoll ---------------------------------
+const toasts = [];            // [t, text]
+const found = new Map();      // Art → { n, first, day }
+const notes = new Map();      // Auffälligkeiten (kein Abbruch)
+let S = null;
+const stamp = () => `Tag ${S.day} ${String(Math.floor(S.clock)).padStart(2, '0')}:${String(Math.floor(S.clock % 1 * 60)).padStart(2, '0')} (${SEASONS[S.season].name}, t=${S.t.toFixed(0)})`;
+function fail(key, msg, detail) {
+  const e = found.get(key);
+  if (e) { e.n++; return; }
+  found.set(key, { n: 1, first: `${stamp()}: ${msg}`, detail });
+  if (ALL) { console.log(`  VERSTOSS [${key}] ${stamp()}: ${msg}`); return; }
+  console.error(`\nVERSTOSS [${key}] – ${stamp()}\n  ${msg}`);
+  if (detail !== undefined) console.error('  ' + JSON.stringify(detail, (k, v) => k === 'path' ? `[${(v || []).length} Punkte]` : v).slice(0, 1500));
+  console.error(`  Wiederholen: node tools/dauerlauf.mjs --seed=${SEED} --jahre=${YEARS}${FORCE ? '' : ' --ohne-zwang'}`);
+  console.error('  Letzte Meldungen:\n' + toasts.slice(-6).map(t => `    t=${t[0].toFixed(0)} ${t[1]}`).join('\n'));
+  process.exit(1);
+}
+const note = (key, msg) => { const e = notes.get(key); if (e) e.n++; else notes.set(key, { n: 1, first: `${stamp()}: ${msg}` }); };
+const toastN = new Map();   // Meldung (Zahlen und Namen ausgeblendet) → Anzahl im ganzen Lauf
+Bus.on('toast', t => { if (!S) return; toasts.push([S.t, String(t)]); const k = String(t).replace(/\d+/g, '#'); toastN.set(k, (toastN.get(k) || 0) + 1); });
+
+// -------------------------------- Aufbau -----------------------------------
+Sim.newGame(MISSIONS.endlos);
+S = Sim.S;
+Object.assign(S.res, { taler: 800, bretter: 260, proviant: 300, mehl: 40, gewehr: 3, munition: 80, medizin: 3 });
+function spot(type, cx, cz, rot = 0) {
+  for (const opt of [undefined, { ignoreAlm: true }]) for (let r = 0; r < 60; r += 2) for (let a = 0; a < 6.28; a += 0.3) {
+    const x = Math.round(cx + Math.cos(a) * r), z = Math.round(cz + Math.sin(a) * r);
+    if (Sim.canPlace(type, x, z, rot, opt).ok) return [x, z];
+  }
+  throw new Error('kein Platz für ' + type);
+}
+const put = (type, cx, cz, rot = 0) => { const p = spot(type, cx, cz, rot); const b = Sim.place(type, p[0], p[1], rot, { free: true, instant: true }); if (!b) throw new Error('place ' + type); return b; };
+const have = t => !!BUILDINGS[t] && !BUILDINGS[t].future;
+// Gebäude werden über ihre Id angesprochen: nach jedem Laden sind die Objekte in S neu
+const ref = b => b ? { id: b.id, get b() { return Sim.getB(this.id); } } : { id: 0, b: null };
+let alm = S.buildings.find(b => b.type === 'almhaus'); alm.lvl = 2;
+for (const [t, x, z] of [['holzfaeller', -40, -6], ['wohnhuette', 9, -19], ['wohnhuette', -22, -22], ['weide', 30, -24], ['stall', 28, -8], ['sudhuette', 17, 20],
+  ['fischer', 30, 8], ['jagdhuette', -38, 22], ['wirtshaus', -6, 24], ['lager_gaeste', -20, 30], ['huehnerstall', 4, 12], ['feuerstelle', -14, 10], ['wetterhahn', 0, -12], ['wachturm', 14, -34]]) if (have(t)) put(t, x, z);
+for (const b of S.buildings) if (b.type === 'wohnhuette') b.lvl = 1;
+// Brücke: Stelle und Drehung suchen, an der sie den Bach überspannt
+let bridge = null;
+if (have('bruecke')) for (let z = -30; z <= 40 && !bridge; z += 2) for (const rot of [0, 1]) {
+  const x = Math.round(Terrain.streamX(z));
+  if (Sim.canPlace('bruecke', x, z, rot).ok) { bridge = Sim.place('bruecke', x, z, rot, { free: true, instant: true }); break; }
+}
+let hut = null;
+if (bridge && have('almhuette')) {
+  hut = put('almhuette', bridge.x + 30, bridge.z); hut.lvl = 1;
+  for (const [t, dx, dz] of [['weide', 24, -22], ['stall', 14, -12], ['wohnhuette', 14, 14], ['heuschober', 26, 10], ['holzfaeller', 34, 0]]) if (have(t)) put(t, hut.x + dx, hut.z + dz);
+}
+// Einbauten (b.host): Sennerei, Käsekeller und Waffenkammer im Almhaus, Küche im Gasthaus, Sennerei in der Almhütte
+let inn = S.buildings.find(b => b.type === 'wirtshaus');
+for (const [host, t] of [[alm, 'sennerei'], [alm, 'kaesekeller'], [alm, 'waffenkammer'], [inn, 'kueche'], [hut, 'sennerei']]) if (host && have(t) && !Sim.addAnnex(host.id, t)) console.log('  (Einbau nicht möglich:', t, 'in', host.type + ')');
+if (flag('zombie') && Sim.zombie) Sim.zombie.enable(true);
+// Personal: wo es geht, mehrere Leute je Betrieb (Kollegen in b.crew)
+if (Sim.setStaff) for (const b of S.buildings) if (Sim.maxStaff(b) > 1 && (b.type === 'holzfaeller' || b.type === 'stall' || b.type === 'jagdhuette')) Sim.setStaff(b.id, 2);
+const stalls = S.buildings.filter(b => b.type === 'stall');
+for (const st of stalls) for (let i = 0; i < 4; i++) Sim.buyCow(st.id);
+let hs = S.buildings.find(b => b.type === 'huehnerstall'); if (hs && Sim.hof) for (let i = 0; i < 5; i++) Sim.hof.addHen(hs.id);
+const R = { alm: ref(alm), inn: ref(inn), hut: ref(hut), bridge: ref(bridge), hs: ref(hs) };
+const relink = () => { alm = R.alm.b; inn = R.inn.b; hut = R.hut.b; bridge = R.bridge.b; hs = R.hs.b; };
+// Bauplan: Was Brand, Lawine, Hochwasser oder Söldner zerstören, baut der „Spieler“ am nächsten Morgen wieder auf (samt Einbauten)
+const PLAN = S.buildings.filter(b => !BUILDINGS[b.type].fixed).map(b => ({ type: b.type, x: b.x, z: b.z, rot: b.rot, lvl: b.lvl || 0, id: b.id, host: b.host || 0 }));
+let rebuilt = 0;
+function rebuild() {
+  for (const p of PLAN) {
+    if (Sim.getB(p.id)) continue;
+    let b = null;
+    if (p.host) { const h = PLAN.find(q => q.id === p.host) || { id: p.host }; if (Sim.getB(h.id)) { S.res.bretter = Math.max(S.res.bretter, 60); b = Sim.addAnnex(h.id, p.type); } }
+    else b = Sim.canPlace(p.type, p.x, p.z, p.rot, { ignoreAlm: true }).ok ? Sim.place(p.type, p.x, p.z, p.rot, { free: true, instant: true }) : (p.type === 'bruecke' ? null : put(p.type, p.x, p.z, p.rot));
+    if (!b) continue;
+    if (p.lvl) b.lvl = p.lvl;
+    for (const q of PLAN) if (q.host === p.id) q.host = b.id;
+    for (const k in R) if (R[k].id === p.id) R[k].id = b.id;
+    p.id = b.id; rebuilt++;
+    if (!QUIET) console.log('  Wiederaufbau: ' + p.type);
+  }
+  relink();
+}
+console.log(`Dauerlauf: Seed ${SEED}, ${YEARS} Jahr(e), ${S.buildings.length} Gebäude (${S.buildings.filter(b => b.host).length} Einbauten), ${S.cows.length} Kühe, Almen: ${Sim.almen ? Sim.almen.list().map(a => a.name).join(', ') : '–'}`);
+
+// ------------------------------ der „Spieler“ ------------------------------
+let mustered = false, lastSave = 0, abtriebDone = 0;
+function player() {
+  const K = Sim.kampf, E = Sim.events;
+  if (K) {
+    const danger = K.threat() || !!K.pending();
+    // aufgeboten werden alle außer den Jägern – die gehen von selbst gegen Wölfe vor und behalten ihre Stelle
+    if (danger && !mustered) { const hunters = Sim.nahrung ? Sim.nahrung.hunters().map(a => a.id) : []; for (const a of S.agents.slice()) if (!a.duty && !hunters.includes(a.id)) K.muster(a.id); mustered = true; }
+    if (!danger && mustered) { K.dismiss('all'); mustered = false; }
+    // Nachzügler: Wer beim Entlassen am Boden lag (Vroni/Sepp, a.duty.k === 'down'), steht in 22_kampf.js als Wehrmann wieder auf – ein Mensch würde nachfassen
+    if (!danger && !mustered && K.wehr().length) { note('wehr-nach-entlassung', `${K.wehr().map(a => a.name).join(', ')} hält nach „alle entlassen“ wieder Wache (lag beim Entlassen am Boden)`); K.dismiss('all'); }
+  }
+  const t = S.trader;
+  if (t && t.state === 'waiting') {
+    for (const k of ['bergkaese', 'fell', 'kuchen']) Sim.sell(k, 99);
+    for (const [k, keep] of [['sirup', 6], ['kaese', 8], ['forelle', 10], ['wildbret', 10], ['ei', 12], ['bretter', 250], ['heu', 400]]) if (S.res[k] > keep) Sim.sell(k, Math.floor(S.res[k] - keep));
+    for (const [k, min, to] of [['proviant', 150, 320], ['mehl', 10, 30], ['munition', 20, 50], ['medizin', 2, 4], ['bretter', 40, 80]]) if (BALANCE.buy[k] && S.res[k] < min) Sim.buy(k, to - Math.floor(S.res[k]));
+  }
+  if (Math.floor(S.t) % 10 === 0) for (const b of S.buildings) if (Sim.hpOf(b) < 1 && !(b.fire > 0)) Sim.repair(b.id);
+  if (E && E.blockade) { const bl = E.blockade(); if (bl && bl.fix && !bl.sent && !bl.cleared) E.dispatch(); }
+  if (E && E.sickCows && S.res.medizin >= 1) for (const c of E.sickCows()) E.treatCow(c.id);
+  // im ersten Herbst (letzter Tag) Almabtrieb – die Herde überwintert im Tal und kommt im Frühling zurück
+  if (Sim.jahr && S.season === 'herbst' && S.seasonDay === SEASONS.herbst.days - 1 && S.clock > 9 && S.clock < 10 && abtriebDone < year() + 1 && year() === 0) { abtriebDone = year() + 1; const n = Sim.jahr.abtrieb(); if (!QUIET) console.log(`  Almabtrieb: ${n} Kühe`); }
+  // Kühe nachkaufen, wenn die Herde geschrumpft ist (auch während sie im Tal steht – der Kern hält die Plätze frei)
+  if (Math.floor(S.t) % 60 === 0) for (const st of S.buildings) if (st.type === 'stall' && st.prog >= 1 && S.cows.filter(c => c.stall === st.id).length < 3 && S.res.taler > 100 && !Sim.cowBlock(st.id)) Sim.buyCow(st.id);
+  if (hs && Sim.hof && Math.floor(S.t) % 120 === 0 && !Sim.hof.henBlock(hs.id) && S.hens.filter(h => h.stall === hs.id).length < 4) Sim.hof.buyHen(hs.id);
+}
+const yearLen = SEASON_ORDER.reduce((s, k) => s + SEASONS[k].days, 0);
+const year = () => Math.floor((S.day - 1) / yearLen);
+
+// Zusätzlich ausgelöst (zu festen Tagen), damit jede Reibungsfläche sicher drankommt
+const FORCED = [
+  [2, 10, () => Sim.kampf && Sim.kampf.spawn('wolf', 3, { warn: 10 })],
+  [3, 14, () => Sim.events && inn && Sim.events.ignite(inn.id, 'test')],                 // Brand im Gasthaus mit eingebauter Küche
+  [4, 11, () => Sim.events && Sim.events.trigger('flood', { warn: 5 })],
+  [5, 9, () => Sim.events && Sim.events.trigger('plague', { warn: 0, n: 2 })],
+  [6, 13, () => Sim.kampf && Sim.kampf.spawn('dieb', 2, {})],
+  [7, 22.5, () => Sim.kampf && Sim.kampf.spawn('wolf', 3, { warn: 8 })],                                               // nächtliches Rudel
+  [8, 12, () => Sim.hof && Sim.hof.eagle({ warn: 4 })],
+  [9, 10, () => Sim.events && Sim.events.trigger('blockade', {})],
+  [10, 15, () => Sim.kampf && Sim.kampf.spawn('soeldner', 4, { warn: 20 })],
+  [11, 9, () => Sim.events && Sim.events.trigger('cattlePlague', { warn: 0 })],
+  [12, 12, () => Sim.events && alm && Sim.events.ignite(alm.id, 'test')],                                              // Brand im Almhaus mit drei Einbauten
+  [13, 10, () => Sim.events && bridge && Sim.events.trigger('bridge', { id: bridge.id, power: 0.7 })],
+  [15, 11, () => Sim.events && Sim.events.trigger('avalanche', { x: alm.x + 20, z: alm.z - 20, power: 0.8, warn: 5 })],
+  [16, 12, () => Sim.events && Sim.events.trigger('famine', {})],
+  [19, 10, () => Sim.events && Sim.events.trigger('rockfall', { warn: 3 })],
+  [21, 13, () => Sim.kampf && Sim.kampf.spawn('wolf', 4, { warn: 10 })],
+  [23, 11, () => Sim.events && hut && Sim.events.ignite(hut.id, 'test')],                 // Brand in der Almhütte (Einbau Sennerei)
+  [25, 14, () => Sim.kadaver && Sim.kadaver.add('kuh', alm.x + 14, alm.z + 14, { name: 'Testkuh', age: 30 })],          // verwesender Kadaver → Wölfe in der Nacht
+  [27, 10, () => Sim.kampf && Sim.kampf.spawn('soeldner', 3, {})],
+  [30, 12, () => Sim.events && Sim.events.trigger('flood', { warn: 5, level: 1 })],
+];
+const forcedDone = new Set();
+function forced() {
+  FORCED.forEach(([day, clock, fn], i) => {
+    if (forcedDone.has(i) || S.day < day || (S.day === day && S.clock < clock)) return;
+    forcedDone.add(i);
+    let r; try { r = fn(); } catch (e) { fail('zwang-fehler', `Auslöser ${i} (Tag ${day}) wirft: ${e.message}`, e.stack); }
+    if (!QUIET) console.log(`  [Zwang] Tag ${day}: ${fn.toString().replace(/^\(\) => /, '').slice(0, 90)} → ${r ? 'ausgelöst' : 'nicht möglich'}`);
+  });
+}
+
+// ------------------------------ Invarianten --------------------------------
+const COW_STATES = ['path', 'graze', 'wait', 'panic', 'inStall', 'gone', 'tal', 'dead'];
+const HEN_STATES = ['in', 'out', 'home'];
+const GUEST_STATES = ['walk', 'eat', 'rest', 'away', 'sleep'];
+// Höchstdauer eines Sonderauftrags in Spielsekunden (ein Spieltag = 720 s Tag + kurze Nacht)
+const DUTY_MAX = { eier: 500, kadaver: 1200, feuer: 900, loeschen: 1200, krank: 4 * 720, leave: 600, wegbau: 2200, down: 300, wehr: 1e9, turm: 1e9, mahd: 1e9 };
+const fin = v => typeof v === 'number' && Number.isFinite(v);
+const STATUS = flag('status'), statusT = new Map();
+const track = new Map();      // Bewohner-Id → { duty, dutyT, step, stepT, empty, pos, posT }
+const seen = new Map();       // Gäste/Feinde: Id → erster Zeitpunkt
+function badJSON(o, path, out) {
+  if (out.length > 5) return;
+  if (typeof o === 'number') { if (!Number.isFinite(o)) out.push(path + ' = ' + o); return; }
+  if (o === undefined) { return; }   // undefined-Felder lässt JSON einfach weg
+  if (!o || typeof o !== 'object') return;
+  if (Array.isArray(o)) { o.forEach((v, i) => { if (v === undefined) out.push(path + '[' + i + '] = undefined'); else badJSON(v, path + '[' + i + ']', out); }); return; }
+  for (const k in o) badJSON(o[k], path + '.' + k, out);
+}
+function check() {
+  const X = Sim.X, ids = new Set(S.buildings.map(b => b.id)), agentIds = new Set(S.agents.map(a => a.id));
+  // Waren
+  for (const k of RES_ORDER) {
+    const v = S.res[k];
+    if (!fin(v)) fail('ware-nan:' + k, `Ware ${k} ist ${v}`);
+    else if (v < -1e-6) fail('ware-negativ:' + k, `Ware ${k} ist negativ: ${v}`);
+    else if (v > (k === 'taler' ? 2e5 : 5000)) fail('ware-unbegrenzt:' + k, `Ware ${k} wächst unbegrenzt: ${v}`);
+  }
+  for (const k in S.res) if (!RES_ORDER.includes(k)) fail('ware-unbekannt:' + k, `S.res.${k} steht nicht in RES_ORDER`);
+  for (const k of ['sat', 'workSpeed', 'fed', 'warm', 'festBoost', 'clock', 't']) if (!fin(S[k])) fail('kern-nan:' + k, `S.${k} ist ${S[k]}`);
+  if (S.sat < -0.01 || S.sat > 100.01) fail('sat-bereich', `Zufriedenheit außerhalb 0…100: ${S.sat}`);
+  if (!(S.workSpeed > 0.05 && S.workSpeed < 3)) fail('workspeed', `Arbeitstempo unplausibel: ${S.workSpeed}`);
+  // Milch: in den Ställen steht nie mehr als im Gesamtvorrat
+  const stallMilk = S.buildings.reduce((s, b) => s + (b.type === 'stall' ? b.milk || 0 : 0), 0);
+  if (stallMilk > S.res.milch + 1e-6) fail('milch-stall', `In den Ställen steht mehr Milch (${stallMilk}) als im Vorrat (${S.res.milch})`);
+  // Gebäude und Einbauten
+  for (const b of S.buildings) {
+    if (!BUILDINGS[b.type]) fail('gebaeude-typ', `Unbekannter Gebäudetyp ${b.type}`);
+    if (!fin(b.x) || !fin(b.z) || !fin(b.prog) || (b.hp !== undefined && !fin(b.hp))) fail('gebaeude-nan', `Gebäude ${b.type}#${b.id} hat ungültige Zahlen`, b);
+    if (b.fire !== undefined && !fin(b.fire)) fail('brand-nan', `b.fire von ${b.type}#${b.id} ist ${b.fire}`);
+    if (b.worker && !agentIds.has(b.worker)) fail('stelle-verwaist', `${b.type}#${b.id} hat einen Arbeiter (${b.worker}), den es nicht gibt`);
+    if (b.worker) { const a = Sim.getA(b.worker); if (a && a.job !== b.id) fail('stelle-einseitig', `${b.type}#${b.id} nennt ${a.name} als Arbeiter, der aber die Stelle ${a.job} hat`); }
+    for (const id of b.crew || []) { const a = Sim.getA(id); if (!a || a.job !== b.id) note('kollege-verwaist', `${b.type} führt einen Kollegen (b.crew), der dort nicht (mehr) arbeitet – assignJobs räumt das im nächsten Takt auf`); if (id === b.worker) fail('kollege-doppelt', `${b.type}#${b.id}: derselbe Bewohner ist erster Arbeiter und Kollege`); }
+    if ((b.crew || []).length + (b.worker ? 1 : 0) > Math.max(1, Sim.maxStaff ? Sim.maxStaff(b) : 1) && !BUILDINGS[b.type].hand) fail('stelle-ueberbesetzt', `${b.type}#${b.id} hat mehr Leute als Stellen`);
+    if (b.host) {
+      const h = Sim.getB(b.host);
+      if (!h) fail('einbau-verwaist', `Einbau ${b.type}#${b.id} hat kein Wirtsgebäude mehr (host ${b.host})`, b);
+      else {
+        if (b.x !== h.x || b.z !== h.z) fail('einbau-ort', `Einbau ${b.type}#${b.id} liegt nicht am Ort seines Wirtsgebäudes`);
+        if (b.worker && !Sim.usable(h) && S.t - (seen.get('ruine' + b.id) || (seen.set('ruine' + b.id, S.t), S.t)) > 30) fail('einbau-arbeiter-in-ruine:' + b.type, `Im Einbau ${b.type} arbeitet noch jemand, obwohl ${h.type} schwer beschädigt ist`);
+        if (Sim.usable(h)) seen.delete('ruine' + b.id);
+        if (b.fire > 0 && !(h.fire > 0)) note('einbau-brennt-allein:' + b.type, `Einbau ${b.type} brennt (fire ${b.fire.toFixed(2)}), sein Wirtsgebäude ${h.type} aber nicht`);
+        if (Sim.usable(b) && !Sim.usable(h)) fail('einbau-in-ruine:' + b.type + '/' + h.type, `Einbau ${b.type} arbeitet weiter, obwohl sein Wirtsgebäude ${h.type} schwer beschädigt ist (hp ${Sim.hpOf(h).toFixed(2)})`);
+      }
+    }
+    if (b.type === 'huehnerstall' && b.col && !agentIds.has(b.col)) note('eier-col-verwaist', 'Hühnerstall merkt sich einen Sammler, den es nicht mehr gibt (wird beim nächsten Zuteilen bereinigt)');
+  }
+  // Bewohner
+  for (const a of S.agents) {
+    if (!fin(a.x) || !fin(a.z) || !fin(a.hd)) fail('bewohner-nan', `${a.name} steht auf ungültigen Koordinaten`, { x: a.x, z: a.z, hd: a.hd, plan: a.plan[0] });
+    if (!Array.isArray(a.plan)) fail('bewohner-plan', `${a.name} hat keinen Plan-Stapel`);
+    if (a.hp !== undefined && !fin(a.hp)) fail('bewohner-hp', `${a.name}: hp = ${a.hp}`);
+    if (a.job) { const b = Sim.getB(a.job); if (!b) note('stelle-weg', `${a.name} hat eine Stelle an einem Gebäude, das es nicht mehr gibt (räumt planAgent auf)`); else if (b.worker !== a.id && !(b.crew || []).includes(a.id)) fail('stelle-doppelt', `${a.name} glaubt, bei ${b.type}#${b.id} zu arbeiten – dort stehen ${b.worker} und ${JSON.stringify(b.crew || [])}`); }
+    if (a.home && !ids.has(a.home)) fail('heim-verwaist', `${a.name} wohnt in einem Gebäude, das es nicht mehr gibt`);
+    if (a.duty && !X.DUTIES[a.duty.k]) fail('duty-unbekannt:' + a.duty.k, `${a.name} hat den unbekannten Sonderauftrag „${a.duty.k}“`);
+    if (STATUS) { const k = (a.job && Sim.getB(a.job) ? Sim.getB(a.job).type : a.duty ? '(' + a.duty.k + ')' : '–') + ': ' + String(a.status).replace(/[A-ZÄÖÜ][a-zäöüß]+ ?(vom [A-Z][a-z]+)?( \d+)?$|\d+/g, '#'); statusT.set(k, (statusT.get(k) || 0) + 1); }
+    let tr = track.get(a.id); if (!tr) track.set(a.id, tr = { duty: null, dutyT: 0, step: null, stepT: 0, empty: 0 });
+    const dk = a.duty ? a.duty.k : null;
+    if (dk !== tr.duty) { tr.duty = dk; tr.dutyT = S.t; }
+    else if (dk && S.t - tr.dutyT > (DUTY_MAX[dk] || 1500)) fail('duty-endlos:' + dk, `${a.name} hängt seit ${(S.t - tr.dutyT).toFixed(0)} s im Sonderauftrag „${dk}“ (Status: ${a.status})`, { duty: a.duty, plan: a.plan.slice(0, 3), job: a.job });
+    if (dk === 'wehr' && Sim.kampf && !Sim.kampf.threat() && !Sim.kampf.pending() && !mustered && S.t - tr.dutyT > 120) fail('wehr-bleibt', `${a.name} bleibt aufgeboten, obwohl alle (mehrfach) entlassen wurden`);
+    const st = a.plan[0];
+    if (!st) { if (++tr.empty >= 8) fail('bewohner-planlos', `${a.name} steht seit ${tr.empty} Prüfungen ohne Plan da (Status: ${a.status}, Stelle ${a.job}, Auftrag ${dk})`, a); }
+    else tr.empty = 0;
+    const sig = st ? st.k + '|' + (st.x !== undefined ? st.x.toFixed(1) + ',' + st.z.toFixed(1) : '') + '|' + (st.f || '') : '';
+    if (sig !== tr.step) { tr.step = sig; tr.stepT = S.t; }
+    else if (st && st.k === 'go' && S.t - tr.stepT > 400) fail('weg-endlos', `${a.name} läuft seit ${(S.t - tr.stepT).toFixed(0)} s am selben Wegstück („${a.status}“) – Ziel unerreichbar?`, { x: a.x, z: a.z, ziel: [st.x, st.z], duty: a.duty, job: a.job && Sim.getB(a.job) && Sim.getB(a.job).type });
+    else if (st && st.k === 'anim' && S.t - tr.stepT > 400) fail('arbeit-endlos', `${a.name} hängt seit ${(S.t - tr.stepT).toFixed(0)} s in „${a.status}“`, st);
+    if (a.carry === 'kadaver' && !(a.duty && a.duty.k === 'kadaver')) fail('trage-ohne-auftrag', `${a.name} trägt einen Kadaver ohne Auftrag`);
+  }
+  for (const id of track.keys()) if (!agentIds.has(id)) track.delete(id);
+  for (const k in S.holds) if (!agentIds.has(S.holds[k])) fail('vormerkung-baum', `Baum ${k} ist für einen Bewohner vorgemerkt, den es nicht mehr gibt`);
+  for (const b of S.bushes) if (b.hold && !agentIds.has(b.hold)) fail('vormerkung-strauch', 'Holunderstrauch ist für einen Bewohner vorgemerkt, den es nicht mehr gibt');
+  // Kühe
+  const perStall = {};
+  for (const c of S.cows) {
+    if (!COW_STATES.includes(c.state)) fail('kuh-zustand:' + c.state, `${c.name} ist im unbekannten Zustand „${c.state}“`, c);
+    if (!fin(c.x) || !fin(c.z) || !fin(c.milk) || (c.hp !== undefined && !fin(c.hp)) || (c.hunger !== undefined && !fin(c.hunger))) fail('kuh-nan', `${c.name} hat ungültige Zahlen`, c);
+    if (c.milk < -1e-6 || c.milk > BALANCE.milkMax + 1e-6) fail('kuh-milch', `${c.name}: Milch ${c.milk} außerhalb 0…${BALANCE.milkMax}`);
+    if (c.stall) { if (!ids.has(c.stall)) note('kuh-stall-weg', `${c.name} gehört zu einem Stall, den es nicht mehr gibt (adoptStrays räumt auf)`); perStall[c.stall] = (perStall[c.stall] || 0) + 1; }
+    if (c.hold && !agentIds.has(c.hold)) fail('kuh-vormerkung', `${c.name} ist für einen Bewohner vorgemerkt, den es nicht mehr gibt`);
+    if (c.state === 'path' && (!Array.isArray(c.path) || !c.path.length)) fail('kuh-weg', `${c.name} ist unterwegs, hat aber keinen Weg`, c);
+    if (c.thief && !(S.foes || []).some(f => f.id === c.thief)) note('kuh-dieb-weg', `${c.name} wird von einem Dieb getrieben, den es nicht mehr gibt`);
+  }
+  for (const id in perStall) if (perStall[id] > BUILDINGS.stall.cows) fail('stall-ueberfuellt', `Im Stall #${id} stehen ${perStall[id]} Kühe (Platz für ${BUILDINGS.stall.cows})`);
+  if (S.jahr && Array.isArray(S.jahr.tal)) for (const o of S.jahr.tal) if (S.cows.some(c => c.id === o.id)) fail('kuh-doppelt', `${o.name} steht zugleich im Tal und auf der Alm`);
+  // Hühner
+  for (const h of S.hens || []) {
+    if (!HEN_STATES.includes(h.st)) fail('huhn-zustand', `Huhn im unbekannten Zustand „${h.st}“`, h);
+    if (!fin(h.x) || !fin(h.z) || !fin(h.e)) fail('huhn-nan', 'Huhn mit ungültigen Zahlen', h);
+    if (!ids.has(h.stall)) fail('huhn-stall', 'Huhn ohne Stall (Stall abgerissen, Huhn geblieben)', h);
+  }
+  // Gäste
+  for (const q of S.guests || []) {
+    if (!GUEST_STATES.includes(q.state)) fail('gast-zustand', `Gast im unbekannten Zustand „${q.state}“`, q);
+    if (!fin(q.x) || !fin(q.z) || !fin(q.mood) || !fin(q.paid)) fail('gast-nan', 'Gast mit ungültigen Zahlen', q);
+    if (q.inn && !ids.has(q.inn) && q.state !== 'away') fail('gast-haus', `Gast ${q.name} hängt an einem Gasthaus, das es nicht mehr gibt (Zustand ${q.state})`, q);
+    if (q.bed && !ids.has(q.bed) && q.state !== 'away') fail('gast-bett', `Gast ${q.name} hat ein Bett in einem Haus, das es nicht mehr gibt`, q);
+    if (!seen.has(q.id)) seen.set(q.id, S.t); else if (S.t - seen.get(q.id) > 3 * 900) fail('gast-ewig', `Gast ${q.name} ist seit über drei Tagen auf der Alm (Zustand ${q.state}, „${q.status}“)`, q);
+  }
+  if (S.inn && (!fin(S.inn.rep) || S.inn.rep < 0 || S.inn.rep > 100)) fail('ruf', `Ruf der Alm ungültig: ${S.inn.rep}`);
+  // Feinde
+  for (const f of S.foes || []) {
+    if (!fin(f.x) || !fin(f.z) || !fin(f.hp)) fail('feind-nan', `Feind ${f.kind} mit ungültigen Zahlen`, f);
+    if (!seen.has(f.id)) seen.set(f.id, S.t); else if (S.t - seen.get(f.id) > 1500) fail('feind-ewig:' + f.kind, `Ein ${f.kind} ist seit ${(S.t - seen.get(f.id)).toFixed(0)} s auf der Alm (Zustand ${f.state})`, f);
+  }
+  // Kadaver, Wild, Adler
+  for (const c of S.corpses || []) { if (!fin(c.x) || !fin(c.z) || !fin(c.age)) fail('kadaver-nan', 'Kadaver mit ungültigen Zahlen', c); if (c.by && !agentIds.has(c.by)) note('kadaver-traeger-weg', 'Kadaver merkt sich einen Träger, den es nicht mehr gibt (wird im nächsten Takt gelöst)'); }
+  for (const w of S.game || []) if (!fin(w.x) || !fin(w.z)) fail('wild-nan', 'Wild mit ungültigen Zahlen', w);
+  if ((S.game || []).length > 40) fail('wild-unbegrenzt', `Zu viel Wild: ${S.game.length}`);
+  if (S.eagle && (!fin(S.eagle.x) || !fin(S.eagle.z))) fail('adler-nan', 'Adler mit ungültigen Zahlen', S.eagle);
+  if (S.eagle) { if (!seen.has('adler')) seen.set('adler', S.t); else if (S.t - seen.get('adler') > 400) fail('adler-ewig', 'Der Adler kreist seit über 400 s', S.eagle); } else seen.delete('adler');
+  // Meldungsfluten: derselbe Text (Zahlen ausgeblendet) öfter als achtmal an einem Spieltag
+  while (toasts.length && toasts[0][0] < S.t - 720) toasts.shift();
+  const cnt = {};
+  for (const t of toasts) { const k = t[1].replace(/\d+/g, '#'); cnt[k] = (cnt[k] || 0) + 1; }
+  for (const k in cnt) if (cnt[k] > 8) fail('meldungsflut:' + k.slice(0, 40), `Die Meldung kam ${cnt[k]}-mal binnen eines Spieltags: „${k}“`);
+}
+function saveLoad() {
+  const bad = []; badJSON(S, 'S', bad);
+  if (bad.length) fail('spielstand-nan', 'Im Spielstand stehen ungültige Zahlen: ' + bad.join('; '));
+  const json = Sim.serialize();
+  try { Sim.load(json); } catch (e) { fail('laden', 'Der eigene Spielstand lässt sich nicht laden: ' + e.message); }
+  S = Sim.S; relink();
+  const again = Sim.serialize();
+  if (again.length !== json.length) note('laden-veraendert', `Speichern → Laden → Speichern ändert die Größe des Spielstands (${json.length} → ${again.length} Zeichen)`);
+}
+
+// --------------------------------- Lauf ------------------------------------
+const days = YEARS * yearLen;
+let lastDay = S.day, acc = 0, steps = 0;
+const t0 = Date.now();
+while (S.day <= days) {
+  try { Sim.update(DT); } catch (e) { fail('absturz', 'Sim.update wirft: ' + e.message, e.stack); if (ALL) break; }
+  steps++; acc += DT;
+  if (acc >= 1) {
+    acc = 0;
+    try { player(); if (FORCE) forced(); } catch (e) { fail('absturz-spieler', 'Spieleraktion wirft: ' + e.message, e.stack); }
+    check();
+  }
+  if (S.day !== lastDay) {
+    lastDay = S.day;
+    if (!QUIET) console.log(`${stamp().padEnd(44)} Leute ${String(S.agents.length).padStart(2)} · Kühe ${S.cows.length}${S.jahr && S.jahr.tal.length ? '+' + S.jahr.tal.length + ' im Tal' : ''} · Hühner ${(S.hens || []).length} · Gäste ${(S.guests || []).length} · Zufr. ${S.sat.toFixed(0)} · Taler ${Math.floor(S.res.taler)} · Bretter ${Math.floor(S.res.bretter)} · Essen ${Math.floor(S.res.proviant)}`);
+    if (S.day - lastSave >= 3) { lastSave = S.day; saveLoad(); }
+    rebuild();
+    if (S.agents.length === 0) { note('alm-leer', 'Niemand lebt mehr auf der Alm – der Lauf endet vorzeitig'); break; }
+  }
+}
+saveLoad();
+console.log(`\nFertig: ${S.day - 1} Spieltage, ${steps} Schritte in ${((Date.now() - t0) / 1000).toFixed(1)} s, ${rebuilt} Gebäude wieder aufgebaut. Statistik: ` +
+  ['produced.bretter', 'produced.milch', 'produced.bergkaese', 'produced.ei', 'cooked', 'hunted', 'hunted.wolf', 'caught.forelle', 'guests.served', 'guests.dishes', 'kampf.ueberfaelle', 'kampf.wolf', 'kadaver.verscharrt', 'kadaver.graeber', 'ev.fire', 'hof.wolfHens'].map(k => `${k}=${Sim.stat(k)}`).join(' '));
+if (STATUS) { console.log('\nHäufigste Meldungen im ganzen Lauf:'); for (const [k, v] of [...toastN].sort((a, b) => b[1] - a[1]).slice(0, 30)) console.log('  ' + String(v).padStart(5) + '  ' + k.slice(0, 150)); }
+if (STATUS) { console.log('\nZeit je Status (Bewohner-Sekunden):'); for (const [k, v] of [...statusT].sort((a, b) => b[1] - a[1]).slice(0, 90)) console.log('  ' + String(v).padStart(7) + '  ' + k); }
+if (notes.size) { console.log('\nAuffälligkeiten (kein Abbruch):'); for (const [k, e] of notes) console.log(`  [${k}] ×${e.n} – zuerst ${e.first}`); }
+if (found.size) { console.log('\nVerstöße:'); for (const [k, e] of found) console.log(`  [${k}] ×${e.n} – zuerst ${e.first}`); process.exit(1); }
+console.log('\nKeine Verstöße gegen die Invarianten.');

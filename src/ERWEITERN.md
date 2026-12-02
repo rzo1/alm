@@ -41,6 +41,16 @@ BUILD_ORDER.push('fischer');                                        // erscheint
 - Gebäudeschaden: `Sim.damage(id, anteil, ursache)` (0…1; unter 0.5 steht der Betrieb still, bei 0 zerstört → `building:destroyed`),
   `Sim.repair(id)`, `Sim.hpOf(b)`, `Sim.usable(b)`. Die Oberfläche zeigt Zustand und „Reparieren“ schon an.
 - Wege: `Sim.findPath(ax, az, bx, bz)`, `X.follow(e, path, speed, dt)` (braucht `e.pi`), `X.blocked(x, z)`, `X.trailFromValley(tx, tz)`; Tal-Eingang `X.VALLEY`.
+- Nachtarbeit: `Sim.X.NIGHT[typ] = (a, b) => true|false` – liefert der Haken `true`, plant der Arbeiter dieses Gebäudes auch nachts wie am Tag (Jäger bei Wolfsalarm).
+- Lagerstelle: `Sim.depot(x, z)` (auch `X.depot`) liefert den nächstgelegenen fertigen Almmittelpunkt (`BUILDINGS.x.almCenter`, das eigene Bachufer geht vor). Wer Ware „aus dem Lager“ holt
+  oder Leute irgendwo unterbringt, nimmt diese Stelle statt fest das Almhaus – die Waren selbst bleiben ein gemeinsamer Vorrat.
+- Mahlzeiten: `Bus.on('eaten', (gegessen, bedarf) => …)` – der Kern meldet jede Mahlzeit der Bewohner als `{ ware: menge }` (Bedarf in Nährwert). Nur was hier steht, wurde gegessen
+  (nicht verkauft, ausgeschenkt oder verdorben).
+- Markttag-Anzeige: `Sim.hooks.marketSkip.push(S => anzahl)` – so viele kommende Markttage fallen sicher aus (z. B. Wegsperre); `Sim.marketIn()` rechnet sie ein.
+- Einbauten (`b.host`): `Sim.usable(b)` ist für einen Einbau nur wahr, solange auch sein Wirtsgebäude benutzbar ist.
+- Gasthaus-Karte: Waren mit `RES.x.dish = true` (und einem Händlerpreis) stehen von selbst als Gericht auf der Karte des Berggasthauses (`Sim.gaeste.menu()`, Preis × `BALANCE.gaeste.dishMarkup`);
+  `Sim.gaeste.demand()` nennt, wonach gerade gefragt wird.
+- Jagd- und Fangzeiten: `SEASONS[k].hunt` / `.fish` (Anteil der vollen Zeit, nur bei laufendem Jahr), `SEASONS[k].ice` (Bach zugefroren); Abfrage `Sim.nahrung.season()`.
 - Sonst: `X.isNight()`, `X.nearestB(typ, x, z)`, `Sim.builtOf(typ)`, `X.addAgent`, `X.freshName`, `Sim.addStat/stat`.
 - Jahreslauf (`2a_jahr.js`, greift nur bei `S.seasons`): Arbeitszeit je Jahreszeit `Sim.nightFrom()/nightTo()` (`SEASONS[k].nightFrom/nightTo`);
   verderbliche Ware kennzeichnen mit `RES.x.perish = Sekunden` (720 = ein Spieltag); Heulager `BUILDINGS.x.hay = Menge`; Hilfskraft, die ein Modul
@@ -79,6 +89,11 @@ BUILD_ORDER.push('fischer');                                        // erscheint
 ## Darstellung
 
 - Gebäudemodell: `Models.B.typ = (b, hAt) => { b.base(…); b.house({…}); … }` (Baukasten `MB` in `34_models.js`, Beispiele dort).
+- Materialien: `wood`, `stone`, `roof`, `plaster` sind PBR-Materialien (Farb-, Normalen-, Rauheits-/Verdeckungskarte aus `Tex.pbr(name)`);
+  die Flächenfarbe kommt wie bisher aus `c`. Alle Baukasten-Materialien werden bei Regen nass, die vier genannten tragen im Winter Schnee.
+  Eigene `MeshStandardMaterial` bekommen dasselbe mit `Tex.weather(material, schnee)`. Gemeinsame Shader-Uniforms liegen in `GfxCore.U`
+  (`uTime`, `uWind`, `uSunDir`, `uSunCol`, `uAmbCol`, `uNight`, `uWet` = Nässe 0…1, `uSnowAmt` = Winter 0…1, `uSkyRefl` = Himmelsfarbe für Spiegelungen).
+  Teure Effekte an die Grafikstufe hängen (`GfxCore.quality`, Felder in `QUALITY`; neu aufbauen bei `Bus.on('quality', q => …)`).
 - Figuren-Aussehen: `Models.LOOKS.name = rnd => ({ shirt, vest, pants, hair, sock, hat, beard, cape })`; Wechsel über `a.look = '…'; Bus.emit('agent:look', a)`.
 - Eigene Szenenobjekte: `Gfx.hooks.reset.push(S => …)` (alles neu aufbauen), `Gfx.hooks.update.push((S, dt, night) => …)`,
   `Gfx.hooks.pick.push((ray, test, sphereT, big) => test(sphereT(ray, x, y, z, radius) - 3, 'art', ref))`.
@@ -87,14 +102,25 @@ BUILD_ORDER.push('fischer');                                        // erscheint
   `UI.ext.act.name = (sel, S) => …` (Klick auf `data-act="name"`), `UI.ext.agent.push((a, S) => html)`, `UI.ext.cow.push((c, S) => html)` (Zusatz im Kuhfenster). Helfer `UI.ic(ware)`, `UI.bar(prozent)`, `UI.toast`, `UI.openModal`.
 - Einstellungen: `UI.ext.settings.push({ key, label, hint, type: 'toggle' })` – zusätzlicher Schalter ganz unten im Einstellungsdialog. Der Wert liegt in den
   gespeicherten Einstellungen (`almsim.settings.v1`); Module erfahren ihn beim Start und bei jeder Änderung über `Bus.on('settings', (key, wert) => …)`.
+- Bauleiste und Vorratsfenster (`61_oberflaeche_daten.js`): Ab acht freigeschalteten Gebäuden ordnet die Bauleiste nach Kategorien. Neue Gebäude bekommen
+  `BUILDINGS.x.cat = 'wohnen' | 'vieh' | 'nahrung' | 'handwerk' | 'gaeste' | 'wehr'`, neue Waren `RES.x.group = 'handel' | 'nahrung' | 'rohstoff' | 'ausruestung'`
+  und `RES.x.use` / `RES.x.from` (wofür, woher) – ohne Angabe landen sie unter „Sonstiges“ und bleiben sichtbar. Oben in der Leiste stehen nur die Kernwaren.
+- Almanach (`6d_almanach.js`): eigene Seite mit `UI.ext.almanach.push({ id, title, html: S => '<h3>…</h3><p>…</p>' })`; Zahlen aus den Daten nehmen,
+  Bausteine in `Almanach.fmt` (`sek`, `uhr`, `kosten`, `tabelle`, `zitat`, `liste`). Gebäude und Waren erscheinen dort von selbst.
+- Eigene Leisten: nicht frei über die Karte legen, sondern andocken – `UI.dock(element, 'dock-left' | 'dock-top')` (linke Spalte unten bzw. oben unter der
+  Leiste; die Bereiche stapeln und weichen einander aus). Meldungen über `UI.toast` landen zusätzlich im Protokoll (`UI.log`).
 - Symbole: `Icons.D.name = g => { … }` (Canvas-2D, 64×64). Jede neue Ware braucht ein Symbol gleichen Namens.
 - Klänge: `Sound.FX.name = (a, b) => { … }` mit `Sound.kit` (`tone`, `noise`, `now`), abspielen mit `Sound.play/playAt`.
 - Eingabe: `Game.hooks.click.push((sx, sy, hit, touch) => true|false)`; `Game.hooks.rclick.push((sx, sy) => true|false)` (Rechtsklick ohne Ziehen, `true` = war ein Befehl);
   `Game.hooks.drag.push(pointerdownEreignis => null | { move(x, y), end(x, y), cancel() })` (ein Modul übernimmt das Ziehen, z. B. Auswahlrahmen – sonst Karte verschieben/drehen wie gewohnt).
-- Missionen: `Tutorial.CHECK.art = (g, S) => [erfüllt, 'Fortschritt']`, `Tutorial.ACT.name = a => …`.
+- Missionen: `Tutorial.CHECK.art = (g, S) => [erfüllt, 'Fortschritt']`, `Tutorial.ACT.name = a => …`. Vorhandene Zielarten: `flag`, `built`, `lvl`, `stat`, `res`,
+  `cows`, `pop`, `sat`, `ration`, `sheltered` (`manual`), `grazing`, `weather`, `day`, `time`, `wehr`, `noFoes`, `repaired`, `almen`, `evDone`, `fireGone`, `allWell`, `fn`;
+  Aktionen: `weather`, `trader`, `traderGo`, `focus`, `give`, `toast`, `dialog`, `unlock`, `flag`, `clock`, `season`, `spawn`, `event`, `cowsOut`, `call`.
+  Aufbau der Missionsdaten (Schritte, Zeitgeber, Stichtag, `setup`): Kopf von `70_tutorial.js`; Beispiele in `6c_missionen.js`.
 
 ## Tests
 
 `tools/test/<modul>.test.mjs` mit `boot()` aus `tools/test/harness.mjs` (lädt alle `src/[0-2]x_*.js`, fester Zufalls-Seed).
 `node --test "tools/test/*.test.mjs"` muss grün sein, ebenso `node tools/simtest.mjs` und – nach `node build.mjs` –
-`node tools/play.mjs <ordner> low` (Tutorial im Browser).
+`node tools/play.mjs <ordner> low` (Tutorial im Browser). Missionstests: `boot('missionsId', seed, { missions: true })` lädt zusätzlich
+`6c_missionen.js` und `70_tutorial.js` mit Attrappen für Oberfläche und Grafik; `g.tick(sek)` spielt Simulation und Missionssteuerung weiter.
