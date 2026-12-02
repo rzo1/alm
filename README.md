@@ -33,7 +33,7 @@ Der Quelltext liegt getrennt nach Zuständigkeit in `src/` und wird von `build.m
 | `00_core.js`, `05_terrain.js`, `06_world.js` | Mathe, Rauschen, Ereignisbus; Höhenfunktion; Bäume, Felsen, Sträucher |
 | `10_data.js` | Waren, Gebäude, Wetter, Jahreszeiten, **Kampagnen und datengetriebene Missionen** |
 | `20_sim.js` | Spiellogik ohne Grafik/DOM (Zustand ist reines JSON → Speichern/Laden) |
-| `30_gfx_core.js` – `36_gfx.js` | Renderer, Himmel, Tag/Nacht, Post-Processing, Landschaft, Modelle, Szene |
+| `30_gfx_core.js` – `36_gfx.js` | Renderer, Himmel, Tag/Nacht, Post-Processing; prozedurale PBR-Texturen, Gelände, Bach, Gras, Wald (Jahreszeiten, Nässe, Schnee); Modelle, Szene |
 | `50_audio.js` | Web-Audio: Atmosphäre, Glocken, Jodler, Ländler |
 | `60_ui.js`, `style.css` | Oberfläche |
 | `70_tutorial.js` | Missionssteuerung (arbeitet die Missionsdaten ab) |
@@ -45,6 +45,7 @@ node --test "tools/test/*.test.mjs" # Logiktests (Regressionen, fester Zufalls-S
 node tools/simtest.mjs              # Spiellogik headless durchspielen
 cd tools && npm i && cd ..          # einmalig für die Browser-Tests (nutzt installiertes Chrome)
 node tools/play.mjs /tmp/shots      # Tutorial im Browser automatisch durchspielen (Screenshots)
+node tools/probe-gfx.mjs /tmp/gfx   # Grafik: feste Kamerapositionen, Tageszeiten, Wetter, Jahreszeiten, alle Stufen + Messung
 ```
 
 Eine neue Mission ist ein weiterer Eintrag in `MISSIONS` (Startbedingungen, Schritte mit Dialogen, Zielen, Freischaltungen und Aktionen) plus ein Verweis in `CAMPAIGNS`.

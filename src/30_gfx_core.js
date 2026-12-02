@@ -2,13 +2,13 @@
 // RENDERING – KERN: Renderer, Grafikstufen, Himmel, Tag/Nacht, Licht,
 // Post-Processing (SSAO, Wolkenschatten, Höhen-/Volumennebel, Bloom, Tiefenunschärfe, Farbkorrektur, FXAA)
 // ---------------------------------------------------------------------------
-// det = Detailgrad der Shader: 0 = schlank (wie die frühere Fassung), 1 = Detailnormalen am Boden, Wolkenschatten,
+// det = Detailgrad der Shader: 0 = schlank (wie die frühere Fassung, Bäume ohne Alpha-Test), 1 = Detailnormalen am Boden, Wolkenschatten,
 // 2 = zusätzlich volle Himmelsqualität. tree = Detailstufe der Nadelbäume in der Nähe (0 = fein … 2 = grob), ab treeFar Metern
 // Abstand eine Stufe gröber, ab dem 2,7-Fachen zwei; blades = Halme je Grasbüschel; rock = fein unterteilte Felsen. Teure Effekte hängen an ao/dof/bloom/fxaa/det – „Niedrig“ bleibt billig.
 const QUALITY = {
   low:    { name: 'Niedrig', px: 1,    shadow: 1024, grass: 9000,  grassW: 90,  flowers: 1200, trees: 0.4, ao: 0, dof: 0, bloom: 0, fxaa: 0, rain: 1200, det: 0, tree: 2, treeFar: 0,   blades: 6, rock: 0 },
-  medium: { name: 'Mittel',  px: 1,    shadow: 2048, grass: 26000, grassW: 120, flowers: 3500, trees: 0.7, ao: 0, dof: 0, bloom: 1, fxaa: 1, rain: 2500, det: 1, tree: 1, treeFar: 60,  blades: 6, rock: 0 },
-  high:   { name: 'Hoch',    px: 1.5,  shadow: 2048, grass: 52000, grassW: 150, flowers: 6500, trees: 1,   ao: 1, dof: 1, bloom: 1, fxaa: 1, rain: 4000, det: 2, tree: 0, treeFar: 30,  blades: 7, rock: 0 },
+  medium: { name: 'Mittel',  px: 1,    shadow: 2048, grass: 26000, grassW: 120, flowers: 3500, trees: 0.7, ao: 0, dof: 0, bloom: 1, fxaa: 1, rain: 2500, det: 1, tree: 1, treeFar: 20,  blades: 6, rock: 0 },
+  high:   { name: 'Hoch',    px: 1.5,  shadow: 2048, grass: 52000, grassW: 150, flowers: 6500, trees: 1,   ao: 1, dof: 1, bloom: 1, fxaa: 1, rain: 4000, det: 2, tree: 1, treeFar: 40,  blades: 7, rock: 0 },
   ultra:  { name: 'Ultra',   px: 2,    shadow: 4096, grass: 90000, grassW: 170, flowers: 11000, trees: 1,  ao: 1, dof: 1, bloom: 1, fxaa: 1, rain: 6000, det: 2, tree: 0, treeFar: 110, blades: 8, rock: 1 },
 };
 
@@ -337,7 +337,7 @@ const GfxCore = (() => {
     const ld = useMoon ? moonDir : env.sunDir;
     if (useMoon) { sun.color.setRGB(0.55, 0.68, 1.0); sun.intensity = moonInt; } else { sun.color.copy(sunCol); sun.intensity = sunInt; }
     // Schattenkamera: Ausschnitt in Stufen, Mittelpunkt aufs Texelraster gerundet – so flimmern die Schattenkanten beim Schwenken nicht
-    const sz = clamp(Math.ceil(camDist * 0.95 / 8) * 8, 40, 176);
+    const sz = clamp(Math.ceil(camDist * 0.95 / 4) * 4, 34, 172);
     const texel = 2 * sz / quality.shadow;
     vR.crossVectors(vY, ld).normalize(); vU.crossVectors(ld, vR);
     const fr = focus.dot(vR), fu = focus.dot(vU);

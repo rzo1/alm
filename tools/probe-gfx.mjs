@@ -72,6 +72,7 @@ if (mode === 'szenen' || mode === 'all') {
 if (perf) {
   const measure = () => ev(() => new Promise(res => { let n = 0, worst = 0, lt = performance.now(); const t0 = lt; const f = () => { const t = performance.now(); worst = Math.max(worst, t - lt); lt = t; n++; if (t - t0 > 4000) res({ fps: n / 4, worst }); else requestAnimationFrame(f); }; requestAnimationFrame(f); }));
   for (const ql of ['low', 'medium', 'high', 'ultra']) {
+    if (mode === 'perf' && onlyRe && !onlyRe.test(ql)) continue;
     await ev(q => ALM.Gfx.setQuality(q), ql);
     for (const [c, o] of [['mittel', {}], ['weit', {}], ['nah', { w: 'rain' }]]) {
       await set(Object.assign({ clock: 11 }, CAMS[c], o)); await page.waitForTimeout(2500);

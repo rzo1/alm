@@ -582,7 +582,7 @@ const GfxWorld = (() => {
     }
     return toGeo(arr);
   }
-  // Nadelbaum aus Astkarten: hängende Äste mit Zweigtextur, spiralig um den Stamm gesetzt (Fichte = 0, Lärche = 1). lod 0/1/2 = 80/48/22 Äste;
+  // Nadelbaum aus Astkarten: hängende Äste mit Zweigtextur, spiralig um den Stamm gesetzt (Fichte = 0, Lärche = 1). lod 0/1/2 = 80/48/22 Äste (Stufe „Niedrig“ nimmt stattdessen die Kegelbäume);
   // ein dunkler, gezackter Kern gibt dem Baum Masse, die Astkarten ragen daraus hervor und zeichnen den gefiederten Umriss.
   function conifer(type, lod) {
     const r = mulberry32((type ? 31 : 17) + lod * 5), pos = [], nor = [], col = [], uv = [];
@@ -636,7 +636,7 @@ const GfxWorld = (() => {
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSnowAmt;')
         .replace('#include <color_fragment>', `#include <color_fragment>
           if (uSnowAmt > 0.01) { float up = dot(normalize(vNormal), viewMatrix[1].xyz);
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80,0.86,0.94), uSnowAmt*smoothstep(0.5, 0.86, up)*smoothstep(0.012, 0.05, diffuseColor.g)*0.88); }`);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80,0.86,0.94), uSnowAmt*smoothstep(0.3, 0.8, up)*smoothstep(0.012, 0.05, diffuseColor.g)*0.88); }`);
     };
     // Kulissenbäume
     const farMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide });
@@ -655,11 +655,9 @@ const GfxWorld = (() => {
     };
     const cardDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: bt, alphaTest: 0.24 });
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s = new THREE.Vector3(), p = new THREE.Vector3(), ic = new THREE.Color(), rc = mulberry32(88);
-    // Die Bäume der Alm liegen in Kacheln (4 × 4): was Kamera und Schattenkamera nicht sehen, wird gar nicht erst gezeichnet.
-    const CH = 4, cell = 256 / CH;
-    const make = (type, list, far, lods) => {
-      const mesh = new THREE.InstancedMesh(far ? treeGeometry(type) : lods[1], far ? farMat : cardMat, list.length);
-      if (!far) mesh.customDepthMaterial = cardDepth;
+    // Die Bäume der Alm liegen in Kacheln (Fichten 3 × 3, die selteneren Lärchen 2 × 2 – wenige Zeichenaufrufe): was Kamera und Schattenkamera nicht sehen, wird gar nicht erst gezeichnet.
+    const make = (type, list, far, lods, cone) => {
+      const mesh = new THREE.InstancedMesh(far ? cone : lods[1], far ? farMat : cardMat, list.length);
       mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = !far;
       list.forEach((ti, k) => {
         const t = World.trees[ti]; treeIndex[ti] = { mesh, k };
@@ -669,19 +667,19 @@ const GfxWorld = (() => {
         mesh.setColorAt(k, ic.setRGB(v * (0.92 + w * 0.2), v, v * (1.08 - w * 0.22)));
       });
       if (!far) { mesh.computeBoundingSphere(); mesh.boundingSphere.radius += 3; }
-      mesh.userData = { far, total: list.length, lods, type, base: mesh.instanceColor ? Float32Array.from(mesh.instanceColor.array) : null };
+      mesh.userData = { far, total: list.length, lods, type, cone, mats: far ? null : [farMat, cardMat], depth: far ? null : cardDepth, base: mesh.instanceColor ? Float32Array.from(mesh.instanceColor.array) : null };
       treeMeshes.push(mesh); scene.add(mesh);
     };
     for (let type = 0; type < 2; type++) {
-      const lods = [conifer(type, 0), conifer(type, 1), conifer(type, 2)], tiles = [], farList = [];
+      const lods = [conifer(type, 0), conifer(type, 1), conifer(type, 2)], cone = treeGeometry(type), tiles = [], farList = [], CH = type ? 2 : 3, cell = 256 / CH;
       World.trees.forEach((t, i) => {
         if (t.type !== type) return;
         if (i >= World.playTreeCount) { farList.push(i); return; }
         const k = clamp(Math.floor((t.x + 128) / cell), 0, CH - 1) + clamp(Math.floor((t.z + 128) / cell), 0, CH - 1) * CH;
         (tiles[k] || (tiles[k] = [])).push(i);
       });
-      for (const list of tiles) if (list) make(type, list, false, lods);
-      make(type, farList, true, null);
+      for (const list of tiles) if (list) make(type, list, false, lods, cone);
+      make(type, farList, true, null, cone);
     }
     // Felsen: unregelmäßig verformt, halb kantig/halb glatt schattiert, oben bemoost
     const rockGeo = detail => {
@@ -714,7 +712,7 @@ const GfxWorld = (() => {
   }
   function treeClone(i) {              // für die Fall-Animation
     const ti = treeIndex[i], t = World.trees[i];
-    const m = new THREE.Mesh(ti.mesh.geometry, ti.mesh.material); m.castShadow = true; m.customDepthMaterial = ti.mesh.customDepthMaterial;
+    const m = new THREE.Mesh(ti.mesh.geometry, ti.mesh.material); m.castShadow = true; if (ti.mesh.customDepthMaterial) m.customDepthMaterial = ti.mesh.customDepthMaterial;
     m.position.set(t.x, Terrain.h(t.x, t.z) - 0.15, t.z); m.rotation.y = t.rot; m.scale.setScalar(t.s); return m;
   }
   function syncTrees(S) {
@@ -727,13 +725,16 @@ const GfxWorld = (() => {
     const q = GfxCore.quality, cp = GfxCore.camera.position;
     for (const m of treeMeshes) {
       const d = m.userData; if (!d.lods) continue;
-      const dist = cp.distanceTo(m.boundingSphere.center) - m.boundingSphere.radius, g = d.lods[Math.min(2, q.tree + (q.treeFar && dist > q.treeFar ? 1 : 0) + (q.treeFar && dist > q.treeFar * 2.7 ? 1 : 0))];
+      const dist = cp.distanceTo(m.boundingSphere.center) - m.boundingSphere.radius, g = q.det ? d.lods[Math.min(2, q.tree + (q.treeFar && dist > q.treeFar ? 1 : 0) + (q.treeFar && dist > q.treeFar * 2.7 ? 1 : 0))] : d.cone;
       if (m.geometry !== g) m.geometry = g;
     }
   }
+  // „Niedrig“: auch die Bäume der Alm als geschichtete Kegel ohne Durchsicht – Alpha-Test ist gerade auf Mobil-Grafikchips teuer,
+  // und die Stufe darf nicht langsamer sein als früher. Ab „Mittel“ Astkarten mit durchscheinender Zweigtextur.
   function applyQuality(q) {
     for (const m of treeMeshes) {
       const d = m.userData; m.count = d.far ? Math.floor(d.total * q.trees) : d.total;
+      if (d.mats) { m.material = d.mats[q.det ? 1 : 0]; m.customDepthMaterial = q.det ? d.depth : undefined; }
     }
     rockMesh.geometry = rockMesh.userData.lods[q.rock];
     if (q.det) terrainMat.defines.T_DETAIL = 1; else delete terrainMat.defines.T_DETAIL;
