@@ -235,7 +235,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 <script>
 (function(){
 'use strict';
-const VERSION = "2026-12-02 · 3ae5b63";
+const VERSION = "2026-12-02 · fe36509";
 
 /* ===================== 00_core.js ===================== */
 // ---------------------------------------------------------------------------
@@ -23840,8 +23840,9 @@ const BergView = (() => {
     const y = Y(x, z) - 0.3, t = h * 0.075, w = h * 0.3, c = o.c || 0x6a4a30, l = o.lean || 0;
     b.at(x, y, z, 0.5, () => {
       b.box('stone', h * 0.34, h * 0.12, h * 0.34, 0, 0, 0, { c: 0x8f8b84 });
-      b.beam('wood', [0, 0, 0], [l * h, h, 0], t, { c });
-      b.beam('wood', [l * h * 0.72 - w, h * 0.72 - l * w, 0], [l * h * 0.72 + w, h * 0.72 + l * w, 0], t, { c });
+      // 'plain' statt 'wood': die Bretterfugen der Holztextur lägen am stehenden Balken quer und sähen wie Mauerwerk aus
+      b.beam('plain', [0, 0, 0], [l * h, h, 0], t, { c });
+      b.beam('plain', [l * h * 0.72 - w, h * 0.72 - l * w, 0], [l * h * 0.72 + w, h * 0.72 + l * w, 0], t, { c });
       if (!o.plain) { b.beam('metal', [l * h - t * 0.9, h + t * 0.15, 0], [l * h, h + t * 0.9, 0], t * 0.2, { c: 0xb8bcc2, t2: t * 1.5 }); b.beam('metal', [l * h + t * 0.9, h + t * 0.15, 0], [l * h, h + t * 0.9, 0], t * 0.2, { c: 0xb8bcc2, t2: t * 1.5 }); }
     });
   }
