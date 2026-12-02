@@ -5,7 +5,7 @@
 const Sim = (() => {
   let S = null;
   // Erweiterungspunkte für Module in eigenen Dateien (siehe src/ERWEITERN.md)
-  const HOOKS = { newGame: [], migrate: [], update: [], demolish: [] };
+  const HOOKS = { newGame: [], migrate: [], update: [], demolish: [], canPlace: [] };
   const DUTIES = {};   // Sonderaufträge: a.duty = { k, … } → DUTIES[k](a) liefert den Plan, geht Arbeit und Nachtruhe vor
   const CELL = 2, NH = 112, NN = NH;           // Wegegitter: 112×112 Zellen à 2 m
   const navStatic = new Uint8Array(NN * NN), navWater = new Uint8Array(NN * NN);
@@ -172,6 +172,7 @@ const Sim = (() => {
     for (const b of World.bushes) if (b.x > r.x0 - 1.5 && b.x < r.x1 + 1.5 && b.z > r.z0 - 1.5 && b.z < r.z1 + 1.5) return { ok: false, why: 'Hier wächst Holunder' };
     const dc = cellOf(myDoor[0], myDoor[1]);
     if (dc < 0 || navStatic[dc] || Terrain.isWater(myDoor[0], myDoor[1])) return { ok: false, why: 'Eingang nicht erreichbar' };
+    for (const h of HOOKS.canPlace) { const why = h(type, x, z, rot); if (why) return { ok: false, why }; }   // zusätzliche Platzierungsregeln der Module
     return { ok: true, why: '' };
   }
   function place(type, x, z, rot, opt = {}) {
