@@ -4,7 +4,9 @@
 // Jede Alm hat einen Mittelpunkt (Heimalm: das feste Almhaus, weitere Almen: eine gebaute „Almhütte“), einen
 // Einzugsradius und eine Höchstzahl an Hauptgebäuden und Weiden (BALANCE.alm). Gebaut wird nur im Einzugsgebiet
 // einer Alm; jenseits des Bachs erst, wenn eine Brücke steht und dort mit einer Almhütte eine zweite Alm
-// gegründet ist. Waren bleiben ein gemeinsamer Vorrat.
+// gegründet ist. Waren bleiben ein gemeinsamer Vorrat (kein Transport zwischen den Almen) – aber jeder Almmittelpunkt ist
+// Lagerstelle: Sennerin, Köchin und Eiersammler holen und bringen am nächstgelegenen (Sim.depot(x, z) im Kern, das eigene Bachufer
+// geht vor), Bewohner ohne Bett schlafen dort. Der Händler steht am Almhaus (Sim.MARKET); gehandelt wird auch vom Fenster der Almhütte aus.
 //
 // Zustand (JSON in Sim.S):
 //   S.almen = [{ id, name, x, z, hut, site, founded, est }]   hut = Gebäude-ID des Mittelpunkts (null = Almhütte

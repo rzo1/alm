@@ -77,6 +77,12 @@
       <div class="row"><span>Hauptgebäude</span><b>${a.main} / ${a.mainMax}</b></div>
       <div class="row"><span>Weiden</span><b>${a.pastures} / ${a.pastureMax}</b></div>`;
     if (a.main > a.mainMax) h += `<div class="status bad">Mehr Gebäude, als eine Alm trägt – Bestehendes bleibt, Neues ist gesperrt.</div>`;
+    // Die Almhütte ist Lagerstelle wie das Almhaus: gemeinsamer Vorrat, und gehandelt wird auch von hier aus (der Händler selbst steht am Almhaus)
+    if (!a.home) {
+      if (S.mode === 'endless') { const m = Sim.marketIn(); h += `<div class="row"><span>Nächster Markttag</span><b>${S.trader ? 'heute' : m < 0 ? 'erst nach dem Winter' : m === 0 ? 'heute' : m === 1 ? 'morgen' : 'in ' + m + ' Tagen'}</b></div>`; }
+      if (S.trader && S.trader.state === 'waiting') h += `<button class="btn gold wide" data-act="trade">${UI.ic('taler')} Handeln (der Händler steht am Almhaus)</button>`;
+      h += `<div class="hint">Lagerstelle der ${a.name}: Sennerin, Köchin und Eiersammler holen und bringen ihre Ware hier statt drüben am Almhaus – der Vorrat ist für alle Almen derselbe.</div>`;
+    }
     const second = Sim.almen.list().length > 1, hint = Sim.almen.foundHint();
     h += `<div class="hint">Gebaut wird nur im Umkreis von ${a.radius} m um ${a.home ? 'das Almhaus' : 'die Almhütte'}. Brücken und andere Kleinbauten zählen nicht mit.${
       second ? '' : hint ? (/Brücke/.test(hint) ? ' Für eine zweite Alm: eine Brücke über den Bach schlagen und drüben eine Almhütte bauen.' : '') : ' Am anderen Ufer ist Platz für eine zweite Alm – baue dort eine Almhütte.'}</div>`;

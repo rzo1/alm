@@ -14,9 +14,15 @@
 //   setRecipe(buildingId, recipe, on)   Rezeptschalter einer Almküche
 //   recipeOn(building, recipe) → bool
 //   missing(recipe) → [Waren]       was für ein Rezept gerade im Vorrat fehlt
+//   wanted(building) → Rezept|null  was die Köchin als Nächstes kocht: zuerst, wonach im Gasthaus gefragt wird (Sim.gaeste.demand()), sonst reihum
+//
+// Zusammenspiel: Gerichte (RES.x.dish) stehen im Berggasthaus auf der Karte (27_gaeste.js). Die Mahlzeiten der Bewohner meldet der Kern
+//   über Bus 'eaten' ({ ware: menge }, bedarf) – daraus entsteht der Stimmungsbonus; was das Gasthaus ausschenkt, zählt nicht mit.
+//   Zutaten und Eier werden am nächstgelegenen Almmittelpunkt geholt bzw. abgegeben (Sim.depot). Wölfe (22_kampf.js) reißen frei laufende
+//   Hühner, wenn keine Kuh draußen ist; die Hennen flüchten vor ihnen in den Stall.
 //
 // Bus-Ereignisse:
-//   'hen:add' (huhn) · 'hen:lost' (huhn, ursache: 'adler' | 'abriss') · 'hen:cluck' (huhn)
+//   'hen:add' (huhn) · 'hen:lost' (huhn, ursache: 'adler' | 'abriss' | 'wolf') · 'hen:cluck' (huhn) · 'hen:wolf' (huhn, wolf)
 //   'eagle:warn' (adler) · 'eagle:cry' (adler) · 'eagle:strike' (adler, huhn) · 'eagle:scared' (adler, bewohner) · 'eagle:gone' (hatBeute)
 //   'cooked' (rezeptId, gebäude, bewohner) · 'dish:eaten' (anzahl) · 'produced' ('ei' | Gericht, n, bewohner) wie im Kern
 //
@@ -47,6 +53,8 @@ BALANCE.hof = {
   fetchIdle: 2, fetchBusy: 6,                            // ab so vielen Eiern holt sie ein freier Bewohner bzw. notfalls jemand mit Arbeit
   eagleEvery: [300, 700], eagleWarn: 14, eagleGuard: 6,  // Adler: Abstand in Sekunden, Vorwarnzeit, Schutzradius eines Bewohners
   dishFest: 6, dishFestMax: 12,                          // Schmankerl auf dem Tisch heben die Stimmung ein wenig
+  dishStock: 6,                                          // liegt von einem Gericht so viel im Vorrat, kocht die Köchin es nicht weiter (es verdürbe nur) – außer das Gasthaus fragt danach
+  wolfScare: 16, wolfSnap: 3.2, wolfBite: 0.5,           // Wölfe: ab dieser Nähe flüchten die Hennen in den Stall; so nah schnappt ein Wolf zu (Chance je Sekunde)
 };
 // Legeleistung je Jahreszeit (im Winter kaum)
 SEASONS.fruehling.lay = 1; SEASONS.sommer.lay = 1; SEASONS.herbst.lay = 0.7; SEASONS.winter.lay = 0.12;
@@ -106,7 +114,7 @@ const RECIPES = [
   }
   function stepHen(h, dt, night, wantInAll) {
     const b = stallOf(h); if (!b) return;
-    const wantIn = wantInAll || !!b.shut;
+    const wantIn = wantInAll || !!b.shut || wolfNear(h, H.wolfScare);
     // Legen: nur am Tag; draußen beim Scharren am besten, eingesperrt deutlich weniger, im Winter kaum
     if (!night && Sim.usable(b) && (b.eggs || 0) < H.eggCap) {
       const lay = SEASONS[S().season].lay;
@@ -140,6 +148,24 @@ const RECIPES = [
     } else if (Math.random() < dt * 0.03) Bus.emit('hen:cluck', h);
   }
 
+  // --------------------------------- Wölfe ---------------------------------
+  // Das Kampf-Modul kennt Hühner nicht und lässt sich von außen kein Ziel geben: Wölfe jagen Kühe, sonst streifen sie ums Gehöft.
+  // Hier (nur über die öffentliche Abfrage Sim.kampf.foes()): Kommt ein Wolf den Hennen nahe, flüchten sie in den Stall; erwischt er
+  // eine draußen – und ist keine Kuh auf der Weide, an die er sich halten könnte –, reißt er sie. Ein Bewohner in der Nähe schützt wie beim Adler.
+  let wolves = [];
+  const wolfNear = (h, r) => { for (const f of wolves) if (dist2(f.x, f.z, h.x, h.z) < r) return f; return null; };
+  function stepWolves(dt, s) {
+    wolves = Sim.kampf && s.foes && s.foes.length ? Sim.kampf.foes().filter(f => f.kind === 'wolf' && !f.dead && !f.gone && f.state !== 'flee' && f.state !== 'eat') : [];
+    if (!wolves.length || s.mode === 'menu') return;
+    if (s.cows.some(c => c.state !== 'inStall' && c.state !== 'gone' && c.state !== 'tal')) return;   // die Kuh ist die fettere Beute
+    for (let i = s.hens.length - 1; i >= 0; i--) {
+      const h = s.hens[i]; if (h.st === 'in') continue;
+      const f = wolfNear(h, H.wolfSnap); if (!f || guardOf(h) || Math.random() >= dt * H.wolfBite) continue;
+      removeHen(h, 'wolf'); Sim.addStat('hof.wolfHens', 1); Bus.emit('hen:wolf', h, f);
+      Bus.emit('toast', 'Ein Wolf hat ein Huhn gerissen! Sperr die Hennen ein, solange das Rudel ums Gehöft streicht.', 'warn');
+    }
+  }
+
   // ----------------------------- Eier einsammeln ---------------------------
   // Kein eigener Arbeiter: Liegen genug Eier im Nest, bekommt ein Bewohner den Sonderauftrag „eier“ – zuerst wer gerade
   // keine Arbeit hat, dann die Köchin, und erst wenn das Nest fast voll ist, der nächstbeste Arbeiter. Der Auftrag greift
@@ -159,7 +185,8 @@ const RECIPES = [
     const d = a.duty, b = Sim.getB(d.stall);
     if (d.s || !b || !(b.eggs > 0) || X.isNight()) { endDuty(a); return null; }
     d.s = 1;
-    const g = gate(b), store = ['kueche', 'almhaus'].map(t => X.nearestB(t, b.x, b.z)).filter(Boolean)
+    // abgeliefert wird in der nächsten Küche oder am nächsten Almmittelpunkt (Almhaus, Almhütte)
+    const g = gate(b), store = [X.nearestB('kueche', b.x, b.z), X.depot(b.x, b.z)].filter(Boolean)
       .sort((p, q) => dist2(p.x, p.z, b.x, b.z) - dist2(q.x, q.z, b.x, b.z))[0];
     const plan = [X.go(g[0], g[1], 'Geht zum Hühnerstall'), X.anim('gather', 2.5, 'Sammelt Eier ein', { fx: b.x, fz: b.z, snd: 'rustle' }), X.act('eggsTake', { stall: b.id })];
     if (store) { const sd = Sim.doorOf(store); plan.push(X.go(sd[0], sd[1], 'Trägt die Eier heim')); }
@@ -260,10 +287,13 @@ const RECIPES = [
     (b.rec || (b.rec = {}))[id] = !!on; return true;
   }
   // Reihum: nach jedem Gericht kommt zuerst das nächste Rezept dran – so frisst kein Rezept dauerhaft die gemeinsamen Zutaten weg
+  // Sind Gäste im Berggasthaus (oder im Anstieg), geht vor, wonach dort gefragt wird – die Küche im Gasthaus kocht für die Terrasse.
   function nextRecipe(b) {
+    const ask = Sim.gaeste && Sim.gaeste.demand ? Sim.gaeste.demand() : [];
+    for (const k of ask) { const r = RECIPES.find(q => q.id === k); if (r && recipeOn(b, r.id) && !missing(r).length) return r; }
     for (let i = 0; i < RECIPES.length; i++) {
       const r = RECIPES[((b.ri || 0) + i) % RECIPES.length];
-      if (recipeOn(b, r.id) && !missing(r).length) return r;
+      if (recipeOn(b, r.id) && !missing(r).length && (S().res[r.id] || 0) < H.dishStock) return r;   // nicht auf Halde kochen: Gerichte verderben
     }
     return null;
   }
@@ -279,49 +309,34 @@ const RECIPES = [
       }
       if (dist2(a.x, a.z, d[0], d[1]) > 2.5) return [X.go(d[0], d[1], 'Geht zur Almküche')];
       const miss = [...new Set(on.flatMap(missing))].map(k => RES[k].name);
-      return [X.wait(3, on.length ? 'Wartet auf Zutaten: ' + miss.join(', ') : 'Kein Rezept erlaubt')];
+      return [X.wait(3, !on.length ? 'Kein Rezept erlaubt' : miss.length ? 'Wartet auf Zutaten: ' + miss.join(', ') : 'Die Speis ist voll – gekocht wird wieder, wenn gegessen ist')];
     }
-    const store = X.nearestB('almhaus', b.x, b.z), sd = store ? Sim.doorOf(store) : d;
+    const store = X.depot(b.x, b.z), sd = store ? Sim.doorOf(store) : d;   // Zutaten liegen am nächsten Almmittelpunkt (ist die Küche dort eingebaut: im Haus)
     return [X.go(sd[0], sd[1], 'Holt Zutaten'), X.act('cookTake', { r: r.id, b: b.id }), X.go(d[0], d[1], 'Trägt die Zutaten in die Küche'),
       X.anim('work', r.time, r.verb, { busy: b.id, fx: b.x, fz: b.z, snd: 'stir' }), X.act('cookDone', { r: r.id, b: b.id })];
   };
   X.ACTIONS.cookTake = (a, st) => {
     const r = RECIPES.find(q => q.id === st.r), b = Sim.getB(st.b);
     if (!r || !b || !recipeOn(b, r.id) || missing(r).length) { a.plan = [X.wait(2, 'Wartet auf Zutaten')]; return; }
-    for (const k in r.in) {
-      if (k === 'milch') X.ACTIONS.take(a, { res: 'milch', n: r.in[k] });   // der Kern gleicht dabei die Milch in den Ställen ab
-      else S().res[k] -= r.in[k];
-    }
+    for (const k in r.in) S().res[k] -= r.in[k];
+    if (r.in.milch) X.trimMilk();   // die Milch in den Ställen kann nie mehr sein als der Gesamtvorrat
     a.carry = 'korb'; b.ri = (RECIPES.indexOf(r) + 1) % RECIPES.length;
   };
   X.ACTIONS.cookDone = (a, st) => {
     const r = RECIPES.find(q => q.id === st.r), b = Sim.getB(st.b); a.carry = null; if (!r) return;
     S().res[r.id] = (S().res[r.id] || 0) + r.n; Sim.addStat('produced.' + r.id, r.n); Sim.addStat('cooked', r.n);
-    if (snap) snap[r.id] = (snap[r.id] || 0) + r.n;
     Bus.emit('produced', r.id, r.n, a); Bus.emit('cooked', r.id, b, a);
   };
 
-  // Schmankerl heben die Stimmung: Bei jeder Mahlzeit wird geschaut, wie viele Gerichte vom Tisch verschwunden sind.
-  // (Merkzettel nur im Speicher – nach dem Laden zählt schlimmstenfalls eine Mahlzeit nicht mit.)
-  const DISHES = RES_ORDER.filter(k => RES[k].dish && FOOD.some(f => f[0] === k));
-  let snap = null, lastEat = 0;
-  Bus.on('state:new', () => { snap = null; });
-  Bus.on('sold', (res, n) => { if (snap && snap[res] !== undefined) snap[res] -= n; });
-  function stepDishes() {
-    const s = S();
-    if (snap && s.eatT > lastEat + 1) {
-      let eaten = 0, nutr = 0;
-      for (const k of DISHES) { const d = snap[k] - s.res[k]; if (d > 0) { eaten += d; nutr += d * FOOD.find(f => f[0] === k)[1]; } }
-      if (eaten > 0) {
-        const pop = s.agents.filter(a => !a.arriving).length || 1, need = pop * BALANCE.eatPerHead * BALANCE.rations[s.ration];
-        s.festBoost = Math.max(s.festBoost, Math.min(H.dishFestMax, s.festBoost + H.dishFest * Math.min(1, nutr / need)));
-        Sim.addStat('eaten.dish', eaten); Bus.emit('dish:eaten', eaten);
-      }
-    }
-    if (!snap) snap = {};
-    for (const k of DISHES) snap[k] = s.res[k];
-    lastEat = s.eatT;
-  }
+  // Schmankerl heben die Stimmung: Der Kern meldet jede Mahlzeit der Bewohner (Bus 'eaten': { ware: menge }, Bedarf in Nährwert).
+  // Gezählt wird nur, was wirklich gegessen wurde – nicht, was das Gasthaus ausschenkt, der Händler kauft oder verdirbt.
+  Bus.on('eaten', (ate, need) => {
+    const s = S(); let n = 0, nutr = 0;
+    for (const k in ate) if (RES[k] && RES[k].dish) { n += ate[k]; nutr += ate[k] * (FOOD.find(f => f[0] === k) || [k, 0])[1]; }
+    if (!n || !s) return;
+    s.festBoost = Math.max(s.festBoost, Math.min(H.dishFestMax, s.festBoost + H.dishFest * Math.min(1, nutr / (need || 1))));
+    Sim.addStat('eaten.dish', n); Bus.emit('dish:eaten', n);
+  });
 
   // ------------------------------ Einhängen --------------------------------
   const init = s => {
@@ -335,6 +350,7 @@ const RECIPES = [
   Sim.hooks.migrate.push(init);
   Sim.hooks.update.push((dt, s) => {
     if (s.hens.length) {
+      stepWolves(dt, s);
       const night = X.isNight(), wantIn = dusk() || s.weather.rain > 0.5;
       for (let i = s.hens.length - 1; i >= 0; i--) stepHen(s.hens[i], dt, night, wantIn);
       s.hofT -= dt; if (s.hofT <= 0) { s.hofT = 2; assignCollectors(); }
@@ -345,7 +361,6 @@ const RECIPES = [
       s.eagleT -= dt;
       if (s.eagleT <= 0) { s.eagleT = H.eagleEvery[0] + Math.random() * (H.eagleEvery[1] - H.eagleEvery[0]); eagle(); }
     }
-    stepDishes();
   });
   Sim.hooks.demolish.push((b, destroyed) => {
     if (b.type !== 'huehnerstall') return;
@@ -366,5 +381,5 @@ const RECIPES = [
     if (s.eagle && s.eagle.hen && !s.hens.some(h => h.id === s.eagle.hen)) leave(s.eagle);
   });
 
-  Sim.hof = { hens: () => S().hens, buyHen, henBlock, addHen, setShut, eagle, recipes: () => RECIPES, setRecipe, recipeOn, missing, RECIPES };
+  Sim.hof = { hens: () => S().hens, buyHen, henBlock, addHen, setShut, eagle, recipes: () => RECIPES, setRecipe, recipeOn, missing, wanted: nextRecipe, RECIPES };
 })();
