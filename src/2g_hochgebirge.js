@@ -31,6 +31,7 @@
 //   kreuz()                 Gipfelkreuz: { st 0…5, stage: 'kein' | 'zimmern' | 'tragen' | 'aufrichten' | 'weihe' | 'steht', progress 0…1,
 //                           balken, von, hp, buch (Einträge im Gipfelbuch), fix (wird ausgebessert), x, z, y, name }
 //   kreuzStart() / kreuzWeihe() / kreuzHit(schaden) / kreuzRepair()   Vorhaben beginnen, Weihe sofort halten, Blitzschaden, Ausbessern
+//                           (kreuzHit während des Aufrichtens – Stufe 3 – wirft die Arbeit um den Anteil „schaden“ zurück)
 //   erschlossen()           Erschließung der Stockwerke (Bergalm; auf den anderen Landschaften nur Joch/Gipfel): [{ id: 'alm' | 'hochleger' | 'joch' |
 //                           'gipfel', name, zustand ('unerschlossen' | 'schneise' | 'steig' | 'besiedelt' | 'markiert' | 'gesichert' | 'im Bau' | 'kreuz'),
 //                           stufe 0…3, hinweis (nächster sinnvoller Schritt) }];  offen(id) → ist das Stockwerk nutzbar (Hochleger: Schneise + Stufen)?
@@ -560,7 +561,10 @@ BALANCE.berg = {
     return true;
   }
   function kreuzHit(dmg) {
-    const k = st().kreuz; if (k.st !== 5) return false;
+    const k = st().kreuz;
+    // Blitz ins halbfertige Kreuz (Missionen): Was schon aufgerichtet war, liegt wieder – ein Teil der Arbeit ist neu zu tun
+    if (k.st === 3) { k.t = Math.min(KZ.aufrichten, k.t + (dmg || KZ.dmg) * KZ.aufrichten); toast('Der Blitz hat ins halb aufgerichtete Gipfelkreuz eingeschlagen – der Stamm liegt wieder am Boden. Die Männer fangen noch einmal an.', 'warn'); Bus.emit('berg:kreuz', kreuz()); return true; }
+    if (k.st !== 5) return false;
     k.hp = Math.max(0.1, +(k.hp - (dmg || KZ.dmg)).toFixed(2));
     toast(`Der Blitz hat ins Gipfelkreuz eingeschlagen${k.hp < 0.5 ? ' – es hängt schief und gibt keinen Trost mehr, bis es ausgebessert ist' : ''}.`, 'warn'); Bus.emit('berg:kreuz', kreuz());
     return true;

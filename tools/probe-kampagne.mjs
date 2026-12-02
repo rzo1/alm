@@ -157,6 +157,95 @@ m = await menu({ tutorial: true, sommer: true, bluete: true, schulden: true, mar
 check('Menü: „Das größte Almfest“ wird nach vier Missionen frei', m.almfest === true);
 await ev(() => localStorage.removeItem('almsim.progress.v1'));
 
+// ------------------------------ Kampagne III „Schafe und Gletscher“ ------------------------------
+{
+  const fast = n => ev(n => { for (let i = 0; i < n; i++) ALM.Sim.update(1 / 30); }, n);
+  const selAgent = name => ev(name => { const a = ALM.Sim.S.agents.find(q => q.name === name); ALM.UI.select(a ? { kind: 'agent', ref: a } : null); return !!a; }, name);
+  const click = async s => { await page.click(s); await page.waitForTimeout(300); };
+
+  await start('pass');
+  check('pass: Hochgebirge geladen, Steig zum Schafjoch vorhanden', await ev(() => ALM.Terrain.map.land === 'hochgebirge' && ALM.Terrain.route('pass').length > 10 && ALM.Sim.S.cows.length === 0));
+  await trader(); await has('pass: Händler am Almhaus', '#trade-btn');
+  await ev(() => { const S = ALM.Sim.S; S.res.bretter = 30; S.tut.done.h = true; for (let i = 0; i < 30; i++) ALM.Sim.update(1 / 30); }); await page.waitForTimeout(400);
+  check('pass: zweites Ziel hebt die Schäferei in der Bauleiste hervor', await hlNow() === '[data-build="schaeferei"]' && await visible('[data-build="schaeferei"]'));
+  await sel('schaeferei', [7, -32]); await fast(300);
+  await ev(() => { const b = ALM.Sim.builtOf('schaeferei')[0]; ALM.Sim.schafe.away().push({ f: b.id, n: 12, wo: 'pass', zweck: 'kauf', day: 1, wool: 0.3 }); ALM.Sim.schafe.add(4, { f: b.id }); });
+  await sel('schaeferei'); await has('Schäferei mit Herde jenseits des Jochs', '[data-act="sfT_pass_holen"]'); await has('Schäferei', '[data-act="staff+"]'); await has('Schäferei', '[data-act="sfKeep"]'); await has('Schäferei', '[data-act="sfBuy1"]');
+  await page.screenshot({ path: `${out}/probe-pass-schaeferei.png` });
+
+  await start('wolle');
+  check('wolle: Liefertermin in der Aufgabenliste', await ev(() => /Liefertermin: Tag 3, 18 Uhr/.test(document.querySelector('#objectives').textContent)));
+  await sel('schaeferei'); await has('Schäferei', '[data-act="staff+"]');
+  await ev(() => { ALM.Sim.S.unlocked.push('webstube', 'wetterhahn'); ALM.UI.setBuildList(ALM.Sim.S.unlocked); }); await rich(); await sel('almhaus'); await has('Almhaus', '[data-act="annex:webstube"]');
+  await click('[data-act="annex:webstube"]'); await fast(900); await sel('webstube'); await has('Webstube (Einbau)', '[data-act="sfJanker"]'); await has('Webstube', '[data-act="staff+"]');
+  check('wolle: Wetterhahn steht in der Bauleiste', await ev(() => !!document.querySelector('[data-build="wetterhahn"]')));
+  await trader(); await page.waitForTimeout(300); await click('#trade-btn');
+  check('Handelsfenster zeigt die Zielmarke der Mission (12 Ballen Loden)', await ev(() => /verkauft \d+ \/ 12/.test(document.querySelector('#modal-box').textContent)));
+  await ev(() => ALM.UI.closeModal());
+
+  await start('hirtenhund');
+  await sel('schaeferei'); await has('Schäferei ohne Hund', '[data-act="sfDog"]'); await has('Schäferei', '[data-act="sfBuy5"]');
+  await click('[data-act="sfDog"]'); check('Hirtenhund gekauft', await ev(() => ALM.Sim.S.dogs.length === 1));
+  await ev(() => { const S = ALM.Sim.S; S.flags.wehr = true; ALM.UI.select({ kind: 'agent', ref: S.agents.find(a => a.base === 'sepp') }); }); await has('Sepp', '[data-act="kMuster"]');
+  await click('[data-act="kMuster"]'); await has('aufgebotener Sepp', '[data-act="kPre_alm"]'); await has('aufgebotener Sepp', '[data-act="kPatrol"]');
+  await click('[data-act="kPre_alm"]'); check('Streife „Um die Alm“ eingerichtet', await ev(() => ALM.Sim.stat('kampf.streifen') >= 1));
+  await ev(() => ALM.Sim.kampf.dismiss('all')); await page.screenshot({ path: `${out}/probe-hirtenhund.png` });
+
+  await start('steinschlag');
+  check('steinschlag: erstes Ziel zeigt auf „Zum Bergführer machen“', await hlNow() === '[data-act="sfGuideOn"]');
+  await selAgent('Korbinian'); await has('Korbinian', '[data-act="sfGuideOn"]');
+  await click('[data-act="sfGuideOn"]'); check('Korbinian ist Bergführer', await ev(() => { const a = ALM.Sim.schafe.guide(); return !!a && a.name === 'Korbinian'; }));
+  await rich(); await ev(() => { ALM.Sim.S.res.eisen = 9; }); await sel('kapelle'); await has('Kapelle', '[data-berg="open"]');
+  await click('[data-berg="open"]'); await has('„Steig und Gipfel“', '[data-berg="seg:vorfeld"]'); await has('„Steig und Gipfel“', '[data-berg="seg:joch"]');
+  await page.screenshot({ path: `${out}/probe-steinschlag-steig.png` });
+  await click('[data-berg="seg:vorfeld"]'); await has('Gletschervorfeld', '[data-berg="sec:vorfeld:stangen"]');
+  await click('[data-berg="sec:vorfeld:stangen"]'); check('Bautrupp fürs Gletschervorfeld bestellt', await ev(() => !!ALM.Sim.berg.segments().find(s => s.id === 'vorfeld').job));
+  for (const [seg, art] of [['zunge', 'steg'], ['bruch', 'steg'], ['joch', 'seil'], ['firn', 'verbau']]) {
+    await ev(() => ALM.UI.closeModal && ALM.UI.closeModal()); await sel('kapelle'); await click('[data-berg="open"]'); await click(`[data-berg="seg:${seg}"]`); await has(`Abschnitt ${seg}`, `[data-berg="sec:${seg}:${art}"]`);
+  }
+  await ev(() => ALM.UI.closeModal && ALM.UI.closeModal());
+  await ev(() => ALM.UI.dialog([{ who: 'korbinian', text: 'Am Seil. Hinter mir.' }, { who: 'pfarrer', text: 'Grüß Gott beisammen!' }])); await page.waitForTimeout(500);
+  check('Porträt des Bergführers', await ev(() => document.querySelector('#dlg-name').textContent === 'Bergführer Korbinian' && document.querySelector('#dlg-portrait').src.length > 2000));
+  await page.screenshot({ path: `${out}/probe-steinschlag-korbinian.png` });
+  await ev(() => { ALM.UI.nextDialog(); ALM.UI.nextDialog(); }); await page.waitForTimeout(500);
+  check('Porträt des Pfarrers', await ev(() => document.querySelector('#dlg-name').textContent === 'Pfarrer Ägidius' && document.querySelector('#dlg-portrait').src.length > 2000));
+  await page.screenshot({ path: `${out}/probe-eis-pfarrer.png` });
+  await ev(() => { ALM.UI.nextDialog(); ALM.UI.nextDialog(); });
+
+  await start('trieb');
+  check('trieb: Viehmarkt als Stichtag in der Aufgabenliste, Herbst', await ev(() => /Viehmarkt am Joch: Tag 3, 18 Uhr/.test(document.querySelector('#objectives').textContent) && ALM.Sim.S.season === 'herbst'));
+  await ev(() => { ALM.Sim.S.unlocked.push('unterstand'); ALM.UI.setBuildList(ALM.Sim.S.unlocked); });
+  if (await page.locator('.bb-tab[data-cat="vieh"]').count()) await click('.bb-tab[data-cat="vieh"]');
+  check('trieb: Unterstand steht in der Bauleiste (Vieh)', await visible('[data-build="unterstand"]'));
+  await ev(() => ALM.Sim.place('unterstand', 22, -54, 0, { free: true, instant: true }));
+  await sel('schaeferei'); await has('Schäferei', '[data-act="sfH2"]'); await has('Schäferei', '[data-act="sfT_pass_verkauf"]');
+  await click('[data-act="sfH2"]'); await sel('schaeferei'); await click('[data-act="sfT_pass_verkauf"]');
+  check('Trieb übers Joch gestartet – mit Bergführer, Hund und Helfern', await ev(() => { const t = ALM.Sim.schafe.trieb.status(); return !!t && t.fuehrer && t.hund && t.crew >= 3; }));
+  await ev(() => { for (let i = 0; i < 4000 && !(ALM.Sim.S.schafe.trieb.phase === 'hin' && ALM.Sim.S.schafe.trieb.z < -50); i++) ALM.Sim.update(1 / 30); ALM.Sim.berg.wettersturz({ warn: 0, dur: 120 }); for (let i = 0; i < 60; i++) ALM.Sim.update(1 / 30); });
+  await page.waitForTimeout(600); await sel('schaeferei'); await has('Schäferei im Wettersturz', '[data-act="sfDec_warten"]');
+  await page.screenshot({ path: `${out}/probe-trieb-entscheidung.png` });
+  await click('[data-act="sfDec_warten"]'); check('Hirten warten unter dem Unterstand', await ev(() => ALM.Sim.S.schafe.trieb.phase === 'warten' && !!ALM.Sim.S.schafe.trieb.shelter));
+
+  await start('eis');
+  check('eis: Wintereinbruch als Stichtag in der Aufgabenliste', await ev(() => /Wintereinbruch: Tag 4, 12 Uhr/.test(document.querySelector('#objectives').textContent)));
+  await rich(); await ev(() => { ALM.Sim.S.res.eisen = 5; }); await sel('kapelle'); await click('[data-berg="open"]'); await has('„Steig und Gipfel“', '[data-berg="kreuz"]');
+  await click('[data-berg="kreuz"]'); check('Gipfelkreuz gestiftet', await ev(() => ALM.Sim.berg.kreuz().st === 1));
+  await ev(() => { const k = ALM.Sim.S.berg.kreuz; k.st = 4; k.up = 6; k.t = 0; k.tag = ALM.Sim.S.day; ALM.UI.closeModal && ALM.UI.closeModal(); });
+  await sel('kapelle'); await click('[data-berg="open"]'); await has('„Steig und Gipfel“ mit stehendem Kreuz', '[data-berg="weihe"]');
+  await page.screenshot({ path: `${out}/probe-eis-kreuz.png` });
+  await ev(() => ALM.UI.closeModal && ALM.UI.closeModal());
+
+  const K2 = { tutorial: true, sommer: true, bluete: true, schulden: true, markttag: true, sauwetter: true, rauch: true, wirt: true, musikanten: true };
+  let m3 = await menu(K2);
+  check('Menü: ohne gemeisterte Kampagne II ist „Über den Pass“ gesperrt', !m3.pass);
+  m3 = await menu(Object.assign({ almfest: true }, K2));
+  check('Menü: nach Kampagne II ist „Über den Pass“ spielbar, „Wolle und Wetter“ noch nicht', m3.pass === true && !m3.wolle);
+  await page.screenshot({ path: `${out}/probe-menue-kampagne3.png` });
+  m3 = await menu(Object.assign({ almfest: true, pass: true, wolle: true, hirtenhund: true, steinschlag: true, trieb: true }, K2));
+  check('Menü: „Im ewigen Eis“ wird nach fünf Missionen frei', m3.eis === true);
+  await ev(() => localStorage.removeItem('almsim.progress.v1'));
+}
+
 console.log(bad ? `${bad} Prüfung(en) fehlgeschlagen` : 'alle Prüfungen bestanden', '· Konsolenfehler:', errors);
 await browser.close();
 process.exit(bad || errors ? 1 : 0);
