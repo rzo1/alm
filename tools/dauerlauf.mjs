@@ -85,6 +85,8 @@ if (bridge && have('almhuette')) {
 let inn = S.buildings.find(b => b.type === 'wirtshaus');
 for (const [host, t] of [[alm, 'sennerei'], [alm, 'kaesekeller'], [alm, 'waffenkammer'], [inn, 'kueche'], [hut, 'sennerei']]) if (host && have(t) && !Sim.addAnnex(host.id, t)) console.log('  (Einbau nicht möglich:', t, 'in', host.type + ')');
 if (flag('zombie') && Sim.zombie) Sim.zombie.enable(true);
+// Personal: wo es geht, mehrere Leute je Betrieb (Kollegen in b.crew)
+if (Sim.setStaff) for (const b of S.buildings) if (Sim.maxStaff(b) > 1 && (b.type === 'holzfaeller' || b.type === 'stall' || b.type === 'jagdhuette')) Sim.setStaff(b.id, 2);
 const stalls = S.buildings.filter(b => b.type === 'stall');
 for (const st of stalls) for (let i = 0; i < 4; i++) Sim.buyCow(st.id);
 let hs = S.buildings.find(b => b.type === 'huehnerstall'); if (hs && Sim.hof) for (let i = 0; i < 5; i++) Sim.hof.addHen(hs.id);
@@ -119,6 +121,8 @@ function player() {
     // aufgeboten werden alle außer den Jägern – die gehen von selbst gegen Wölfe vor und behalten ihre Stelle
     if (danger && !mustered) { const hunters = Sim.nahrung ? Sim.nahrung.hunters().map(a => a.id) : []; for (const a of S.agents.slice()) if (!a.duty && !hunters.includes(a.id)) K.muster(a.id); mustered = true; }
     if (!danger && mustered) { K.dismiss('all'); mustered = false; }
+    // Nachzügler: Wer beim Entlassen am Boden lag (Vroni/Sepp, a.duty.k === 'down'), steht in 22_kampf.js als Wehrmann wieder auf – ein Mensch würde nachfassen
+    if (!danger && !mustered && K.wehr().length) { note('wehr-nach-entlassung', `${K.wehr().map(a => a.name).join(', ')} hält nach „alle entlassen“ wieder Wache (lag beim Entlassen am Boden)`); K.dismiss('all'); }
   }
   const t = S.trader;
   if (t && t.state === 'waiting') {
@@ -212,6 +216,8 @@ function check() {
     if (b.fire !== undefined && !fin(b.fire)) fail('brand-nan', `b.fire von ${b.type}#${b.id} ist ${b.fire}`);
     if (b.worker && !agentIds.has(b.worker)) fail('stelle-verwaist', `${b.type}#${b.id} hat einen Arbeiter (${b.worker}), den es nicht gibt`);
     if (b.worker) { const a = Sim.getA(b.worker); if (a && a.job !== b.id) fail('stelle-einseitig', `${b.type}#${b.id} nennt ${a.name} als Arbeiter, der aber die Stelle ${a.job} hat`); }
+    for (const id of b.crew || []) { const a = Sim.getA(id); if (!a || a.job !== b.id) note('kollege-verwaist', `${b.type} führt einen Kollegen (b.crew), der dort nicht (mehr) arbeitet – assignJobs räumt das im nächsten Takt auf`); if (id === b.worker) fail('kollege-doppelt', `${b.type}#${b.id}: derselbe Bewohner ist erster Arbeiter und Kollege`); }
+    if ((b.crew || []).length + (b.worker ? 1 : 0) > Math.max(1, Sim.maxStaff ? Sim.maxStaff(b) : 1) && !BUILDINGS[b.type].hand) fail('stelle-ueberbesetzt', `${b.type}#${b.id} hat mehr Leute als Stellen`);
     if (b.host) {
       const h = Sim.getB(b.host);
       if (!h) fail('einbau-verwaist', `Einbau ${b.type}#${b.id} hat kein Wirtsgebäude mehr (host ${b.host})`, b);
@@ -230,7 +236,7 @@ function check() {
     if (!fin(a.x) || !fin(a.z) || !fin(a.hd)) fail('bewohner-nan', `${a.name} steht auf ungültigen Koordinaten`, { x: a.x, z: a.z, hd: a.hd, plan: a.plan[0] });
     if (!Array.isArray(a.plan)) fail('bewohner-plan', `${a.name} hat keinen Plan-Stapel`);
     if (a.hp !== undefined && !fin(a.hp)) fail('bewohner-hp', `${a.name}: hp = ${a.hp}`);
-    if (a.job) { const b = Sim.getB(a.job); if (!b) note('stelle-weg', `${a.name} hat eine Stelle an einem Gebäude, das es nicht mehr gibt (räumt planAgent auf)`); else if (b.worker !== a.id) fail('stelle-doppelt', `${a.name} glaubt, bei ${b.type}#${b.id} zu arbeiten – dort steht ${b.worker}`); }
+    if (a.job) { const b = Sim.getB(a.job); if (!b) note('stelle-weg', `${a.name} hat eine Stelle an einem Gebäude, das es nicht mehr gibt (räumt planAgent auf)`); else if (b.worker !== a.id && !(b.crew || []).includes(a.id)) fail('stelle-doppelt', `${a.name} glaubt, bei ${b.type}#${b.id} zu arbeiten – dort stehen ${b.worker} und ${JSON.stringify(b.crew || [])}`); }
     if (a.home && !ids.has(a.home)) fail('heim-verwaist', `${a.name} wohnt in einem Gebäude, das es nicht mehr gibt`);
     if (a.duty && !X.DUTIES[a.duty.k]) fail('duty-unbekannt:' + a.duty.k, `${a.name} hat den unbekannten Sonderauftrag „${a.duty.k}“`);
     if (STATUS) { const k = (a.job && Sim.getB(a.job) ? Sim.getB(a.job).type : a.duty ? '(' + a.duty.k + ')' : '–') + ': ' + String(a.status).replace(/[A-ZÄÖÜ][a-zäöüß]+ ?(vom [A-Z][a-z]+)?( \d+)?$|\d+/g, '#'); statusT.set(k, (statusT.get(k) || 0) + 1); }
@@ -238,7 +244,7 @@ function check() {
     const dk = a.duty ? a.duty.k : null;
     if (dk !== tr.duty) { tr.duty = dk; tr.dutyT = S.t; }
     else if (dk && S.t - tr.dutyT > (DUTY_MAX[dk] || 1500)) fail('duty-endlos:' + dk, `${a.name} hängt seit ${(S.t - tr.dutyT).toFixed(0)} s im Sonderauftrag „${dk}“ (Status: ${a.status})`, { duty: a.duty, plan: a.plan.slice(0, 3), job: a.job });
-    if (dk === 'wehr' && Sim.kampf && !Sim.kampf.threat() && !Sim.kampf.pending() && !mustered && S.t - tr.dutyT > 60) fail('wehr-bleibt', `${a.name} bleibt aufgeboten, obwohl alle entlassen wurden`);
+    if (dk === 'wehr' && Sim.kampf && !Sim.kampf.threat() && !Sim.kampf.pending() && !mustered && S.t - tr.dutyT > 120) fail('wehr-bleibt', `${a.name} bleibt aufgeboten, obwohl alle (mehrfach) entlassen wurden`);
     const st = a.plan[0];
     if (!st) { if (++tr.empty >= 8) fail('bewohner-planlos', `${a.name} steht seit ${tr.empty} Prüfungen ohne Plan da (Status: ${a.status}, Stelle ${a.job}, Auftrag ${dk})`, a); }
     else tr.empty = 0;

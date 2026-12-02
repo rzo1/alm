@@ -56,6 +56,7 @@ node build.mjs                      # index.html neu bauen
 node --test "tools/test/*.test.mjs" # Logiktests (Regressionen, fester Zufalls-Seed)
 node tools/simtest.mjs              # Spiellogik headless durchspielen
 node tools/missionsim.mjs           # alle Missionen ohne Browser durchspielen (Spielzeit je Schritt)
+node tools/dauerlauf.mjs            # Endlosspiel über zwei Spieljahre mit allen Modulen, prüft Invarianten (--seed=, --jahre=, --alle, --status)
 cd tools && npm i && cd ..          # einmalig für die Browser-Tests (nutzt installiertes Chrome)
 node tools/play.mjs /tmp/shots      # Tutorial im Browser automatisch durchspielen (Screenshots)
 node tools/play-mission.mjs sommer /tmp/shots   # eine Mission im Browser durchspielen (sommer, bluete, schulden, markttag)

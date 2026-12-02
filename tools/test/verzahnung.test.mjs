@@ -384,3 +384,43 @@ test('Almabtrieb: die Plätze der Tal-Herde gelten als belegt – kein Heimkehre
   assert.equal(h.Sim.cowBlock(st2.id), ''); assert.equal(h.Sim.buyCow(st2.id), true);
   assert.match(h.Sim.cowBlock(st2.id), /Tal/);
 });
+
+// ------------------------------ 9. Weitere Reibungen -------------------------------
+test('Einbau: in einem schwer beschädigten Haus steht auch der eingebaute Betrieb still', () => {
+  const g = boot(start({ res: { proviant: 500, bretter: 80, kaese: 12, mehl: 12 } }));
+  const inn = withInn(g);
+  g.S().unlocked.push('kueche');
+  const k = g.Sim.addAnnex(inn.id, 'kueche'); k.prog = 1;
+  g.run(3, () => !!k.worker);
+  const cook = workerOf(g, k); assert.ok(cook, 'die Küche hat eine Köchin');
+  assert.equal(g.Sim.usable(k), true);
+  g.Sim.damage(inn.id, 0.6, 'test');
+  assert.equal(g.Sim.usable(inn), false);
+  assert.equal(g.Sim.usable(k), false, 'der Einbau ist unbenutzbar, obwohl er selbst heil ist');
+  assert.equal(k.worker, null, 'die Köchin ist frei'); assert.equal(cook.job, null);
+  g.run(5); assert.equal(k.worker, null, 'und es wird niemand neu eingeteilt');
+  g.S().res.bretter = 200; assert.equal(g.Sim.repair(inn.id), true);
+  assert.ok(g.run(10, () => !!k.worker) >= 0, 'nach der Reparatur wird wieder gekocht');
+});
+
+test('Küche: gekocht wird nicht auf Halde – ist die Speis voll, ruht der Herd (außer das Gasthaus fragt)', () => {
+  const g = boot(start({ res: { proviant: 500, ei: 40, milch: 40, mehl: 40, sirup: 40, kaese: 40 } }));
+  const k = g.put('kueche', -20, 12), cap = g.BALANCE.hof.dishStock;
+  for (const r of ['schmarrn', 'kuchen', 'nocken']) g.S().res[r] = cap;
+  assert.equal(g.Sim.hof.wanted(k), null);
+  g.run(60);
+  assert.equal(g.Sim.stat('cooked'), 0);
+  assert.match(workerOf(g, k).status, /Speis ist voll|Eier|Hühnerstall/);
+  g.S().res.nocken = cap - 1;
+  assert.equal(g.Sim.hof.wanted(k).id, 'nocken');
+});
+
+test('Fischer: beim Ereignis „Hochwasser“ wird nicht geangelt', () => {
+  const g = boot(start({ cows: 0, mode: 'endless' }));
+  if (g.Sim.events.random) g.Sim.events.random(false);
+  assert.equal(g.Sim.nahrung.flood(), false);
+  g.Sim.events.trigger('flood', { warn: 0, level: 1 });
+  g.run(2);
+  assert.equal(g.Sim.events.is('flood'), true);
+  assert.equal(g.Sim.nahrung.flood(), true, 'der Bach ist über die Ufer getreten – auch ohne Gewitter');
+});
