@@ -8,6 +8,7 @@
 //                              { from }      'wald' | 'pfad' – Herkunft und Fluchtweg
 //                              { warn: s }   erst nach s Sekunden Vorwarnung erscheinen (liefert dann [])
 //                              { goal }      nur Diebe: 'cow' | 'loot'
+//                              { res }       nur Diebe: diese Ware zuerst stehlen, wenn sie vorrätig ist (Missionen – z. B. 'speck')
 //                              { quiet }     ohne Meldung
 //                         Liefert die neuen Feinde (Einträge aus S.foes).
 //   muster(id | 'all')    Bewohner aufbieten (Vroni nie, Neuankömmlinge nicht). Liefert die Anzahl.
@@ -526,7 +527,7 @@ Sim.kampf = (() => {
   function spawn(kind, n, opt) {
     const S = Sim.S, def = K.foes[kind], kd = kindOf(kind); opt = opt || {};
     if (!def || !(n > 0)) return [];
-    if (opt.warn > 0) { S.kampf.pending = { kind, n, t: opt.warn, from: opt.from || null, x: opt.x, z: opt.z, goal: opt.goal || null }; announce(kind, opt.warn); return []; }
+    if (opt.warn > 0) { S.kampf.pending = { kind, n, t: opt.warn, from: opt.from || null, x: opt.x, z: opt.z, goal: opt.goal || null, res: opt.res || null }; announce(kind, opt.warn); return []; }
     const via = opt.from || (def.via === 'any' ? (Math.random() < 0.5 ? 'pfad' : 'wald') : def.via || 'wald');
     const here = opt.x !== undefined, pack = S.kampf.packId++, out = [];
     const base = here ? [opt.x, opt.z] : edgePoint(Math.random() * TAU);
@@ -603,7 +604,7 @@ Sim.kampf = (() => {
     const loot = [];
     if (plunder) { const n = Math.floor(S.res.taler * K.plunder); if (n > 0) { S.res.taler -= n; loot.push({ res: 'taler', n }); } }
     const goods = Object.keys(BALANCE.prices).filter(k => k !== 'milch' && S.res[k] >= 1).sort((a, b) => BALANCE.prices[b] - BALANCE.prices[a]);
-    if (goods.length) { const k = goods[0], n = Math.min(Math.floor(S.res[k]), plunder ? 10 : 3 + Math.floor(Math.random() * 4)); S.res[k] -= n; loot.push({ res: k, n }); }
+    if (goods.length) { const k = f.res && goods.includes(f.res) ? f.res : goods[0], n = Math.min(Math.floor(S.res[k]), plunder ? 10 : 3 + Math.floor(Math.random() * 4)); S.res[k] -= n; loot.push({ res: k, n }); }
     else if (!plunder) { const n = Math.min(Math.floor(S.res.taler), 8 + Math.floor(Math.random() * 10)); if (n > 0) { S.res.taler -= n; loot.push({ res: 'taler', n }); } }
     if (!loot.length) return;
     f.loot = (f.loot || []).concat(loot);
@@ -753,7 +754,7 @@ Sim.kampf = (() => {
     step: stepDieb,
     size: () => 1 + Math.floor(Math.random() * 3),
     // Schwierigkeitsgrad: höchstens thiefCows Diebe eines Trupps gehen aufs Vieh, die übrigen aufs Almhaus
-    init(f, i, opt, others) { f.want = opt.goal || (i % 2 || others.filter(q => q.want === 'cow').length >= Sim.diff('thiefCows') ? 'loot' : 'cow'); },
+    init(f, i, opt, others) { if (opt.res) f.res = opt.res; f.want = opt.goal || (i % 2 || others.filter(q => q.want === 'cow').length >= Sim.diff('thiefCows') ? 'loot' : 'cow'); },
     pack(p) { if (p.t > 300) p.flee = true; },
   };
   KINDS.soeldner = {
@@ -960,7 +961,7 @@ Sim.kampf = (() => {
         }
       }
     }
-    if (k.pending) { k.pending.t -= dt; if (k.pending.t <= 0) { const p = k.pending; k.pending = null; spawn(p.kind, p.n, { from: p.from || undefined, x: p.x === null ? undefined : p.x, z: p.z === null ? undefined : p.z, goal: p.goal || undefined }); } }
+    if (k.pending) { k.pending.t -= dt; if (k.pending.t <= 0) { const p = k.pending; k.pending = null; spawn(p.kind, p.n, { from: p.from || undefined, x: p.x === null ? undefined : p.x, z: p.z === null ? undefined : p.z, goal: p.goal || undefined, res: p.res || undefined }); } }
 
     const night = X.isNight();
     slowT -= dt;

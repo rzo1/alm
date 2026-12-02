@@ -71,6 +71,84 @@ await sel('waffenkammer'); await has('Waffenkammer (Einbau)', '[data-act="kMuste
 check('markttag: Herbst zu Beginn', await ev(() => ALM.Sim.S.season === 'herbst'));
 await ev(() => ALM.Tutorial.ACT.season({ to: 'winter' })); await page.waitForTimeout(1500); await page.screenshot({ path: `${out}/probe-markttag-winter.png` });
 
+// ------------------------------ Kampagne II „Speck und Gaudi“ ------------------------------
+const trader = () => ev(() => { ALM.Sim.spawnTrader(); const t = ALM.Sim.S.trader; t.x = ALM.Sim.MARKET[0]; t.z = ALM.Sim.MARKET[1]; t.pi = t.path.length; for (let i = 0; i < 30; i++) ALM.Sim.update(1 / 30); });
+const hlNow = () => ev(() => { const S = ALM.Sim.S, st = ALM.MISSIONS[S.mission].steps[S.tut.step], g = st.goals.find(q => !S.tut.done[q.id] && !(q.after && !S.tut.done[q.after])); return g && g.hl; });
+const rich = () => ev(() => { ALM.Sim.S.res.bretter = 99; ALM.Sim.S.res.taler = 400; });
+
+await start('sauwetter');
+check('sauwetter: erstes Ziel hebt den Saustall in der Bauleiste hervor (Kategorie öffnet sich)', await hlNow() === '[data-build="saustall"]' && await visible('[data-build="saustall"]'));
+await sel('saustall', [-50, 30]); await rich(); await sel('saustall'); await has('Saustall', '[data-act="buypig"]');
+await ev(() => { const b = ALM.Sim.builtOf('saustall')[0]; ALM.Sim.sau.addPig(b.id, { kg: 100 }); ALM.Sim.sau.addPig(b.id, { kg: 60 }); ALM.Sim.sau.sicken(); ALM.Sim.S.res.medizin = 1; }); await sel('saustall');
+await has('Saustall mit krankem Schwein', '[data-act="sautreat"]'); await has('Saustall mit schlachtreifem Schwein', '[data-act="sauripe"]'); await has('Saustall', '[data-act="saushut"]');
+await sel('wirtshaus'); await has('Berggasthaus am Bach', '[data-ev^="shore:"]');
+await sel('almhuette'); await has('Almhütte am Bach', '[data-ev^="shore:"]');
+await sel('sennerei'); await has('Sennerei', '[data-act="staff+"]');
+await page.screenshot({ path: `${out}/probe-sauwetter-stall.png` });
+
+await start('rauch');
+check('rauch: Stichtag in der Aufgabenliste', await ev(() => /Liefertermin: Tag 3, 18 Uhr/.test(document.querySelector('#objectives').textContent)));
+await sel('saustall'); await has('Saustall (drei schlachtreife)', '[data-act="sauripe"]');
+await ev(() => { ALM.Sim.S.unlocked.push('raeucherkammer'); ALM.UI.setBuildList(ALM.Sim.S.unlocked); }); await rich(); await sel('almhaus'); await has('Almhaus', '[data-act="annex:raeucherkammer"]');
+await page.click('[data-act="annex:raeucherkammer"]'); await ev(() => { for (let i = 0; i < 900; i++) ALM.Sim.update(1 / 30); });
+await sel('raeucherkammer'); await has('Räucherkammer (Einbau)', '[data-act="smokeSafe1"]');
+await page.click('[data-act="smokeSafe1"]'); check('Glut abgedeckt', await ev(() => ALM.Sim.sau.smokehouse(ALM.Sim.builtOf('raeucherkammer')[0].id).safe));
+await sel('holzfaeller'); await has('Holzfällerhütte mit kahlem Arbeitsgebiet', '[data-act="waldArea"]'); await has('Holzfällerhütte', '[data-act="waldReset"]');
+await trader(); await page.waitForTimeout(300); await page.click('#trade-btn'); await page.waitForTimeout(300);
+check('Handelsfenster zeigt die Zielmarke der Mission (24 Seiten Speck)', await ev(() => /verkauft \d+ \/ 24/.test(document.querySelector('#modal-box').textContent)));
+await ev(() => ALM.UI.closeModal());
+
+await start('wirt');
+check('wirt: Saisonschluss in der Aufgabenliste', await ev(() => /Saisonschluss: Tag 4, 18 Uhr/.test(document.querySelector('#objectives').textContent)));
+await sel('wirtshaus'); await has('Berggasthaus', '[data-act="ausschank_speck"]');
+await page.click('[data-act="ausschank_speck"]'); check('Speck im Ausschank freigegeben', await ev(() => ALM.Sim.gaeste.serves('speck')));
+await sel('saustall'); await has('alter Saustall', '[data-act="demolish"]');
+await page.screenshot({ path: `${out}/probe-wirt-stall.png` });
+await ev(() => ALM.Tutorial.ACT.guests({ n: 1, opt: { goal: 'einkehr', arrived: true }, name: 'Dr. Federl', flag: 'k2kritiker' })); await page.waitForTimeout(600);
+await ev(() => ALM.UI.dialog([{ who: 'federl', text: 'Gestatten, Doktor Federl.' }, { who: 'alois', text: 'Griaß eich!' }])); await page.waitForTimeout(500);
+check('Porträt des Reiseschriftstellers', await ev(() => document.querySelector('#dlg-name').textContent === 'Dr. Federl, Reiseschriftsteller' && document.querySelector('#dlg-portrait').src.length > 2000));
+await page.screenshot({ path: `${out}/probe-wirt-federl.png` });
+await ev(() => { ALM.UI.nextDialog(); ALM.UI.nextDialog(); }); await page.waitForTimeout(500);
+check('Porträt des Kapellmeisters', await ev(() => document.querySelector('#dlg-name').textContent === 'Kapellmeister Alois'));
+await page.screenshot({ path: `${out}/probe-wirt-alois.png` });
+await ev(() => { ALM.UI.nextDialog(); ALM.UI.nextDialog(); });
+
+await start('musikanten');
+check('musikanten: erstes Ziel hebt den Tanzboden in der Bauleiste hervor', await hlNow() === '[data-build="tanzboden"]' && await visible('[data-build="tanzboden"]'));
+check('musikanten: Liefertermin in der Aufgabenliste', await ev(() => /Liefertermin: Tag 4, 12 Uhr/.test(document.querySelector('#objectives').textContent)));
+await rich(); await sel('almhaus'); await has('Almhof', '[data-act="annex:brennerei"]');
+await sel('tanzboden', [0, 14]); await sel('tanzboden'); await has('Tanzboden', '[data-act="gdAbend1"]'); await has('Tanzboden', '[data-act="gdPlan"]'); await has('Tanzboden', '[data-act="gdArt_tanz"]');
+await page.click('[data-act="gdMusi_2"]'); await page.waitForTimeout(200); await page.click('[data-act="gdPlan"]'); await page.waitForTimeout(300);
+check('Tanzabend angesetzt', await ev(() => { const f = ALM.Sim.gaudi.fest(); return !!f && f.art === 'tanz' && f.opt.musi === 2; }));
+await sel('tanzboden'); await has('Tanzboden mit angesetztem Fest', '[data-act="gdCancel"]');
+await page.screenshot({ path: `${out}/probe-musikanten-fest.png` });
+
+await start('almfest');
+check('almfest: Kirchweih-Stichtag in der Aufgabenliste', await ev(() => /Kirchweih: Tag 4, 12 Uhr/.test(document.querySelector('#objectives').textContent)));
+check('almfest: Herbst, Ruf-Stufe „Ausflugsziel“', await ev(() => ALM.Sim.S.season === 'herbst' && ALM.Sim.gaudi.milestone().stufe === 2));
+await sel('tanzboden'); await has('Tanzboden', '[data-act="gdArt_kirchweih"]'); await has('Tanzboden', '[data-act="gdPlan"]');
+await sel('saustall'); await has('Saustall', '[data-act="saushut"]');
+await sel('kapelle'); await has('Kapelle', '[data-act="kfringin"]');
+await ev(() => { ALM.UI.select({ kind: 'agent', ref: ALM.Sim.S.agents.find(a => a.base === 'sepp') }); }); await has('Sepp', '[data-act="kMuster"]');
+await page.screenshot({ path: `${out}/probe-almfest.png` });
+
+// Menü: Kampagne II wird spielbar, sobald Kampagne I gemeistert ist (ohne ?alle)
+async function menu(done) {
+  await page.goto('file://' + fileURLToPath(new URL('../index.html', import.meta.url)) + '?q=' + q);
+  await page.waitForFunction(() => window.ALM && ALM.Game.state === 'menu', null, { timeout: 30000 });
+  await ev(done => { localStorage.removeItem('almsim.save.v1'); localStorage.setItem('almsim.progress.v1', JSON.stringify({ tutorialDone: !!done.tutorial, done })); }, done);
+  await page.reload(); await page.waitForFunction(() => window.ALM && ALM.Game.state === 'menu', null, { timeout: 30000 }); await page.waitForTimeout(600);
+  return ev(() => Object.fromEntries([...document.querySelectorAll('[data-m^="mission:"]')].map(b => [b.dataset.m.slice(8), !b.disabled])));
+}
+let m = await menu({ tutorial: true, sommer: true });
+check('Menü: ohne gemeisterte Kampagne I ist „Sauwetter“ gesperrt', m.sauwetter === false || m.sauwetter === undefined);
+m = await menu({ tutorial: true, sommer: true, bluete: true, schulden: true, markttag: true });
+check('Menü: nach Kampagne I ist „Sauwetter“ spielbar, „Rauch überm Dach“ noch nicht', m.sauwetter === true && !m.rauch);
+await page.screenshot({ path: `${out}/probe-menue-kampagne2.png` });
+m = await menu({ tutorial: true, sommer: true, bluete: true, schulden: true, markttag: true, sauwetter: true, rauch: true, wirt: true, musikanten: true });
+check('Menü: „Das größte Almfest“ wird nach vier Missionen frei', m.almfest === true);
+await ev(() => localStorage.removeItem('almsim.progress.v1'));
+
 console.log(bad ? `${bad} Prüfung(en) fehlgeschlagen` : 'alle Prüfungen bestanden', '· Konsolenfehler:', errors);
 await browser.close();
 process.exit(bad || errors ? 1 : 0);

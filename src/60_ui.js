@@ -40,6 +40,9 @@ const Portraits = (() => {
       sepp: { skin: '#dba27c', hair: '#d9d9d4', hat: '#38543b', coat: '#4f5b3b', shirt: '#efe9da', beard: '#e2e2dc', brow: '#bdbdb6' },
       vroni: { skin: '#f0c3a2', hair: '#e2b84c', coat: '#a3242b', shirt: '#f6f1e6', female: true, brow: '#b98a2c' },
       xaver: { skin: '#d9a682', hair: '#2b2019', hat: '#1d1d22', coat: '#2f4d80', shirt: '#e9e4d8', beard: '#3a2a1f', brow: '#2b2019', tall: true },
+      // Kampagne II: Kapellmeister der Talmusik (roter Musikantenjanker, Schnauzbart) und der Reiseschriftsteller aus der Stadt (Strohhut, Zwicker)
+      alois: { skin: '#e0ab86', hair: '#7a5a3a', hat: '#2f3f2c', coat: '#8c2f25', shirt: '#f1ece0', brow: '#6a4a2c', moustache: '#7a5a3a' },
+      federl: { skin: '#eccdb4', hair: '#55504a', hat: '#d9c79a', coat: '#6d7480', shirt: '#fbfaf5', brow: '#55504a', glasses: true },
     }[who];
     // Hintergrund: Himmel und Berge
     const sky = g.createLinearGradient(0, 0, 0, 200); sky.addColorStop(0, '#6f9fd1'); sky.addColorStop(0.7, '#d7e6ee'); g.fillStyle = sky; g.fillRect(0, 0, 200, 200);
@@ -75,6 +78,8 @@ const Portraits = (() => {
       g.beginPath(); g.ellipse(88, 112, 15, 6, -0.2, 0, TAU); g.ellipse(112, 112, 15, 6, 0.2, 0, TAU); g.fill();
       g.strokeStyle = '#8a4a3a'; g.lineWidth = 2; g.beginPath(); g.arc(100, 116, 8, 0.25, Math.PI - 0.25); g.stroke();
     } else { g.strokeStyle = '#b5524a'; g.lineWidth = 3.5; g.beginPath(); g.arc(100, 110, 11, 0.3, Math.PI - 0.3); g.stroke(); }
+    if (P.moustache) { g.fillStyle = P.moustache; g.beginPath(); g.ellipse(88, 107, 14, 5, -0.25, 0, TAU); g.ellipse(112, 107, 14, 5, 0.25, 0, TAU); g.fill(); }
+    if (P.glasses) { g.strokeStyle = '#3a342c'; g.lineWidth = 2.5; for (const s of [-1, 1]) { g.beginPath(); g.arc(100 + s * 15, 88, 10, 0, TAU); g.stroke(); } g.beginPath(); g.moveTo(95, 87); g.lineTo(105, 87); g.stroke(); }
     if (who === 'sepp') { g.strokeStyle = 'rgba(120,80,60,0.45)'; g.lineWidth = 1.5; for (const s of [-1, 1]) { g.beginPath(); g.moveTo(100 + s * 26, 86); g.lineTo(100 + s * 34, 82); g.moveTo(100 + s * 26, 90); g.lineTo(100 + s * 34, 92); g.stroke(); } }
     // Vignette
     const v = g.createRadialGradient(100, 95, 60, 100, 100, 140); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(30,15,0,0.55)'); g.fillStyle = v; g.fillRect(0, 0, 200, 200);

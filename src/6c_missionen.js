@@ -494,7 +494,7 @@ Sim.hooks.migrate.push(S => {
       },
     ],
     victory: { title: 'Der große Markttag', text: 'Die Mulis ziehen schwer beladen ins Tal, während der erste Schnee die Alm zudeckt. Söldner, Kälte und die Zeit selbst haben Vroni nicht aufgehalten: Ihr Bergkäse und ihr Holundersirup sind das Gespräch des ganzen Tals.',
-      outlook: 'Du hast die Kampagne <b>„Käse und Holunder“</b> gemeistert! Weitere Kampagnen folgen – bis dahin gehört die Alm dir.',
+      outlook: 'Du hast die Kampagne <b>„Käse und Holunder“</b> gemeistert! Weiter geht es mit <b>„Speck und Gaudi“</b>: Schweine, Selch und Almfeste – oder du spielst hier auf deiner Alm weiter.',
       stats: S => [['bergkaese', Sim.stat('sold.bergkaese'), 'Laibe Bergkäse geliefert'], ['sirup', Sim.stat('sold.sirup'), 'Flaschen Sirup geliefert'], ['gewehr', Sim.stat('kampf.soeldner') + Sim.stat('kampf.vertrieben'), 'Söldner geschlagen'], ['taler', Math.floor(S.res.taler), 'Taler in der Kasse']] },
   };
 })();

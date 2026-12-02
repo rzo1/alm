@@ -1,7 +1,7 @@
 // Spielt eine Mission der Kampagne im echten Browser bis zum Sieg durch (Zeitraffer über ALM.Sim.update, Bauen über
 // ALM.Game.startPlacing/confirmPlacing) und macht je Schritt ein Bild. Das Drehbuch ist dasselbe wie in den Logiktests
 // (tools/missionbot.mjs). Vorher: node build.mjs
-//   node tools/play-mission.mjs <sommer|bluete|schulden|markttag|tutorial> <bildordner> [grafikstufe]
+//   node tools/play-mission.mjs <sommer|bluete|schulden|markttag|tutorial|sauwetter|rauch|wirt|musikanten|almfest> <bildordner> [grafikstufe]
 // Das Tutorial hat zusätzlich sein eigenes Skript mit echten Klicks: tools/play.mjs
 import { chromium } from 'playwright-core';
 import { fileURLToPath } from 'node:url';

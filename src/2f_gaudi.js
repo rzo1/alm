@@ -82,7 +82,7 @@ BALANCE.gaudi = {
   planMax: 5,                // so viele Tage im Voraus lässt sich ein Fest ansetzen
   tafel: [{ name: 'Brotzeit', essen: 1, trinken: 0.4, f: 0.55 }, { name: 'Ordentlich', essen: 1.6, trinken: 0.7, f: 0.8 }, { name: 'Festtafel', essen: 2.4, trinken: 1, f: 1 }],
   // Was auf die Tafel kommt: Ware → [Wert je Stück, ab welcher Tafel]. Waren anderer Module zählen, sobald es sie gibt.
-  speisen: { proviant: [0.5, 0], ei: [0.5, 0], kaese: [1.5, 0], schmalz: [1, 0], forelle: [2, 1], wildbret: [2.5, 1], fleisch: [2, 1], wurst: [2.5, 1], nocken: [3, 1], schmarrn: [3, 1], bergkaese: [3, 2], speck: [3.5, 2], kuchen: [4, 2] },
+  speisen: { proviant: [0.5, 0], ei: [0.5, 0], kaese: [1.5, 0], schmalz: [1, 0], forelle: [2, 1], wildbret: [2.5, 1], fleisch: [2, 1], wurst: [2.5, 1], nocken: [3, 1], schmarrn: [3, 1], bergkaese: [3, 2], speck: [3.5, 2], kuchen: [4, 2], knoedel: [3.5, 1], braten: [4.5, 2] },
   getraenke: { milch: [0.5, 0], sirup: [2, 1] },
   anteil: 0.6,               // höchstens dieser Teil eines Vorrats wandert auf die Tafel
   schnapsJe: 0.25,           // Flaschen je Kopf für „reichlich Schnaps“

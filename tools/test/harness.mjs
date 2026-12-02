@@ -32,7 +32,7 @@ const UI = { dialog(lines, cb) { if (lines) __ui.dialogs.push(lines); if (cb) cb
   setObjectives(st, total, view) { __ui.step = st; __ui.view = view; }, highlight() {}, setBuildList() {}, select() {} };
 const Gfx = { Cam: { set() {}, tfade: 1 }, setMarker() {} };
 const Sound = { play() {} };
-` + ['6c_missionen.js', '70_tutorial.js'].map(f => readFileSync(new URL(`../../src/${f}`, import.meta.url), 'utf8')).join('\n') + `
+` + ['6c_missionen.js', '6m_missionen2.js', '70_tutorial.js'].map(f => readFileSync(new URL(`../../src/${f}`, import.meta.url), 'utf8')).join('\n') + `
 Tutorial.delay = fn => fn();
 Bus.on('tutorial:won', () => { __ui.won = true; }); Bus.on('tutorial:lost', f => { __ui.lost = f; });
 `;

@@ -7,7 +7,9 @@ Alle Modelle, Texturen, Animationen, Klänge und die Musik entstehen prozedural 
 
 ## Stand
 
-Spielbar ist die ganze Kampagne I **„Käse und Holunder“** (fünf Missionen, je etwa 20 bis 40 Minuten) und das Endlosspiel:
+Spielbar sind die Kampagnen I **„Käse und Holunder“** und II **„Speck und Gaudi“** (je fünf Missionen zu etwa 20 bis 40 Minuten) und das Endlosspiel.
+
+Kampagne I „Käse und Holunder“:
 
 | Mission | Neu | Ziel | Bedrohung |
 |---|---|---|---|
@@ -17,8 +19,18 @@ Spielbar ist die ganze Kampagne I **„Käse und Holunder“** (fünf Missionen,
 | 4 **Schnaps und Schulden** | Wachturm, Waffenkammer und Gewehre, Einnahmen aus Handel und Gasthaus | 1400 Taler Schulden in drei Raten abzahlen | Viehdiebe, Mure |
 | 5 **Der große Markttag** | alles zusammen, Herbst und früher Winter | Lieferung fürs Tal zusammenbringen und bis zum Markttag schützen | Söldnerüberfall, Wintereinbruch |
 
+Kampagne II „Speck und Gaudi“ (wird frei, sobald Kampagne I gemeistert ist):
+
+| Mission | Neu | Ziel | Bedrohung |
+|---|---|---|---|
+| 1 **Sauwetter** | Saustall, Ferkel, Molke als Futter, mehr Personal in der Sennerei, Waldmast | eine kleine Herde durch den Regensommer bringen und drei Schweine schlachtreif mästen | Dauerregen, Hochwasser, saure Molke, Rotlauf |
+| 2 **Rauch überm Dach** | Schlachten, Räucherkammer als Einbau, Speck, Arbeitsgebiet der Holzknechte | 24 Seiten Speck bis zum Abend des dritten Tages | Brennholzmangel, Funkenflug, Speckdiebe |
+| 3 **Der Wirt von der Hochalm** | Brettljause, Stallgeruch und Standort, Speckknödel und Schweinsbraten, Ruf-Stufen, Sommerfrischler | Ruf 60 und 750 Taler Wirtskasse bis zum Saisonschluss | ein Reiseschriftsteller, dessen Urteil zählt, und der Konkurrent im Tal |
+| 4 **Musikantenstadl** | Tanzboden, Brennerei und Schnaps, Feierabendmusik, Tanzabend, Kater | ein gelungenes Fest feiern und trotzdem 18 Flaschen Schnaps und 14 Seiten Speck liefern | die Kapelle sagt ab, Gewitter am Festabend, Katzenjammer am Liefertag |
+| 5 **Das größte Almfest** | alles zusammen: die Almkirchweih | ein rauschendes Fest (Wertung 80) mit großer Kapelle und 16 Talgästen, Ruf „Weitum berühmt“ | Wölfe am Saustall, Fieber, Diebe |
+
 Eine Mission wird frei, sobald die vorige gemeistert ist (`?alle` an der Adresse schaltet zum Testen alle frei). Nach jedem Sieg lässt sich
-auf derselben Alm im Endlosspiel weiterspielen. Die Kampagnen „Speck und Gaudi“, „Schafe und Gletscher“, „Schmugglerwaren“ und
+auf derselben Alm im Endlosspiel weiterspielen. Die Kampagnen „Schafe und Gletscher“, „Schmugglerwaren“ und
 „Unsichere Zeiten“ sind im Hauptmenü als „Demnächst“ sichtbar.
 
 ### Was im Spiel steckt
@@ -75,6 +87,7 @@ Der Quelltext liegt getrennt nach Zuständigkeit in `src/` und wird von `build.m
 | `21_`–`2d_` (Logik) und `61_`–`6e_` (Darstellung) | Module: Komfort, Kampf, Ereignisse, Nahrung, Kadaver, Almen, Gäste, Hof, Jahr, Schwierigkeit, Wald, Almanach – Aufbau und Erweiterungspunkte in `src/ERWEITERN.md` |
 | `2j_krise.js`, `6l_krise_view.js` | Krise („Unsichere Zeiten“): Jahrgänge, Vorratsspeicher, Winterbericht, Obrigkeit, Nachbarn, Bettler und Marodeure, Enden; Leiste und Fenster „Lage“, Entscheidungsfenster `UI.entscheid` |
 | `6c_missionen.js` | Missionen 2–5 der Kampagne I (Daten: Startaufstellung, Schritte, Dialoge, Ziele, Zeitgeber) |
+| `6m_missionen2.js` | die fünf Missionen der Kampagne II „Speck und Gaudi“ |
 | `70_tutorial.js` | Missionssteuerung (arbeitet die Missionsdaten ab; Aufbau der Daten im Dateikopf) |
 | `80_main.js` | Spielablauf, Eingabe, Speichern, Hauptschleife |
 
@@ -86,7 +99,7 @@ node tools/missionsim.mjs           # alle Missionen ohne Browser durchspielen (
 node tools/dauerlauf.mjs            # Endlosspiel über zwei Spieljahre mit allen Modulen, prüft Invarianten (--seed=, --jahre=, --alle, --status)
 cd tools && npm i && cd ..          # einmalig für die Browser-Tests (nutzt installiertes Chrome)
 node tools/play.mjs /tmp/shots      # Tutorial im Browser automatisch durchspielen (Screenshots)
-node tools/play-mission.mjs sommer /tmp/shots   # eine Mission im Browser durchspielen (sommer, bluete, schulden, markttag)
+node tools/play-mission.mjs sommer /tmp/shots   # eine Mission im Browser durchspielen (sommer, bluete, schulden, markttag, sauwetter, rauch, wirt, musikanten, almfest)
 node tools/probe-gfx.mjs /tmp/gfx   # Grafik: feste Kamerapositionen, Tageszeiten, Wetter, Jahreszeiten, alle Stufen + Messung
 node tools/probe-karte.mjs /tmp/karte high [perf]   # Kartengrößen: Übersicht, Ränder, Almen auf „Groß“, Kartenwechsel, Laden (+ Bildrate)
 node tools/probe-wald.mjs /tmp/wald high           # Wald: Arbeitsgebiet per Klick/Touch, Bauplatz im Wald, Markierungen, Ring
