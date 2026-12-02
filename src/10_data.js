@@ -229,6 +229,19 @@ MISSIONS.tutorial = {
   victory: { title: 'Die Alm lebt wieder!', text: 'Du hast das Tutorial gemeistert. Vronis Alm ist erwacht – Käse reift im Keller, der Holunder duftet, und im Tal spricht man schon von ihrem Bergkäse.' },
 };
 
+// Freies Spiel ohne Aufgaben: alles ist baubar, das Jahr läuft durch, Markttage, Wetter und Ereignisse kommen von selbst
+MISSIONS.endlos = {
+  id: 'endlos', title: 'Endlosspiel', season: 'fruehling', mode: 'endless', seasons: true,
+  start: {
+    clock: 7.5, weather: 'clear',
+    res: { taler: 80, bretter: 24, proviant: 70 },
+    buildings: [{ type: 'almhaus', x: -8, z: -3, rot: 0 }, { type: 'kapelle', x: -40, z: -36, rot: 0 }, { type: 'heustadel', x: -27, z: 17, rot: 1 }],
+    agents: [{ name: 'Vroni', look: 'vroni', x: -5, z: 6 }, { name: 'Sepp', look: 'sepp', x: -1, z: 5 }],
+    ration: 1, camera: { x: -4, z: 2, dist: 58, az: 0.35 },
+  },
+  steps: [],
+};
+
 // Lebendige Almszene für das Hauptmenü (läuft als normale Simulation ohne Ziele)
 MISSIONS.menu = {
   id: 'menu', title: 'Titelbild', season: 'sommer',

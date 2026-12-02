@@ -80,3 +80,14 @@ test('Jahreslauf: alte Spielstände bekommen Markttag und Jahreslauf nachgetrage
   assert.equal(g.S().seasons, true); assert.equal(g.S().nextMarket, g.S().day + 1); assert.equal(g.S().warm, 1);
   nextDay(g); nextDay(g);
 });
+
+test('Endlosspiel lässt sich ohne Tutorial direkt beginnen', () => {
+  const g = boot();
+  g.Sim.newGame(g.MISSIONS.endlos);
+  const S = g.S();
+  assert.equal(S.mode, 'endless'); assert.equal(S.seasons, true); assert.equal(S.season, 'fruehling');
+  assert.equal(g.MISSIONS.endlos.steps.length, 0);
+  assert.ok(g.Sim.canAfford('holzfaeller') && g.Sim.canAfford('wohnhuette'), 'das Startkapital reicht für den Anfang');
+  let came = false; g.Bus.on('trader:arrived', () => { came = true; });
+  assert.ok(g.run(3000, () => came) >= 0, 'der erste Markttag kommt von selbst');
+});

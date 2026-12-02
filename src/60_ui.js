@@ -150,6 +150,7 @@ const UI = (() => {
       <div id="title"><div class="title-sub">Eine Wirtschaftssimulation in den Alpen</div><h1>ALMSIMULATOR</h1><div class="title-orn"><i></i><span>✦</span><i></i></div></div>
       <div id="menu-main" class="wood panel">
         <button class="btn gold big" data-m="start">Tutorial starten</button>
+        <button class="btn big" data-m="endless">Endlosspiel</button>
         <button class="btn big" data-m="continue" ${hasSave ? '' : 'disabled'}>Fortsetzen</button>
         <button class="btn big" data-m="settings">Einstellungen</button>
       </div>

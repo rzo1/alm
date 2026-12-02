@@ -586,6 +586,19 @@ MISSIONS.tutorial = {
   victory: { title: 'Die Alm lebt wieder!', text: 'Du hast das Tutorial gemeistert. Vronis Alm ist erwacht – Käse reift im Keller, der Holunder duftet, und im Tal spricht man schon von ihrem Bergkäse.' },
 };
 
+// Freies Spiel ohne Aufgaben: alles ist baubar, das Jahr läuft durch, Markttage, Wetter und Ereignisse kommen von selbst
+MISSIONS.endlos = {
+  id: 'endlos', title: 'Endlosspiel', season: 'fruehling', mode: 'endless', seasons: true,
+  start: {
+    clock: 7.5, weather: 'clear',
+    res: { taler: 80, bretter: 24, proviant: 70 },
+    buildings: [{ type: 'almhaus', x: -8, z: -3, rot: 0 }, { type: 'kapelle', x: -40, z: -36, rot: 0 }, { type: 'heustadel', x: -27, z: 17, rot: 1 }],
+    agents: [{ name: 'Vroni', look: 'vroni', x: -5, z: 6 }, { name: 'Sepp', look: 'sepp', x: -1, z: 5 }],
+    ration: 1, camera: { x: -4, z: 2, dist: 58, az: 0.35 },
+  },
+  steps: [],
+};
+
 // Lebendige Almszene für das Hauptmenü (läuft als normale Simulation ohne Ziele)
 MISSIONS.menu = {
   id: 'menu', title: 'Titelbild', season: 'sommer',
@@ -781,7 +794,7 @@ const Sim = (() => {
   function canPlace(type, x, z, rot) {
     const def = BUILDINGS[type], r = rectOf(type, x, z, rot);
     // Module können die Platzierung entscheiden: { ok, why } = endgültig (auch Erlaubnis, z. B. Brücke im Bach), nichts = Standardprüfung
-    for (const h of HOOKS.canPlace) { const v = h(type, x, z, rot, r); if (v) return v; }
+    for (const h of HOOKS.canPlace) { const v = h(type, x, z, rot, r); if (v) return typeof v === 'string' ? { ok: false, why: v } : v; }
     let hmin = 1e9, hmax = -1e9;
     for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) {
       const px = lerp(r.x0, r.x1, i / 4), pz = lerp(r.z0, r.z1, j / 4);
@@ -1451,6 +1464,569 @@ const Sim = (() => {
       done, isNight, driveToStall, navWater, cellX, cellZ, pasturePoint, freshName, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
       blocked: (x, z) => { const c = cellOf(x, z); return c < 0 || !!nav[c]; } },
   };
+})();
+
+
+/* ===================== 21_komfort.js ===================== */
+// ---------------------------------------------------------------------------
+// KOMFORT (Logik): Wetterglocke, Wetterhahn, abendliches Eintreiben, Dorfplatz mit Feuerstelle.
+//
+// Öffentliche API – Sim.komfort:
+//   ringAll(on)        Wetterglocke: ruft die Kühe ALLER Ställe in den Stall (true) bzw. lässt sie wieder aus (false).
+//                      Gilt als Handbefehl (setzt b.shelter über Sim.setShelter). Liefert die Zahl der betroffenen Ställe.
+//   ringState()        { stalls, cows, in, canIn, canOut } – Ställe mit Kühen, Kühe gesamt, davon im Stall/auf dem Weg dorthin, was die Glocke gerade bewirken kann
+//   hasVane()          steht ein benutzbarer Wetterhahn?
+//   autoIn(stallId)    hält der Hirte die Kühe dieses Stalls gerade selbsttätig drin? → '' | 'wetter' | 'nacht'
+//   fireLit()          brennt irgendwo ein Feuer?
+//   fires()            [{ id, x, z }] aller brennenden Feuerstellen (hält z. B. Wölfe fern)
+//   setFire(id, on)    Schalter einer Feuerstelle (aus = spart Holz)
+//   gathering()        Zahl der Bewohner, die gerade am Feuer sitzen oder dorthin unterwegs sind
+//   seatOf(b, platz)   Weltkoordinaten eines Platzes am Feuer; BENCH = Maße der Bänke (für das Modell)
+//
+// Bus-Ereignisse:
+//   'komfort:ring' (on, n)            Wetterglocke geläutet
+//   'komfort:auto' (stall, on, grund) Hirte treibt selbsttätig ein/aus, grund = 'wetter' | 'nacht'
+//   'fire:lit' (b) / 'fire:out' (b, grund)   Feuerstelle entzündet / erloschen ('tag' | 'holz' | 'aus')
+//
+// Zustand (alles JSON):
+//   S.komfort = { clock, wx }         letzte Uhrzeit (für den Holzverbrauch), Wetterhahn hat gerade eingetrieben
+//   Stall:       b.auto ('' | 'wetter' | 'nacht'), b.autoOff (Spieler hat das selbsttätige Eintreiben bis zum Ende des Anlasses aufgehoben)
+//                b.shelter bleibt allein der Handbefehl des Spielers und wird hier nie selbsttätig verändert.
+//   Feuerstelle: b.on (Schalter), b.lit (brennt – Absprache mit den anderen Modulen), b.fuel (Rest des gerade brennenden Bretts, 0…1), b.dry (kein Holz gemeldet)
+//   Bewohner:    a.duty = { k: 'feuer', f: Gebäude-Id, s: Platz } während der Runde am Feuer
+// ---------------------------------------------------------------------------
+BUILDINGS.wetterhahn = { name: 'Wetterhahn', size: [2, 2], h: 6, cost: { bretter: 3 }, buildTime: 4,
+  desc: 'Ein hoher Pfahl mit einem Gockel aus Blech. Dreht er sich ins Gewitter, treiben die Hirten ihre Kühe von selbst in den Stall und lassen sie danach wieder aus.' };
+BUILDINGS.feuerstelle = { name: 'Dorfplatz mit Feuerstelle', size: [7, 7], h: 2.2, cost: { bretter: 6 }, buildTime: 6, open: true,
+  desc: 'Bänke rund ums Feuer. Nachts brennt es (kostet ein paar Bretter), die Leute sitzen vor dem Schlafengehen beisammen – das hebt die Stimmung.' };
+BUILD_ORDER.push('wetterhahn', 'feuerstelle');
+
+BALANCE.fireBoardsPerHour = 0.4;   // Holzverbrauch je Spielstunde – macht rund drei Bretter pro Nacht (21–5 Uhr)
+BALANCE.fireGatherUntil = 22.75;   // bis dahin sitzen die Leute am Feuer, dann geht es ins Bett
+BALANCE.fireGatherDist = 45;       // wer weiter weg ist, geht gleich schlafen
+BALANCE.fireFest = 35;             // so weit hebt ein brennendes Feuer das Bedürfnis „Feiern“ (S.festBoost)
+BALANCE.fireFestRate = 0.6;        // … je Sekunde
+
+(() => {
+  const X = Sim.X;
+  let tick = 0;
+  const cowsOf = (S, b) => S.cows.filter(c => c.stall === b.id);
+  const herder = b => (b.worker && Sim.getA(b.worker)) || null;
+  const hasVane = () => Sim.S.buildings.some(b => b.type === 'wetterhahn' && Sim.usable(b));
+  const stormy = S => S.weather.type === 'brewing' || S.weather.type === 'storm';
+  // Anlass, aus dem der Hirte dieses Stalls die Kühe von selbst drin hält ('' = keiner)
+  function reason(S, b, vane) {
+    if (!Sim.usable(b) || !herder(b)) return '';
+    if (vane && stormy(S)) return 'wetter';
+    return X.isNight() ? 'nacht' : '';
+  }
+  function calmHerder(b) { const w = herder(b); if (w) { X.releaseHolds(w); w.plan = []; w.carry = null; } }
+  function driveIn(S, b) {
+    for (const c of S.cows) if (c.stall === b.id && c.state !== 'inStall' && !(c.state === 'path' && c.next === 'inStall')) X.driveToStall(c, b);
+    calmHerder(b);
+  }
+  function letOut(S, b) {
+    const d = Sim.doorOf(b);
+    for (const c of S.cows) {
+      if (c.stall !== b.id || !(c.state === 'inStall' || c.next === 'inStall')) continue;
+      if (c.state === 'inStall') { c.x = d[0]; c.z = d[1]; }
+      const p = X.pasturePoint(c); c.path = Sim.findPath(c.x, c.z, p[0], p[1]); c.pi = 0; c.state = 'path'; c.next = 'graze'; c.hurry = false;
+    }
+    calmHerder(b);
+  }
+
+  // ------------------- Wetterhahn und abendliches Eintreiben -----------------
+  function stepStalls(S) {
+    const K = S.komfort, vane = hasVane(), wx = vane && stormy(S);
+    let wxIn = 0, wxOut = 0;
+    for (const b of S.buildings) {
+      if (b.type !== 'stall' || b.prog < 1) continue;
+      const why = reason(S, b, vane);
+      if (!why) {
+        if (b.auto) { if (!b.shelter) { letOut(S, b); if (b.auto === 'wetter') wxOut++; Bus.emit('komfort:auto', b, false, b.auto); } b.auto = ''; }
+        b.autoOff = false; continue;
+      }
+      if (b.autoOff) continue;
+      if (!b.auto) {
+        if (!S.cows.some(c => c.stall === b.id)) continue;
+        b.auto = why;
+        if (!b.shelter) { driveIn(S, b); if (why === 'wetter') wxIn++; Bus.emit('komfort:auto', b, true, why); }
+        if (why === 'nacht' && !S.flags.komfortNacht && S.mode !== 'menu') { S.flags.komfortNacht = true; Bus.emit('toast', 'Feierabend: Die Hirten treiben die Kühe über Nacht in den Stall.'); }
+      } else {
+        b.auto = why;   // geht ein Gewitter in die Nacht über (oder umgekehrt), bleiben die Kühe einfach drin
+        // Nachzügler (frisch gekauft, zugelaufen, nach einer Panik) holt der Hirte nach
+        if (!b.shelter) for (const c of S.cows) if (c.stall === b.id && c.state === 'graze') X.driveToStall(c, b);
+      }
+    }
+    if (wxIn && !K.wx && S.mode !== 'menu') { K.wx = true; Bus.emit('toast', 'Der Wetterhahn dreht sich – ein Gewitter zieht auf! Die Hirten treiben die Kühe in den Stall.', 'good'); }
+    if (K.wx && !wx) {
+      K.wx = false;
+      if (S.mode !== 'menu') Bus.emit('toast', wxOut ? 'Das Gewitter ist vorüber – die Hirten lassen die Kühe wieder auf die Weide.' : 'Das Gewitter ist vorüber. Die Kühe bleiben vorerst im Stall.');
+    }
+  }
+  // Handbefehle am Stall (auch über die Wetterglocke): b.shelter gehört dem Spieler. Hebt er das Einsperren auf, während der Hirte
+  // die Kühe von sich aus drin halten würde, bleiben sie bis zum Ende dieses Anlasses draußen.
+  Bus.on('cow:bellring', b => {
+    const S = Sim.S; if (!S || !S.komfort || b.shelter) return;
+    b.auto = '';
+    if (reason(S, b, hasVane())) b.autoOff = true;
+  });
+  // Solange der Hirte die Kühe von sich aus drin hält, wacht er am Stall (statt auf der leeren Weide zu hüten)
+  const stallPlan = X.PLANNERS.stall;
+  X.PLANNERS.stall = (a, b) => {
+    if (!b.auto || b.shelter) return stallPlan(a, b);
+    const d = Sim.doorOf(b);
+    return dist2(a.x, a.z, d[0], d[1]) > 2 ? [X.go(d[0], d[1], 'Treibt die Kühe in den Stall')] : [X.wait(2, 'Wacht bei den Kühen im Stall')];
+  };
+
+  // ------------------------------ Wetterglocke -------------------------------
+  function ringAll(on) {
+    const S = Sim.S; let n = 0;
+    for (const b of S.buildings.slice()) {
+      if (b.type !== 'stall' || b.prog < 1) continue;
+      if (on) { if (!b.shelter && S.cows.some(c => c.stall === b.id)) { Sim.setShelter(b.id, true); n++; } }
+      else if (b.shelter) { Sim.setShelter(b.id, false); n++; }
+      else if (b.auto) { letOut(S, b); Bus.emit('komfort:auto', b, false, b.auto); b.auto = ''; b.autoOff = true; n++; }
+    }
+    Bus.emit('komfort:ring', !!on, n);
+    return n;
+  }
+  function ringState() {
+    const S = Sim.S, r = { stalls: 0, cows: 0, in: 0, canIn: false, canOut: false };
+    for (const b of S.buildings) {
+      if (b.type !== 'stall' || b.prog < 1) continue;
+      const cs = cowsOf(S, b);
+      if (b.shelter || b.auto) r.canOut = true;
+      if (!cs.length) continue;
+      if (!b.shelter) r.canIn = true;
+      r.stalls++; r.cows += cs.length; r.in += cs.filter(c => c.state === 'inStall' || (c.next === 'inStall' && c.state === 'path')).length;
+    }
+    return r;
+  }
+
+  // ------------------------------- Feuerstelle -------------------------------
+  const fires = () => Sim.S.buildings.filter(b => b.type === 'feuerstelle' && b.lit === true).map(b => ({ id: b.id, x: b.x, z: b.z }));
+  const fireLit = () => Sim.S.buildings.some(b => b.type === 'feuerstelle' && b.lit === true);
+  function setFire(id, on) {
+    const b = Sim.getB(id); if (!b || b.type !== 'feuerstelle') return false;
+    b.on = !!on; b.dry = false;
+    if (!on && b.lit) { b.lit = false; Bus.emit('fire:out', b, 'aus'); }
+    return true;
+  }
+  const takeBoard = S => { if (S.res.bretter < 1) return false; S.res.bretter -= 1; Sim.addStat('burned.bretter', 1); return true; };
+  function stepFires(dt, dh, S) {
+    const night = X.isNight(); let any = false;
+    for (const b of S.buildings) {
+      if (b.type !== 'feuerstelle' || b.prog < 1) continue;
+      const want = night && b.on !== false && Sim.usable(b);
+      if (!night) b.dry = false;
+      if (!want) { if (b.lit) { b.lit = false; Bus.emit('fire:out', b, night ? 'aus' : 'tag'); } continue; }
+      if (!b.lit) {
+        if (!(b.fuel > 0)) {
+          if (!takeBoard(S)) {
+            if (!b.dry) { b.dry = true; Bus.emit('toast', 'Am Dorfplatz bleibt es dunkel – für das Feuer fehlen Bretter.', 'warn'); }
+            continue;
+          }
+          b.fuel = 1;
+        }
+        b.lit = true; b.dry = false; Bus.emit('fire:lit', b);
+      }
+      b.fuel -= dh * BALANCE.fireBoardsPerHour;
+      while (b.fuel <= 0) {
+        if (takeBoard(S)) b.fuel += 1;
+        else { b.fuel = 0; b.lit = false; b.dry = true; Bus.emit('fire:out', b, 'holz'); Bus.emit('toast', 'Das Feuer am Dorfplatz ist ausgegangen – die Bretter sind aufgebraucht.', 'warn'); break; }
+      }
+      if (b.lit) any = true;
+    }
+    // ein brennendes Feuer hebt die Stimmung (mehrere Feuer zählen nicht doppelt, größere Feste anderer Module bleiben unberührt)
+    if (any && S.festBoost < BALANCE.fireFest) S.festBoost = Math.min(BALANCE.fireFest, S.festBoost + BALANCE.fireFestRate * dt);
+  }
+  // Vor dem Schlafengehen ans Feuer: ein Sonderauftrag, der erst NACH Feierabend beginnt (der Arbeitstag wird nicht kürzer)
+  // und von selbst endet – danach greift die normale Nachtruhe.
+  const gatherTime = S => X.isNight() && S.clock >= BALANCE.nightFrom && S.clock < BALANCE.fireGatherUntil;
+  // Sitzplätze: vier Bänke mit je drei Plätzen im Kreis ums Feuer (dieselben Maße nutzt das Modell); wer keinen Platz findet, steht dazwischen
+  const BENCH = { r: 2.7, gap: 0.62, seats: 12 };
+  function seatOf(b, s) {
+    let ang, r = BENCH.r, off = 0;
+    if (s < BENCH.seats) { ang = Math.PI / 4 + Math.floor(s / 3) * Math.PI / 2; off = (s % 3 - 1) * BENCH.gap; }
+    else { const k = s - BENCH.seats; ang = (k % 4) * Math.PI / 2 + ((k >> 2) % 3 - 1) * 0.36; r = 3.1; }
+    return Sim.localToWorld(b, Math.sin(ang) * r + Math.cos(ang) * off, Math.cos(ang) * r - Math.sin(ang) * off);
+  }
+  X.DUTIES.feuer = a => {
+    const S = Sim.S, b = Sim.getB(a.duty.f);
+    if (!b || b.lit !== true || !gatherTime(S)) { a.duty = null; return null; }
+    const s = seatOf(b, a.duty.s || 0);
+    if (dist2(a.x, a.z, s[0], s[1]) > 0.6) {
+      // nicht mitten durchs Feuer: führt der gerade Weg über die Feuerstelle, geht es außen herum
+      const dx = s[0] - a.x, dz = s[1] - a.z, t = ((b.x - a.x) * dx + (b.z - a.z) * dz) / (dx * dx + dz * dz), plan = [];
+      if (t > 0 && t < 1) {
+        let nx = a.x + dx * t - b.x, nz = a.z + dz * t - b.z, d = Math.hypot(nx, nz);
+        if (d < 1.5) { if (d < 0.05) { nx = -dz; nz = dx; d = Math.hypot(nx, nz); } plan.push(X.go(b.x + nx / d * 2, b.z + nz / d * 2, 'Geht zum Feuer am Dorfplatz')); }
+      }
+      plan.push(X.go(s[0], s[1], 'Geht zum Feuer am Dorfplatz'));
+      return plan;
+    }
+    return [X.anim('idle', 2.5, a.duty.s < BENCH.seats ? 'Sitzt am Feuer' : 'Steht am Feuer', { fx: b.x, fz: b.z })];
+  };
+  function gather(S) {
+    if (!gatherTime(S)) return;
+    const lit = S.buildings.filter(b => b.type === 'feuerstelle' && b.lit === true); if (!lit.length) return;
+    for (const a of S.agents) {
+      if (a.duty || a.asleep || a.arriving || a.sick > 0 || a.hp < 0.5) continue;
+      let best = null, bd = BALANCE.fireGatherDist;
+      for (const b of lit) { const d = dist2(a.x, a.z, b.x, b.z); if (d < bd) { bd = d; best = b; } }
+      if (!best) continue;
+      let s = 0; while (S.agents.some(q => q.duty && q.duty.k === 'feuer' && q.duty.f === best.id && q.duty.s === s)) s++;
+      a.duty = { k: 'feuer', f: best.id, s };
+    }
+  }
+  const gathering = () => Sim.S.agents.filter(a => a.duty && a.duty.k === 'feuer').length;
+
+  // --------------------------------- Zustand ---------------------------------
+  const initB = b => {
+    if (b.type === 'stall') { if (b.auto === undefined) b.auto = ''; if (b.autoOff === undefined) b.autoOff = false; }
+    if (b.type === 'feuerstelle') { if (b.on === undefined) b.on = true; if (b.lit === undefined) b.lit = false; if (b.fuel === undefined) b.fuel = 0; }
+  };
+  const initS = S => { if (!S.komfort) S.komfort = { clock: S.clock, wx: false }; for (const b of S.buildings) initB(b); };
+  Bus.on('building:add', initB);
+  Sim.hooks.newGame.push(initS);
+  Sim.hooks.migrate.push(initS);
+  Sim.hooks.demolish.push(b => { if (b.type === 'feuerstelle' && b.lit) { b.lit = false; Bus.emit('fire:out', b, 'aus'); } });
+  Sim.hooks.update.push((dt, S) => {
+    const K = S.komfort;
+    // verstrichene Spielstunden (Nächte laufen schneller); Sprünge der Uhr zählen nicht als Brenndauer
+    let dh = S.frozenClock ? 0 : S.clock - K.clock; if (dh < 0) dh += 24; if (dh > 0.5) dh = 0; K.clock = S.clock;
+    stepFires(dt, dh, S);
+    tick -= dt;
+    if (tick <= 0) { tick = 0.5; stepStalls(S); gather(S); }
+  });
+
+  Sim.komfort = { ringAll, ringState, hasVane, autoIn: id => { const b = Sim.getB(id); return (b && !b.autoOff && b.auto) || ''; }, fireLit, fires, setFire, gathering, seatOf, BENCH };
+})();
+
+
+/* ===================== 24_nahrung.js ===================== */
+// ---------------------------------------------------------------------------
+// NAHRUNG (Logik): Fischerhütte und Jagdhütte – Forellen aus dem Bergbach, Wildbret aus dem Wald.
+//
+// Waren:     forelle (Nährwert 2), wildbret (Nährwert 3) – essbar (vor dem Käse, der soll reifen) und verkaufbar.
+// Gebäude:   fischer    – muss nah am Bach stehen (Sim.hooks.canPlace). Der Fischer angelt an Bachabschnitten mit
+//                         eigenem, begrenztem Bestand, der sich langsam erholt (leergefischt: nur halb so schnell).
+//                         Er lässt je Abschnitt einen Fisch stehen (fishKeep) – mehr Hütten am selben Bach bringen nicht mehr.
+//                         Regen und Dämmerung: Forellen beißen besser. Gewitter = Hochwasser: es wird nicht geangelt.
+//            jagdhuette – der Jäger pirscht auf Wild am Waldrand, erlegt ein Tier und bringt Wildbret.
+//                         Er schont die letzten Tiere (BALANCE.nahrung.gameKeep), damit sich der Bestand erholt.
+//
+// Zustand in S:
+//   S.fish    = [{ n, t }]  – Bestand je Bachabschnitt (gleiche Reihenfolge wie Sim.nahrung.sections())
+//   S.game    = [{ id, kind: 'reh'|'gams', x, z, hd, state: 'graze'|'walk'|'flee'|'dead', anim, t, s, hx, hz, tx, tz, hold, roam? }]
+//   S.nahrung = { breedT, chk, kost, seed }  – Nachwuchs-Uhr, Prüf-Uhr, Kost-Bonus (Zufriedenheit), ausstehender Erstbesatz
+//
+// Öffentliche API (Sim.nahrung):
+//   game()               lebendes Wild (Liste der Objekte aus S.game)
+//   spawnGame(n, opt)    setzt n Tiere aus (opt: { x, z, kind, rad }); liefert die neuen Tiere; hartes Limit gameHard
+//   clearGame()          entfernt alles Wild (Tests/Missionen)
+//   fishStock(i)         Forellen im Abschnitt i, ohne Argument: im ganzen Bach
+//   setFish(n, i)        Bestand setzen (alle Abschnitte oder nur i)
+//   sections()           Bachabschnitte [{ x, z }]
+//   waterDist(x, z)      Entfernung zum Bachufer in Metern
+//   reach(b)             was eine Hütte erreicht: { sections, fish, max } bzw. { game }
+//   hunters(), fishers() Bewohner, die gerade als Jäger/Fischer arbeiten (für das Kampf-Modul: Jäger gegen Wölfe)
+//   flood()              true bei Hochwasser (Gewitter)
+//
+// Bus-Ereignisse: 'game:add' (g), 'game:remove' (g), 'game:flee' (g), 'nahrung:catch' (agent, n, abschnitt),
+//                 'nahrung:shot' (agent, tier, getroffen)
+// Schritt-Animationen der Bewohner: 'fish' (angeln), 'aim' (anlegen) – die Darstellung liegt in 65_nahrung_view.js.
+// ---------------------------------------------------------------------------
+RES.forelle = { name: 'Forelle' }; RES.wildbret = { name: 'Wildbret' };
+RES_ORDER.push('forelle', 'wildbret');
+{ const i = FOOD.findIndex(f => f[0] === 'kaese'); FOOD.splice(i < 0 ? FOOD.length : i, 0, ['forelle', 2], ['wildbret', 3]); }
+BALANCE.prices.forelle = 3; BALANCE.prices.wildbret = 6;
+BALANCE.nahrung = {
+  sectionLen: 14, fishMax: 4, fishKeep: 1, fishRegrow: 300, fishRange: 32, fishBite: 10, waterNear: 10,
+  gameStart: 5, gameMax: 8, gameHard: 24, gameKeep: 2, gameBreed: 150, huntRange: 250,   // Reichweite deckt die ganze Alm – weite Wege kosten den Jäger Zeit
+  stalkDist: 13, shotRange: 20, alertDist: 7.5, miss: 0.15, meat: 2, carcass: 90,
+  kost: 2,                 // Zufriedenheits-Bonus je vorrätiger Sorte (Forelle, Wildbret)
+};
+BUILDINGS.fischer = { name: 'Fischerhütte', size: [6, 5], h: 4.2, cost: { bretter: 8 }, buildTime: 8, worker: 'Fischer', look: 'fischer',
+  desc: 'Der Fischer angelt Forellen im Bergbach. Muss nah am Wasser stehen – der Bestand ist begrenzt und erholt sich nur langsam.' };
+BUILDINGS.jagdhuette = { name: 'Jagdhütte', size: [6, 5], h: 4.4, cost: { bretter: 10 }, buildTime: 9, worker: 'Jäger', look: 'jaeger',
+  desc: 'Der Jäger pirscht am Waldrand auf Rehe und Gämsen und bringt Wildbret. Er schont die letzten Tiere, damit das Wild nicht ausstirbt.' };
+BUILD_ORDER.push('fischer', 'jagdhuette');
+
+Sim.nahrung = (() => {
+  const X = Sim.X, N = BALANCE.nahrung;
+  const S = () => Sim.S;
+
+  // ------------------------------- Bergbach --------------------------------
+  const SECTIONS = [];
+  for (let z = -98; z <= 104; z += N.sectionLen) {
+    const x = Terrain.streamX(z);
+    if (Terrain.inPlay(x, z) && Math.hypot(x, z) < Terrain.PLAY_R - 4) SECTIONS.push({ x, z });
+  }
+  function waterDist(x, z) {
+    let best = 1e9;
+    for (let dz = -16; dz <= 16; dz += 1) { const d = Math.hypot(x - Terrain.streamX(z + dz), dz); if (d < best) best = d; }
+    return Math.max(0, best - 2.4);
+  }
+  const flood = () => S().weather.type === 'storm';
+  const rainy = () => S().weather.type === 'rain' || S().weather.rain > 0.3;
+  const dusk = () => { const c = S().clock; return (c >= 5 && c < 8) || (c >= 18 && c < 21); };
+  // Wie lange es dauert, bis einer anbeißt: dünner Bestand → langes Warten
+  function biteTime(i) {
+    const f = S().fish[i];
+    return N.fishBite * (1.7 - 0.9 * f.n / N.fishMax) * (rainy() ? 0.6 : 1) * (dusk() ? 0.8 : 1) * (0.85 + Math.random() * 0.3);
+  }
+  // Standplatz am Ufer eines Abschnitts, möglichst auf der Seite der Hütte: [x, z, Wasser-x, Wasser-z]
+  function bankSpot(sec, fromX, fromZ) {
+    let best = null, bd = 1e9;
+    for (const dz of [0, -3, 3, -5.5, 5.5]) for (const side of [-1, 1]) {
+      const z = sec.z + dz, wx = Terrain.streamX(z), x = wx + side * 3.5;
+      if (Terrain.isWater(x, z) || !Terrain.inPlay(x, z) || X.blocked(x, z)) continue;
+      const d = dist2(x, z, fromX, fromZ) + Math.abs(dz) * 0.5; if (d < bd) { bd = d; best = [x, z, wx, z]; }
+    }
+    return best;
+  }
+  const fishStock = i => i === undefined ? S().fish.reduce((s, f) => s + f.n, 0) : (S().fish[i] ? S().fish[i].n : 0);
+  function setFish(n, i) {
+    n = clamp(Math.floor(n), 0, N.fishMax);
+    S().fish.forEach((f, k) => { if (i === undefined || i === k) { f.n = n; f.t = 0; } });
+  }
+
+  // --------------------------------- Wild ----------------------------------
+  const alive = () => S().game.filter(g => g.state !== 'dead');
+  const passable = (x, z) => Terrain.inPlay(x, z) && Math.hypot(x, z) < Terrain.PLAY_R - 3 && z < 102 && !Terrain.isWater(x, z) && !X.blocked(x, z);
+  // Baumdichte (4-m-Raster): das Wild hält sich auf Lichtungen und am Waldsaum auf – dort sieht man es auch
+  const TG = 4, TN = 64, treeGrid = new Uint8Array(TN * TN);
+  for (let i = 0; i < World.playTreeCount; i++) {
+    const t = World.trees[i], gi = Math.floor((t.x + 128) / TG), gj = Math.floor((t.z + 128) / TG);
+    if (gi >= 0 && gj >= 0 && gi < TN && gj < TN) treeGrid[gj * TN + gi]++;
+  }
+  function treesNear(x, z) {
+    const gi = Math.floor((x + 128) / TG), gj = Math.floor((z + 128) / TG); let n = 0;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const i = gi + di, j = gj + dj; if (i >= 0 && j >= 0 && i < TN && j < TN) n += treeGrid[j * TN + i]; }
+    return n;
+  }
+  function gameSpot(cx, cz, rad) {
+    for (let i = 0; i < 160; i++) {
+      const a = Math.random() * TAU; let x, z;
+      if (cx !== undefined) { const r = Math.random() * rad; x = cx + Math.sin(a) * r; z = cz + Math.cos(a) * r; }
+      else { const r = 56 + Math.random() * 38; x = Math.sin(a) * r; z = Math.cos(a) * r; }
+      if (!passable(x, z) || Terrain.onPath(x, z)) continue;
+      if (treesNear(x, z) > (i < 110 ? 2 : 6)) continue;   // erst lichte Stellen suchen, dann nehmen, was da ist
+      if (cx === undefined && S().buildings.some(b => dist2(b.x, b.z, x, z) < 22)) continue;
+      return [x, z];
+    }
+    return null;
+  }
+  function addGame(x, z, kind) {
+    const g = { id: S().nextId++, kind: kind || (Math.random() < 0.65 ? 'reh' : 'gams'), x, z, hd: Math.random() * TAU, state: 'graze', anim: 'graze',
+      t: 2 + Math.random() * 6, s: Math.random() * 0.4, hx: x, hz: z, tx: x, tz: z, hold: null };
+    S().game.push(g); Bus.emit('game:add', g); return g;
+  }
+  function spawnGame(n = 1, opt = {}) {
+    const out = [];
+    for (let i = 0; i < n && S().game.length < N.gameHard; i++) {
+      const p = opt.x !== undefined ? (gameSpot(opt.x, opt.z, opt.rad === undefined ? 5 : opt.rad) || [opt.x, opt.z]) : gameSpot();
+      if (!p) break;
+      out.push(addGame(p[0], p[1], opt.kind));
+    }
+    return out;
+  }
+  function removeGame(g) { const i = S().game.indexOf(g); if (i >= 0) { S().game.splice(i, 1); Bus.emit('game:remove', g); } }
+  function clearGame() { for (const g of S().game.slice()) removeGame(g); }
+  const getG = id => S().game.find(g => g.id === id);
+
+  // geradeaus zum Ziel; true = angekommen oder Weg versperrt
+  function move(g, speed, dt) {
+    const dx = g.tx - g.x, dz = g.tz - g.z, d = Math.hypot(dx, dz), step = speed * dt;
+    if (d <= step) { if (passable(g.tx, g.tz)) { g.x = g.tx; g.z = g.tz; } return true; }
+    const nx = g.x + dx / d * step, nz = g.z + dz / d * step;
+    if (!passable(nx, nz)) return true;
+    g.x = nx; g.z = nz; g.hd = Math.atan2(dx, dz); return false;
+  }
+  function flee(g, fx, fz) {
+    const base = Math.atan2(g.x - fx, g.z - fz);
+    for (const k of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.4, -2.4]) {
+      const a = base + k + (Math.random() - 0.5) * 0.3, sx = Math.sin(a), sz = Math.cos(a);
+      if (!passable(g.x + sx * 5, g.z + sz * 5) || !passable(g.x + sx * 10, g.z + sz * 10) || !passable(g.x + sx * 16, g.z + sz * 16)) continue;
+      g.tx = g.x + sx * 16; g.tz = g.z + sz * 16; g.state = 'flee'; g.anim = 'run'; g.t = 5;
+      // das Revier wandert mit, solange es am Rand der Alm bleibt
+      if (Math.hypot(g.tx, g.tz) > 50 && treesNear(g.tx, g.tz) <= 3) { g.hx = g.tx; g.hz = g.tz; }
+      Bus.emit('game:flee', g); return true;
+    }
+    return false;
+  }
+  function threat(g) {
+    const st = S();
+    for (const a of st.agents) if (!a.asleep && dist2(a.x, a.z, g.x, g.z) < N.alertDist) return a;
+    if (st.foes) for (const f of st.foes) if (dist2(f.x, f.z, g.x, g.z) < N.alertDist * 1.6) return f;
+    return null;
+  }
+  function stepGame(g, dt) {
+    if (g.state === 'dead') { g.t -= dt; if (g.t <= 0) removeGame(g); return; }
+    if (g.state !== 'flee') { g.s -= dt; if (g.s <= 0) { g.s = 0.4; const th = threat(g); if (th) flee(g, th.x, th.z); } }
+    switch (g.state) {
+      case 'flee': g.t -= dt; if (move(g, 6.5, dt) || g.t <= 0) { g.state = 'graze'; g.anim = 'idle'; g.t = 2 + Math.random() * 3; } break;
+      case 'walk':
+        if (move(g, 1.2, dt)) {
+          if (g.roam) { g.roam = false; if (Math.hypot(g.x, g.z) > 50) { g.hx = g.x; g.hz = g.z; } }
+          g.state = 'graze'; g.anim = Math.random() < 0.8 ? 'graze' : 'idle'; g.t = 5 + Math.random() * 9;
+        }
+        break;
+      default:
+        if (X.isNight()) { g.anim = 'idle'; break; }   // nachts ruht das Wild
+        g.t -= dt;
+        if (g.t <= 0) {
+          // ab und zu zieht ein Tier ein Stück am Waldrand weiter – so verteilt sich das Rudel immer wieder neu
+          const far = Math.random() < 0.1, a = Math.random() * TAU, r = far ? 14 + Math.random() * 22 : 3 + Math.random() * 8, x = g.hx + Math.sin(a) * r, z = g.hz + Math.cos(a) * r;
+          if (far && Math.hypot(x, z) > 55 && treesNear(x, z) <= 2 && passable(x, z) && passable((g.x + x) / 2, (g.z + z) / 2)) { g.tx = x; g.tz = z; g.roam = true; g.state = 'walk'; g.anim = 'walk'; }
+          else if (!far && Math.random() < 0.65 && treesNear(x, z) <= 4 && passable(x, z)) { g.tx = x; g.tz = z; g.state = 'walk'; g.anim = 'walk'; }
+          else { g.anim = Math.random() < 0.6 ? 'graze' : 'idle'; g.t = 3 + Math.random() * 6; }
+        }
+    }
+  }
+
+  // ------------------------------- Arbeiter --------------------------------
+  const workersOf = type => S().agents.filter(a => { const b = a.job && Sim.getB(a.job); return !!b && b.type === type; });
+  const atHome = (a, d, t, s) => dist2(a.x, a.z, d[0], d[1]) > 2.5 ? [X.go(d[0], d[1], s)] : [X.wait(t, s)];
+
+  X.PLANNERS.fischer = (a, b) => {
+    const d = Sim.doorOf(b), st = S();
+    if (flood()) return atHome(a, d, 3, 'Hochwasser – der Bach ist zu wild zum Angeln');
+    let best = -1, bn = 0, bd = 1e9, any = false;
+    SECTIONS.forEach((s, i) => {
+      const dd = dist2(s.x, s.z, b.x, b.z); if (dd > N.fishRange) return;
+      any = true;
+      const n = st.fish[i].n; if (n <= N.fishKeep) return;
+      if (n > bn || (n === bn && dd < bd)) { bn = n; bd = dd; best = i; }
+    });
+    if (!any) return atHome(a, d, 4, 'Kein Bach in Reichweite – hier gibt es nichts zu angeln');
+    if (best < 0) return atHome(a, d, 4, 'Wartet, bis sich der Fischbestand erholt');
+    const p = bankSpot(SECTIONS[best], b.x, b.z);
+    if (!p) return atHome(a, d, 4, 'Kommt nicht ans Ufer');
+    return [X.go(p[0], p[1], 'Geht zum Bach'), X.anim('fish', biteTime(best), 'Angelt Forellen', { fx: p[2], fz: p[3], sec: best }), X.act('catch', { sec: best }),
+      X.go(d[0], d[1], 'Trägt den Fang zur Fischerhütte'), X.act('deliver', { res: 'forelle', n: 1 })];
+  };
+  X.ACTIONS.catch = (a, st) => {
+    const f = S().fish[st.sec];
+    if (!f || f.n <= N.fishKeep || flood()) { a.plan = [X.wait(1.5, 'Nichts gefangen')]; return; }
+    const n = rainy() && f.n >= N.fishKeep + 2 && Math.random() < 0.35 ? 2 : 1;
+    f.n -= n; a.carry = 'forelle';
+    const del = a.plan.find(s => s.k === 'do' && s.f === 'deliver'); if (del) del.n = n;
+    Sim.addStat('caught.forelle', n); Bus.emit('nahrung:catch', a, n, st.sec);
+  };
+
+  function stalkPlan(a, g, n) {
+    const dx = a.x - g.x, dz = a.z - g.z, dd = Math.hypot(dx, dz) || 1;
+    if (dd <= N.stalkDist + 1) return [X.act('aim', { game: g.id, n })];
+    return [Object.assign(X.go(g.x + dx / dd * N.stalkDist, g.z + dz / dd * N.stalkDist, 'Pirscht sich an das Wild an'), { game: g.id }), X.act('aim', { game: g.id, n })];
+  }
+  function fetchPlan(a, g) {
+    const b = a.job && Sim.getB(a.job), d = b ? Sim.doorOf(b) : [a.x, a.z], ang = Math.atan2(a.x - g.x, a.z - g.z);
+    return [Object.assign(X.go(g.x + Math.sin(ang) * 1.2, g.z + Math.cos(ang) * 1.2, 'Geht zum erlegten Wild'), { game: g.id }),
+      X.anim('gather', 3.5, 'Bricht das Wild auf', { fx: g.x, fz: g.z, game: g.id }), X.act('dress', { game: g.id }),
+      X.go(d[0], d[1], 'Trägt Wildbret zur Jagdhütte'), X.act('deliver', { res: 'wildbret', n: N.meat })];
+  }
+  X.PLANNERS.jagdhuette = (a, b) => {
+    const d = Sim.doorOf(b);
+    let best = null, bd = 1e9, dead = null;
+    const live = alive().length;
+    for (const g of S().game) {
+      if (dist2(g.x, g.z, b.x, b.z) > N.huntRange) continue;
+      if (g.hold && g.hold !== a.id) continue;
+      if (g.state === 'dead') { dead = dead || g; continue; }
+      const da = dist2(g.x, g.z, a.x, a.z); if (da < bd) { bd = da; best = g; }
+    }
+    if (dead) { dead.hold = a.id; return fetchPlan(a, dead); }
+    if (live > 0 && live <= N.gameKeep) return atHome(a, d, 4, 'Schont den Bestand – zu wenig Wild auf der Alm');
+    if (!best) return atHome(a, d, 4, 'Wartet auf Wild');
+    best.hold = a.id;
+    return stalkPlan(a, best, 0);
+  };
+  X.ACTIONS.aim = (a, st) => {
+    const g = getG(st.game);
+    if (!g || g.state === 'dead') { a.plan = []; return; }
+    if (dist2(a.x, a.z, g.x, g.z) <= N.shotRange) { a.plan = [X.anim('aim', 2.2, 'Legt an', { fx: g.x, fz: g.z, game: g.id }), X.act('shoot', { game: g.id })]; return; }
+    if ((st.n || 0) >= 4) { g.hold = null; a.plan = [X.wait(3, 'Das Wild ist entwischt')]; return; }
+    a.plan = stalkPlan(a, g, (st.n || 0) + 1);
+  };
+  X.ACTIONS.shoot = (a, st) => {
+    const g = getG(st.game);
+    if (!g || g.state === 'dead') { a.plan = []; return; }
+    const hit = dist2(a.x, a.z, g.x, g.z) <= N.shotRange * 1.25 && Math.random() >= N.miss;
+    for (const o of S().game) if (o.state !== 'dead' && (o !== g || !hit) && dist2(o.x, o.z, a.x, a.z) < 38) flee(o, a.x, a.z);   // der Knall verscheucht das Rudel
+    Bus.emit('nahrung:shot', a, g, hit);
+    if (!hit) { g.hold = null; a.plan = [X.wait(2, 'Daneben! Das Wild ist auf und davon')]; return; }
+    g.state = 'dead'; g.anim = 'dead'; g.t = N.carcass; Sim.addStat('hunted', 1);
+    a.plan = fetchPlan(a, g);
+  };
+  X.ACTIONS.dress = (a, st) => {
+    const g = getG(st.game);
+    if (!g) { a.plan = []; return; }
+    removeGame(g); a.carry = 'wildbret';
+  };
+
+  // Berufskleidung (wie beim Hirten): Knechte ziehen sich um, Vroni und Sepp bleiben, wie sie sind
+  Bus.on('agent:job', (a, b) => {
+    const look = b.type === 'fischer' ? 'fischer' : b.type === 'jagdhuette' ? 'jaeger' : null;
+    if (look && a.base === 'knecht' && a.look !== look) { a.look = look; Bus.emit('agent:look', a); }
+  });
+
+  // ------------------------------- Zustand ---------------------------------
+  const freshFish = () => SECTIONS.map(() => ({ n: N.fishMax, t: 0 }));
+  Sim.hooks.newGame.push(st => {
+    st.fish = freshFish(); st.game = []; st.nahrung = { breedT: N.gameBreed, chk: 1, kost: 0, seed: 0 };
+    spawnGame(N.gameStart);
+  });
+  Sim.hooks.migrate.push(st => {
+    if (!Array.isArray(st.fish)) st.fish = [];
+    while (st.fish.length < SECTIONS.length) st.fish.push({ n: N.fishMax, t: 0 });
+    st.fish.length = SECTIONS.length;
+    if (!st.nahrung) st.nahrung = { breedT: N.gameBreed, chk: 1, kost: 0, seed: 0 };
+    // Erstbesatz erst im nächsten Takt: beim Laden ist das Wegegitter noch nicht aufgebaut
+    if (!Array.isArray(st.game)) { st.game = []; st.nahrung.seed = N.gameStart; }
+    if (st.trader) for (const k of ['forelle', 'wildbret']) if (st.trader.prices[k] === undefined) st.trader.prices[k] = BALANCE.prices[k];
+  });
+  Sim.hooks.canPlace.push((type, x, z) => type === 'fischer' && waterDist(x, z) > N.waterNear ? 'Zu weit vom Bach – die Fischerhütte braucht Wasser' : null);
+  Sim.hooks.update.push((dt, st) => {
+    const n = st.nahrung;
+    if (n.seed > 0) { const k = n.seed; n.seed = 0; spawnGame(k); }
+    // Forellen wachsen nach – in leergefischten Abschnitten deutlich langsamer
+    for (const f of st.fish) if (f.n < N.fishMax) { f.t += dt * (f.n >= 1 ? 1 : 0.5); if (f.t >= N.fishRegrow) { f.t = 0; f.n++; } }
+    for (let i = st.game.length - 1; i >= 0; i--) stepGame(st.game[i], dt);
+    // Nachwuchs: ab zwei Tieren vermehrt sich das Rudel, sonst wandert selten eines aus den Bergen zu
+    const live = alive();
+    if (live.length < N.gameMax) {
+      n.breedT -= dt * (live.length >= 2 ? 1 : 0.5);
+      if (n.breedT <= 0) {
+        n.breedT = N.gameBreed;
+        if (live.length >= 2 && Math.random() < 0.5) { const p = pick(live); spawnGame(1, { x: p.hx, z: p.hz, rad: 6, kind: p.kind }); }   // Kitz beim Rudel …
+        else spawnGame(1);   // … oder Zuzug aus dem Bergwald irgendwo am Rand
+      }
+    }
+    // verwaiste Vormerkungen lösen (Jäger entlassen, Hütte weg, Plan verworfen)
+    n.chk -= dt;
+    if (n.chk <= 0) {
+      n.chk = 1;
+      for (const g of st.game) if (g.hold) { const a = Sim.getA(g.hold); if (!a || !a.plan.some(s => s.game === g.id)) g.hold = null; }
+    }
+    // Abwechslungsreiche Kost hebt die Stimmung ein wenig
+    const want = st.fed >= 0.5 ? N.kost * ((st.res.forelle >= 1 ? 1 : 0) + (st.res.wildbret >= 1 ? 1 : 0)) : 0;
+    n.kost = lerp(n.kost, want, Math.min(1, dt * 0.2));
+    if (n.kost > 0.01) { st.sat = Math.min(100, st.sat + n.kost); st.workSpeed = 0.7 + 0.5 * st.sat / 100; }
+  });
+
+  function reach(b) {
+    if (b.type === 'fischer') {
+      let sections = 0, fish = 0;
+      SECTIONS.forEach((s, i) => { if (dist2(s.x, s.z, b.x, b.z) <= N.fishRange) { sections++; fish += S().fish[i].n; } });
+      return { sections, fish, max: sections * N.fishMax };
+    }
+    return { game: alive().filter(g => dist2(g.x, g.z, b.x, b.z) <= N.huntRange).length };
+  }
+  return { game: alive, spawnGame, clearGame, fishStock, setFish, sections: () => SECTIONS, waterDist, reach, flood,
+    hunters: () => workersOf('jagdhuette'), fishers: () => workersOf('fischer') };
 })();
 
 
@@ -3507,6 +4083,7 @@ const UI = (() => {
       <div id="title"><div class="title-sub">Eine Wirtschaftssimulation in den Alpen</div><h1>ALMSIMULATOR</h1><div class="title-orn"><i></i><span>✦</span><i></i></div></div>
       <div id="menu-main" class="wood panel">
         <button class="btn gold big" data-m="start">Tutorial starten</button>
+        <button class="btn big" data-m="endless">Endlosspiel</button>
         <button class="btn big" data-m="continue" ${hasSave ? '' : 'disabled'}>Fortsetzen</button>
         <button class="btn big" data-m="settings">Einstellungen</button>
       </div>
@@ -3756,6 +4333,547 @@ const UI = (() => {
 })();
 
 
+/* ===================== 62_komfort_view.js ===================== */
+// ---------------------------------------------------------------------------
+// KOMFORT (Darstellung): Modelle für Wetterhahn und Dorfplatz, Flammen, Glut, Funken und Rauch,
+// warmes Feuerlicht, Klänge (Wetterglocke, Knistern), Infofenster (Kapelle, Stall, Wetterhahn, Feuerstelle).
+// Logik und öffentliche API: 21_komfort.js (Sim.komfort).
+// ---------------------------------------------------------------------------
+(() => {
+  const K = Sim.komfort;
+
+  // -------------------------------- Modelle ----------------------------------
+  // Wetterhahn: Pfahl in der Gebäudemitte; Pfeil und Gockel liegen in einem eigenen Material-Teil, damit sie sich im Wind drehen lassen
+  Models.B.wetterhahn = b => {
+    const M = Models.M; if (!M.kfvane) M.kfvane = M.metal.clone();
+    b.box('stone', 1.1, 2.9, 1.1, 0, -2.6, 0, { c: 0x9c978d }); b.box('stone', 0.8, 0.22, 0.8, 0, 0.3, 0, { c: 0x8a857c });
+    b.cyl('wood', 0.085, 0.12, 4.1, 0, 0.3, 0, { c: 0x5a4330, seg: 8 });
+    for (const [x, z] of [[0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]]) b.beam('wood', [x, 0.5, z], [0, 1.5, 0], 0.07, { c: 0x4a3524 });
+    // Windrose mit den vier Himmelsrichtungen
+    b.cyl('metal', 0.035, 0.035, 0.5, 0, 4.4, 0, { c: 0x2a2a2c, seg: 6 });
+    b.box('metal', 1.3, 0.04, 0.04, 0, 3.95, 0, { c: 0x2a2a2c }); b.box('metal', 0.04, 0.04, 1.3, 0, 3.95, 0, { c: 0x2a2a2c });
+    for (const [x, z] of [[0.65, 0], [-0.65, 0], [0, -0.65]]) b.ball('metal', 0.07, x, 3.97, z, { c: 0xc9a23a, detail: 0 });
+    b.add('metal', new THREE.ConeGeometry(0.09, 0.22, 4), { x: 0, y: 3.97, z: 0.7, rx: Math.PI / 2, c: 0xb5302a });
+    b.ball('metal', 0.09, 0, 4.4, 0, { c: 0xc9a23a, detail: 1 });
+    // drehbarer Teil: Pfeil mit Gockel (flach wie aus Blech geschnitten)
+    const v = 'kfvane', gold = 0xd8b24a, y = 4.9, s = 1.5;
+    b.box(v, 0.04, 0.04, 1.5 * s, 0, y - 0.02, 0, { c: 0x3a3a3c });
+    b.add(v, new THREE.ConeGeometry(0.11 * s, 0.3 * s, 4), { x: 0, y, z: 0.85 * s, rx: Math.PI / 2, sx: 0.35, c: gold });
+    b.box(v, 0.035, 0.3 * s, 0.34 * s, 0, y - 0.15 * s, -0.72 * s, { c: gold });
+    b.box(v, 0.035, 0.22 * s, 0.035, 0, y, 0.05 * s, { c: 0x3a3a3c });
+    b.ball(v, 0.2 * s, 0, y + 0.36 * s, 0.05 * s, { sx: 0.16, sy: 0.85, sz: 1.25, c: gold, detail: 1 });
+    b.ball(v, 0.11 * s, 0, y + 0.62 * s, 0.25 * s, { sx: 0.2, sy: 1.25, c: gold, detail: 1 });
+    b.ball(v, 0.085 * s, 0, y + 0.79 * s, 0.29 * s, { sx: 0.25, c: gold, detail: 1 });
+    b.add(v, new THREE.ConeGeometry(0.035 * s, 0.12 * s, 4), { x: 0, y: y + 0.78 * s, z: 0.41 * s, rx: Math.PI / 2, sx: 0.4, c: 0xc17a3a });
+    for (let i = 0; i < 3; i++) b.box(v, 0.035, 0.09 * s, 0.06 * s, 0, y + 0.85 * s, (0.22 + i * 0.06) * s, { c: 0xb5302a });
+    b.box(v, 0.035, 0.07 * s, 0.05 * s, 0, y + 0.66 * s, 0.36 * s, { c: 0xb5302a });
+    for (let i = 0; i < 4; i++) b.beam(v, [0, y + 0.42 * s, -0.12 * s], [0, y + (0.62 + i * 0.1) * s, (-0.5 + i * 0.06) * s], 0.07 * s, { c: i % 2 ? gold : 0xc17a3a, t2: 0.035 });
+  };
+  // Dorfplatz: liegt offen im Gelände (wie die Weide), deshalb folgt jedes Teil der Höhe hAt
+  Models.B.feuerstelle = (b, hAt) => {
+    const B = K.BENCH, y0 = hAt(0, 0);
+    b.cyl('plain', 0.95, 1.0, 0.1, 0, y0 - 0.03, 0, { c: 0x2b2622, seg: 14 });
+    for (let i = 0; i < 10; i++) { const a = i / 10 * TAU; b.ball('stone', 0.22 + (i % 3) * 0.03, Math.sin(a) * 0.95, y0 + 0.1, Math.cos(a) * 0.95, { sy: 0.75, c: i % 2 ? 0x8a857c : 0x77726a, detail: 0, ry: i }); }
+    for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + 0.3; b.beam('wood', [Math.sin(a) * 0.62, y0 + 0.05, Math.cos(a) * 0.62], [Math.sin(a + 2.6) * 0.1, y0 + 0.95, Math.cos(a + 2.6) * 0.1], 0.15, { c: i % 2 ? 0x3a2a1e : 0x4a3524 }); }
+    b.ball('plain', 0.45, 0, y0 + 0.08, 0, { sy: 0.3, c: 0x1c1815, detail: 1 });
+    // vier Bänke aus halbierten Stämmen
+    for (let i = 0; i < 4; i++) {
+      const a = Math.PI / 4 + i * Math.PI / 2, x = Math.sin(a) * B.r, z = Math.cos(a) * B.r;
+      b.at(x, hAt(x, z), z, a, () => {
+        b.box('wood', 2.1, 0.16, 0.5, 0, 0.3, 0, { c: 0x8a6a48 }); b.box('wood', 2.1, 0.06, 0.44, 0, 0.24, 0, { c: 0x5a4330 });
+        for (const sx of [-0.75, 0.75]) b.cyl('wood', 0.2, 0.22, 0.6, sx, -0.3, 0, { c: 0x6b4c30, seg: 8 });
+      });
+    }
+    // Brennholz und Hackstock
+    const wx = -3.0, wz = -0.2;
+    b.woodpile(wx, hAt(wx, wz), wz, Math.PI / 2, 6, 0.5);
+    b.cyl('wood', 0.3, 0.34, 0.45, 2.95, hAt(2.95, 0.3) - 0.05, 0.3, { c: 0x8a6a48, seg: 9 });
+    b.beam('wood', [2.95, hAt(2.95, 0.3) + 0.4, 0.3], [3.3, hAt(2.95, 0.3) + 0.95, 0.15], 0.05, { c: 0x6b4c30 });
+    b.box('metal', 0.05, 0.22, 0.18, 2.98, hAt(2.95, 0.3) + 0.38, 0.3, { c: 0x6a6d72, rz: 0.5 });
+    // zwei Fackelpfähle am Zugang
+    for (const sx of [-1, 1]) { const px = sx * 1.7, pz = 3.2, py = hAt(px, pz); b.cyl('wood', 0.06, 0.08, 1.7, px, py - 0.2, pz, { c: 0x4a3524, seg: 6 }); b.cyl('metal', 0.1, 0.07, 0.16, px, py + 1.5, pz, { c: 0x2a2a2c, seg: 6 }); }
+  };
+
+  // --------------------------------- Klänge ----------------------------------
+  Sound.FX.knistern = (k = 1) => {
+    const { noise, now } = Sound.kit, t = now(), n = 1 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < n; i++) noise(t + Math.random() * 0.3, 0.012 + Math.random() * 0.03, 'bandpass', 1600 + Math.random() * 3800, 3, (0.1 + Math.random() * 0.22) * k);
+    if (Math.random() < 0.4) noise(t, 0.6, 'lowpass', 340 + Math.random() * 120, 0.7, 0.07 * k, undefined, { a: 0.2 });
+  };
+  Sound.FX.zunder = (k = 1) => { const { noise, now } = Sound.kit, t = now(); noise(t, 0.9, 'lowpass', 300, 0.6, 0.3 * k, undefined, { to: 1400, a: 0.25 }); Sound.FX.knistern(k); };
+  Sound.FX.wetterglocke = () => {
+    const { tone, now, sfx } = Sound.kit, t = now();
+    for (let i = 0; i < 5; i++) [[1, 1], [2.4, 0.5], [3.9, 0.28], [5.2, 0.15]].forEach(([m, a]) => tone('sine', 523 * m, t + i * 0.46, 0.004, 1.9 / Math.sqrt(m), 0.15 * a, sfx, { rev: true }));
+  };
+  Sound.FX.wetterhahn = (k = 1) => { const { tone, now, sfx } = Sound.kit, t = now(); for (let i = 0; i < 3; i++) tone('sawtooth', 950 + i * 130, t + i * 0.16, 0.02, 0.12, 0.035 * k, sfx, { to: 1500 + i * 90, rev: true }); };
+  Bus.on('komfort:ring', () => Sound.play('wetterglocke'));
+  Bus.on('komfort:auto', (b, on, why) => { if (on && why === 'wetter') for (const w of Sim.builtOf('wetterhahn')) Sound.playAt('wetterhahn', w.x, w.z, 160); if (why === 'nacht') Sound.playAt('bell', b.x, b.z, 130, 440); });
+  Bus.on('fire:lit', b => Sound.playAt('zunder', b.x, b.z, 110));
+
+  // ------------------------------ Feuer und Licht ------------------------------
+  const fx = new Map();   // Gebäude-Id → { g, flames, t, acc… } – nur für Feuerstellen, die schon einmal gebrannt haben
+  const LIGHTS = 2, lights = [], near = [];
+  let flameGeo, flameMat, coreMat, emberGeo, emberMat, dirt = true, crackleT = 0;
+  function makeFire(b) {
+    if (!flameGeo) {
+      flameGeo = new THREE.ConeGeometry(0.34, 1.15, 7, 1, true); flameGeo.translate(0, 0.575, 0);
+      const mat = (r, g, bl, o) => new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, bl), transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+      flameMat = mat(2.6, 0.75, 0.12, 0.8); coreMat = mat(3.2, 2.0, 0.6, 0.9); emberMat = mat(2.4, 0.5, 0.08, 1);
+      emberGeo = new THREE.CircleGeometry(0.62, 12); emberGeo.rotateX(-Math.PI / 2);
+    }
+    const g = new THREE.Group(), flames = [];
+    for (let i = 0; i < 4; i++) {
+      const m = new THREE.Mesh(flameGeo, i === 3 ? coreMat : flameMat), a = i / 3 * TAU;
+      m.position.set(i === 3 ? 0 : Math.sin(a) * 0.2, 0.12, i === 3 ? 0 : Math.cos(a) * 0.2); m.userData.s = i === 3 ? 0.62 : 0.85 + i * 0.12; m.userData.p = i * 1.7;
+      m.renderOrder = 3; g.add(m); flames.push(m);
+    }
+    const ember = new THREE.Mesh(emberGeo, emberMat); ember.position.y = 0.16; ember.renderOrder = 3; g.add(ember);
+    g.position.set(b.x, Terrain.h(b.x, b.z), b.z); g.visible = false; Gfx.scene.add(g);
+    const o = { g, flames, on: 0, aF: 0, aS: 0, aR: 0, y: g.position.y }; fx.set(b.id, o); return o;
+  }
+  function clearFires() { for (const o of fx.values()) Gfx.scene.remove(o.g); fx.clear(); }
+  Gfx.hooks.reset.push(() => {
+    clearFires(); dirt = true;
+    // feste Zahl an Punktlichtern (immer in der Szene, sonst unsichtbar dunkel) – so müssen die Materialien nie neu übersetzt werden
+    while (lights.length < LIGHTS) { const l = new THREE.PointLight(0xff8a3c, 0, 30, 1.7); l.position.set(0, -50, 0); Gfx.scene.add(l); lights.push(l); }
+  });
+  Bus.on('building:add', b => { if (b.type === 'feuerstelle') dirt = true; });
+  Bus.on('building:remove', b => { const o = fx.get(b.id); if (o) { Gfx.scene.remove(o.g); fx.delete(b.id); } dirt = true; });
+
+  Gfx.hooks.update.push((S, dt, night) => {
+    const time = GfxCore.U.uTime.value, cam = Gfx.Cam, wind = S.weather.wind;
+    near.length = 0;
+    for (const b of S.buildings) {
+      if (b.type === 'wetterhahn') { turnVane(b, S, time, dt); continue; }
+      if (b.type !== 'feuerstelle') continue;
+      let o = fx.get(b.id);
+      if (!o) { if (b.lit !== true) continue; o = makeFire(b); }
+      o.on = clamp(o.on + (b.lit === true ? dt * 0.9 : -dt * 1.6), 0, 1);
+      o.g.visible = o.on > 0.01;
+      if (!o.g.visible) continue;
+      const k = o.on;
+      for (const m of o.flames) {
+        const p = m.userData.p, s = m.userData.s * k;
+        m.scale.set(s * (0.9 + Math.sin(time * 13 + p) * 0.12), s * (0.95 + Math.sin(time * 9.1 + p * 2) * 0.22 + Math.sin(time * 21.7 + p) * 0.1), s * (0.9 + Math.cos(time * 11 + p) * 0.12));
+        m.rotation.y = time * (1.4 + p * 0.2); m.rotation.z = Math.sin(time * 6.3 + p) * 0.1 + wind * 0.03;
+      }
+      near.push(b);
+      if (b.lit !== true) continue;
+      // Partikel: Flammenzungen, Funken, Rauch (nur in Kameranähe, damit der Vorrat für alle reicht)
+      const d = Math.hypot(b.x - cam.x, b.z - cam.z); if (d > cam.dist * 1.6 + 60) continue;
+      const y = o.y;
+      o.aF += dt * 16; o.aS += dt * 5; o.aR += dt * 3.2;
+      while (o.aF >= 1) { o.aF--; const a = Math.random() * TAU, r = Math.random() * 0.3; Gfx.emit(b.x + Math.sin(a) * r, y + 0.25 + Math.random() * 0.3, b.z + Math.cos(a) * r, { life: 0.45 + Math.random() * 0.4, vx: (Math.random() - 0.5) * 0.4, vy: 1.6 + Math.random() * 1.2, vz: (Math.random() - 0.5) * 0.4, s0: 0.55, s1: 0.12, a: 0.75, r: 30, g: 11 + Math.random() * 6, b: 2, wind: 0.3 }); }
+      while (o.aS >= 1) { o.aS--; Gfx.emit(b.x + (Math.random() - 0.5) * 0.5, y + 0.7, b.z + (Math.random() - 0.5) * 0.5, { life: 1.2 + Math.random() * 1.6, vx: (Math.random() - 0.5) * 1.1, vy: 1.8 + Math.random() * 2.2, vz: (Math.random() - 0.5) * 1.1, s0: 0.09, s1: 0.04, a: 1, r: 60, g: 26, b: 5, drag: 0.5, wind: 1.2 }); }
+      while (o.aR >= 1) { o.aR--; Gfx.smoke(b.x, y + 1.5, b.z, 0.55); }
+    }
+    // Licht: die wenigen Lichter wandern zu den Feuern nächst der Kamera
+    if (near.length > LIGHTS) near.sort((p, q) => Math.hypot(p.x - cam.x, p.z - cam.z) - Math.hypot(q.x - cam.x, q.z - cam.z));
+    for (let i = 0; i < lights.length; i++) {
+      const l = lights[i], b = near[i], o = b && fx.get(b.id);
+      if (!o) { l.intensity = 0; continue; }
+      l.position.set(b.x + Math.sin(time * 7.3 + i) * 0.12, o.y + 1.5, b.z + Math.cos(time * 5.9 + i) * 0.12);
+      l.intensity = 105 * o.on * (0.25 + 0.75 * clamp(night * 1.6, 0, 1)) * (0.86 + Math.sin(time * 9.3 + i * 2) * 0.08 + Math.sin(time * 23.7 + i) * 0.06);
+    }
+    // Knistern am nächstgelegenen Feuer
+    crackleT -= dt;
+    if (crackleT <= 0) { crackleT = 0.12 + Math.random() * 0.4; const b = near[0]; if (b && b.lit === true) Sound.playAt('knistern', b.x, b.z, 75); }
+    // Wer auf der Bank sitzt, sitzt auch so (weicher Übergang aus der und in die normale Haltung)
+    for (const a of S.agents) {
+      const h = Gfx.agentObj(a.id); if (!h) continue;
+      const sit = a.status === 'Sitzt am Feuer' && a.anim === 'idle';
+      if (!sit && !(h.kfSit > 0)) continue;
+      h.kfSit = clamp((h.kfSit || 0) + (sit ? dt * 3.5 : -dt * 5), 0, 1);
+      const s = h.kfSit, warm = Math.sin(time * 1.7 + a.id) * 0.08;
+      h.legL.rotation.x = lerp(h.legL.rotation.x, -1.4, s); h.legR.rotation.x = lerp(h.legR.rotation.x, -1.4, s);
+      h.body.position.y = lerp(h.body.position.y, -0.38, s); h.body.rotation.x = lerp(h.body.rotation.x, 0.12, s);
+      h.armL.rotation.x = lerp(h.armL.rotation.x, -1.0 + warm, s); h.armR.rotation.x = lerp(h.armR.rotation.x, -1.0 - warm, s);
+    }
+    // festgetretener Platz ums Feuer (nach jedem Neuaufbau der Bodenmaske)
+    if (dirt) { dirt = false; for (const b of S.buildings) if (b.type === 'feuerstelle') stampPlace(b); }
+  });
+  function stampPlace(b) {
+    for (let i = 0; i < 12; i++) GfxWorld.trample(b.x, b.z);
+    for (let r = 1.2; r < 3.4; r += 0.9) for (let a = 0; a < TAU; a += 0.9 / r) for (let i = 0; i < 6; i++) GfxWorld.trample(b.x + Math.sin(a) * r, b.z + Math.cos(a) * r);
+  }
+  // Der Gockel zeigt in den Wind; zieht ein Gewitter auf, dreht er sich zum Hausberg und zittert
+  function turnVane(b, S, time, dt) {
+    const o = Gfx.buildingObj(b.id); if (!o) return;
+    if (o.kfVane === undefined) o.kfVane = o.g.children.find(m => m.material === Models.M.kfvane) || null;
+    if (!o.kfVane) return;
+    const w = S.weather, bad = w.type === 'brewing' || w.type === 'storm';
+    const want = (bad ? 2.5 : w.type === 'rain' ? 1.5 : 0.5) + Math.sin(time * 0.7 + b.id) * 0.12 * w.wind + Math.sin(time * (bad ? 9 : 2.3) + b.id) * (bad ? 0.14 : 0.04) * w.wind;
+    o.kfAng = angLerp(o.kfAng === undefined ? want : o.kfAng, want, Math.min(1, dt * 1.2));
+    o.kfVane.rotation.y = o.kfAng - o.g.rotation.y;
+  }
+
+  // ------------------------------- Infofenster --------------------------------
+  const chain = (type, fn) => { const prev = UI.ext.info[type]; UI.ext.info[type] = (b, S) => (prev ? prev(b, S) || '' : '') + (fn(b, S) || ''); };
+  chain('kapelle', (b, S) => {
+    const r = K.ringState(), ok = Sim.usable(b);
+    return `<div class="row"><span>Wetterglocke</span><b>${r.in} / ${r.cows} Kühe im Stall</b></div>
+      <div class="row"><button class="btn gold" style="flex:1" data-act="kfringin" ${ok && r.canIn ? '' : 'disabled'}>Alle in den Stall</button><button class="btn" style="flex:1" data-act="kfringout" ${ok && r.canOut ? '' : 'disabled'}>Alle auf die Weide</button></div>
+      <div class="hint">${r.cows ? 'Die Wetterglocke ruft die Kühe aller Ställe auf einmal.' : 'Noch sind keine Kühe auf der Alm.'}${K.hasVane() ? ' Bei Gewitter treiben die Hirten dank Wetterhahn von selbst ein.' : S.unlocked.includes('wetterhahn') ? ' Ein Wetterhahn nimmt dir das bei Gewitter ab.' : ''}</div>`;
+  });
+  chain('stall', (b, S) => {
+    if (b.shelter) return '';
+    const why = K.autoIn(b.id);
+    return why === 'wetter' ? '<div class="status">Der Wetterhahn warnt: Der Hirte hält die Kühe im Stall, bis das Gewitter vorbei ist.</div>'
+      : why === 'nacht' ? '<div class="status">Nachtruhe: Der Hirte lässt die Kühe am Morgen wieder auf die Weide.</div>' : '';
+  });
+  chain('wetterhahn', (b, S) => {
+    const w = S.weather.type, bad = w === 'brewing' || w === 'storm', n = S.buildings.filter(q => q.type === 'stall' && q.prog >= 1 && q.worker).length;
+    return `<div class="row"><span>Wetter</span><b>${WEATHER[w].name}</b></div><div class="status${bad ? ' bad' : ''}">${!Sim.usable(b) ? 'Verbogen – der Gockel zeigt nichts mehr an.' : bad ? 'Der Gockel zeigt zum Hausberg – die Hirten treiben ein!' : 'Der Gockel dreht sich ruhig im Wind.'}</div>
+      <div class="hint">${n ? `Gilt für alle Ställe mit Hirte (derzeit ${n}).` : 'Wirkt nur bei Ställen mit Hirte.'} Kühe, die du selbst eingesperrt hast, bleiben drin, bis du sie wieder auslässt.</div>`;
+  });
+  chain('feuerstelle', (b, S) => {
+    const on = b.on !== false, night = Sim.isNight(), n = S.agents.filter(a => a.duty && a.duty.k === 'feuer' && a.duty.f === b.id).length;
+    const st = !Sim.usable(b) ? ['Beschädigt – hier brennt nichts.', 1] : b.lit ? ['Das Feuer brennt.', 0] : !on ? ['Ausgeschaltet – heute bleibt es dunkel.', 0] : night ? ['Kein Holz – es fehlen Bretter!', 1] : ['Wird bei Einbruch der Nacht entzündet.', 0];
+    return `<div class="row"><span>Feuer</span><div class="seg"><button class="${on ? 'on' : ''}" data-act="kffireon">An</button><button class="${on ? '' : 'on'}" data-act="kffireoff">Aus</button></div></div>
+      <div class="status${st[1] ? ' bad' : ''}">${st[0]}</div>
+      <div class="row"><span>${UI.ic('bretter')} Brennholz im Lager</span><b>${Math.floor(S.res.bretter)}</b></div>
+      ${b.lit ? `<div class="row"><span>${UI.ic('pop')} Am Feuer</span><b>${n}</b></div>` : ''}
+      <div class="hint">Eine Nacht kostet etwa drei Bretter und hebt „Feiern“. „Aus“ spart Holz.</div>`;
+  });
+  UI.ext.act.kfringin = () => { if (!K.ringAll(true)) Sound.play('error'); };
+  UI.ext.act.kfringout = () => { if (!K.ringAll(false)) Sound.play('error'); };
+  UI.ext.act.kffireon = sel => K.setFire(sel.ref.id, true);
+  UI.ext.act.kffireoff = sel => K.setFire(sel.ref.id, false);
+})();
+
+
+/* ===================== 65_nahrung_view.js ===================== */
+// ---------------------------------------------------------------------------
+// NAHRUNG (Darstellung): Fischerhütte, Jagdhütte, Reh und Gämse, Angel und Gewehr,
+// springende Forellen, Symbole, Klänge und Infofenster. Logik: 24_nahrung.js
+// ---------------------------------------------------------------------------
+(() => {
+  const N = BALANCE.nahrung, PI = Math.PI;
+
+  // -------------------------------- Gebäude --------------------------------
+  // hängender Fisch (Trockengestell)
+  const hangFish = (b, x, y, z, s) => {
+    b.ball('plain', 0.085 * s, x, y - 0.2 * s, z, { sy: 2.4, sx: 0.7, c: 0x8f9c8c, detail: 1 });
+    b.ball('plain', 0.07 * s, x + 0.012, y - 0.22 * s, z, { sy: 2.1, sx: 0.5, c: 0xd8d2bd, detail: 0 });
+    b.box('plain', 0.02, 0.1 * s, 0.13 * s, x, y - 0.5 * s, z, { c: 0x6f7b6c });
+    b.box('plain', 0.012, 0.1, 0.012, x, y - 0.02, z, { c: 0x3a3026 });
+  };
+  Models.B.fischer = b => {
+    b.at(-0.9, 0, -0.75, 0, () => {
+      b.base(3.9, 3.2, 0.35);
+      const r = b.house({ w: 3.7, d: 3.0, h: 2.0, y: 0.35, pitch: 1.15, ov: 0.6, wc: 0x7a7466, rc: 0x4f5c60, gc: 0x6c6658 });
+      b.door(0.7, 0.35, 1.5, 0, { h: 1.75, w: 0.9, c: 0x3f5f70 }); b.window(-0.85, 1.4, 1.5, 0, { w: 0.6, h: 0.6, shutter: 0x3f6f86 });
+      b.window(-1.85, 1.4, 0.2, -PI / 2, { w: 0.6, h: 0.6, shutter: 0x3f6f86 });
+      b.chimney(-1.0, r.roofAt(-1.0) - 0.4, -0.5, 1.0, { rate: 0.4 });
+      b.stones(3, 3.4, 2.6, r.roofAt, 21);
+      // Netz zum Trocknen an der Rückwand des Unterstands, mit Korkschwimmern
+      b.box('plain', 0.03, 1.25, 2.3, 1.9, 0.75, -0.1, { c: 0x4d5f55 });
+      for (let i = 0; i < 6; i++) b.box('plain', 0.04, 1.25, 0.03, 1.91, 0.75, -1.15 + i * 0.42, { c: 0x36443c });
+      for (let i = 0; i < 4; i++) b.box('plain', 0.04, 0.03, 2.3, 1.91, 0.95 + i * 0.3, -0.1, { c: 0x36443c });
+      for (let i = 0; i < 5; i++) b.ball('plain', 0.08, 1.93, 2.02, -1.0 + i * 0.45, { c: 0xc98a4a, detail: 0 });
+      // Angelruten lehnen an der Wand
+      b.beam('wood', [-1.5, 0.35, 1.75], [-1.35, 3.0, 1.55], 0.035, { c: 0x8a6a45 }); b.beam('wood', [-1.25, 0.35, 1.8], [-1.2, 2.7, 1.56], 0.03, { c: 0x6b4c30 });
+    });
+    // Trockengestell mit Forellen
+    b.at(2.05, 0, -0.9, 0, () => {
+      for (const z of [-1.2, 1.2]) { b.box('wood', 0.13, 2.1, 0.13, 0, -0.2, z, { c: 0x5a4330 }); b.beam('wood', [0, 0, z], [0.5, 0.9, z], 0.07, { c: 0x4a3524 }); }
+      for (const y of [1.2, 1.78]) b.box('wood', 0.08, 0.08, 2.7, 0, y, 0, { c: 0x6b4c30 });
+      for (let i = 0; i < 7; i++) hangFish(b, 0, 1.78, -1.0 + i * 0.33, 0.95 + (i % 3) * 0.08);
+      for (let i = 0; i < 5; i++) hangFish(b, 0, 1.2, -0.85 + i * 0.42, 0.8 + (i % 2) * 0.12);
+    });
+    // Steg auf Pfählen, Fass, Eimer mit Fang und Reuse
+    b.at(1.6, 0, 1.55, 0, () => {
+      for (let i = 0; i < 6; i++) b.box('wood', 1.5, 0.07, 0.3, 0, 0.3, -0.75 + i * 0.33, { c: i % 2 ? 0x8a7a62 : 0x7b6c56, ry: (i % 3 - 1) * 0.03 });
+      for (const x of [-0.65, 0.65]) for (const z of [-0.8, 0.9]) b.cyl('wood', 0.08, 0.09, 3.4, x, -2.6, z, { c: 0x4a3f33, seg: 6 });
+      b.box('wood', 0.07, 0.07, 1.9, -0.7, 0.72, 0.05, { c: 0x5a4330 }); for (const z of [-0.8, 0.9]) b.box('wood', 0.07, 0.5, 0.07, -0.7, 0.3, z, { c: 0x5a4330 });
+      b.cyl('plain', 0.2, 0.16, 0.3, 0.3, 0.34, 0.5, { c: 0x6d7378, seg: 9 }); b.ball('plain', 0.15, 0.3, 0.63, 0.5, { sy: 0.35, c: 0x9fb0a6, detail: 1 });
+      b.cyl('plain', 0.24, 0.12, 0.7, 0.2, 0, 0, { rz: PI / 2, y: 0.55, z: -0.45, c: 0xa9844e, seg: 8 });
+    });
+    b.barrel(-0.2, 0, 1.55, 0.9); b.barrel(-2.55, 0, 1.3);
+  };
+  // Geweih: Schädelplatte mit zwei verzweigten Stangen
+  const antlers = (b, x, y, z, s = 1) => b.at(x, y, z, 0, () => {
+    const bone = 0xdccfae;
+    b.box('wood', 0.36 * s, 0.42 * s, 0.05, 0, -0.2 * s, -0.02, { c: 0x3b2a1c }); b.ball('plain', 0.1 * s, 0, 0.02, 0.05, { sy: 1.2, c: 0xe8e0cc, detail: 1 });
+    for (const q of [-1, 1]) {
+      b.beam('plain', [q * 0.05 * s, 0.08 * s, 0.05], [q * 0.34 * s, 0.5 * s, 0.14], 0.05 * s, { c: bone });
+      b.beam('plain', [q * 0.34 * s, 0.5 * s, 0.14], [q * 0.28 * s, 0.86 * s, 0.1], 0.04 * s, { c: bone });
+      b.beam('plain', [q * 0.2 * s, 0.3 * s, 0.1], [q * 0.18 * s, 0.56 * s, 0.26], 0.035 * s, { c: bone });
+      b.beam('plain', [q * 0.33 * s, 0.56 * s, 0.13], [q * 0.56 * s, 0.74 * s, 0.14], 0.035 * s, { c: bone });
+    }
+  });
+  Models.B.jagdhuette = b => {
+    b.at(-0.7, 0, -0.6, 0, () => {
+      b.base(4.4, 3.4, 0.45);
+      b.box('stone', 4.3, 0.5, 3.3, 0, 0.45, 0, { c: 0x9c978d });
+      const r = b.house({ w: 4.3, d: 3.3, h: 1.75, y: 0.95, pitch: 1.35, ov: 0.75, wc: 0x5f422a, rc: 0x4c4a3f, gc: 0x543a25 });
+      for (let i = 0; i < 4; i++) b.box('plain', 4.34, 0.05, 3.34, 0, 1.3 + i * 0.36, 0, { c: 0x1d1610 });   // Blockbohlen
+      b.door(0, 0.45, 1.65, 0, { h: 1.8, w: 0.95, c: 0x3d5233 });
+      b.window(-1.4, 1.75, 1.65, 0, { w: 0.6, h: 0.6, shutter: 0x3d5233 }); b.window(1.4, 1.75, 1.65, 0, { w: 0.6, h: 0.6, shutter: 0x3d5233, flowers: 0xe8e2d2 });
+      b.window(2.15, 1.75, -0.2, PI / 2, { w: 0.6, h: 0.6, shutter: 0x3d5233 });
+      antlers(b, 0, 2.95, 1.7, 1.15);
+      b.chimney(1.25, r.roofAt(1.25) - 0.45, -0.7, 1.3, { rate: 0.6 });
+      b.stones(4, 4, 3, r.roofAt, 17);
+      b.box('stone', 1.5, 0.25, 0.7, 0, 0.2, 2.0, { c: 0x8f8a80 });
+      antlers(b, -2.17, 2.3, 0.4, 0.7);
+    });
+    // Wildgalgen mit aufgehängtem Stück, Hackstock, Bank
+    b.at(2.2, 0, 0.2, 0, () => {
+      for (const z of [-1.1, 1.1]) { b.box('wood', 0.14, 2.5, 0.14, 0, -0.2, z, { c: 0x4a3524 }); b.beam('wood', [0, 1.7, z], [0, 2.25, z * 0.55], 0.08, { c: 0x4a3524 }); }
+      b.box('wood', 0.12, 0.12, 2.6, 0, 2.25, 0, { c: 0x5a4330 });
+      b.ball('plain', 0.24, 0, 1.35, -0.25, { sy: 2.3, sx: 0.85, c: 0x9a6238, detail: 1 }); b.ball('plain', 0.16, 0.02, 1.0, -0.25, { sy: 1.6, c: 0xd9c3a0, detail: 0 });
+      for (const q of [-1, 1]) b.box('plain', 0.05, 0.5, 0.05, 0, 1.75, -0.25 + q * 0.09, { c: 0x7a4c2a });
+      b.box('plain', 0.03, 0.8, 0.6, 0.02, 1.3, 0.55, { c: 0x8a5c36, rx: 0.05 }); b.box('plain', 0.035, 0.6, 0.42, 0.02, 1.4, 0.55, { c: 0xa3764a });   // gespanntes Fell
+    });
+    b.cyl('wood', 0.33, 0.38, 0.5, 0.9, 0, 1.9, { c: 0x8a6a48, seg: 9 }); b.box('metal', 0.05, 0.3, 0.16, 0.9, 0.5, 1.9, { c: 0x6a6d72, rz: 0.5 });
+    b.at(-2.2, 0, 1.75, 0, () => { b.box('wood', 1.3, 0.08, 0.4, 0, 0.45, 0, { c: 0x6b4c30 }); for (const x of [-0.55, 0.55]) b.box('wood', 0.08, 0.45, 0.4, x, 0, 0, { c: 0x4a3323 }); });
+    b.woodpile(-2.9, 0, -0.4, PI / 2, 5, 0.5);
+  };
+  Models.LOOKS.fischer = r => ({ shirt: [0x5f7f96, 0x6f8a8a, 0x7a8fa8][Math.floor(r() * 3)], vest: 0, pants: 0x3f4a44, hair: [0x4a3222, 0x8a5a2e, 0x2b2019][Math.floor(r() * 3)], sock: 0x3a3f3a, hat: 0x8a7a4a });
+  Models.LOOKS.jaeger = r => ({ shirt: 0x5a6b45, vest: 0x34452b, pants: 0x4a3f2e, hair: 0x3a2a1c, sock: 0x6b6558, hat: 0x2f4a2c, beard: r() < 0.6 ? 0x4a3222 : 0 });
+
+  // --------------------------------- Wild ----------------------------------
+  // Eigener Vierbeiner aus dem Baukasten: schlank, langer Hals; Rehbock mit Gehörn, Gämse mit Krucken und Gesichtsmaske
+  function deer(kind, seed) {
+    const r = mulberry32(seed * 13 + 1), gams = kind === 'gams', P = Models.partMesh;
+    const coat = gams ? [0x4a3a2c, 0x54422f][Math.floor(r() * 2)] : [0xa86a3c, 0x9a5f38, 0xb0733f][Math.floor(r() * 3)];
+    const belly = gams ? 0x6e5c48 : 0xd9c3a0, dark = 0x2a1d14, pale = 0xece2c8, buck = gams || r() < 0.45;
+    const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
+    const LH = gams ? 0.56 : 0.64, BY = LH + 0.22, BL = gams ? 0.5 : 0.54, W = gams ? 0.9 : 0.74;
+    body.add(P(b => {
+      b.ball('plain', 0.3, 0, BY, 0, { sx: W, sy: 0.84, sz: BL / 0.3, c: coat, detail: 2 });
+      b.ball('plain', 0.25, 0, BY - 0.07, 0.03, { sx: W * 0.95, sy: 0.8, sz: BL / 0.25 * 0.92, c: belly, detail: 1 });
+      b.ball('plain', 0.24, 0, BY + 0.05, BL * 0.62, { sx: W, sy: 0.95, sz: 0.9, c: coat, detail: 1 });               // Brust
+      b.ball('plain', 0.13, 0, BY + 0.03, -BL * 0.97, { sx: 1.0, sy: 1.05, sz: 0.4, c: gams ? coat : pale, detail: 1 });   // Spiegel
+      if (gams) b.box('plain', 0.07, 0.05, BL * 1.9, 0, BY + 0.235, 0, { c: dark });                                    // Aalstrich
+    }));
+    const leg = (sx, z) => { const g = P(b => {
+      b.box('plain', 0.09, LH * 0.5, 0.11, 0, -LH * 0.5, 0, { c: coat }); b.box('plain', 0.06, LH * 0.44, 0.07, 0, -LH * 0.94, 0, { c: gams ? dark : coat }); b.box('plain', 0.075, 0.07, 0.09, 0, -LH, 0.01, { c: dark });
+    }); g.position.set(sx * 0.13 * (gams ? 1.15 : 1), LH, z); root.add(g); return g; };
+    const legs = [leg(-1, BL * 0.78), leg(1, BL * 0.78), leg(-1, -BL * 0.8), leg(1, -BL * 0.8)];
+    const head = P(b => {
+      b.beam('plain', [0, -0.08, -0.06], [0, 0.46, 0.2], 0.17, { c: coat, t2: 0.15 });                                   // Hals
+      b.ball('plain', 0.12, 0, 0.56, 0.3, { sx: 0.95, sy: 1.0, sz: 1.5, c: gams ? pale : coat, detail: 1 });
+      b.ball('plain', 0.075, 0, 0.52, 0.49, { sx: 1.0, sy: 0.9, sz: 1.3, c: gams ? pale : 0xc79a6a, detail: 1 });
+      b.ball('plain', 0.04, 0, 0.53, 0.585, { c: dark, detail: 0 });
+      for (const s of [-1, 1]) {
+        b.box('plain', 0.025, 0.03, 0.03, s * 0.1, 0.6, 0.36, { c: 0x120d0a });
+        b.box('plain', 0.05, 0.17, 0.09, s * 0.12, 0.64, 0.2, { c: gams ? dark : coat, rz: -s * 0.75, rx: -0.2 });       // Lauscher
+        if (gams) {
+          b.box('plain', 0.03, 0.07, 0.3, s * 0.105, 0.535, 0.36, { c: dark });                                           // Zügelstreif
+          b.beam('plain', [s * 0.05, 0.66, 0.26], [s * 0.07, 0.94, 0.25], 0.035, { c: 0x16110d }); b.beam('plain', [s * 0.07, 0.94, 0.25], [s * 0.08, 0.99, 0.14], 0.03, { c: 0x16110d });
+        } else if (buck) {
+          b.beam('plain', [s * 0.05, 0.66, 0.24], [s * 0.1, 0.92, 0.2], 0.03, { c: 0x8a7458 }); b.beam('plain', [s * 0.08, 0.8, 0.22], [s * 0.1, 0.9, 0.32], 0.024, { c: 0x8a7458 });
+          b.beam('plain', [s * 0.1, 0.92, 0.2], [s * 0.13, 1.0, 0.12], 0.022, { c: 0xcbb994 });
+        }
+      }
+      if (gams) b.box('plain', 0.1, 0.07, 0.2, 0, 0.62, 0.33, { c: dark });
+    }); head.position.set(0, BY + 0.1, BL * 0.86); body.add(head);
+    const tail = P(b => { b.box('plain', 0.06, 0.15, 0.05, 0, -0.14, 0, { c: gams ? dark : pale }); });
+    tail.position.set(0, BY + 0.14, -BL * 1.1); body.add(tail);
+    root.scale.setScalar((gams ? 1.0 : 1.05) * (0.92 + r() * 0.14));
+    return { root, body, legs, head, tail, t: r() * 10, flick: 0, dead: 0 };
+  }
+  function animateDeer(q, anim, dt) {
+    q.t += dt;
+    const t = q.t, k = Math.min(1, dt * 8);
+    let amp = 0, f = 0, hx = 0.1, hy = 0, by = 0;
+    if (anim === 'walk') { amp = 0.45; f = 6.5; hx = 0.25 + Math.sin(t * 6.5) * 0.04; }
+    else if (anim === 'run') { amp = 0.95; f = 13; hx = 0.05; by = Math.abs(Math.sin(t * 13)) * 0.16; }   // Fluchtsprünge
+    else if (anim === 'graze') { hx = 1.5 + Math.sin(t * 5) * 0.06; hy = Math.sin(t * 0.7) * 0.2; }
+    else if (anim === 'dead') { hx = 0.9; }
+    else { hx = -0.12; hy = Math.sin(t * 0.6) * 0.7; }                                                    // sichern: Kopf hoch, lauschen
+    const s = Math.sin(t * f) * amp, run = anim === 'run';
+    q.legs[0].rotation.x = lerp(q.legs[0].rotation.x, s, k); q.legs[3].rotation.x = lerp(q.legs[3].rotation.x, run ? -s : s, k);
+    q.legs[1].rotation.x = lerp(q.legs[1].rotation.x, run ? s : -s, k); q.legs[2].rotation.x = lerp(q.legs[2].rotation.x, -s, k);
+    q.head.rotation.x = lerp(q.head.rotation.x, hx, k * 0.5); q.head.rotation.y = lerp(q.head.rotation.y, hy, k * 0.5);
+    q.tail.rotation.x = anim === 'run' ? -1.4 : 0.2 + Math.max(0, Math.sin(t * 3.1) - 0.8) * 3;
+    q.body.position.y = by;
+  }
+  const gObj = new Map();
+  function addGameObj(g) { const q = deer(g.kind, g.id); q.root.position.set(g.x, Terrain.h(g.x, g.z), g.z); q.root.rotation.y = g.hd; Gfx.scene.add(q.root); gObj.set(g.id, q); return q; }
+  function clearGameObjs() { for (const q of gObj.values()) Gfx.scene.remove(q.root); gObj.clear(); }
+
+  // ----------------------- Berufsausrüstung der Figuren --------------------
+  function extras(h) {
+    if (h.nx) return h.nx;
+    const P = Models.partMesh, nx = {};
+    const put = (name, parent, fn, x, y, z) => { const g = P(fn); g.position.set(x, y, z); g.visible = false; parent.add(g); nx[name] = g; };
+    // Angel: Rute nach vorn, Schnur und Schwimmer (für den vorgestreckten Arm ausgerichtet)
+    put('rod', h.armR, b => {
+      b.add('wood', new THREE.CylinderGeometry(0.01, 0.024, 2.3, 5), { rx: PI / 2, z: 1.15, c: 0x8a6a45 });
+      b.beam('plain', [0, 0, 2.3], [0, -2.1, 0.86], 0.012, { c: 0xe8e4d8 });
+      b.ball('plain', 0.05, 0, -2.1, 0.86, { c: 0xd8452e, detail: 0 }); b.ball('plain', 0.035, 0, -2.06, 0.89, { c: 0xf1ece0, detail: 0 });
+    }, 0, -0.56, 0);
+    const rifle = (b, a, c) => {   // a = Kolbenende, c = Mündung
+      const m = [lerp(a[0], c[0], 0.42), lerp(a[1], c[1], 0.42), lerp(a[2], c[2], 0.42)];
+      b.beam('wood', a, m, 0.085, { c: 0x5a3a22, t2: 0.05 }); b.beam('wood', m, [lerp(a[0], c[0], 0.7), lerp(a[1], c[1], 0.7), lerp(a[2], c[2], 0.7)], 0.055, { c: 0x6b4528, t2: 0.045 });
+      b.beam('metal', m, c, 0.032, { c: 0x34363a });
+    };
+    put('rifleBack', h.body, b => { rifle(b, [0.2, 0.62, -0.2], [-0.2, 1.92, -0.2]); b.beam('plain', [0.17, 0.72, 0.15], [-0.16, 1.36, 0.15], 0.04, { c: 0x3b2a1c, t2: 0.015 }); }, 0, 0, 0);
+    put('rifleAim', h.body, b => rifle(b, [0.17, 1.3, 0.02], [0.14, 1.38, 1.35]), 0, 0, 0);
+    // Traglasten: zwei Forellen an der Schnur, das Stück Wild über den Schultern
+    put('fish', h.body, b => {
+      for (const [x, s] of [[-0.07, 1], [0.08, 0.85]]) { b.ball('plain', 0.07 * s, x, -0.18 * s, 0, { sy: 2.5, sx: 0.7, c: 0x8f9c8c, detail: 1 }); b.ball('plain', 0.055 * s, x, -0.2 * s, 0.02, { sy: 2.2, sx: 0.5, c: 0xd8d2bd, detail: 0 }); b.box('plain', 0.02, 0.09, 0.12, x, -0.46 * s, 0, { c: 0x6f7b6c }); }
+      b.box('plain', 0.2, 0.015, 0.015, 0, 0, 0, { c: 0x3a3026 });
+    }, 0, 0.98, 0.42);
+    put('meat', h.body, b => {
+      b.ball('plain', 0.2, 0, 0, 0, { sx: 2.5, sy: 0.9, sz: 1.0, c: 0x9a6238, detail: 1 });
+      for (const s of [-1, 1]) { b.box('plain', 0.06, 0.42, 0.06, s * 0.38, -0.44, 0.1, { c: 0x8a5632 }); b.box('plain', 0.06, 0.36, 0.06, s * 0.3, -0.38, 0.16, { c: 0x8a5632 }); }
+      b.ball('plain', 0.09, -0.52, -0.12, 0.08, { sz: 1.4, c: 0xa86a3c, detail: 0 });
+    }, 0, 1.58, -0.08);
+    return (h.nx = nx);
+  }
+  function updateAgents(S, dt) {
+    for (const a of S.agents) {
+      const h = Gfx.agentObj(a.id); if (!h) continue;
+      const jb = a.job && Sim.getB(a.job), type = jb ? jb.type : null, fisher = type === 'fischer', hunter = type === 'jagdhuette';
+      if (!fisher && !hunter && !h.nx) continue;
+      const nx = extras(h), fishing = a.anim === 'fish', aiming = a.anim === 'aim';
+      nx.rod.visible = fishing; nx.rifleAim.visible = aiming; nx.rifleBack.visible = hunter && !aiming;
+      nx.fish.visible = a.carry === 'forelle'; nx.meat.visible = a.carry === 'wildbret';
+      if (a.asleep) continue;
+      if (fishing) {
+        const t = h.t, twitch = Math.max(0, Math.sin(t * 0.9) - 0.93) * 3;
+        h.armR.rotation.x = -0.6 + Math.sin(t * 1.3) * 0.03 - twitch; h.armR.rotation.z = -0.04; h.armL.rotation.x = -0.45; h.armL.rotation.z = -0.3;
+        h.body.rotation.x = 0.06; h.head.rotation.x = 0.18; h.head.rotation.y = 0;
+        if (Math.random() < dt * 0.5) ripple(a.x + Math.sin(a.hd) * 3.1, a.z + Math.cos(a.hd) * 3.1, 2, 0.5);
+      } else if (aiming) {
+        h.armR.rotation.x = -1.1; h.armR.rotation.z = 0.12; h.armL.rotation.x = -1.5; h.armL.rotation.z = -0.5;
+        h.body.rotation.x = 0.05; h.head.rotation.x = 0.06; h.head.rotation.y = -0.22; h.legL.rotation.x = 0.22; h.legR.rotation.x = -0.2;
+      }
+    }
+  }
+
+  // ------------------------- Wasser: Spritzer, Sprünge ---------------------
+  const waterYAt = (x, z) => Terrain.waterY(z) + 0.05;
+  function ripple(x, z, n, power) {
+    const y = waterYAt(x, z);
+    for (let i = 0; i < n; i++) Gfx.emit(x + (Math.random() - 0.5) * 0.3, y, z + (Math.random() - 0.5) * 0.3, { life: 0.45 + Math.random() * 0.35, vx: (Math.random() - 0.5) * 2.2 * power, vy: (1.2 + Math.random() * 2.2) * power, vz: (Math.random() - 0.5) * 2.2 * power, s0: 0.14, s1: 0.07, a: 0.95, r: 0.9, g: 0.96, b: 1, grav: 1 });
+    Gfx.emit(x, y + 0.04, z, { life: 0.9, s0: 0.3, s1: 1.7 * power + 0.5, a: 0.4, r: 0.92, g: 0.97, b: 1 });   // Ring
+  }
+  const pending = [];
+  let jumpT = 3;
+  function fishJump(x, z) {
+    const y = waterYAt(x, z), a = Math.random() * TAU, vx = Math.sin(a) * 1.1, vz = Math.cos(a) * 1.1;
+    ripple(x, z, 4, 0.7);
+    // der Fisch selbst: zwei silbrige Punkte hintereinander auf derselben Bahn
+    for (const lag of [0, 0.07]) Gfx.emit(x - vx * lag, y - 3.4 * lag, z - vz * lag, { life: 0.74, vx, vy: 3.4, vz, s0: lag ? 0.2 : 0.3, s1: lag ? 0.16 : 0.24, a: 1.5, r: lag ? 0.5 : 0.82, g: lag ? 0.56 : 0.86, b: lag ? 0.5 : 0.84, grav: 1 });
+    pending.push({ x: x + vx * 0.72, z: z + vz * 0.72, t: 0.7 });
+    Sound.playAt('platsch', x, z, 75, 0.6);
+  }
+  function updateWater(S, dt) {
+    for (let i = pending.length - 1; i >= 0; i--) { const p = pending[i]; p.t -= dt; if (p.t <= 0) { ripple(p.x, p.z, 5, 0.8); pending.splice(i, 1); } }
+    jumpT -= dt * (S.weather.rain > 0.3 ? 2 : 1);
+    if (jumpT > 0) return;
+    jumpT = 2.5 + Math.random() * 5;
+    if (GfxCore.env.night > 0.6 || S.weather.type === 'storm' || !S.fish) return;
+    // nur dort, wo Fische stehen und die Kamera hinschaut
+    const secs = Sim.nahrung.sections(), cam = Gfx.Cam;
+    for (let tries = 0; tries < 4; tries++) {
+      const i = Math.floor(Math.random() * secs.length), s = secs[i];
+      if (!S.fish[i] || S.fish[i].n < 1 || dist2(s.x, s.z, cam.x, cam.z) > 50 + cam.dist) continue;
+      const z = s.z + (Math.random() - 0.5) * N.sectionLen;
+      fishJump(Terrain.streamX(z) + (Math.random() - 0.5) * 2.2, z); break;
+    }
+  }
+
+  // ------------------------------ Szenen-Hooks -----------------------------
+  Gfx.hooks.reset.push(S => { clearGameObjs(); pending.length = 0; for (const g of S.game || []) addGameObj(g); });
+  Gfx.hooks.update.push((S, dt) => {
+    if (!S.game) return;
+    for (const g of S.game) {
+      const q = gObj.get(g.id) || addGameObj(g);
+      Gfx.place(q.root, g.x, g.z, g.hd, dt, g.state !== 'dead');
+      const dead = g.state === 'dead';
+      q.dead = lerp(q.dead, dead ? 1 : 0, Math.min(1, dt * 7));
+      q.root.rotation.z = q.dead * 1.45; if (dead) { q.root.rotation.x = 0; q.root.position.y += 0.22 * q.dead; }
+      animateDeer(q, g.anim, dt);
+    }
+    if (gObj.size !== S.game.length) for (const [id, q] of gObj) if (!S.game.some(g => g.id === id)) { Gfx.scene.remove(q.root); gObj.delete(id); }
+    updateAgents(S, dt);
+    updateWater(S, dt);
+  });
+  Gfx.hooks.pick.push((ray, test, sphereT, big) => { for (const g of Sim.S.game || []) test(sphereT(ray, g.x, Terrain.h(g.x, g.z) + 0.8, g.z, 1.0 * big) - 3, 'game', g); });
+
+  Bus.on('nahrung:jump', (x, z) => fishJump(x, z));   // Auslöser für Missionen/Sichtprüfung: Bus.emit('nahrung:jump', x, z)
+  Bus.on('nahrung:catch', a => { const x = a.x + Math.sin(a.hd) * 3.1, z = a.z + Math.cos(a.hd) * 3.1; ripple(x, z, 9, 1.1); Sound.playAt('platsch', x, z, 110); });
+  Bus.on('nahrung:shot', (a, g, hit) => {
+    const y = Terrain.h(a.x, a.z) + 1.7, sx = Math.sin(a.hd), sz = Math.cos(a.hd), mx = a.x + sx * 1.7, mz = a.z + sz * 1.7;
+    Gfx.emit(mx, y, mz, { life: 0.14, s0: 1.3, s1: 0.4, a: 3, r: 3, g: 2.3, b: 1.1 });   // Mündungsfeuer
+    for (let i = 0; i < 6; i++) Gfx.emit(mx, y, mz, { life: 1.4 + Math.random(), vx: sx * (1 + Math.random() * 2.5) + (Math.random() - 0.5) * 0.6, vy: 0.3 + Math.random() * 0.5, vz: sz * (1 + Math.random() * 2.5) + (Math.random() - 0.5) * 0.6, s0: 0.3, s1: 1.5, a: 0.4, r: 0.85, g: 0.85, b: 0.85, drag: 1.6, wind: 0.6 });
+    if (hit) Gfx.dust(g.x, Terrain.h(g.x, g.z) + 0.3, g.z, 5, 1);
+    Sound.playAt('schuss', a.x, a.z, 320);
+  });
+
+  // --------------------------------- Klänge --------------------------------
+  Sound.FX.platsch = (k = 1, soft = 1) => {
+    const { tone, noise, now } = Sound.kit, t = now(), v = k * soft;
+    noise(t, 0.14, 'bandpass', 1500, 1.2, 0.3 * v, undefined, { to: 500 }); noise(t + 0.05, 0.32, 'highpass', 2600, 0.6, 0.1 * v, undefined, { a: 0.03 });
+    tone('sine', 560, t, 0.004, 0.12, 0.11 * v, undefined, { to: 170 }); tone('sine', 900, t + 0.09, 0.004, 0.07, 0.05 * v, undefined, { to: 1500 });
+  };
+  Sound.FX.schuss = (k = 1) => {
+    const { tone, noise, now } = Sound.kit, t = now();
+    noise(t, 0.06, 'highpass', 1200, 0.5, 1.1 * k, undefined, { rev: true }); noise(t, 0.45, 'lowpass', 2200, 0.6, 0.9 * k, undefined, { to: 140, rev: true });
+    tone('sine', 160, t, 0.002, 0.2, 0.7 * k, undefined, { to: 42 });
+    noise(t + 0.5, 1.1, 'lowpass', 600, 0.6, 0.22 * k, undefined, { to: 110, a: 0.1, rev: true });   // Echo von den Felswänden
+  };
+
+  // -------------------------------- Symbole --------------------------------
+  Icons.D.forelle = g => {
+    g.save(); g.translate(32, 33); g.rotate(-0.22);
+    g.fillStyle = '#5f7466'; g.beginPath(); g.moveTo(17, 0); g.lineTo(30, -11); g.lineTo(26, 0); g.lineTo(30, 11); g.closePath(); g.fill();                    // Schwanz
+    g.beginPath(); g.moveTo(-6, -11); g.lineTo(4, -18); g.lineTo(9, -9); g.closePath(); g.fill(); g.beginPath(); g.moveTo(-4, 10); g.lineTo(2, 17); g.lineTo(7, 9); g.closePath(); g.fill();
+    const gr = g.createLinearGradient(0, -13, 0, 13); gr.addColorStop(0, '#55705c'); gr.addColorStop(0.45, '#a9b79a'); gr.addColorStop(0.62, '#e9c9b4'); gr.addColorStop(1, '#f2ecd8');
+    g.fillStyle = gr; g.beginPath(); g.moveTo(-27, 1); g.quadraticCurveTo(-14, -15, 4, -12); g.quadraticCurveTo(15, -8, 21, 0); g.quadraticCurveTo(14, 9, 3, 12); g.quadraticCurveTo(-15, 14, -27, 1); g.closePath(); g.fill();
+    g.strokeStyle = 'rgba(30,45,35,.75)'; g.lineWidth = 1.6; g.stroke();
+    g.fillStyle = '#a3352c'; for (const [x, y] of [[-8, -3], [0, 1], [8, -2], [-2, -7], [5, 4], [-12, 3]]) { g.beginPath(); g.arc(x, y, 1.5, 0, TAU); g.fill(); }
+    g.fillStyle = '#2a3a30'; for (const [x, y] of [[-5, -8], [3, -5], [11, 2], [-9, 6], [-14, -4]]) { g.beginPath(); g.arc(x, y, 1.1, 0, TAU); g.fill(); }
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(-19, -1, 3, 0, TAU); g.fill(); g.fillStyle = '#16110d'; g.beginPath(); g.arc(-19.4, -1, 1.6, 0, TAU); g.fill();
+    g.strokeStyle = 'rgba(30,45,35,.6)'; g.lineWidth = 1.4; g.beginPath(); g.arc(-17, 1, 7, -0.9, 0.9); g.stroke();
+    g.restore();
+  };
+  Icons.D.wildbret = g => {
+    // Keule mit Knochen
+    g.save(); g.translate(31, 33); g.rotate(-0.6);
+    g.strokeStyle = '#e9e2cf'; g.lineWidth = 7; g.beginPath(); g.moveTo(8, 0); g.lineTo(28, 0); g.stroke();
+    g.fillStyle = '#e9e2cf'; g.beginPath(); g.arc(29, -4, 4.5, 0, TAU); g.arc(29, 4, 4.5, 0, TAU); g.fill();
+    g.strokeStyle = '#9a927c'; g.lineWidth = 1.2; g.beginPath(); g.arc(29, -4, 4.5, -2, 1.2); g.stroke(); g.beginPath(); g.arc(29, 4, 4.5, -1.2, 2); g.stroke();
+    const gr = g.createRadialGradient(-10, -6, 3, -6, 0, 24); gr.addColorStop(0, '#c9603f'); gr.addColorStop(0.7, '#8e3524'); gr.addColorStop(1, '#5f2016');
+    g.fillStyle = gr; g.beginPath(); g.moveTo(12, -5); g.quadraticCurveTo(0, -20, -14, -17); g.quadraticCurveTo(-28, -12, -26, 2); g.quadraticCurveTo(-24, 17, -9, 17); g.quadraticCurveTo(4, 16, 12, 5); g.closePath(); g.fill();
+    g.strokeStyle = '#4a170f'; g.lineWidth = 2; g.stroke();
+    g.strokeStyle = 'rgba(255,214,180,.55)'; g.lineWidth = 3; g.beginPath(); g.moveTo(-19, -7); g.quadraticCurveTo(-12, -13, -3, -10); g.stroke();
+    g.strokeStyle = 'rgba(60,20,10,.5)'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(-16, 8); g.quadraticCurveTo(-8, 12, 2, 8); g.stroke();
+    g.restore();
+    g.fillStyle = '#3d7a2c'; g.beginPath(); g.ellipse(15, 50, 9, 4, -0.5, 0, TAU); g.fill(); g.beginPath(); g.ellipse(24, 54, 7, 3.2, 0.3, 0, TAU); g.fill();   // Kräuter
+  };
+
+  // ------------------------------- Oberfläche ------------------------------
+  UI.ext.info.fischer = (b, S) => {
+    const r = Sim.nahrung.reach(b);
+    if (!r.sections) return `<div class="status bad">Kein Bach in Reichweite – hier gibt es nichts zu angeln.</div>`;
+    return `<div class="row"><span>${UI.ic('forelle')} Forellen im Bach</span>${UI.bar(r.fish / r.max * 100, r.fish <= r.sections * N.fishKeep ? 'low' : '')}</div>
+      <div class="row"><span>Bestand in Reichweite</span><b>${r.fish} / ${r.max}</b></div>
+      ${Sim.nahrung.flood() ? '<div class="status bad">Hochwasser – bei Gewitter wird nicht geangelt.</div>' : ''}
+      <div class="hint">Bei Regen und in der Dämmerung beißen die Forellen besser. In jedem Bachabschnitt bleibt ein Fisch stehen, damit sich der Bestand erholt – eine zweite Hütte am selben Bachstück bringt kaum mehr Fang.</div>`;
+  };
+  UI.ext.info.jagdhuette = (b, S) => {
+    const n = Sim.nahrung.game().length;
+    return `<div class="row"><span>${UI.ic('wildbret')} Wild auf der Alm</span>${UI.bar(n / N.gameMax * 100, n <= N.gameKeep ? 'low' : '')}</div>
+      <div class="row"><span>Rehe und Gämsen</span><b>${n} / ${N.gameMax}</b></div>
+      <div class="hint">Jedes erlegte Stück gibt ${N.meat} ${UI.ic('wildbret')}. Das Wild vermehrt sich langsam; die letzten ${N.gameKeep} Tiere schont der Jäger. Weite Wege zum Waldrand kosten Zeit.</div>`;
+  };
+  const GAME_STATE = { graze: 'Äst am Waldrand', walk: 'Zieht umher', flee: 'Flüchtet!', dead: 'Erlegt' };
+  UI.ext.sel.game = (sel, S) => {
+    const g = sel.ref; if (!S.game || !S.game.includes(g)) return null;
+    const hunted = g.hold && g.state !== 'dead';
+    return `<h3>${g.kind === 'gams' ? 'Gämse' : 'Reh'}</h3><div class="sub">Wild · ${Sim.nahrung.game().length} von ${N.gameMax} auf der Alm</div>
+      <div class="status">${hunted ? 'Der Jäger ist ihm auf der Spur' : Sim.isNight() && g.state === 'graze' ? 'Ruht im Unterholz' : GAME_STATE[g.state] || ''}</div>
+      <div class="hint">Scheues Wild flieht, wenn ihm jemand zu nahe kommt. Eine Jagdhütte macht daraus ${UI.ic('wildbret')} Wildbret.</div>`;
+  };
+})();
+
+
 /* ===================== 70_tutorial.js ===================== */
 // ---------------------------------------------------------------------------
 // MISSIONSSTEUERUNG: arbeitet die datengetriebenen Schritte einer Mission ab
@@ -3905,7 +5023,10 @@ const Game = (() => {
     transition(() => {
       UI.reset();
       Sim.newGame(m); Cam.orbit = null; Cam.set(Object.assign({ tilt: 0 }, m.start.camera), true);
-      enterGame(); Tutorial.start(m);
+      if (Sim.S.mode === 'endless') unlockAll(Sim.S);
+      enterGame();
+      if (m.steps.length) Tutorial.start(m);
+      else UI.toast('Endlosspiel: Die Alm gehört dir. Die Jahreszeiten ziehen durchs Land, alle drei Tage ist Markttag – nur im Winter nicht.', 'good');
     });
   }
   function continueGame() {
@@ -4095,6 +5216,7 @@ const Game = (() => {
       startAudio();
       if (m === 'start') { const go = () => { store.del(LS.save); startTutorial(); }; if (hasSave()) UI.confirm('Neues Tutorial starten?', 'Dein gespeicherter Spielstand wird dabei überschrieben.', 'Neu beginnen', go); else go(); }
       else if (m.startsWith('mission:')) { const id = m.slice(8), go = () => { store.del(LS.save); startMission(id); }; if (hasSave()) UI.confirm('Mission starten?', 'Dein gespeicherter Spielstand wird dabei überschrieben.', 'Mission starten', go); else go(); }
+      else if (m === 'endless') { const go = () => { store.del(LS.save); startMission('endlos'); }; if (hasSave()) UI.confirm('Endlosspiel beginnen?', 'Dein gespeicherter Spielstand wird dabei überschrieben.', 'Neu beginnen', go); else go(); }
       else if (m === 'continue') continueGame();
       else if (m === 'settings') openSettings();
     });

@@ -48,7 +48,10 @@ const Game = (() => {
     transition(() => {
       UI.reset();
       Sim.newGame(m); Cam.orbit = null; Cam.set(Object.assign({ tilt: 0 }, m.start.camera), true);
-      enterGame(); Tutorial.start(m);
+      if (Sim.S.mode === 'endless') unlockAll(Sim.S);
+      enterGame();
+      if (m.steps.length) Tutorial.start(m);
+      else UI.toast('Endlosspiel: Die Alm gehört dir. Die Jahreszeiten ziehen durchs Land, alle drei Tage ist Markttag – nur im Winter nicht.', 'good');
     });
   }
   function continueGame() {
@@ -238,6 +241,7 @@ const Game = (() => {
       startAudio();
       if (m === 'start') { const go = () => { store.del(LS.save); startTutorial(); }; if (hasSave()) UI.confirm('Neues Tutorial starten?', 'Dein gespeicherter Spielstand wird dabei überschrieben.', 'Neu beginnen', go); else go(); }
       else if (m.startsWith('mission:')) { const id = m.slice(8), go = () => { store.del(LS.save); startMission(id); }; if (hasSave()) UI.confirm('Mission starten?', 'Dein gespeicherter Spielstand wird dabei überschrieben.', 'Mission starten', go); else go(); }
+      else if (m === 'endless') { const go = () => { store.del(LS.save); startMission('endlos'); }; if (hasSave()) UI.confirm('Endlosspiel beginnen?', 'Dein gespeicherter Spielstand wird dabei überschrieben.', 'Neu beginnen', go); else go(); }
       else if (m === 'continue') continueGame();
       else if (m === 'settings') openSettings();
     });

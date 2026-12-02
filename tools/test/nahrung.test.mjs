@@ -154,7 +154,8 @@ test('Beide Waren werden gegessen, wenn Proviant fehlt – niemand hungert', () 
     assert.equal(g.S().fed, 1);
     assert.ok(!g.toasts.some(t => /hungern/.test(t)), 'keine Hungermeldung');
   }
-  const leer = boot(start({ res: { taler: 0, bretter: 0 } }));
+  // ohne Sudhütte: seit alles Essbare der Alm zählt, würde sonst frischer Sirup den Hunger stillen
+  const leer = boot(start({ res: { taler: 0, bretter: 0 }, buildings: ALM.buildings.filter(b => b.type !== 'sudhuette') }));
   leer.run(leer.BALANCE.eatInterval + 5);
   assert.ok(leer.toasts.some(t => /hungern/.test(t)), 'Gegenprobe: ohne alles wird gehungert');
 });
