@@ -168,3 +168,21 @@ node tools/probe-bergalm.mjs /tmp/ba high [perf]   # Bergalm: Stockwerke, Erschl
 ```
 
 Eine neue Mission ist ein weiterer Eintrag in `MISSIONS` (Startaufstellung, Schritte mit Dialogen, Zielen, Freischaltungen, Aktionen und Zeitgebern, dazu Stichtag und Niederlage-Bedingungen) plus ein Verweis in `CAMPAIGNS` – und ein Drehbuch in `tools/missionbot.mjs`, mit dem Tests und Browser-Skript sie bis zum Sieg durchspielen.
+
+## Trailer aufnehmen
+
+```sh
+node build.mjs                                   # index.html aktuell bauen
+node tools/trailer.mjs trailer/almsimulator-trailer.mp4 high   # etwa 5 Minuten; braucht ffmpeg (mit libx264 und aac) und das installierte Chrome
+node tools/trailer.mjs /tmp/t.mp4 high --stills=/tmp/bilder --only=steig,kreuz   # nur Standbilder einzelner Szenen (zum Einrichten)
+```
+
+`tools/trailer.mjs` nimmt einen Trailer von gut 70 Sekunden auf (1920×1080, 30 Bilder/s, H.264 + AAC). Das Spiel läuft dabei nicht in
+Echtzeit: Das Skript ersetzt vor dem Laden `performance.now` und `requestAnimationFrame` durch eine eigene Uhr, schaltet sie je Videobild
+um genau 1/30 s weiter und reicht das Bild (Szene samt HTML-Titeln) an ffmpeg – das Ergebnis ist ruckelfrei, egal wie schnell der Rechner
+ist. Der Ton entsteht in einem zweiten Durchlauf in Echtzeit aus der Musik und den Klängen des Spiels (Mitschnitt über WebAudio), ffmpeg
+blendet die Szenen ineinander, legt den Ton darunter und gleicht die Lautheit an. Das Drehbuch steht in `tools/trailer/szenen.mjs`:
+je Szene die Welt (Mission oder Endlosspiel), der Aufbau über `window.ALM`, die Kamerafahrt, die Titel – und am Ende der Zeitplan des Tons.
+Gipfel, Joch und Steig kommen aus `Terrain.summit`, `Terrain.pass` und `Terrain.routes`; nach Änderungen an der Landschaft einfach neu
+aufnehmen. Schalter: `--only=a,b` (nur diese Szenen), `--stills=<ordner>` (Standbilder statt Film), `--no-audio`, `--mbit=12`
+(Obergrenze der Datenrate), `--keep` bzw. `--tmp=<ordner>` (Zwischendateien behalten). Der fertige Film gehört nicht ins Repository.
