@@ -136,6 +136,9 @@ for (const size of Object.keys(SIZES)) {
     Object.assign(S.res, { taler: 1234, bretter: 388, proviant: 240, milch: 12, kaese: 7, bergkaese: 15, sirup: 4, ei: 9, forelle: 3, wildbret: 2, mehl: 6, gewehr: 2, munition: 14, medizin: 1, heu: 18, fell: 1, schmarrn: 2 });
     const spot = (t, cx, cz) => { for (let r = 0; r < 60; r += 2) for (let a = 0; a < 6.28; a += 0.3) { const x = Math.round(cx + Math.cos(a) * r), z = Math.round(cz + Math.sin(a) * r); if (Sim.canPlace(t, x, z, 0).ok) return [x, z]; } return null; };
     for (const [t, x, z] of [['wohnhuette', 9, -19], ['wohnhuette', -22, -22], ['holzfaeller', -30, -4], ['weide', 30, -24], ['stall', 28, -8], ['sennerei', 13, 4], ['kaesekeller', 2, -30], ['waffenkammer', -14, 14], ['wirtshaus', 4, 18]]) { const p = spot(t, x, z); if (p) Sim.place(t, p[0], p[1], 0, { free: true, instant: true }); }
+    // Schweine (2e_sau.js): Saustall mit sechs Tieren und eine Räucherkammer – über die Gebäudegrenze hinweg hingestellt
+    if (Sim.sau) { for (const [t, cx, cz] of [['saustall', 40, 10], ['raeucherkammer', -24, 30]]) { let ok = false; for (let r = 0; r < 60 && !ok; r += 2) for (let a = 0; a < 6.28 && !ok; a += 0.3) { const x = Math.round(cx + Math.cos(a) * r), z = Math.round(cz + Math.sin(a) * r); if (Sim.canPlace(t, x, z, 0, { ignoreAlm: true }).ok) { Sim.place(t, x, z, 0, { free: true, instant: true }); ok = true; } } }
+      const sty = Sim.builtOf('saustall')[0]; if (sty) { for (let i = 0; i < 6; i++) Sim.sau.addPig(sty.id, { kg: 20 + i * 20 }); Sim.sau.setAuto(sty.id, { on: true }); } S.res.fleisch = 6; }
     for (let i = 0; i < 2400; i++) Sim.update(1 / 30);
     const st = Sim.builtOf('stall')[0]; if (st) for (let i = 0; i < 4; i++) Sim.buyCow(st.id);
     for (let i = 0; i < 1500; i++) Sim.update(1 / 30);
@@ -188,7 +191,7 @@ for (const size of Object.keys(SIZES)) {
   check(lg.rows >= 10 && lg.twice && lg.badge, 'Protokoll unvollständig: ' + JSON.stringify(lg)); await shot('17-protokoll');
   await press('#btn-log'); await wait(3000);
   // Infofenster: Almhaus (das längste), Stall, Gasthaus, Kuh
-  for (const [n, pick] of [['almhaus', "S.buildings.find(b => b.type === 'almhaus')"], ['stall', "S.buildings.find(b => b.type === 'stall')"], ['wirtshaus', "S.buildings.find(b => b.type === 'wirtshaus')"], ['waffenkammer', "S.buildings.find(b => b.type === 'waffenkammer')"]]) {
+  for (const [n, pick] of [['almhaus', "S.buildings.find(b => b.type === 'almhaus')"], ['stall', "S.buildings.find(b => b.type === 'stall')"], ['wirtshaus', "S.buildings.find(b => b.type === 'wirtshaus')"], ['waffenkammer', "S.buildings.find(b => b.type === 'waffenkammer')"], ['saustall', "S.buildings.find(b => b.type === 'saustall')"], ['raeucherkammer', "S.buildings.find(b => b.type === 'raeucherkammer')"]]) {
     const ok = await ev(pick => { const S = ALM.Sim.S, b = eval(pick); if (b) ALM.UI.select({ kind: 'building', ref: b }); return !!b; }, pick);
     if (!ok) { console.log('   (kein ' + n + ' gebaut)'); continue; }
     await wait(600); await layout('Info/' + n, HUD); await infoReach('Info/' + n); await targets('Info/' + n, '#info'); await shot('20-info-' + n);

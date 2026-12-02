@@ -113,6 +113,26 @@ BUILD_ORDER.push('fischer');                                        // erscheint
 - Arbeitsgebiet der Holzfällerhütte, „bleibt Wiese“, Lichtung für Missionen (`Sim.wald.clearing(x, z, r)`), Bus `wald:area` / `wald:marks` /
   `wald:cleared` / `wald:done`: Kopf von `2d_wald.js`. Der Planer des Holzknechts bleibt `X.PLANNERS.holzfaeller` (darf weiter umhüllt werden).
 
+## Schweine und Speck – `Sim.sau` (`2e_sau.js`, vollständige Liste im Dateikopf)
+
+- Kette: Sennerei → `molke` (fällt über Bus `produced ('kaese', n)` an; ohne Saustall wird sie weggeschüttet) → `saustall` (`S.pigs`, einzeln simuliert:
+  `kg`, Hunger `h`, `sow`, `mark`, `sick`) → `fleisch` + `schmalz` → `raeucherkammer` (`b.hams`, `b.fuel`; bewusst nicht `b.slots` – das ist der Käsekeller
+  des Kerns) → `speck`. Rezepte `knoedel`, `braten` hängen sich an `RECIPES` der Almküche.
+- Abfragen/Auslöser für Missionen und Tests: `pigs()`, `pigsOf(stallId)`, `addPig(stallId, { kg, sow, st })`, `setWeight(id, kg)`, `buyPig`, `slaughter(id | 'ripe', { now })`,
+  `setAuto(stallId, { on, kg, keep, cold })`, `setSow`, `setShut`, `feed()` (Futterlage, Hungerstufe), `smokehouse(id)`, `setSafe(id, an)`, `spark(id, vorwarnzeit)`
+  (Funkenflug → `Sim.events.ignite`), `sicken(id?)` / `treat(id)` (Rotlauf), `litter(sauId)`, `smell(x, z)`.
+- Bus: `pig:add`, `pig:grown` (schlachtreif), `pig:lost (schwein, 'wolf' | 'hunger' | 'krank' | 'abriss' | 'schlachtung')`, `pig:litter`, `slaughter (schwein, { fleisch, schmalz }, bewohner)`,
+  `smoked (n, gebäude, bewohner)`, `sau:feed (stufe 0…3)`, `sau:glut (gebäude, an)`. Statistik: `sau.max` (meiste Schweine zugleich), `sau.gekauft`, `sau.ferkel`,
+  `sau.geschlachtet`, `fed.molke`, `sau.reste`, `produced.molke|fleisch|schmalz|speck`, `sold.speck`, `sau.holz`, `sau.wolf`, `sau.verendet`.
+- **Waren, die es erst später gibt:** `RES.x.when = S => bool` („gibt es auf dieser Alm“). Solange die Funktion `false` liefert, fehlt die Ware im Vorratsfenster,
+  auf der Karte des Gasthauses (`Sim.gaeste.menu()/demand()`) und – als Gericht – unter den Rezepten der Almküche (`Sim.hof.recipes()`, `recipeOn`).
+  So stören Waren einer späteren Kampagne frühere Missionen nicht.
+- Geruch: `b.stink` (Punkte) an Wohnhäusern zieht der Kern in `stepNeeds` vom Wohnwert ab – gesetzt wird es nur von `2e_sau.js` (Abstand zum belegten Saustall).
+- Wölfe: kleine Beute über `Sim.kampf.lures` (`kind: 'ferkel'`); weil der Auslauf im (für Wege gesperrten) Grundriss liegt, nennt das Modul dem Wolf den Punkt außen am Zaun.
+  Kadaver verendeter Schweine: `Sim.kadaver.add('sau', x, z, { name, kg, tainted })`.
+- Darstellung (`6f_sau_view.js`): alle Schweine in einem `InstancedMesh` (Größe aus dem Gewicht), Speckseiten an den Hakenplätzen `b.ud.speck` des Modells bzw. Anbauteils,
+  Funken am Punkt `b.ud.vent`; `SauView.pig(farbe)` liefert ein einzelnes Schwein (Kadaver).
+
 ## Ereignisse – `Sim.events` (`23_ereignisse.js`, vollständige Liste im Dateikopf)
 
 - Auslösen (Missionen, Tests, andere Module): `Sim.events.trigger(name, opt)` mit `'flood' | 'avalanche' | 'rockfall' | 'fire' | 'bridge' |

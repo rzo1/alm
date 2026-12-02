@@ -68,7 +68,7 @@ const have = t => !!BUILDINGS[t] && !BUILDINGS[t].future;
 const ref = b => b ? { id: b.id, get b() { return Sim.getB(this.id); } } : { id: 0, b: null };
 let alm = S.buildings.find(b => b.type === 'almhaus'); alm.lvl = 2;
 for (const [t, x, z] of [['holzfaeller', -40, -6], ['wohnhuette', 9, -19], ['wohnhuette', -22, -22], ['weide', 30, -24], ['stall', 28, -8], ['sudhuette', 17, 20],
-  ['fischer', 30, 8], ['jagdhuette', -38, 22], ['wirtshaus', -6, 24], ['lager_gaeste', -20, 30], ['huehnerstall', 4, 12], ['feuerstelle', -14, 10], ['wetterhahn', 0, -12], ['wachturm', 14, -34]]) if (have(t)) put(t, x, z);
+  ['fischer', 30, 8], ['jagdhuette', -38, 22], ['wirtshaus', -6, 24], ['lager_gaeste', -20, 30], ['huehnerstall', 4, 12], ['feuerstelle', -14, 10], ['wetterhahn', 0, -12], ['wachturm', 14, -34], ['saustall', 44, 14], ['raeucherkammer', 20, 34]]) if (have(t)) put(t, x, z);
 for (const b of S.buildings) if (b.type === 'wohnhuette') b.lvl = 1;
 // Brücke: Stelle und Drehung suchen, an der sie den Bach überspannt
 let bridge = null;
@@ -90,6 +90,8 @@ if (Sim.setStaff) for (const b of S.buildings) if (Sim.maxStaff(b) > 1 && (b.typ
 const stalls = S.buildings.filter(b => b.type === 'stall');
 for (const st of stalls) for (let i = 0; i < 4; i++) Sim.buyCow(st.id);
 let hs = S.buildings.find(b => b.type === 'huehnerstall'); if (hs && Sim.hof) for (let i = 0; i < 5; i++) Sim.hof.addHen(hs.id);
+// Schweine: vier Tiere im Saustall, Schlacht-Automatik mit einer Muttersau; geräuchert wird in der Räucherkammer
+const sty0 = S.buildings.find(b => b.type === 'saustall'); if (sty0 && Sim.sau) { for (let i = 0; i < 4; i++) Sim.sau.addPig(sty0.id, { kg: 30 + i * 25 }); Sim.sau.setAuto(sty0.id, { on: true, kg: 100, keep: 1 }); }
 const R = { alm: ref(alm), inn: ref(inn), hut: ref(hut), bridge: ref(bridge), hs: ref(hs) };
 const relink = () => { alm = R.alm.b; inn = R.inn.b; hut = R.hut.b; bridge = R.bridge.b; hs = R.hs.b; };
 // Bauplan: Was Brand, Lawine, Hochwasser oder Söldner zerstören, baut der „Spieler“ am nächsten Morgen wieder auf (samt Einbauten)
@@ -127,6 +129,7 @@ function player() {
   const t = S.trader;
   if (t && t.state === 'waiting') {
     for (const k of ['bergkaese', 'fell', 'kuchen']) Sim.sell(k, 99);
+    for (const [k, keep] of [['speck', 8], ['schmalz', 6]]) if (S.res[k] > keep) Sim.sell(k, Math.floor(S.res[k] - keep));
     for (const [k, keep] of [['sirup', 6], ['kaese', 8], ['forelle', 10], ['wildbret', 10], ['ei', 12], ['bretter', 250], ['heu', 400]]) if (S.res[k] > keep) Sim.sell(k, Math.floor(S.res[k] - keep));
     for (const [k, min, to] of [['proviant', 150, 320], ['mehl', 10, 30], ['munition', 20, 50], ['medizin', 2, 4], ['bretter', 40, 80]]) if (BALANCE.buy[k] && S.res[k] < min) Sim.buy(k, to - Math.floor(S.res[k]));
   }
@@ -137,6 +140,8 @@ function player() {
   if (Sim.jahr && S.season === 'herbst' && S.seasonDay === SEASONS.herbst.days - 1 && S.clock > 9 && S.clock < 10 && abtriebDone < year() + 1 && year() === 0) { abtriebDone = year() + 1; const n = Sim.jahr.abtrieb(); if (!QUIET) console.log(`  Almabtrieb: ${n} Kühe`); }
   // Kühe nachkaufen, wenn die Herde geschrumpft ist (auch während sie im Tal steht – der Kern hält die Plätze frei)
   if (Math.floor(S.t) % 60 === 0) for (const st of S.buildings) if (st.type === 'stall' && st.prog >= 1 && S.cows.filter(c => c.stall === st.id).length < 3 && S.res.taler > 100 && !Sim.cowBlock(st.id)) Sim.buyCow(st.id);
+  // Schweine: Ferkel nachkaufen, kranke behandeln, nach einem Abriss die Automatik wieder einschalten
+  if (Sim.sau && Math.floor(S.t) % 90 === 0) for (const st of S.buildings) if (st.type === 'saustall' && st.prog >= 1) { if (!Sim.sau.auto(st.id).on) Sim.sau.setAuto(st.id, { on: true, kg: 100, keep: 1 }); if (Sim.sau.pigsOf(st.id).length < 4 && S.res.taler > 60 && !Sim.sau.pigBlock(st.id)) Sim.sau.buyPig(st.id); for (const p of Sim.sau.pigsOf(st.id)) if (p.sick > 0 && S.res.medizin >= 2) Sim.sau.treat(p.id); }
   if (hs && Sim.hof && Math.floor(S.t) % 120 === 0 && !Sim.hof.henBlock(hs.id) && S.hens.filter(h => h.stall === hs.id).length < 4) Sim.hof.buyHen(hs.id);
 }
 const yearLen = SEASON_ORDER.reduce((s, k) => s + SEASONS[k].days, 0);
@@ -157,7 +162,10 @@ const FORCED = [
   [12, 12, () => Sim.events && alm && Sim.events.ignite(alm.id, 'test')],                                              // Brand im Almhaus mit drei Einbauten
   [13, 10, () => Sim.events && bridge && Sim.events.trigger('bridge', { id: bridge.id, power: 0.7 })],
   [15, 11, () => Sim.events && Sim.events.trigger('avalanche', { x: alm.x + 20, z: alm.z - 20, power: 0.8, warn: 5 })],
+  [14, 10, () => Sim.sau && Sim.sau.sicken()],                                                                         // Rotlauf im Saustall
   [16, 12, () => Sim.events && Sim.events.trigger('famine', {})],
+  [18, 11, () => { const rk = S.buildings.find(b => b.type === 'raeucherkammer'); return Sim.sau && rk && Sim.sau.spark(rk.id, 20); }],   // Funkenflug an der Räucherkammer
+  [20, 12, () => { const st = S.buildings.find(b => b.type === 'saustall'); return Sim.sau && st && Sim.kampf && (Sim.sau.addPig(st.id, { kg: 12 }), Sim.kampf.spawn('wolf', 2, { warn: 5 })); }],   // Wölfe am Tag: Ferkel im Auslauf
   [19, 10, () => Sim.events && Sim.events.trigger('rockfall', { warn: 3 })],
   [21, 13, () => Sim.kampf && Sim.kampf.spawn('wolf', 4, { warn: 10 })],
   [23, 11, () => Sim.events && hut && Sim.events.ignite(hut.id, 'test')],                 // Brand in der Almhütte (Einbau Sennerei)
@@ -276,6 +284,17 @@ function check() {
     if (!fin(h.x) || !fin(h.z) || !fin(h.e)) fail('huhn-nan', 'Huhn mit ungültigen Zahlen', h);
     if (!ids.has(h.stall)) fail('huhn-stall', 'Huhn ohne Stall (Stall abgerissen, Huhn geblieben)', h);
   }
+  // Schweine und Räucherkammern
+  for (const p of S.pigs || []) {
+    if (!['in', 'out', 'home'].includes(p.st)) fail('sau-zustand', `Schwein im unbekannten Zustand „${p.st}“`, p);
+    if (!fin(p.x) || !fin(p.z) || !fin(p.kg) || !fin(p.h || 0) || p.kg <= 0) fail('sau-nan', 'Schwein mit ungültigen Zahlen', p);
+    const st = Sim.getB(p.stall); if (!st || st.type !== 'saustall') fail('sau-stall', 'Schwein ohne Saustall (Stall abgerissen, Schwein geblieben)', p);
+  }
+  for (const b of S.buildings) {
+    if (b.type === 'saustall') { const n = (S.pigs || []).filter(p => p.stall === b.id).length; if (n > BUILDINGS.saustall.pigs) fail('sau-ueberbelegt', `Saustall#${b.id} hat ${n} Schweine`); if (!fin(b.trog || 0) || (b.trog || 0) < 0 || (b.trog || 0) > BALANCE.sau.trog + 1e-6) fail('sau-trog', `Trog von Saustall#${b.id}: ${b.trog}`); }
+    if (b.type === 'raeucherkammer') { const h = b.hams || []; if (h.length > BUILDINGS.raeucherkammer.smoke || h.some(x => !fin(x) || x < 0 || x > 1)) fail('speck-haken', `Räucherkammer#${b.id}: Haken ${JSON.stringify(h)}`); if (!fin(b.fuel || 0) || (b.fuel || 0) < 0) fail('speck-glut', `Räucherkammer#${b.id}: Glut ${b.fuel}`); }
+  }
+  if ((S.res.molke || 0) > 0 && !S.buildings.some(b => b.type === 'saustall')) note('molke-ohne-stall', 'Molke im Vorrat, obwohl kein Saustall steht (wird im nächsten Takt weggeschüttet)');
   // Gäste
   for (const q of S.guests || []) {
     if (!GUEST_STATES.includes(q.state)) fail('gast-zustand', `Gast im unbekannten Zustand „${q.state}“`, q);
@@ -334,7 +353,7 @@ while (S.day <= days) {
 }
 saveLoad();
 console.log(`\nFertig: ${S.day - 1} Spieltage, ${steps} Schritte in ${((Date.now() - t0) / 1000).toFixed(1)} s, ${rebuilt} Gebäude wieder aufgebaut. Statistik: ` +
-  ['produced.bretter', 'produced.milch', 'produced.bergkaese', 'produced.ei', 'cooked', 'hunted', 'hunted.wolf', 'caught.forelle', 'guests.served', 'guests.dishes', 'kampf.ueberfaelle', 'kampf.wolf', 'kadaver.verscharrt', 'kadaver.graeber', 'ev.fire', 'hof.wolfHens'].map(k => `${k}=${Sim.stat(k)}`).join(' '));
+  ['produced.bretter', 'produced.milch', 'produced.bergkaese', 'produced.ei', 'cooked', 'hunted', 'hunted.wolf', 'caught.forelle', 'guests.served', 'guests.dishes', 'produced.molke', 'fed.molke', 'sau.geschlachtet', 'produced.speck', 'sold.speck', 'sau.ferkel', 'sau.wolf', 'sau.verendet', 'sau.funken', 'kampf.ueberfaelle', 'kampf.wolf', 'kadaver.verscharrt', 'kadaver.graeber', 'ev.fire', 'hof.wolfHens'].map(k => `${k}=${Sim.stat(k)}`).join(' '));
 if (STATUS) { console.log('\nHäufigste Meldungen im ganzen Lauf:'); for (const [k, v] of [...toastN].sort((a, b) => b[1] - a[1]).slice(0, 30)) console.log('  ' + String(v).padStart(5) + '  ' + k.slice(0, 150)); }
 if (STATUS) { console.log('\nZeit je Status (Bewohner-Sekunden):'); for (const [k, v] of [...statusT].sort((a, b) => b[1] - a[1]).slice(0, 90)) console.log('  ' + String(v).padStart(7) + '  ' + k); }
 if (notes.size) { console.log('\nAuffälligkeiten (kein Abbruch):'); for (const [k, e] of notes) console.log(`  [${k}] ×${e.n} – zuerst ${e.first}`); }

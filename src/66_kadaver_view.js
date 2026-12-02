@@ -48,6 +48,7 @@ const KadaverView = (() => {
   function addCorpse(c, delay) {
     let o, off, lift;
     if (c.kind === 'kuh') { o = Models.quadruped('cow', c.hue || 0); off = 1.05; lift = 0.38; }
+    else if (c.kind === 'sau') { o = SauView.pig(c.hue || 0); o.root.scale.setScalar(SauView.scaleOf(c.kg || 60)); off = 0.5; lift = 0.3; }   // 6f_sau_view.js (zur Laufzeit vorhanden)
     else if (c.kind === 'wolf') { o = typeof KampfView !== 'undefined' && KampfView.wolf ? KampfView.wolf(c.seed || 0) : Models.quadruped('cow', 0); if (!o.quad) o.root.scale.setScalar(0.6); off = 0.8; lift = 0.24; }
     else { const look = Models.LOOKS[c.look] ? c.look : c.kind === 'feind' ? 'knecht' : 'knecht'; o = Models.human(look, c.seed || 0); off = 1.05; lift = 0.2; o.armL.rotation.z = -0.5; o.armR.rotation.x = -0.4; o.legL.rotation.x = 0.25; o.legR.rotation.x = -0.2; if (o.props.staff) o.props.staff.visible = false; }
     o.off = off; o.lift = lift; o.delay = delay || 0; o.c = c;
@@ -161,13 +162,14 @@ const KadaverView = (() => {
   UI.ext.sel.kadaver = (sel, S) => {
     const c = sel.ref; if (!S.corpses || !S.corpses.includes(c)) return null;
     const a = c.by && Sim.getA(c.by), why = kd.block();
-    const sub = c.kind === 'mensch' ? `${c.title} · † Tag ${c.day}` : c.kind === 'kuh' ? 'Milchkuh' : c.kind === 'wolf' ? 'Erlegter Räuber aus dem Bergwald' : 'Liegt erschlagen auf der Alm';
+    const sub = c.kind === 'mensch' ? `${c.title} · † Tag ${c.day}` : c.kind === 'kuh' ? 'Milchkuh' : c.kind === 'sau' ? 'Schwein' : c.kind === 'wolf' ? 'Erlegter Räuber aus dem Bergwald' : 'Liegt erschlagen auf der Alm';
     const cause = c.kind === 'mensch' && c.cause === 'plague' ? 'am Fieber gestorben' : c.kind === 'mensch' && c.cause === 'wolf' ? 'von Wölfen getötet' : c.kind === 'kuh' && c.cause === 'plague' ? 'an der Seuche verendet' : CAUSE[c.cause] || '';
     const state = c.rot ? 'Verwest – Seuchengefahr!' : c.age >= K.warnAt ? 'Beginnt bald zu verwesen' : 'Frisch';
     const who = a ? `${esc(a.name)}${c.carried ? ' (trägt ihn)' : a.plan.some(st => st.kad === c.id) ? ' (unterwegs)' : ' (nach seinem Arbeitsgang)'}` : why === 'nacht' ? 'niemand – Nachtruhe' : why === 'gefahr' ? 'niemand – erst wenn die Gefahr vorbei ist' : 'noch niemand frei';
     let hint;
     if (c.kind === 'mensch') hint = `Ein Bewohner trägt den Leichnam zur Kapelle und begräbt ihn dort. Bis dahin trauern die Leute (Zufriedenheit −${K.sat.mensch} %).`;
     else if (c.kind === 'kuh') hint = c.cause === 'cull' ? 'Das Fleisch ist schon verwertet – der Rest wird am Waldrand verscharrt.' : c.tainted ? 'Verseucht – zu retten ist da nichts mehr. Verscharren, bevor sich andere anstecken.' : !c.rot && c.age <= K.meatHours ? `Rasch geborgen, lässt sich noch Fleisch retten (noch etwa ${Math.max(1, Math.ceil(K.meatHours - c.age))} Std.).` : 'Für Fleisch ist es zu spät – er wird am Waldrand verscharrt.';
+    else if (c.kind === 'sau') hint = c.tainted ? 'Am Rotlauf verendet – zu verwerten ist da nichts. Verscharren, bevor sich andere anstecken.' : 'Verhungert – an dem Tier ist nichts mehr dran. Es wird am Waldrand verscharrt.';
     else if (c.kind === 'wolf') hint = c.rot ? 'Das Fell ist verdorben. Verscharren, bevor er Seuchen bringt.' : 'Beim Wegräumen wird ihm das Fell abgezogen – der Händler zahlt gut dafür.';
     else hint = 'Wird am Waldrand verscharrt. Was er bei sich trägt, sammelt der Totengräber ein.';
     if (!c.rot && kd.active()) hint += ` Bleibt er länger als einen Tag liegen, verwest er: Seuchen drohen, und nachts lockt der Geruch Wölfe an.`;

@@ -944,7 +944,7 @@ const Sim = (() => {
     }
     const foodT = S.fed < 0.5 ? 12 : BALANCE.rationFood[S.ration] * S.fed;
     let hs = 0, cnt = 0;
-    for (const a of S.agents) { if (a.arriving) continue; const h = a.home && getB(a.home); hs += h ? prop(h, 'comfort') : 20; cnt++; }
+    for (const a of S.agents) { if (a.arriving) continue; const h = a.home && getB(a.home); hs += h ? prop(h, 'comfort') - (h.stink || 0) : 20; cnt++; }   // h.stink: Geruch eines nahen Saustalls (2e_sau.js)
     let faith = 20; for (const b of S.buildings) if (b.prog >= 1 && BUILDINGS[b.type].faith) faith = Math.max(faith, BUILDINGS[b.type].faith);
     const k = Math.min(1, dt * 0.35);
     n.food = lerp(n.food, foodT, k); n.housing = lerp(n.housing, (cnt ? hs / cnt : 50) * (0.35 + 0.65 * S.warm), k); n.faith = lerp(n.faith, faith, k); n.fest = lerp(n.fest, 40 + S.festBoost, k);
