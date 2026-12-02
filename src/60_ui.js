@@ -24,6 +24,10 @@ const Icons = (() => {
     brewing(g) { D.cloudShape(g, '#6d7480'); g.fillStyle = '#ffd24a'; g.font = 'bold 22px Georgia'; g.fillText('!', 30, 62); },
     storm(g) { D.cloudShape(g, '#59606c'); g.fillStyle = '#ffe14a'; g.beginPath(); g.moveTo(34, 44); g.lineTo(24, 56); g.lineTo(31, 56); g.lineTo(27, 64); g.lineTo(41, 51); g.lineTo(33, 51); g.closePath(); g.fill(); },
   };
+  // Knöpfe der oberen Leiste: Vorrat (Kiste), Meldungen (Brief), Almanach (Buch)
+  D.vorrat = g => { g.fillStyle = '#b98649'; g.fillRect(9, 24, 46, 30); g.strokeStyle = '#5a3a1a'; g.lineWidth = 3; g.strokeRect(9, 24, 46, 30); g.fillStyle = '#d6a868'; g.beginPath(); g.moveTo(6, 24); g.lineTo(16, 12); g.lineTo(48, 12); g.lineTo(58, 24); g.closePath(); g.fill(); g.stroke(); g.beginPath(); g.moveTo(9, 38); g.lineTo(55, 38); g.moveTo(24, 24); g.lineTo(24, 54); g.moveTo(40, 24); g.lineTo(40, 54); g.stroke(); };
+  D.protokoll = g => { g.fillStyle = '#f3e3bd'; g.beginPath(); g.roundRect(8, 16, 48, 34, 4); g.fill(); g.strokeStyle = '#6b4a22'; g.lineWidth = 3; g.stroke(); g.beginPath(); g.moveTo(9, 18); g.lineTo(32, 36); g.lineTo(55, 18); g.stroke(); };
+  D.almanach = g => { g.fillStyle = '#8c2f25'; g.beginPath(); g.roundRect(12, 8, 42, 50, 4); g.fill(); g.strokeStyle = '#3a120c'; g.lineWidth = 3; g.stroke(); g.fillStyle = '#f3e3bd'; g.fillRect(18, 50, 34, 5); g.fillStyle = '#f2c94c'; g.font = 'bold 26px Georgia'; g.textAlign = 'center'; g.fillText('A', 33, 40); };
   const get = name => { if (!cache[name]) { const c = Tex.mk(64), g = c.getContext('2d'); g.lineJoin = g.lineCap = 'round'; (D[name] || D.lock)(g); cache[name] = c.toDataURL(); } return cache[name]; };
   get.D = D;   // eigene Symbole: Icons.D.name = g => { … } (64×64-Canvas)
   return get;
@@ -81,14 +85,19 @@ const Portraits = (() => {
 
 const UI = (() => {
   const $ = s => document.querySelector(s), el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
-  let root, hl = null, hlSel = null, infoSel = null, infoHTML = '', infoT = 0, thumbs = {}, lastRes = {}, dlg = null, floaters = [], modalKind = null, demolishArm = 0;
+  let root, hl = null, hlSel = null, hlTab = false, hlAuto = '', infoSel = null, infoHTML = '', infoT = 0, thumbs = {}, lastRes = {}, dlg = null, floaters = [], modalKind = null, demolishArm = 0;
   const ic = (n, cls = '') => `<img class="ic ${cls}" src="${Icons(n)}" alt="">`;
   const bar = (v, cls = '') => `<span class="bar ${cls}"><i style="width:${clamp(v, 0, 100).toFixed(0)}%"></i></span>`;
   const click = () => Sound.play('click');
   // Erweiterungspunkte: info[Gebäudetyp](b, S) → HTML-Zusatz; sel[Art](sel, S) → HTML für eigene Auswahl-Arten (null = Auswahl ungültig);
   // act[Name](sel, S) → Klick auf data-act="Name"; agent(a, S) → HTML-Zusatz im Bewohnerfenster; cow(c, S) → Zusatz im Kuhfenster;
   // settings: [{ key, label, hint, type: 'toggle' }] → zusätzliche Schalter ganz unten im Einstellungsdialog (Wert in settings[key], Bus 'settings')
-  const EXT = { info: {}, sel: {}, act: {}, agent: [], cow: [], settings: [] };
+  // almanach: [{ id, title, html: S => '…' }] → eigene Seiten im Almanach (6d_almanach.js)
+  const EXT = { info: {}, sel: {}, act: {}, agent: [], cow: [], settings: [], almanach: [] };
+  // Bauleiste (Kategorien), Vorratsfenster, Meldungsprotokoll, Andockbereiche
+  let bbUnlocked = [], bbCat = '', bbOpen = false, bbHTML = '', almHTML = '', chips = {}, pop = '', popHTML = '', log = [], unread = 0, lastToast = '', lastToastT = 0, layT = '', nowT = 0;
+  const DOCK = { 'ev-panel': 'dock-left', 'kampf-hud': 'dock-left', 'zombie-hud': 'dock-top' };   // Leisten der Module → Andockbereich
+  const small = () => innerHeight <= 560 || innerWidth <= 820;
 
   function init() {
     root = $('#ui');
@@ -102,22 +111,27 @@ const UI = (() => {
     root.innerHTML = `
       <div id="hud" class="hidden">
         <div id="topbar" class="wood">
-          <div id="resbar">${RES_ORDER.map((r, i) => `<div class="res${i > 7 ? ' extra' : ''}" data-res="${r}" title="${RES[r].name}">${ic(r)}<b>0</b></div>`).join('')}</div>
+          <div id="resbar">${RES_ORDER.filter(r => Oberflaeche.resInfo(r).core).map(r => `<div class="res p${Oberflaeche.resInfo(r).core}" data-res="${r}" title="${RES[r].name}">${ic(r)}<b>0</b></div>`).join('')}</div>
+          <button class="res rbtn" id="btn-vorrat" title="Vorrat: alle Waren (V)">${ic('vorrat')}<b>Vorrat</b></button>
           <div class="res" id="pop" title="Bewohner / Schlafplätze">${ic('pop')}<b>0</b></div>
           <div class="res" id="sat" title="Zufriedenheit">${ic('sat')}<b>0%</b></div>
           <div class="grow"></div>
           <div id="clock"><img class="ic" id="wx"><div><b id="clock-time">08:00</b><small id="clock-day">Tag 1 · Sommer</small></div></div>
-          <div id="speed">${[['0', '❚❚', 'Pause (Leertaste)'], ['1', '▶', 'Normal (1)'], ['2', '▶▶', 'Schnell (2)'], ['3', '▶▶▶', 'Sehr schnell (3)']].map(s => `<button class="ibtn" data-speed="${s[0]}" title="${s[2]}">${s[1]}</button>`).join('')}</div>
+          <div id="speed">${[['0', '❚❚', 'Pause (Leertaste)'], ['1', '▶', 'Normal (1)'], ['2', '▶▶', 'Schnell (2)'], ['3', '▶▶▶', 'Sehr schnell (3)']].map(s => `<button class="ibtn" data-speed="${s[0]}" title="${s[2]}">${s[1]}</button>`).join('')}<button class="ibtn" id="speed-cycle" title="Tempo wechseln">▶</button></div>
+          <button class="ibtn" id="btn-log" title="Meldungen (M)">${ic('protokoll')}<i class="badge hidden"></i></button>
+          <button class="ibtn" id="btn-alm" title="Almanach: Nachschlagewerk (F1)">${ic('almanach')}</button>
           <button class="ibtn" id="btn-menu" title="Menü (Esc)">☰</button>
         </div>
-        <div id="objectives" class="wood panel hidden"></div>
+        <div id="col-left"><div id="dock-top"></div><div id="objectives" class="wood panel hidden"></div><div id="toasts"></div><div class="grow"></div><div id="dock-left"></div></div>
         <div id="info" class="wood panel hidden"></div>
+        <div id="vorrat" class="wood panel pop hidden"></div>
+        <div id="logpanel" class="wood panel pop hidden"></div>
         <div id="buildbar" class="wood hidden"></div>
         <div id="placebar" class="wood hidden"><span id="place-hint"></span><button class="btn" data-place="rot">⟳ Drehen (R)</button><button class="btn gold" data-place="ok">✓ Bauen</button><button class="btn" data-place="cancel">✕ Abbrechen</button></div>
         <button id="trade-btn" class="btn gold hidden">${ic('taler')} Mit dem Händler handeln</button>
         <div id="dialog" class="wood hidden"><img id="dlg-portrait"><div id="dlg-body"><div id="dlg-name"></div><div id="dlg-text"></div></div><button class="btn gold" id="dlg-next">Weiter ▸</button></div>
       </div>
-      <div id="toasts"></div><div id="floaters"></div>
+      <div id="floaters"></div>
       <div id="arrow" class="hidden"><svg viewBox="0 0 40 48"><path d="M20 46 L4 22 H14 V2 H26 V22 H36 Z" fill="#f2c94c" stroke="#5a3a0a" stroke-width="3" stroke-linejoin="round"/></svg></div>
       <div id="letterbox"><i></i><i></i></div>
       <div id="menu" class="hidden"></div>
@@ -125,7 +139,27 @@ const UI = (() => {
 
     $('#speed').addEventListener('click', e => { const b = e.target.closest('[data-speed]'); if (b) { click(); Bus.emit('ui:speed', +b.dataset.speed); } });
     $('#btn-menu').addEventListener('click', () => { click(); Bus.emit('ui:pause'); });
-    $('#buildbar').addEventListener('click', e => { const b = e.target.closest('[data-build]'); if (b) { click(); Bus.emit('ui:build', b.dataset.build); } });
+    $('#buildbar').addEventListener('click', e => {
+      const b = e.target.closest('[data-build]'), c = e.target.closest('[data-cat]');
+      if (b) { click(); Bus.emit('ui:build', b.dataset.build); }
+      else if (c) { click(); if (c.dataset.cat === bbCat) bbOpen = !bbOpen; else { bbCat = c.dataset.cat; bbOpen = true; } renderBuild(); }
+    });
+    $('#speed-cycle').addEventListener('click', () => { click(); Bus.emit('ui:speed', lastSpeed >= 3 || lastSpeed < 1 ? 1 : lastSpeed + 1); });
+    $('#btn-vorrat').addEventListener('click', () => { click(); togglePop('vorrat'); });
+    $('#btn-log').addEventListener('click', () => { click(); togglePop('log'); });
+    $('#btn-alm').addEventListener('click', () => { click(); Almanach.open(); });
+    for (const id of ['vorrat', 'logpanel']) $('#' + id).addEventListener('click', e => { if (e.target.closest('.close')) { click(); togglePop(''); } });
+    document.body.classList.toggle('touch', IS_TOUCH);
+    // Tasten der Oberfläche: Tab = nächste Baukategorie, V = Vorrat, M = Meldungen, F1 = Almanach; Esc schließt zuerst ein offenes Klappfenster
+    window.addEventListener('keydown', e => {
+      if (e.target.tagName === 'INPUT' || $('#hud').classList.contains('hidden') || document.body.classList.contains('cine')) return;
+      const k = e.key.toLowerCase();
+      if (k === 'escape' && pop && !modalKind) { togglePop(''); e.stopImmediatePropagation(); return; }
+      if (modalKind || dlg || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (k === 'tab') { if (cycleCat(e.shiftKey ? -1 : 1)) e.preventDefault(); }
+      else if (k === 'v') togglePop('vorrat'); else if (k === 'm') togglePop('log');
+      else if (k === 'f1') { e.preventDefault(); Almanach.open(); }
+    }, true);
     $('#placebar').addEventListener('click', e => { const b = e.target.closest('[data-place]'); if (b) { click(); Bus.emit('ui:place', b.dataset.place); } });
     $('#trade-btn').addEventListener('click', () => { click(); openTrade(); });
     $('#dlg-next').addEventListener('click', nextDialog);
@@ -169,17 +203,38 @@ const UI = (() => {
   function showHUD(on) { show('#hud', on); }
 
   // ------------------------------- Bauleiste -------------------------------
-  function setBuildList(unlocked) {
-    const bb = $('#buildbar');
-    if (!unlocked.length) { show('#buildbar', false); return; }
-    bb.innerHTML = `<div class="bb-title">Bauen</div>` + BUILD_ORDER.filter(t => unlocked.includes(t)).map(t => {
-      const d = BUILDINGS[t]; if (!thumbs[t]) thumbs[t] = Gfx.thumbnail(t);
-      return `<button class="bbtn" data-build="${t}" title="${d.desc}"><img src="${thumbs[t]}"><span>${d.name}</span><em>${Object.keys(d.cost).map(k => `${ic(k)}${d.cost[k]}`).join(' ')}</em></button>`;
-    }).join('') + `<div class="bbtn soon" title="Räucherkammer, Sägewerk, Brennerei, Markt, Lager – in späteren Kampagnen">${ic('lock')}<span>Weitere</span><em>Demnächst</em></div>`;
-    show('#buildbar', true);
+  // Bis Oberflaeche.FLAT_MAX freigeschaltete Gebäude: flache Leiste wie eh und je. Darüber: Reiter je Kategorie (BUILDINGS.x.cat).
+  // Auf niedrigen Bildschirmen zeigt die Leiste entweder die Reiter oder die Gebäude der offenen Kategorie (bbOpen).
+  function setBuildList(unlocked) { bbUnlocked = unlocked.slice(); bbHTML = ''; renderBuild(); show('#buildbar', bbUnlocked.length > 0 && !$('#placebar').offsetParent); }
+  const thumb = t => thumbs[t] || (thumbs[t] = Gfx.thumbnail(t));
+  const buildTypes = () => BUILD_ORDER.filter(t => bbUnlocked.includes(t));
+  const buildCats = () => { const l = buildTypes(), g = Oberflaeche.groups(l); return l.length > Oberflaeche.FLAT_MAX && g.length > 1 ? g : null; };
+  function renderBuild() {
+    const bb = $('#buildbar'), list = buildTypes(), cats = buildCats(), placing = (bb.querySelector('.bbtn.active') || { dataset: {} }).dataset.build;
+    const btn = t => { const d = BUILDINGS[t]; return `<button class="bbtn${t === placing ? ' active' : ''}" data-build="${t}" title="${d.desc}"><img src="${thumb(t)}"><span>${d.name}</span><em>${Object.keys(d.cost).map(k => `${ic(k)}${d.cost[k]}`).join(' ')}</em></button>`; };
+    let h;
+    if (!cats) h = `<div class="bb-list"><div class="bb-title">Bauen</div>${list.map(btn).join('')}<div class="bbtn soon" title="Räucherkammer, Sägewerk, Brennerei, Markt, Lager – in späteren Kampagnen">${ic('lock')}<span>Weitere</span><em>Demnächst</em></div></div>`;
+    else {
+      if (!cats.some(g => g.cat.id === bbCat)) bbCat = cats[0].cat.id;
+      h = `<div class="bb-tabs" title="Kategorie wechseln: Tab">${cats.map(g => `<button class="bb-tab${g.cat.id === bbCat ? ' on' : ''}" data-cat="${g.cat.id}"><span class="l">${g.cat.name}</span><span class="s">${g.cat.short}</span><small>${g.types.length}</small></button>`).join('')}</div>
+        <div class="bb-list">${cats.find(g => g.cat.id === bbCat).types.map(btn).join('')}</div>`;
+    }
+    if (h !== bbHTML) { bbHTML = h; almHTML = ''; bb.innerHTML = `<div class="bb-alm hidden"></div>` + h; }
+    bb.classList.toggle('cats', !!cats); bb.classList.toggle('open', bbOpen);
+  }
+  function cycleCat(dir) {
+    const cats = buildCats(); if (!cats || !$('#buildbar').offsetParent) return false;
+    const i = cats.findIndex(g => g.cat.id === bbCat); bbCat = cats[(i + dir + cats.length) % cats.length].cat.id; bbOpen = true; click(); renderBuild(); return true;
+  }
+  // Dezenter Zähler der Alm-Grenze über der Bauleiste („Heimalm 5 / 8“); in der flachen Leiste erst, wenn es eng wird
+  function updateAlmCount() {
+    const e = $('#buildbar .bb-alm'); if (!e) return;
+    const l = Sim.almen && Sim.S.mode !== 'menu' ? Sim.almen.list().filter(a => a.founded) : [], flat = !buildCats();
+    const h = l.filter(a => !flat || a.main >= a.mainMax - 2).map(a => `<span class="${a.main >= a.mainMax ? 'bad' : ''}" title="Hauptgebäude dieser Alm – Kleinbauten, Weiden und Einbauten zählen nicht mit">${a.name} <b>${a.main} / ${a.mainMax}</b></span>`).join('');
+    if (h !== almHTML) { almHTML = h; e.innerHTML = h; e.classList.toggle('hidden', !h); }
   }
   function setPlacing(type, why) {
-    show('#placebar', !!type); show('#buildbar', !type && Sim.S.unlocked.length > 0);
+    show('#placebar', !!type); show('#buildbar', !type && bbUnlocked.length > 0);
     if (type) $('#place-hint').innerHTML = `<b>${BUILDINGS[type].name}</b> ${why ? `<span class="bad">– ${why}</span>` : IS_TOUCH ? '– Tippe auf die Wiese, dann „Bauen“' : '– Klicken zum Bauen, Rechtsklick bricht ab'}`;
     document.querySelectorAll('.bbtn').forEach(b => b.classList.toggle('active', b.dataset.build === type));
   }
@@ -211,11 +266,24 @@ const UI = (() => {
     if (o.dataset.h !== html) { o.dataset.h = html; o.innerHTML = html; }
     show('#objectives', true);
   }
-  function highlight(sel) { if (hlSel === sel) return; hlSel = sel; if (hl) hl.classList.remove('hl'); hl = null; }
+  function highlight(sel) { if (hlSel === sel) return; hlSel = sel; hlTab = false; if (hl) hl.classList.remove('hl'); hl = null; }
+  const visible = e => !!(e && e.offsetParent && e.getBoundingClientRect().width);
+  // Zielt die Hervorhebung auf ein Gebäude der Bauleiste, das in einer nicht geöffneten Kategorie liegt, geht die Kategorie einmal
+  // von selbst auf; wechselt der Spieler danach woandershin, zeigt der Pfeil auf den Reiter.
+  function resolveHighlight() {
+    let e = document.querySelector(hlSel); hlTab = false;
+    if (visible(e)) return e;
+    const m = /^\[data-build="([\w-]+)"\]$/.exec(hlSel), t = m && m[1];
+    if (!t || !bbUnlocked.includes(t) || !buildCats()) return null;
+    const cat = Oberflaeche.catOf(t);
+    if (hlAuto !== hlSel) { hlAuto = hlSel; bbCat = cat; bbOpen = true; renderBuild(); e = document.querySelector(hlSel); if (visible(e)) return e; }
+    e = document.querySelector(`.bb-tab[data-cat="${cat}"]`); hlTab = true;
+    return visible(e) ? e : null;
+  }
   function updateHighlight() {
     const a = $('#arrow');
-    if (hl && !hl.isConnected) hl = null;
-    if (hlSel && !hl) { const e = document.querySelector(hlSel); if (e && e.offsetParent) { hl = e; e.classList.add('hl'); } }
+    if (hl && (!hl.isConnected || !visible(hl) || (hlTab && visible(document.querySelector(hlSel))))) { hl.classList.remove('hl'); hl = null; }
+    if (hlSel && !hl) { const e = resolveHighlight(); if (e) { hl = e; e.classList.add('hl'); } }
     if (!hl || !hlSel || dlg || modalKind) { a.classList.add('hidden'); return; }
     const r = hl.getBoundingClientRect(); if (!r.width) { a.classList.add('hidden'); return; }
     const above = r.top > innerHeight * 0.4;
@@ -237,7 +305,8 @@ const UI = (() => {
     if (sel.kind === 'agent') {
       const a = sel.ref; if (!S.agents.includes(a)) return null;
       const job = a.job && Sim.getB(a.job), role = a.base === 'vroni' ? 'Sennerin' : job ? BUILDINGS[job.type].worker || BUILDINGS[job.type].hand : a.base === 'sepp' ? 'Altknecht' : 'Knecht';
-      return `<h3>${a.name}</h3><div class="sub">${role}${job ? ' · ' + BUILDINGS[job.type].name : ''}</div><div class="status">${a.status}</div>${EXT.agent.map(f => f(a, S) || '').join('')}${needsBlock(S, a)}${rationCtl(S)}<div class="hint">Satte, gut untergebrachte Leute arbeiten schneller.</div>`;
+      const idle = !job && !a.duty && !a.arriving && a.base !== 'vroni';
+      return `<h3>${a.name}</h3><div class="sub">${role}${job ? ' · ' + BUILDINGS[job.type].name : idle ? ' · <span class="idle">ohne Arbeit</span>' : ''}</div>${idle ? '<div class="hint idle-hint">Hat gerade keine Stelle. Ein Betrieb mit freiem Arbeitsplatz gibt ihm zu tun.</div>' : ''}<div class="status">${a.status}</div>${EXT.agent.map(f => f(a, S) || '').join('')}${needsBlock(S, a)}${rationCtl(S)}<div class="hint">Satte, gut untergebrachte Leute arbeiten schneller.</div>`;
     }
     if (sel.kind === 'cow') {
       const c = sel.ref; if (!S.cows.includes(c)) return null;
@@ -304,22 +373,81 @@ const UI = (() => {
   function select(sel) {
     infoSel = sel; Gfx.setSelection(sel); demolishArm = 0; infoHTML = '';
     if (sel && sel.kind === 'agent') Sim.S.flags.inspectedResident = true;
+    if (sel && pop && small()) togglePop('');
     refreshInfo();
   }
   function refreshInfo() {
     const p = $('#info');
     const h = infoSel ? infoFor(infoSel) : null;
-    if (!h) { if (infoSel) { infoSel = null; Gfx.setSelection(null); } show('#info', false); return; }
-    if (h !== infoHTML) { infoHTML = h; p.innerHTML = `<button class="close" title="Schließen">✕</button>` + h; }
-    show('#info', true);
+    if (!h) { if (infoSel) { infoSel = null; Gfx.setSelection(null); } show('#info', false); $('#hud').classList.remove('sel'); return; }
+    if (h !== infoHTML) { infoHTML = h; const y = p.scrollTop; p.innerHTML = `<button class="close" title="Schließen">✕</button>` + h; p.scrollTop = y; }
+    show('#info', true); $('#hud').classList.add('sel');
   }
 
   // ------------------------------ Meldungen --------------------------------
+  // Jede Meldung landet im Protokoll (die letzten 40, Knopf mit dem Brief in der oberen Leiste); eingeblendet werden höchstens drei
+  // zugleich, dieselbe Meldung nicht mehrfach kurz hintereinander.
   function toast(text, kind) {
+    const S = Sim.S, dup = text === lastToast && nowT - lastToastT < 4;
+    if (dup && log.length) log[0].n++; else { log.unshift({ text, kind: kind || '', day: S ? S.day : 0, clock: S ? S.clock : 0, n: 1 }); if (log.length > 40) log.pop(); }
+    lastToast = text; lastToastT = nowT;
+    if (pop !== 'log' && kind === 'warn' && !dup) { unread++; updateBadge(); }
+    if (dup) return;
     const t = el('div', 'toast wood ' + (kind || ''), text); $('#toasts').appendChild(t);
     if (kind === 'warn') Sound.play('error');
     setTimeout(() => t.classList.add('out'), 5200); setTimeout(() => t.remove(), 5900);
-    while ($('#toasts').children.length > 4) $('#toasts').firstChild.remove();
+    while ($('#toasts').children.length > (small() ? 2 : 3)) $('#toasts').firstChild.remove();
+  }
+  function updateBadge() { const b = $('#btn-log .badge'); b.textContent = unread > 9 ? '9+' : unread; b.classList.toggle('hidden', !unread); }
+  const hhmm = c => `${String(Math.floor(c)).padStart(2, '0')}:${String(Math.floor((c % 1) * 6) * 10).padStart(2, '0')}`;
+  function logHTML() {
+    return `<button class="close" title="Schließen">✕</button><h3>Meldungen</h3>` + (log.length ? log.map(m => `<div class="lrow ${m.kind}"><small>Tag ${m.day} · ${hhmm(m.clock)}${m.n > 1 ? ' · ' + m.n + '×' : ''}</small>${m.text}</div>`).join('') : '<div class="hint">Noch ist nichts vorgefallen.</div>');
+  }
+
+  // ------------------------------ Vorratsfenster ----------------------------
+  // Alle Waren nach Gruppen mit Bestand, Zweck, Herkunft und Haltbarkeit; die Kernwaren stehen zusätzlich oben in der Leiste.
+  function vorratHTML(S) {
+    const spoil = {}, live = !!(Sim.jahr && Sim.jahr.active());
+    if (live) for (const e of Sim.jahr.spoilage()) spoil[e.res] = e;
+    const std = h => h >= 24 ? `${Oberflaeche.num(h / 24)} Tagen` : `${Math.max(1, Math.round(h))} Std.`;
+    const row = k => {
+      const i = Oberflaeche.resInfo(k), v = Math.floor(S.res[k] || 0), sp = spoil[k], f = Oberflaeche.resFacts(k);
+      const keep = !RES[k].perish ? '' : sp ? (sp.left <= 0 ? '<span class="bad">verdirbt gerade!</span>' : `verdirbt in ${std(sp.left)}`) : live ? '' : 'verdirbt nur, wenn das Jahr läuft';
+      return `<div class="vrow${v ? '' : ' zero'}" data-ware="${k}">${ic(k)}<div class="vn"><b>${RES[k].name}</b><small>${[i.use, i.from ? 'Woher: ' + i.from : ''].filter(Boolean).join(' ')}</small><small class="vf">${f.concat(keep || []).join(' · ')}</small></div><b class="vv">${v}</b></div>`;
+    };
+    const heads = S.agents.filter(a => !a.arriving).length || 1, meal = heads * BALANCE.eatPerHead * BALANCE.rations[S.ration];
+    const food = FOOD.reduce((n, f) => n + Math.floor(S.res[f[0]] || 0) * f[1], 0), meals = Math.floor(food / meal);
+    return `<button class="close" title="Schließen">✕</button><h3>Vorrat</h3>
+      <div class="row"><span>Das Essen reicht für</span><b class="${meals < 8 ? 'bad' : ''}">${meals} Mahlzeiten</b></div>
+      <div class="hint">${heads} ${heads === 1 ? 'Esser' : 'Esser'}, Rationen „${BALANCE.rationNames[S.ration]}“ – gegessen wird ${Math.round(BALANCE.dayLength / BALANCE.eatInterval)}-mal am Tag, das Billigste zuerst.</div>` +
+      Oberflaeche.resGroups().map(g => `<h4>${g.group.name}</h4>` + g.list.map(row).join('')).join('');
+  }
+  function togglePop(which) {
+    pop = pop === which ? '' : which; popHTML = '';
+    show('#vorrat', pop === 'vorrat'); show('#logpanel', pop === 'log');
+    $('#btn-vorrat').classList.toggle('on', pop === 'vorrat'); $('#btn-log').classList.toggle('on', pop === 'log');
+    if (pop === 'log') { unread = 0; updateBadge(); }
+    if (pop && small() && infoSel) select(null);
+    updatePop();
+  }
+  function updatePop() {
+    if (!pop || !Sim.S) return;
+    const h = pop === 'vorrat' ? vorratHTML(Sim.S) : logHTML();
+    if (h !== popHTML) { popHTML = h; const e = $(pop === 'vorrat' ? '#vorrat' : '#logpanel'), y = e.scrollTop; e.innerHTML = h; e.scrollTop = y; }
+  }
+  // Andockbereiche: Leisten der Module (per Id aus DOCK oder über UI.dock) wandern in die linke Spalte und stapeln sich dort, statt sich
+  // mit festen Abständen zu überlagern. Dazu die Maße für das Raster: --top (unter der oberen Leiste), --bar (Bau-/Platzierleiste), --bot.
+  function dock(e, where) { const d = $('#' + (where || 'dock-left')); if (e && d && e.parentNode !== d) d.appendChild(e); }
+  function updateLayout() {
+    for (const id in DOCK) { const e = document.getElementById(id); if (e) dock(e, DOCK[id]); }
+    const tb = $('#topbar'), info = $('#info'); let bar = 8, bot;
+    for (const id of ['buildbar', 'placebar']) { const e = $('#' + id); if (e.offsetParent) bar = Math.max(bar, innerHeight - e.getBoundingClientRect().top + 8); }
+    bot = bar;
+    if (info.offsetParent) { const r = info.getBoundingClientRect(); if (r.left < 24 && r.bottom > innerHeight - 24) bot = Math.max(bot, innerHeight - r.top + 8); }   // Infofenster als Bodenblatt (Hochformat)
+    // Schmal: Der Handelsknopf steht mittig über der Leiste – die linke Spalte endet dann darüber
+    const tr = $('#trade-btn'), dockB = innerWidth <= 600 && tr.offsetParent ? bot + tr.offsetHeight + 12 : bot;
+    const key = `${tb.offsetHeight}|${Math.round(bar)}|${Math.round(bot)}|${Math.round(dockB)}`;
+    if (key !== layT) { layT = key; const st = document.documentElement.style; st.setProperty('--top', (tb.offsetHeight || 50) + 16 + 'px'); st.setProperty('--bar', Math.round(bar) + 'px'); st.setProperty('--bot', Math.round(bot) + 'px'); st.setProperty('--dock', Math.round(dockB) + 'px'); }
   }
   function floater(html, x, z) { const e = el('div', 'floater', html); $('#floaters').appendChild(e); floaters.push({ e, x, z, t: 0 }); }
 
@@ -360,8 +488,8 @@ const UI = (() => {
     box.oninput = e => { const k = e.target.dataset.v; if (k) { set[k] = e.target.value / 100; onChange(k); } };
   }
   function openPause(endless) {
-    openModal('pause', `<h2>Pause</h2><button class="btn gold wide" data-p="resume">Weiterspielen</button><button class="btn wide" data-p="save">Spiel speichern</button><button class="btn wide" data-p="settings">Einstellungen</button><button class="btn wide" data-p="menu">Speichern & zum Hauptmenü</button><div class="hint">Das Spiel speichert automatisch im Browser.</div>`);
-    $('#modal-box').onclick = e => { const b = e.target.closest('[data-p]'); if (b) { click(); const p = b.dataset.p; if (p !== 'save') closeModal(); Bus.emit('ui:pausemenu', p); } };
+    openModal('pause', `<h2>Pause</h2><button class="btn gold wide" data-p="resume">Weiterspielen</button><button class="btn wide" data-p="save">Spiel speichern</button><button class="btn wide" data-p="almanach">Almanach</button><button class="btn wide" data-p="settings">Einstellungen</button><button class="btn wide" data-p="menu">Speichern & zum Hauptmenü</button><div class="hint">Das Spiel speichert automatisch im Browser.</div>`);
+    $('#modal-box').onclick = e => { const b = e.target.closest('[data-p]'); if (b) { click(); const p = b.dataset.p; if (p !== 'save') closeModal(); if (p === 'almanach') Almanach.open(null, () => openPause(endless)); else Bus.emit('ui:pausemenu', p); } };
   }
   // stats: [[Symbol, Wert, Beschriftung], …]; next: Titel der nächsten Mission oder null
   function victory(v, stats, next) {
@@ -410,24 +538,30 @@ const UI = (() => {
       f.e.style.transform = `translate(${p.x.toFixed(0)}px,${p.y.toFixed(0)}px) translate(-50%,-50%)`; f.e.style.opacity = p.ok ? clamp(2.2 - f.t, 0, 1) : 0;
       if (f.t > 2.2) { f.e.remove(); floaters.splice(i, 1); }
     }
-    updateHighlight();
+    nowT += dt; updateHighlight();
     slow -= dt; if (slow > 0) return; slow = 0.2;
     if (demolishArm > 0) { demolishArm -= 0.2; if (demolishArm <= 0) infoHTML = ''; }
+    let hidden = false;
     for (const r of RES_ORDER) {
-      const v = Math.floor(S.res[r]);
-      if (lastRes[r] !== v) { const e = root.querySelector(`[data-res="${r}"]`); e.querySelector('b').textContent = v; if (lastRes[r] !== undefined) { e.classList.remove('bump'); void e.offsetWidth; e.classList.add('bump'); } e.classList.toggle('zero', v === 0 && r !== 'taler'); lastRes[r] = v; }
+      const v = Math.floor(S.res[r] || 0); if (lastRes[r] === v) continue;
+      const e = chips[r] === undefined ? (chips[r] = root.querySelector(`#resbar [data-res="${r}"]`)) : chips[r];
+      if (e) { e.querySelector('b').textContent = v; if (lastRes[r] !== undefined) { e.classList.remove('bump'); void e.offsetWidth; e.classList.add('bump'); } e.classList.toggle('zero', v === 0 && r !== 'taler'); }
+      else if (lastRes[r] !== undefined && v > lastRes[r]) hidden = true;
+      lastRes[r] = v;
     }
+    if (hidden) { const e = $('#btn-vorrat'); e.classList.remove('bump'); void e.offsetWidth; e.classList.add('bump'); }   // Zuwachs bei einer Ware, die nur im Vorratsfenster steht
     const hs = Sim.housing(); $('#pop b').textContent = `${S.agents.length} / ${hs.cap}`;
     $('#sat b').textContent = S.sat.toFixed(0) + ' %'; $('#sat').classList.toggle('low', S.sat < 50);
     const hh = Math.floor(S.clock), mm = Math.floor((S.clock % 1) * 6) * 10;
     $('#clock-time').textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`; $('#clock-day').textContent = `Tag ${S.day} · ${SEASONS[S.season].name}`;
     if (lastWx !== S.weather.type) { lastWx = S.weather.type; $('#wx').src = Icons(lastWx); $('#wx').title = WEATHER[lastWx].name; }
-    if (lastSpeed !== speed) { lastSpeed = speed; document.querySelectorAll('[data-speed]').forEach(b => b.classList.toggle('on', +b.dataset.speed === speed)); }
+    if (lastSpeed !== speed) { lastSpeed = speed; document.querySelectorAll('[data-speed]').forEach(b => b.classList.toggle('on', +b.dataset.speed === speed)); $('#speed-cycle').textContent = '▶'.repeat(speed || 1); }
+    updateAlmCount(); updatePop(); updateLayout();
     document.querySelectorAll('.bbtn[data-build]').forEach(b => b.classList.toggle('poor', !Sim.canAfford(b.dataset.build)));
     show('#trade-btn', !!(S.trader && S.trader.state === 'waiting') && !dlg && S.mode !== 'menu');
     if (infoSel) refreshInfo();
   }
-  function reset() { lastRes = {}; select(null); highlight(null); floaters.forEach(f => f.e.remove()); floaters = []; $('#toasts').innerHTML = ''; dlg = null; show('#dialog', false); setObjectives(null); closeModal(); }
+  function reset() { lastRes = {}; log = []; unread = 0; updateBadge(); lastToast = ''; hlAuto = ''; bbOpen = false; if (pop) togglePop(''); select(null); highlight(null); floaters.forEach(f => f.e.remove()); floaters = []; $('#toasts').innerHTML = ''; dlg = null; show('#dialog', false); setObjectives(null); closeModal(); }
   return { init, update, reset, showMenu, hideMenu, showHUD, setBuildList, setPlacing, dialog, dialogOpen, nextDialog, setObjectives, highlight, select, toast, floater,
-    openTrade, openSettings, openPause, openEndless, victory, defeat, confirm, cinematic, closeModal, openModal, ext: EXT, ic, bar, refresh() { infoHTML = ''; refreshInfo(); }, get modal() { return modalKind; }, get selection() { return infoSel; } };
+    openTrade, openSettings, openPause, openEndless, victory, defeat, confirm, cinematic, closeModal, openModal, ext: EXT, ic, bar, thumb, dock, togglePop, get log() { return log; }, refresh() { infoHTML = ''; refreshInfo(); }, get modal() { return modalKind; }, get selection() { return infoSel; } };
 })();
