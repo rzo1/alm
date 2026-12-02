@@ -29,9 +29,20 @@ Kampagne II „Speck und Gaudi“ (wird frei, sobald Kampagne I gemeistert ist):
 | 4 **Musikantenstadl** | Tanzboden, Brennerei und Schnaps, Feierabendmusik, Tanzabend, Kater | ein gelungenes Fest feiern und trotzdem 18 Flaschen Schnaps und 14 Seiten Speck liefern | die Kapelle sagt ab, Gewitter am Festabend, Katzenjammer am Liefertag |
 | 5 **Das größte Almfest** | alles zusammen: die Almkirchweih | ein rauschendes Fest (Wertung 80) mit großer Kapelle und 16 Talgästen, Ruf „Weitum berühmt“ | Wölfe am Saustall, Fieber, Diebe |
 
+Kampagne III „Schafe und Gletscher“ (wird frei, sobald Kampagne II gemeistert ist; spielt auf der Jochalm, Landschaft „Hochgebirge“):
+
+| Mission | Neu | Ziel | Bedrohung |
+|---|---|---|---|
+| 1 **Über den Pass** | die Jochalm, Schäferei, der markierte Steig, ein erster Trieb | die gekaufte Herde vom Schafjoch holen und zwölf Schafe über den Sommer bringen | Streuner am Gletscherrand, kein Bauholz (Bretter vom Xaver), der erste Wettersturz |
+| 2 **Wolle und Wetter** | Schur, Webstube als Einbau, Loden und Lodenjanker, Wetterhahn | alle Leute mit Janker ausstatten und 12 Ballen Loden bis zum Abend des dritten Tages liefern | zwei Wetterstürze mitten im Sommer, Brennholz |
+| 3 **Der Hirtenhund** | Hirtenhund (Streuner holen, Anschlagen, Wolf stellen), Streife der Wehrleute | die Herde auf 22 Schafe bringen und mit mindestens 20 durch die Wolfszeit halten | ein Gewitter versprengt die Herde, ein Rudel kommt dreimal |
+| 4 **Steinschlag** | Bergführer, Wegsicherung in fünf Abschnitten (Stangen, Stege, Drahtseil, Lawinenverbau), Führung und Bergung | den Steig zum Schafjoch sichern und drei zahlende Gäste hinauf- und heil zurückbringen | Steinschlag in der Jochrinne, ein Einzelgänger versteigt sich |
+| 5 **Der lange Trieb** | Unterstand, der große Trieb übers Joch mit Hund, Führer und Helfern, Entscheidung im Wettersturz | 22 Schafe zum Viehmarkt am Joch bringen und heil heimkehren – bis zum dritten Mittag | Wettersturz auf halbem Weg, Neuschnee auf den Spalten, Wölfe am Rückweg |
+| 6 **Im ewigen Eis** | Gipfelkreuz in Etappen: zimmern, tragen, aufrichten, weihen | das Kreuz auf dem Eiskogel weihen, bevor der Winter das Joch schließt, und Herde und Leute durchbringen | früher Wintereinbruch, Lawine, Blitzschlag ins halbfertige Kreuz, knappe Vorräte |
+
 Eine Mission wird frei, sobald die vorige gemeistert ist (`?alle` an der Adresse schaltet zum Testen alle frei). Nach jedem Sieg lässt sich
-auf derselben Alm im Endlosspiel weiterspielen. Die Kampagnen „Schafe und Gletscher“, „Schmugglerwaren“ und
-„Unsichere Zeiten“ sind im Hauptmenü als „Demnächst“ sichtbar.
+auf derselben Alm im Endlosspiel weiterspielen. Auf der Jochalm richtet der Händler beim Übergang ein Lager ein (dort wächst weder
+Nahrung noch Holz). Kampagnen ohne Missionen sind im Hauptmenü als „Demnächst“ sichtbar.
 
 ### Was im Spiel steckt
 
@@ -89,6 +100,7 @@ Der Quelltext liegt getrennt nach Zuständigkeit in `src/` und wird von `build.m
 | `2j_krise.js`, `6l_krise_view.js` | Krise („Unsichere Zeiten“): Jahrgänge, Vorratsspeicher, Winterbericht, Obrigkeit, Nachbarn, Bettler und Marodeure, Enden; Leiste und Fenster „Lage“, Entscheidungsfenster `UI.entscheid` |
 | `6c_missionen.js` | Missionen 2–5 der Kampagne I (Daten: Startaufstellung, Schritte, Dialoge, Ziele, Zeitgeber) |
 | `6m_missionen2.js` | die fünf Missionen der Kampagne II „Speck und Gaudi“ |
+| `6n_missionen3.js` | die sechs Missionen der Kampagne III „Schafe und Gletscher“ (Jochalm im Hochgebirge) |
 | `70_tutorial.js` | Missionssteuerung (arbeitet die Missionsdaten ab; Aufbau der Daten im Dateikopf) |
 | `80_main.js` | Spielablauf, Eingabe, Speichern, Hauptschleife |
 

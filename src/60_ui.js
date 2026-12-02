@@ -43,6 +43,9 @@ const Portraits = (() => {
       // Kampagne II: Kapellmeister der Talmusik (roter Musikantenjanker, Schnauzbart) und der Reiseschriftsteller aus der Stadt (Strohhut, Zwicker)
       alois: { skin: '#e0ab86', hair: '#7a5a3a', hat: '#2f3f2c', coat: '#8c2f25', shirt: '#f1ece0', brow: '#6a4a2c', moustache: '#7a5a3a' },
       federl: { skin: '#eccdb4', hair: '#55504a', hat: '#d9c79a', coat: '#6d7480', shirt: '#fbfaf5', brow: '#55504a', glasses: true },
+      // Kampagne III: der wortkarge Bergführer (wettergegerbt, grauer Bart, Lodenhut) und der Pfarrer zur Kreuzweihe (schwarzer Rock, Brille)
+      korbinian: { skin: '#c48f6a', hair: '#8f8a80', hat: '#4a4a40', coat: '#5d6156', shirt: '#d8d2c2', beard: '#9a958a', brow: '#6f6a60' },
+      pfarrer: { skin: '#ecc9ae', hair: '#cfcfca', hat: '#17171a', coat: '#1b1b20', shirt: '#ffffff', brow: '#a8a8a2', glasses: true },
     }[who];
     // Hintergrund: Himmel und Berge
     const sky = g.createLinearGradient(0, 0, 0, 200); sky.addColorStop(0, '#6f9fd1'); sky.addColorStop(0.7, '#d7e6ee'); g.fillStyle = sky; g.fillRect(0, 0, 200, 200);

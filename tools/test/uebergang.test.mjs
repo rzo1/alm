@@ -53,3 +53,51 @@ for (const id of ['tutorial', 'sommer', 'bluete', 'schulden', 'markttag', 'sauwe
     g.restoreRandom();
   });
 }
+
+// ------------------------------ Kampagne III „Schafe und Gletscher“ ------------------------------
+// Die Jochalm (Landschaft Hochgebirge) erzeugt weder Nahrung noch Holz, und der Bergherbst heizt schon: Beim Übergang richtet der Xaver ein
+// Lager ein (6n_missionen3.js, BALANCE.k3lager). Geprüft wird mit einem vorsichtigen Spieler, der am Markttag Wolle und Loden verkauft und
+// Proviant bis zum übernächsten Markt sowie Brennholz für die Heizzeit kauft: zehn Tage ohne Hunger, ohne Frieren, mit lebender Herde.
+function jochPlayer(g) {
+  const { Sim, BALANCE } = g, S = g.S();
+  if (S.trader && S.trader.state === 'waiting') {
+    for (const k of ['fell', 'loden', 'wolle']) { const keep = k === 'wolle' && Sim.builtOf('webstube').length ? 20 : 0; if (S.res[k] > keep) Sim.sell(k, Math.floor(S.res[k]) - keep); }
+    const late = S.season === 'herbst', want = Math.ceil(S.agents.length * 5.2 * (late ? 9 : 8)), wood = late ? 170 : S.season === 'sommer' ? 25 : 60;
+    if (S.res.proviant < want) Sim.buy('proviant', Math.min(Math.ceil(want - S.res.proviant), Math.floor(S.res.taler * 0.7 / BALANCE.buy.proviant)));
+    if (S.res.bretter < wood) Sim.buy('bretter', Math.min(wood - Math.floor(S.res.bretter), Math.floor(S.res.taler / BALANCE.buy.bretter)));
+  }
+  for (const b of S.buildings) if (Sim.hpOf(b) < 0.9) Sim.repair(b.id);
+  if (S.foes.length || Sim.kampf.pending()) { if (!Sim.kampf.alarmed()) Sim.kampf.alarm(); }
+  else if (Sim.kampf.wehr().length) Sim.kampf.allClear();
+  const e = Sim.events.blockade(); if (e && e.fix && !e.sent && !e.cleared) Sim.events.dispatch();
+}
+for (const id of ['pass', 'wolle', 'hirtenhund', 'steinschlag', 'trieb', 'eis']) {
+  test(`Kampagne III: Nach dem Sieg in „${id}“ trägt „Hier weiterspielen“ die Jochalm durch Bergherbst und Winter`, () => {
+    const g = boot(id, 1, { missions: true }), { Sim } = g;
+    const r = playHeadless(g, id, 9000);
+    assert.ok(r.won, `Mission ${id} gewonnen`);
+    const S = g.S(), sheep0 = S.sheep.length, people0 = S.agents.length;
+    S.celebrate = false; S.frozenClock = false; g.Tutorial.stop(); Sim.goEndless(); if (S.trader) S.trader.t = 120; Sim.setWeather('clear', 200);
+    assert.equal(S.mode, 'endless'); assert.ok(S.seasons); assert.equal(g.Terrain.map.land, 'hochgebirge');
+    assert.ok(S.flags.k3lager && S.res.proviant >= people0 * g.BALANCE.k3lager.proviant, 'das Lager ist eingerichtet');
+    assert.equal(S.sheep.length, sheep0, 'beim Übergang geht kein Schaf verloren');
+    assert.ok(!Sim.schafe.trieb.status() && !Sim.berg.storm(), 'kein Trieb und kein Wettersturz hängen über dem Übergang');
+    let hungry = 0, cold = 0, minSheep = sheep0, winter = false;
+    const day0 = S.day;
+    while (S.day < day0 + 10) {
+      jochPlayer(g);
+      g.run(4);
+      if (S.fed < 0.5) hungry++;
+      if (S.warm < 0.5) cold++;
+      if (S.season === 'winter') winter = true;
+      minSheep = Math.min(minSheep, S.sheep.length + Sim.schafe.away().reduce((n, o) => n + o.n, 0));
+    }
+    assert.equal(hungry, 0, 'niemand hat gehungert');
+    assert.equal(cold, 0, 'niemand hat gefroren');
+    assert.equal(Sim.stat('schafe.lost.hunger'), 0, 'kein Schaf ist im Winterpferch verhungert');
+    assert.ok(minSheep >= Math.ceil(sheep0 / 2), `der Großteil der Herde lebt (${minSheep} von ${sheep0})`);
+    assert.ok(S.agents.length >= people0 - 2, `die Leute sind noch da (${S.agents.length} von ${people0})`);
+    if (winter) assert.ok(Sim.stat('burned.bretter') > 20, 'es wurde geheizt');
+    g.restoreRandom();
+  });
+}
