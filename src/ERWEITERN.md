@@ -224,6 +224,28 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
   (`{ dur }` | Sekunden | `false` = vorbei). Für das Bergmodul: `Sim.schafe.secured(x, z)` (Trupp mit Führer oder Hund am Steig, Führung), `a.roped`,
   `Sim.schafe.rescueFactor()` (Hund und Führer verkürzen eine Bergung).
 - Heu: weitere Heufresser melden ihren Bedarf je Wintertag mit `Sim.jahr.eaters.push(S => menge)` (Vorschau `Sim.jahr.hay()`); verbraucht wird im eigenen Modul.
+## Schmuggel – `Sim.schmuggel` (`2i_schmuggel.js`, vollständige Liste im Dateikopf)
+
+- **Nur aktiv, wenn eingeschaltet:** `Sim.schmuggel.enable(true)`, in Missionen `mission.schmuggel = true` (dazu `mission.schmuggelOpt = { verdacht, bekannt: [pfadId] | 'alle', helfer, ruf }`),
+  im Endlosspiel `startMission('endlos', { schmuggel: true })`. Ausgeschaltet stehen die Waren (`salz`, `kaffee`, `tabak`, `saccharin`) nicht in `RES_ORDER`, die Gebäude
+  (`kraxenkammer`, `versteck_*`) nicht in `BUILD_ORDER` und tragen `future: true` – wer über `RES`/`BUILDINGS` läuft, prüft wie üblich `future` bzw. nimmt `RES_ORDER`.
+  Freischalten in Missionen: `unlock: ['kraxenkammer', 'versteck_kreuz']`; Einbau-Verstecke und Felsnischen entstehen über `buildStash(typ, wirtId)` / `dig(pfadId)`.
+- Auslöser und Abfragen für Missionen: `reveal(pfadId | 'alle')`, `scout`, `watch`, `send({ pfad, traeger, ware, tausch, ziel, modus, alarm, bedeckung, um })`, `abort`, `order`, `fetch`, `decoy`, `distract`,
+  `addSuspicion(n)`, `suspicion()`, `level()`, `raid({ warn, streng, tip, sofort })`, `fenceCome(sek)`, `sellFence`, `bribe`, `stall`, `informant`, `attack(zollId, wehrIds)`, `stormPost()`,
+  `military()`, `blood()`, `atone()`, `surrender(id)`, `trigger('helfer' | 'konkurrenz' | 'verraeter' | 'rache' | 'zollgast' | 'hehler' | 'nebel' | 'streife' | 'militaer')`, `status()`.
+- Bus: `schmuggel:enable | scouted | observed | run | alarm | drop | caught | released | home (gang, ertrag) | lost | raid | found (ware, wo) | raidEnd (razzia, gefunden) | suspicion (stufe, wert) |`
+  `fence | gefecht (feinde, grund) | militaer (phase, info) | posten | almrecht | event | signal`. Phasen des Militärs: `warnung → trommel → da → stillgehalten | abgezogen | abgewehrt`, sonst `abgesagt`.
+- Statistik für Missionsziele (`type: 'stat'`): `schmuggel.gaenge`, `schmuggel.heimgebracht`, `schmuggel.ware.<sorte>`, `schmuggel.verkauft.<sorte>`, `schmuggel.gewinn`, `schmuggel.erwischt`,
+  `schmuggel.abgeworfen`, `schmuggel.razzien` (überstanden), `schmuggel.funde`, `schmuggel.gefechte`, `schmuggel.kommandos`, `kampf.zoellner`, `kampf.soldat`. Niederlage-Hebel: `S.schmuggel.almrecht === false` (Bus `schmuggel:almrecht`).
+- Zustand: `S.schmuggel` (Verdacht, Pfade, Dienstplan, Gänge, Verstecke `lager`, Hehler, Razzia, Blutzoll `blut`, Eskalation `mil`), `S.zoll` (friedliche Streifen und Razzia-Trupps – **keine** `S.foes`),
+  Bewohner `a.duty = { k: 'schwarz', role: 'traeger' | 'kund' | 'ausguck' | 'lock' | 'arrest' }` (die Stelle `a.job` bleibt erhalten; `a.asleep` = drüben bzw. im Arrest), getragen wird `a.carry = 'kraxe'`.
+- **Gefecht:** Ein Angriffsbefehl (`attack`), eine Bedeckung im Modus „durchbrechen“ oder der Sturm auf den Posten nimmt die Streife aus `S.zoll` und stellt sie als Feindart `zoellner` in `S.foes`.
+  Die Feindarten `zoellner` und `soldat` und die Waffen `BALANCE.kampf.weapons.karabiner` / `karabiner_m` (stärker als `gewehr`, `free: true` = ohne Munition) sind **immer** angemeldet – auch ohne
+  eingeschaltetes Modul: `Sim.kampf.spawn('soldat', n, { from: 'pfad' })` liefert einen Trupp, der die Alm durchkämmt, Bewaffnete bekämpft und wieder abrückt (`pack.straf = true` macht ihn zur
+  Strafexpedition). Beide Einträge sind nicht aufzählbar (`Object.keys(BALANCE.kampf.foes)` zeigt sie nicht), damit Tabellen und Zufallslisten anderer Module sie nicht von selbst aufnehmen.
+- Schwierigkeit: Schlüssel `zoll` (Verdachtszuwachs, Razzien, Truppstärke). Stellschrauben: `BALANCE.schmuggel` (Waren, Sicht, Verdacht, Razzia, `blut`, `mil`). Zahlen prüfen: `node tools/schmuggel-bilanz.mjs`.
+- Darstellung (`6k_schmuggel_view.js`): Schwärzerbuch `SchmuggelView.open(reiter)`, Auswahl-Arten `zoll`, `posten`, `hehler`, Warengruppe „Schmuggelware“, Almanach-Seite `schwaerzen` (nur bei aktivem Modul),
+  Klänge `kauz`, `pfiff`, `halt`, `trommel`, Aussehen `Models.LOOKS.zoellner | soldat | hehler | talbursch`.
 
 ## Darstellung
 

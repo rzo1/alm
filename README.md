@@ -35,6 +35,7 @@ auf derselben Alm im Endlosspiel weiterspielen. Die Kampagnen „Speck und Gaudi
 - **Gaudi:** Tanzboden mit Musikpavillon, planbare Feste (Tanzabend, Almkirchweih, Sautanz, im Winter Stubenmusi) mit Tafel aus dem Vorrat, Musikanten aus den eigenen Reihen oder aus dem Tal, eigener Festmusik (Polka, Boarischer, Zwiefacher) und Gästen aus dem Tal; Brennerei und Schnaps; Ruf-Stufen und Sommerfrischler – und die Kehrseite: Kater, Gewöhnung und Schlendrian drücken die Arbeitsmoral.
 - **Tote** bleiben liegen, bis sie auf dem Friedhof bei der Kapelle bestattet oder verscharrt sind.
 - **Schafe:** Schäferei mit frei weidender Herde (keine Weide nötig), Schur im Frühsommer und Herbst, Spinn- und Webstube für Loden (ein Lodenjanker je Bewohner spart Brennholz), Hirtenhund mit Namen und Befehlen, Bergführer für Wanderer – und der Schaftrieb über den Pass oder ins Tal mit Unterstand, Wettersturz-Entscheidung, Sommerweide und Winterquartier.
+- **Grenzgebiet (Schmuggel)** – nur wenn eingeschaltet (Schalter im Startdialog des Endlosspiels, später Xavers Vorschlag, in Missionen `mission.schmuggel`): Grenzlinie mit Schwärzerpfaden und Grenzposten, Träger mit Kraxe holen Salz, Kaffee, Tabak und Saccharin von drüben; Zöllner auf Streife mit Sichtkegel, Kundschafter und Ausguck, Lockvogel; Verdacht in vier Stufen, Hausdurchsuchungen, Verstecke (doppelter Boden, Hohlraum im Keller, Almkreuz, Felsnische am Steig), Hehler, Bestechung, doppeltes Spiel, Helfer und Konkurrenz. Zöllner lassen sich auch bekämpfen (Bedeckung, Hinterhalt, Sturm auf den Posten) – das ruft Soldaten bis zur Strafexpedition. Bedienung im **Schwärzerbuch** (Kraxenkammer, Taste `K`).
 - Im Spiel erklärt der **Almanach** (`F1`) alle Regeln mit den aktuellen Zahlen.
 
 ## Steuerung
@@ -88,6 +89,8 @@ node tools/probe-sau.mjs /tmp/sau high             # Schweine: Saustall, Räuche
 node tools/balance-sau.mjs [tage] [kühe] [jahr]    # Messung: Ertrag von Saustall + Räucherkammer gegen die Käsekette
 node tools/probe-schafe.mjs /tmp/schafe high       # Schafe: Schäferei, Herde, Hund, Bergführer, Webstube, Trieb mit Wettersturz
 node tools/balance-schafe.mjs                      # Zahlen: Schafe + Loden gegen Kühe + Käse, Trieb mit/ohne Hund und Führer
+node tools/probe-schmuggel.mjs /tmp/schmuggel high # Schmuggel: Grenze, Schwärzerbuch per Klick/Touch, Gang, Streife, Gefecht, Soldaten, Razzia
+node tools/schmuggel-bilanz.mjs                    # Schmuggel in Zahlen: vorsichtig · gierig · mit Gewalt gegenüber dem Käsehandel
 ```
 
 Eine neue Mission ist ein weiterer Eintrag in `MISSIONS` (Startaufstellung, Schritte mit Dialogen, Zielen, Freischaltungen, Aktionen und Zeitgebern, dazu Stichtag und Niederlage-Bedingungen) plus ein Verweis in `CAMPAIGNS` – und ein Drehbuch in `tools/missionbot.mjs`, mit dem Tests und Browser-Skript sie bis zum Sieg durchspielen.
