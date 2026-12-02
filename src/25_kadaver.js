@@ -8,7 +8,7 @@
 //   Hühner (hen:lost) hinterlassen nichts.
 //
 // Öffentliche API  Sim.kadaver
-//   list()                 alle Liegenden (S.corpses): { id, kind: 'mensch'|'feind'|'kuh'|'wolf', sub, name, title, x, z, hd, age, day,
+//   list()                 alle Liegenden (S.corpses): { id, kind: 'mensch'|'feind'|'kuh'|'wolf'|'sau', sub, name, title, x, z, hd, age, day,
 //                          cause, rot, tainted, by, carried, prio, … } – age in Spielstunden, rot = verwest, by = Id des Bewohners, der ihn holt
 //   graves()               alle Gräber (S.graves): { id, name, title, day, x, z, rot, text }
 //   add(kind, x, z, opt)   legt einen Leichnam/Kadaver hin. opt: { name, title, sub: 'dieb'|'soeldner', cause, look, hue, seed,
@@ -59,8 +59,8 @@ Sim.kadaver = (() => {
   const get = id => list().find(c => c.id === id) || null;
   const rnd = r => r[0] + Math.floor(Math.random() * (r[1] - r[0] + 1));
   const FOE = { dieb: 'Viehdieb', soeldner: 'Söldner' };
-  const label = c => c.kind === 'mensch' ? `Leichnam von ${c.name}` : c.kind === 'kuh' ? `Kadaver von ${c.name}` : c.kind === 'wolf' ? 'Wolfskadaver' : `Toter ${FOE[c.sub] || 'Fremder'}`;
-  const der = c => c.kind === 'mensch' ? `Der Leichnam von ${c.name}` : c.kind === 'kuh' ? `Der Kadaver von ${c.name}` : c.kind === 'wolf' ? 'Ein Wolfskadaver' : `Ein toter ${FOE[c.sub] || 'Fremder'}`;
+  const label = c => c.kind === 'mensch' ? `Leichnam von ${c.name}` : c.kind === 'kuh' || c.kind === 'sau' ? `Kadaver von ${c.name}` : c.kind === 'wolf' ? 'Wolfskadaver' : `Toter ${FOE[c.sub] || 'Fremder'}`;
+  const der = c => c.kind === 'mensch' ? `Der Leichnam von ${c.name}` : c.kind === 'kuh' || c.kind === 'sau' ? `Der Kadaver von ${c.name}` : c.kind === 'wolf' ? 'Ein Wolfskadaver' : `Ein toter ${FOE[c.sub] || 'Fremder'}`;
   // Wo liegt er? (für Meldungen)
   function where(c) {
     let best = null, bd = 16;
@@ -78,12 +78,13 @@ Sim.kadaver = (() => {
   // ------------------------------- Anlegen ---------------------------------
   function add(kind, x, z, opt) {
     const S = Sim.S; opt = opt || {};
-    if (!S || !S.corpses || S.mode === 'menu' || !['mensch', 'feind', 'kuh', 'wolf'].includes(kind)) return null;
-    const c = { id: S.nextId++, kind, sub: opt.sub || null, name: opt.name || (kind === 'wolf' ? 'Wolf' : kind === 'feind' ? FOE[opt.sub] || 'Fremder' : kind === 'kuh' ? 'Kuh' : 'Unbekannt'),
+    if (!S || !S.corpses || S.mode === 'menu' || !['mensch', 'feind', 'kuh', 'wolf', 'sau'].includes(kind)) return null;
+    const c = { id: S.nextId++, kind, sub: opt.sub || null, name: opt.name || (kind === 'wolf' ? 'Wolf' : kind === 'feind' ? FOE[opt.sub] || 'Fremder' : kind === 'kuh' ? 'Kuh' : kind === 'sau' ? 'Schwein' : 'Unbekannt'),
       title: opt.title || (kind === 'mensch' ? 'Knecht' : ''), x, z, hd: opt.hd === undefined ? (S.nextId * 2.4) % TAU : opt.hd, age: opt.age || 0, day: S.day, cause: opt.cause || null,
       look: opt.look || null, hue: opt.hue || 0, seed: opt.seed || S.nextId, tainted: !!opt.tainted, rot: false, warned: false, by: null, carried: false, prio: false };
     if (opt.loot) c.loot = opt.loot.map(l => ({ res: l.res, n: l.n }));
     if (opt.gun) c.gun = true;
+    if (opt.kg) c.kg = opt.kg;   // Schwein: Gewicht (für die Größe des Kadavers)
     if (c.age >= K.rotAfter) { c.rot = true; c.warned = true; } else if (c.age >= K.warnAt) c.warned = true;
     S.corpses.push(c); slowT = 0;
     Bus.emit('corpse:add', c);
@@ -183,7 +184,7 @@ Sim.kadaver = (() => {
         Sim.addStat('kadaver.verscharrt', 1);
         const txt = got.map(l => `${l.n} ${RES[l.res].name}`).join(', ');
         if (got.length) Bus.emit('loot', c, got, a || null);
-        toast(c.kind === 'kuh' ? `${who === 'Man' ? 'Der Kadaver von ' + c.name + ' ist verscharrt' : who + ' hat ' + c.name + ' verscharrt'}${txt ? ` – vom frischen Riss ließ sich noch Fleisch retten (+${txt})` : ''}.`
+        toast(c.kind === 'kuh' || c.kind === 'sau' ? `${who === 'Man' ? 'Der Kadaver von ' + c.name + ' ist verscharrt' : who + ' hat ' + c.name + ' verscharrt'}${txt ? ` – vom frischen Riss ließ sich noch Fleisch retten (+${txt})` : ''}.`
           : c.kind === 'wolf' ? `Der Wolfskadaver ist verscharrt${txt ? ` (+${txt})` : c.rot ? ' – das Fell war nicht mehr zu gebrauchen' : ''}.`
           : `Der tote ${FOE[c.sub] || 'Fremde'} ist am Waldrand verscharrt${txt ? `. Beute: ${txt}` : ''}.`, got.length ? 'good' : undefined);
       }

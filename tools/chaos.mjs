@@ -53,6 +53,10 @@ for (const seed of SEEDS) {
     [1, () => { const b = pick(S.buildings.filter(b => b.type === 'feuerstelle')); return b ? 'fire ' + Sim.komfort.setFire(b.id, R() < 0.5) : 'x'; }],
     [1, () => { const j = Sim.jahr; if (!j) return 'x'; const r = R(); return r < 0.25 ? 'abtrieb ' + JSON.stringify(j.abtrieb()) : r < 0.5 ? 'auftrieb ' + JSON.stringify(j.auftrieb()) : r < 0.6 ? 'season ' + j.setSeason(pick(['fruehling', 'sommer', 'herbst', 'winter'])) : 'mow ' + j.setMow(R() < 0.5); }],
     [1, () => { const h = Sim.hof, b = pick(S.buildings.filter(b => b.type === 'huehnerstall')); if (!b) return 'x'; S.res.taler += 20; return 'hen ' + h.buyHen(b.id) + h.setShut(b.id, R() < 0.5) + ' eagle ' + (R() < 0.3 ? h.eagle() : ''); }],
+    [2, () => { const u = Sim.sau, b = pick(S.buildings.filter(b => b.type === 'saustall')); if (!u || !b) return 'x'; S.res.taler += 20; const p = pick(u.pigsOf(b.id)), r = R();
+      return 'sau ' + (r < 0.3 ? 'buy ' + u.buyPig(b.id) : r < 0.4 ? 'add ' + !!u.addPig(b.id, { kg: 10 + R() * 120, sow: R() < 0.3 }) : r < 0.5 ? 'ripe ' + u.slaughter('ripe', R() < 0.3 ? { now: true } : {}) : r < 0.6 ? 'auto ' + u.setAuto(b.id, { on: R() < 0.7, kg: 60 + R() * 60, keep: Math.floor(R() * 3), cold: R() < 0.3 })
+        : r < 0.7 ? 'shut ' + u.setShut(b.id, R() < 0.5) : !p ? 'x' : r < 0.78 ? 'sow ' + u.setSow(p.id, R() < 0.5) : r < 0.86 ? 'kill ' + u.slaughter(p.id, R() < 0.5 ? { now: true } : {}) : r < 0.92 ? 'sick ' + !!u.sicken(p.id) + u.treat(p.id) : r < 0.96 ? 'kg ' + u.setWeight(p.id, R() * 140) : 'litter ' + u.litter(p.id).length); }],
+    [1, () => { const u = Sim.sau, b = pick(S.buildings.filter(b => b.type === 'raeucherkammer')); if (!u || !b) return 'x'; S.res.fleisch = (S.res.fleisch || 0) + Math.floor(R() * 6); const r = R(); return 'selch ' + (r < 0.4 ? 'spark ' + u.spark(b.id, R() < 0.3 ? 0 : 10) : r < 0.8 ? 'safe ' + u.setSafe(b.id, R() < 0.5) : JSON.stringify(u.smokehouse(b.id).paused)); }],
     [1, () => { const k = Sim.kadaver; const c = pick(k.list()); if (R() < 0.3) { k.add({ kind: pick(['kuh', 'wolf', 'mensch']), x: (R() - 0.5) * 60, z: (R() - 0.5) * 60, name: 'X' }); return 'corpse add'; } if (!c) return 'x'; return 'corpse ' + (R() < 0.5 ? k.prioritize(c.id) : !!k.bury(c.id)); }],
     [1, () => 'guest ' + !!Sim.gaeste.spawn()],
     [0.7, () => { const d = pick(['friedlich', 'normal', 'hart']); return 'diff ' + Sim.schwierigkeit.set(d); }],
@@ -94,6 +98,13 @@ for (const seed of SEEDS) {
       }
       for (const e of S.ev.list) { const s = evSince.get(e.id) || S.t; evSince.set(e.id, s); if (S.t - s > 3000 && e.k !== 'famine' && e.k !== 'blockade' && e.k !== 'plague') { note('ev.long.' + e.k, `Ereignis ${e.k} läuft seit ${(S.t - s).toFixed(0)} s: ${JSON.stringify(e).slice(0, 300)}`); evSince.set(e.id, S.t); } }
       for (const f of S.foes) if (!Number.isFinite(f.x) || !Number.isFinite(f.z)) note('f.pos', `${f.kind} ${f.x},${f.z} state=${f.state}`);
+      for (const p of S.pigs || []) {
+        if (!Number.isFinite(p.x) || !Number.isFinite(p.z) || !Number.isFinite(p.kg)) note('pig.nan', `${p.name} ${p.x},${p.z} kg=${p.kg} st=${p.st}`);
+        const st = Sim.getB(p.stall); if (!st || st.type !== 'saustall') note('pig.stall', `${p.name} ohne Saustall (stall ${p.stall})`);
+        if (!['in', 'out', 'home'].includes(p.st)) note('pig.st.' + p.st, p.name);
+        const key = 'p' + p.id, e = dutySince.get(key); if (!e || e.k !== p.st) dutySince.set(key, { k: p.st, t: S.t }); else if (p.st === 'home' && S.t - e.t > 300) { note('pig.long.home', `${p.name} seit ${(S.t - e.t).toFixed(0)} s auf dem Heimweg`); dutySince.delete(key); }
+      }
+      for (const b of S.buildings) { if (b.type === 'saustall' && S.pigs.filter(p => p.stall === b.id).length > BUILDINGS.saustall.pigs) note('pig.cap', 'Saustall überbelegt'); if (b.type === 'raeucherkammer' && (b.hams || []).length > BUILDINGS.raeucherkammer.smoke) note('ham.cap', 'zu viele Seiten am Haken'); }
     }
   } catch (e) { firstErr = e; note('THROW:' + e.message.slice(0, 80), e.stack.split('\n').slice(0, 6).join(' | ')); }
   g.restoreRandom();

@@ -569,7 +569,7 @@ const Sim = (() => {
         return [go(sx, sz, 'Geht zu ' + cow.name), anim('milk', 3.2, 'Melkt ' + cow.name, { fx: cow.x, fz: cow.z, snd: 'milk' }), act('takeMilk', { cow: cow.id }),
           go(d[0], d[1], 'Bringt Milch in den Stall'), act('deliver', { res: 'milch', n: 1, at: b.id })];
       }
-      const p = nearestB('weide', b.x, b.z);
+      const p = pastureOfStall(b);
       if (p && S.cows.some(c => c.stall === b.id)) {
         const r = rectOf(p.type, p.x, p.z, p.rot);
         return [go(lerp(r.x0, r.x1, Math.random()), lerp(r.z0, r.z1, Math.random()), 'Hütet die Kühe'), wait(3 + Math.random() * 3, 'Hütet die Kühe')];
@@ -706,7 +706,55 @@ const Sim = (() => {
   }
 
   // -------------------------------- Kühe -----------------------------------
-  function pastureOf(c) { const st = c.stall && getB(c.stall); return nearestB('weide', st ? st.x : c.x, st ? st.z : c.z); }
+  // ---- Stall und Weide gehören zusammen: Jeder Stall hat seine Weide (b.weide). Die Automatik verteilt die Weiden so,
+  // dass möglichst jeder Stall eine eigene, nahe Weide bekommt – sonst grasen Kühe zweier Ställe auf derselben Weide und
+  // laufen abends scheinbar „in den falschen Stall". Eine vom Spieler gewählte Weide (b.weideFix) bleibt bestehen.
+  function assignPastures(force) {
+    const ws = S.buildings.filter(b => b.type === 'weide' && b.prog >= 1), stalls = S.buildings.filter(b => b.type === 'stall');
+    const sig = stalls.map(b => b.id + (b.weideFix ? 'f' + b.weide : '')).join() + '|' + ws.map(b => b.id).join();
+    if (!force && S.pastSig === sig) return;
+    S.pastSig = sig;
+    const taken = new Set(), open = [];
+    for (const b of stalls) {
+      if (b.weideFix && ws.some(w => w.id === b.weide)) taken.add(b.weide);
+      else { delete b.weideFix; b.weide = null; open.push(b); }
+    }
+    const pairs = [];
+    for (const b of open) for (const w of ws) pairs.push([dist2(b.x, b.z, w.x, w.z), b, w]);
+    pairs.sort((p, q) => p[0] - q[0] || p[1].id - q[1].id || p[2].id - q[2].id);
+    for (const [, b, w] of pairs) if (!b.weide && !taken.has(w.id)) { b.weide = w.id; taken.add(w.id); }   // erst jedem Stall eine eigene Weide
+    for (const [, b, w] of pairs) if (!b.weide) b.weide = w.id;                                           // dann teilen sich die übrigen die nächste
+    for (const c of S.cows) if (c.state === 'graze' && c.stall) { c.moving = false; c.t = Math.min(c.t, 1); }   // wer umgeteilt ist, wechselt die Weide
+  }
+  function pastureOfStall(b) { const w = b && b.weide && getB(b.weide); return w && w.prog >= 1 ? w : nearestB('weide', b ? b.x : 0, b ? b.z : 0); }
+  function setPasture(stallId, weideId) {
+    const b = getB(stallId), w = weideId && getB(weideId); if (!b || b.type !== 'stall') return false;
+    if (!weideId) { delete b.weideFix; assignPastures(true); return true; }   // zurück zur Automatik
+    if (!w || w.type !== 'weide' || w.prog < 1) return false;
+    b.weide = w.id; b.weideFix = true; assignPastures(true);
+    return true;
+  }
+  // Eine Kuh in einen anderen Stall umstellen ('' = möglich, sonst der Grund)
+  function moveCowBlock(cowId, stallId) {
+    const c = S.cows.find(c => c.id === cowId), b = getB(stallId);
+    if (!c) return 'Diese Kuh gibt es nicht mehr.';
+    if (!done(b) || b.type !== 'stall') return 'Der Stall ist noch nicht fertig.';
+    if (c.stall === b.id) return 'Sie steht schon in diesem Stall.';
+    if (c.thief || c.state === 'panic') return 'Die Kuh lässt sich gerade nicht führen.';
+    if (stallRoom(b) <= 0) return 'In diesem Stall ist kein Platz frei.';
+    return '';
+  }
+  function moveCow(cowId, stallId) {
+    if (moveCowBlock(cowId, stallId)) return false;
+    const c = S.cows.find(c => c.id === cowId), b = getB(stallId), from = c.stall && getB(c.stall);
+    if (c.state === 'inStall' && from) { const d = doorOf(from); c.x = d[0]; c.z = d[1]; }
+    c.stall = b.id; c.hold = null; c.moving = false;
+    if (b.shelter || b.auto) driveToStall(c, b);
+    else { const p = pasturePoint(c); c.path = findPath(c.x, c.z, p[0], p[1]); c.pi = 0; c.state = 'path'; c.next = 'graze'; c.hurry = false; }
+    Bus.emit('cow:moved', c, b);
+    return true;
+  }
+  function pastureOf(c) { const st = c.stall && getB(c.stall); return st ? pastureOfStall(st) : nearestB('weide', c.x, c.z); }
   function pasturePoint(c) {
     const p = pastureOf(c);
     // Weide mit Unterstand und Tränke (Ausbaustufe): c.pk = Milchfaktor, c.calm = bleibt bei Gewitter ruhig
@@ -990,7 +1038,7 @@ const Sim = (() => {
     }
     const foodT = S.fed < 0.5 ? 12 : BALANCE.rationFood[S.ration] * S.fed;
     let hs = 0, cnt = 0;
-    for (const a of S.agents) { if (a.arriving) continue; const h = a.home && getB(a.home); hs += h ? comfortOf(h) : 20; cnt++; }
+    for (const a of S.agents) { if (a.arriving) continue; const h = a.home && getB(a.home); hs += h ? comfortOf(h) - (h.stink || 0) : 20; cnt++; }   // h.stink: Geruch eines nahen Saustalls (2e_sau.js)
     let faith = 20; for (const b of S.buildings) if (b.prog >= 1 && BUILDINGS[b.type].faith) faith = Math.max(faith, prop(b, 'faith'));
     const k = Math.min(1, dt * 0.35);
     n.food = lerp(n.food, foodT, k); n.housing = lerp(n.housing, (cnt ? hs / cnt : 50) * (0.35 + 0.65 * S.warm), k); n.faith = lerp(n.faith, faith, k); n.fest = lerp(n.fest, 40 + S.festBoost, k);
@@ -1128,7 +1176,7 @@ const Sim = (() => {
         }
       }
     }
-    S.jobT -= dt; if (S.jobT <= 0) { S.jobT = 1; assignJobs(); adoptStrays(); }
+    S.jobT -= dt; if (S.jobT <= 0) { S.jobT = 1; assignJobs(); adoptStrays(); assignPastures(); }
     for (const a of S.agents) stepAgent(a, dt);
     for (const c of S.cows) stepCow(c, dt);
     stepTrader(dt);
@@ -1153,7 +1201,7 @@ const Sim = (() => {
     // Module richten sich über Sim.hooks.endless darauf ein (z. B. Heu für den ersten Winter, siehe 2a_jahr.js)
     goEndless() { S.mode = 'endless'; unlockAll(); S.seasons = true; S.nextMarket = Math.max(S.nextMarket || 0, S.day + 1); for (const h of HOOKS.endless) h(S); },
     damage, repair, repairCost, hpOf, usable, SAVE_VERSION,
-    setStaff, staffOf, maxStaff, crewOf,
+    setStaff, staffOf, maxStaff, crewOf, pastureOfStall, setPasture, moveCow, moveCowBlock, assignPastures,
     setKeepKaese(n) { S.keepKaese = clamp(Math.round(n), 0, 20); },
     prop, comfortOf, worth, upgrade, nextLevel, annexesOf, annexOptions, addAnnex, annexBlock, annexCost,
     hooks: HOOKS,

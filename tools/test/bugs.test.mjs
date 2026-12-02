@@ -263,3 +263,33 @@ test('Spielstand: ein echter Stand der ersten veröffentlichten Fassung (v1) lä
   for (const k of g.RES_ORDER) assert.ok(Number.isFinite(S.res[k]) && S.res[k] >= -1e-9, k + ' = ' + S.res[k]);
   g.Sim.load(g.Sim.serialize()); g.run(60);
 });
+
+test('Mehrere Ställe: jeder Stall bekommt seine eigene Weide, die Kühe gehen abends in ihren Stall', () => {
+  // Stall 2 steht näher an Weide 1 als an Weide 2 – früher grasten deshalb beide Herden auf Weide 1
+  const g = boot(Object.assign({}, ALM, { cows: 0, knechte: 4, res: { taler: 500, proviant: 5000 } }));
+  const S = g.S(), s1 = S.buildings.find(b => b.type === 'stall'), w1 = S.buildings.find(b => b.type === 'weide');
+  g.put('wohnhuette', -20, 30);
+  const s2 = g.put('stall', w1.x + 4, w1.z + 22), w2 = g.put('weide', w1.x + 10, w1.z + 62);
+  g.run(2);
+  assert.ok(Math.hypot(s2.x - w1.x, s2.z - w1.z) < Math.hypot(s2.x - w2.x, s2.z - w2.z), 'Aufbau: Stall 2 liegt näher an Weide 1');
+  assert.notEqual(g.Sim.pastureOfStall(s1).id, g.Sim.pastureOfStall(s2).id, 'die Ställe teilen sich die Weiden auf');
+  for (let i = 0; i < 3; i++) { assert.ok(g.Sim.buyCow(s1.id)); assert.ok(g.Sim.buyCow(s2.id)); }
+  const inRect = (c, w) => { const r = g.Sim.rectOf('weide', w.x, w.z, w.rot); return c.x >= r.x0 && c.x <= r.x1 && c.z >= r.z0 && c.z <= r.z1; };
+  S.clock = 8;
+  assert.ok(g.run(400, () => S.cows.every(c => c.state === 'graze' && !c.moving && inRect(c, g.Sim.pastureOfStall(g.Sim.getB(c.stall))))) >= 0, 'jede Herde grast auf der Weide ihres Stalls');
+  // Glocke an Stall 1: nur dessen Kühe gehen, und zwar in Stall 1
+  g.Sim.setShelter(s1.id, true);
+  assert.ok(g.run(200, () => S.cows.filter(c => c.stall === s1.id).every(c => c.state === 'inStall')) >= 0);
+  assert.ok(S.cows.filter(c => c.stall === s2.id).every(c => c.state !== 'inStall' && c.next !== 'inStall'), 'die Herde von Stall 2 bleibt draußen');
+  g.Sim.setShelter(s1.id, false); g.run(30);
+  // der Spieler kann die Weide festlegen und eine Kuh umstellen
+  assert.equal(g.Sim.setPasture(s2.id, w1.id), true); assert.equal(g.Sim.pastureOfStall(s2).id, w1.id);
+  assert.equal(g.Sim.pastureOfStall(s1).id, w2.id, 'der andere Stall weicht auf die freie Weide aus');
+  assert.equal(g.Sim.setPasture(s2.id, 0), true, 'zurück auf Automatik');
+  const c = S.cows.find(q => q.stall === s1.id);
+  assert.equal(g.Sim.moveCow(c.id, s2.id), true); assert.equal(c.stall, s2.id);
+  assert.match(g.Sim.moveCowBlock(c.id, s2.id), /schon/);
+  assert.ok(g.run(300, () => c.state === 'graze' && inRect(c, g.Sim.pastureOfStall(s2))) >= 0, 'die umgestellte Kuh wechselt die Weide');
+  g.Sim.load(g.Sim.serialize()); g.run(5);
+  assert.notEqual(g.Sim.pastureOfStall(g.S().buildings.find(b => b.id === s1.id)).id, g.Sim.pastureOfStall(g.S().buildings.find(b => b.id === s2.id)).id);
+});
