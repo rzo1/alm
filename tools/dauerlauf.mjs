@@ -85,6 +85,8 @@ if (bridge && have('almhuette')) {
 let inn = S.buildings.find(b => b.type === 'wirtshaus');
 for (const [host, t] of [[alm, 'sennerei'], [alm, 'kaesekeller'], [alm, 'waffenkammer'], [inn, 'kueche'], [hut, 'sennerei']]) if (host && have(t) && !Sim.addAnnex(host.id, t)) console.log('  (Einbau nicht möglich:', t, 'in', host.type + ')');
 if (flag('zombie') && Sim.zombie) Sim.zombie.enable(true);
+// Krise (2j_krise.js): Vorratsspeicher, Jahrgänge, Obrigkeit und Nachbarn laufen mit
+if (Sim.krise && have('speicher')) { const sp = put('speicher', -24, 4); Sim.setStaff(sp.id, 1); Sim.krise.enable(); Sim.krise.reserve('proviant', 30); }
 // Personal: wo es geht, mehrere Leute je Betrieb (Kollegen in b.crew)
 if (Sim.setStaff) for (const b of S.buildings) if (Sim.maxStaff(b) > 1 && (b.type === 'holzfaeller' || b.type === 'stall' || b.type === 'jagdhuette')) Sim.setStaff(b.id, 2);
 const stalls = S.buildings.filter(b => b.type === 'stall');
@@ -138,6 +140,15 @@ function player() {
   // Kühe nachkaufen, wenn die Herde geschrumpft ist (auch während sie im Tal steht – der Kern hält die Plätze frei)
   if (Math.floor(S.t) % 60 === 0) for (const st of S.buildings) if (st.type === 'stall' && st.prog >= 1 && S.cows.filter(c => c.stall === st.id).length < 3 && S.res.taler > 100 && !Sim.cowBlock(st.id)) Sim.buyCow(st.id);
   if (hs && Sim.hof && Math.floor(S.t) % 120 === 0 && !Sim.hof.henBlock(hs.id) && S.hens.filter(h => h.stall === hs.id).length < 4) Sim.hof.buyHen(hs.id);
+  // Krise: Forderungen reihum beantworten, Flüchtlinge und Bettler abwechselnd behandeln, Schnee räumen, Nachbarn helfen
+  const KR = Sim.krise;
+  if (KR && KR.active()) {
+    const f = KR.forderung(); if (f && f.st === 'da') { const r = [KR.liefern, KR.verhandeln, KR.verstecken, KR.widersetzen][S.day % 4](); if (!r.ok && f.frist < 60) KR.verstecken(); }
+    const fl = KR.fluechtlinge(); if (fl && fl.st === 'da') { if (S.day % 2) KR.aufnehmen(Math.max(1, fl.betten)); else KR.abweisen(); }
+    const be = KR.bettelzug(); if (be && be.st === 'da') KR.almosen(['geben', 'arbeit', 'weg'][S.day % 3]);
+    if (S.krise.streit) KR.schlichten('teilen');
+    if (Math.floor(S.t) % 60 === 0) { KR.schaufeln('all'); KR.wegeRaeumen(); for (const n of KR.nachbarn()) if (n.bitte && !n.bote && S.res.proviant > 60) KR.bote(n.id, n.bitte.was === 'wehr' ? 'beistand' : 'hilfe', { gib: { proviant: 10 } }); }
+  }
 }
 const yearLen = SEASON_ORDER.reduce((s, k) => s + SEASONS[k].days, 0);
 const year = () => Math.floor((S.day - 1) / yearLen);
@@ -164,6 +175,19 @@ const FORCED = [
   [25, 14, () => Sim.kadaver && Sim.kadaver.add('kuh', alm.x + 14, alm.z + 14, { name: 'Testkuh', age: 30 })],          // verwesender Kadaver → Wölfe in der Nacht
   [27, 10, () => Sim.kampf && Sim.kampf.spawn('soeldner', 3, {})],
   [30, 12, () => Sim.events && Sim.events.trigger('flood', { warn: 5, level: 1 })],
+  // Krise (2j_krise.js)
+  [3, 9, () => Sim.krise && Sim.krise.bettler(3)],
+  [5, 12, () => Sim.krise && Sim.krise.fordere({ art: 'abgabe' })],
+  [8, 10, () => Sim.krise && Sim.krise.not('schwaig', 0.7)],
+  [9, 9, () => Sim.krise && Sim.krise.bote('sonnberg', 'tausch', { gib: { bretter: 10 }, nimm: 'proviant' })],
+  [11, 10, () => Sim.krise && Sim.krise.setJahr('hart')],
+  [12, 11, () => Sim.krise && Sim.krise.fordere({ art: 'quartier' })],
+  [14, 9, () => Sim.krise && Sim.krise.not('moar')],
+  [20, 10, () => Sim.krise && Sim.krise.fordere({ art: 'aushebung' })],
+  [22, 9, () => Sim.krise && Sim.krise.verbuendete('sonnberg', 2).length],
+  [24, 10, () => Sim.krise && Sim.krise.setJahr('schlecht')],
+  [26, 12, () => Sim.krise && Sim.krise.fordere({ art: 'abgabe' })],
+  [28, 9, () => Sim.krise && Sim.krise.bettler(4)],
 ];
 const forcedDone = new Set();
 function forced() {
@@ -180,7 +204,8 @@ const COW_STATES = ['path', 'graze', 'wait', 'panic', 'inStall', 'gone', 'tal', 
 const HEN_STATES = ['in', 'out', 'home'];
 const GUEST_STATES = ['walk', 'eat', 'rest', 'away', 'sleep'];
 // Höchstdauer eines Sonderauftrags in Spielsekunden (ein Spieltag = 720 s Tag + kurze Nacht)
-const DUTY_MAX = { eier: 500, kadaver: 1200, feuer: 900, loeschen: 1200, krank: 4 * 720, leave: 600, wegbau: 2200, down: 300, wehr: 1e9, turm: 1e9, mahd: 1e9 };
+const DUTY_MAX = { eier: 500, kadaver: 1200, feuer: 900, loeschen: 1200, krank: 4 * 720, leave: 600, wegbau: 2200, down: 300, wehr: 1e9, turm: 1e9, mahd: 1e9,
+  dach: 600, weg: 600, bote: 1500, heimzug: 900 };   // Krise (2j_krise.js)
 const fin = v => typeof v === 'number' && Number.isFinite(v);
 const STATUS = flag('status'), statusT = new Map();
 const track = new Map();      // Bewohner-Id → { duty, dutyT, step, stepT, empty, pos, posT }

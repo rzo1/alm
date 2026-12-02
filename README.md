@@ -31,6 +31,7 @@ auf derselben Alm im Endlosspiel weiterspielen. Die Kampagnen „Speck und Gaudi
 - **Gefahren:** Gewitter, Hochwasser, Mure und Lawine, Steinschlag, Feuer mit Löschtrupp, Krankheit und Viehseuche, Hunger, ausbleibender Händler (ein Knecht kann den Weg freiräumen), Adler.
 - **Wehr:** Knechte aufbieten (mit Gewehr oder mit Axt, Mistgabel, Knüppel), auswählen und befehligen; Wölfe, Viehdiebe, Söldner; Wachturm, Palisade und Tor, Sturmläuten.
 - **Tote** bleiben liegen, bis sie auf dem Friedhof bei der Kapelle bestattet oder verscharrt sind.
+- **Unsichere Zeiten** (Option im Endlosspiel ab „Normal“, Grundlage der Kampagne V): Jahrgänge mit Vorzeichen (gutes Jahr, Missernte, Dürre, harter Winter mit Schneelast und zugeschneiten Wegen), Vorratsspeicher mit Notreserve und Dörren, Winterbericht mit Ampel, Requirierung, Einquartierung und Aushebung durch die Obrigkeit (liefern, verhandeln, verstecken, widersetzen), drei Nachbaralmen mit Boten, Tausch, Hilfe, Bündnis und Flüchtlingen, Bettler und Marodeure, Alarmplan – und mehrere Enden (`Sim.krise.ende()`).
 - Im Spiel erklärt der **Almanach** (`F1`) alle Regeln mit den aktuellen Zahlen.
 
 ## Steuerung
@@ -64,6 +65,7 @@ Der Quelltext liegt getrennt nach Zuständigkeit in `src/` und wird von `build.m
 | `50_audio.js` | Web-Audio: Atmosphäre, Glocken, Jodler, Ländler |
 | `60_ui.js`, `style.css` | Oberfläche |
 | `21_`–`2d_` (Logik) und `61_`–`6e_` (Darstellung) | Module: Komfort, Kampf, Ereignisse, Nahrung, Kadaver, Almen, Gäste, Hof, Jahr, Schwierigkeit, Wald, Almanach – Aufbau und Erweiterungspunkte in `src/ERWEITERN.md` |
+| `2j_krise.js`, `6l_krise_view.js` | Krise („Unsichere Zeiten“): Jahrgänge, Vorratsspeicher, Winterbericht, Obrigkeit, Nachbarn, Bettler und Marodeure, Enden; Leiste und Fenster „Lage“, Entscheidungsfenster `UI.entscheid` |
 | `6c_missionen.js` | Missionen 2–5 der Kampagne I (Daten: Startaufstellung, Schritte, Dialoge, Ziele, Zeitgeber) |
 | `70_tutorial.js` | Missionssteuerung (arbeitet die Missionsdaten ab; Aufbau der Daten im Dateikopf) |
 | `80_main.js` | Spielablauf, Eingabe, Speichern, Hauptschleife |

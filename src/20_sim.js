@@ -632,7 +632,7 @@ const Sim = (() => {
       case 'go':
         if (!st.path) { st.path = st.trail ? trailFromValley(st.x, st.z) : findPath(a.x, a.z, st.x, st.z); a.pi = 0; }
         a.anim = a.carry ? 'carry' : 'walk';
-        if (follow(a, st.path, BALANCE.walkSpeed * (0.85 + S.workSpeed * 0.15), dt)) a.plan.shift();
+        if (follow(a, st.path, BALANCE.walkSpeed * (0.85 + S.workSpeed * 0.15) * (Sim.krise ? Sim.krise.faktor('wege') : 1), dt)) a.plan.shift();   // tiefer Schnee (2j_krise.js)
         break;
       case 'anim':
         a.anim = st.a;
@@ -767,7 +767,7 @@ const Sim = (() => {
       }
       case 'graze': {
         if (isNight() && !c.moving) { c.anim = 'idle'; break; }   // nachts ruhen die Kühe und geben keine Milch
-        c.milk = Math.min(BALANCE.milkMax, c.milk + dt / BALANCE.milkTime * SEASONS[S.season].milk);
+        c.milk = Math.min(BALANCE.milkMax, c.milk + dt / BALANCE.milkTime * SEASONS[S.season].milk * (Sim.krise ? Sim.krise.faktor('milch') : 1));   // Jahrgang (2j_krise.js)
         c.t -= dt;
         if (c.moving) {
           c.anim = 'walk';
