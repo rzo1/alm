@@ -207,7 +207,7 @@ const UI = (() => {
     const o = $('#objectives');
     if (!step) { show('#objectives', false); return; }
     const html = `<div class="obj-h"><small>Schritt ${step.chapter} von ${total}</small><h3>${step.title}</h3></div>` +
-      goals.map(g => `<div class="goal ${g.done ? 'done' : ''} ${g.locked ? 'locked' : ''}"><i>${g.done ? '✔' : ''}</i><span>${g.text}${g.prog ? ` <b>${g.prog}</b>` : ''}</span></div>`).join('');
+      goals.map(g => `<div class="goal ${g.done ? 'done' : ''} ${g.locked ? 'locked' : ''} ${g.info ? 'info' : ''}"><i>${g.done ? '✔' : g.info ? '⏳' : ''}</i><span>${g.text}${g.prog ? ` <b>${g.prog}</b>` : ''}</span></div>`).join('');
     if (o.dataset.h !== html) { o.dataset.h = html; o.innerHTML = html; }
     show('#objectives', true);
   }
@@ -328,13 +328,14 @@ const UI = (() => {
   function closeModal() { if (!modalKind) return; modalKind = null; show('#modal', false); Bus.emit('ui:modal', false); }
   function tradeHTML() {
     const S = Sim.S, t = S.trader; if (!t || t.state !== 'waiting') return null;
-    const goal = (k, n) => S.mode === 'tutorial' ? `<small>verkauft ${Math.min(Sim.stat('sold.' + k), n)} / ${n}</small>` : '';
+    const tg = (S.mode === 'tutorial' && MISSIONS[S.mission] && MISSIONS[S.mission].tradeGoals) || {};   // Zielmarken der laufenden Mission
+    const goal = k => tg[k] ? `<small>verkauft ${Math.min(Sim.stat('sold.' + k), tg[k])} / ${tg[k]}</small>` : '';
     const row = (k, extra) => `<div class="trow">${ic(k, 'lg')}<div class="tn"><b>${RES[k].name}</b>${extra || ''}</div><div class="ts">Vorrat <b>${Math.floor(S.res[k])}</b></div><div class="tp">${ic('taler')} ${t.prices[k]}</div>
       <div class="tb">${[1, 5, 999].map(n => `<button class="btn" data-sell="${k}:${n}" ${S.res[k] >= 1 ? '' : 'disabled'}>${n === 999 ? 'Alle' : n}</button>`).join('')}</div></div>`;
     const brow = k => `<div class="trow">${ic(k, 'lg')}<div class="tn"><b>${RES[k].name}</b></div><div class="ts">Vorrat <b>${Math.floor(S.res[k])}</b></div><div class="tp">${ic('taler')} ${Sim.buyPrice(k)}</div>
       <div class="tb">${[1, 5, 20].map(n => `<button class="btn" data-buy="${k}:${n}" ${S.res.taler >= Sim.buyPrice(k) ? '' : 'disabled'}>${n}</button>`).join('')}</div></div>`;
     return `<button class="close">✕</button><div class="t-head"><img src="${Portraits('xaver')}"><div><h2>Händler Xaver</h2><p>„Griaß di! Was host heit Guats für mi?“</p></div><div class="t-gold">${ic('taler', 'lg')}<b>${Math.floor(S.res.taler)}</b></div></div>
-      <h4>Verkaufen</h4>${row('bergkaese', goal('bergkaese', 10))}${row('sirup', goal('sirup', 5))}${RES_ORDER.filter(k => t.prices[k] > 0 && k !== 'bergkaese' && k !== 'sirup').map(k => row(k)).join('')}
+      <h4>Verkaufen</h4>${row('bergkaese', goal('bergkaese'))}${row('sirup', goal('sirup'))}${RES_ORDER.filter(k => t.prices[k] > 0 && k !== 'bergkaese' && k !== 'sirup').map(k => row(k, goal(k))).join('')}
       <h4>Kaufen</h4>${RES_ORDER.filter(k => BALANCE.buy[k] > 0).map(brow).join('')}`;
   }
   function openTrade() {
@@ -367,7 +368,7 @@ const UI = (() => {
   function victory(v, stats, next) {
     openModal('victory', `<div class="v-orn">✦ ✦ ✦</div><h2>${v.title}</h2><p>${v.text}</p>
       <div class="v-stats">${stats.map(([i, n, t]) => `<div>${ic(i, 'lg')}<b>${n}</b><small>${t}</small></div>`).join('')}</div>
-      <p class="v-next">${next ? `Als Nächstes: <b>„${next}“</b>` : 'Die Kampagne <b>„Käse und Holunder“</b> geht bald weiter. Bis dahin gehört die Alm dir.'}</p>
+      <p class="v-next">${next ? `Als Nächstes: <b>„${next}“</b>` : v.outlook || 'Die Kampagne <b>„Käse und Holunder“</b> geht bald weiter. Bis dahin gehört die Alm dir.'}</p>
       ${next ? '<button class="btn gold wide" data-v="next">Nächste Mission</button>' : ''}<button class="btn ${next ? '' : 'gold'} wide" data-v="endless">Hier weiterspielen (Endlosspiel)</button><button class="btn wide" data-v="menu">Zum Hauptmenü</button>`);
     $('#modal-box').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { click(); closeModal(); Bus.emit('ui:victory', b.dataset.v); } };
   }
