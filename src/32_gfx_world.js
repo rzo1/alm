@@ -205,25 +205,31 @@ vec3 meadowCol(float n1, float n2, float n4){
 const GfxWorld = (() => {
   const U = GfxCore.U;
   let scene, noiseT, heightT, maskC, maskG, maskT, maskBase, maskDirty = false, maskTimer = 0;
-  let terrainMat, grass, flowers, water, treeMeshes = [], treeIndex = [], rockMesh;
-  const WU = { uNoiseTex: { value: null }, uHeightTex: { value: null }, uMaskTex: { value: null }, uCenter: { value: new THREE.Vector2() }, uGW: { value: 150 }, uGFar: { value: 0 }, uGWide: { value: 1 },
+  let terrainMat, grass, flowers, water, treeMeshes = [], treeIndex = [], rockMesh, terrainInner, terrainOuter;
+  const WU = { uNoiseTex: { value: null }, uHeightTex: { value: null }, uMaskTex: { value: null }, uCenter: { value: new THREE.Vector2() }, uGW: { value: 150 }, uGS: { value: 1 }, uGFar: { value: 0 }, uGWide: { value: 1 },
     uSnow: { value: 205 },                                                                 // Ziel-Schneegrenze (setzt die Fassade je Jahreszeit)
     uSnowS: { value: 205 }, uSeasonT: { value: new THREE.Color(1, 1, 1) }, uFlower: { value: 1 },  // weich nachgeführt: Schneegrenze, Wiesentönung, Blütenanteil
+    uMapW: { value: 256 }, uMapH: { value: 128 },                                         // Kantenlänge / halbe Kantenlänge des Detailgitters der aktiven Karte (m)
     uWet: U.uWet, uSkyRefl: U.uSkyRefl };
 
   // ------------------------------ Bodenmaske -------------------------------
   // R = Erde/Trampelpfad, G = Wasser/Bachbett, B = kein Gras (Fels, Waldboden)
-  const MS = 512, m2c = v => (v / 256 + 0.5) * MS;
+  // Auflösung 2 Bildpunkte je Meter über das Detailgitter der aktiven Karte (klein: 512 für 256 m)
+  let MS = 512, MW = 256; const m2c = v => (v / MW + 0.5) * MS;
   function buildMask() {
+    if (maskT) maskT.dispose();
+    MW = Terrain.HALF * 2; MS = MW * 2; WU.uMapW.value = MW; WU.uMapH.value = Terrain.HALF;
+    const streams = Terrain.streams, pathEnd = Terrain.PLAY_R + 148;
     maskC = Tex.mk(MS); maskG = maskC.getContext('2d', { willReadFrequently: true });
     const im = maskG.createImageData(MS, MS), d = im.data;
     for (let j = 0; j < MS; j++) for (let i = 0; i < MS; i++) {
-      const x = (i + 0.5) / MS * 256 - 128, z = (j + 0.5) / MS * 256 - 128, o = (j * MS + i) * 4;
+      const x = (i + 0.5) / MS * MW - MW / 2, z = (j + 0.5) / MS * MW - MW / 2, o = (j * MS + i) * 4;
       const n = Terrain.noise.n2(x * 0.4, z * 0.4) * 0.6;
       let dirt = 0;
-      if (z > 6 && z < 250) dirt = (1 - smooth(0.9, 2.3, Math.abs(x - Terrain.pathX(z)) + n)) * smooth(6, 12, z);
+      if (z > 6 && z < pathEnd) dirt = (1 - smooth(0.9, 2.3, Math.abs(x - Terrain.pathX(z)) + n)) * smooth(6, 12, z);
       dirt = Math.max(dirt, (1 - smooth(4, 8.5, dist2(x, z, 2, 9) + n * 3)) * 0.85);
-      const sd = Math.abs(x - Terrain.streamX(z));
+      let sd = Math.abs(x - Terrain.streamX(z));
+      for (let k = 1; k < streams.length; k++) sd = Math.min(sd, Math.abs(x - streams[k].x(z)));
       const wet = 1 - smooth(2.2, 4.2, sd + n);
       const rock = smooth(0.42, 0.62, Terrain.slope(x, z) + n * 0.1);
       d[o] = dirt * 255; d[o + 1] = wet * 255; d[o + 2] = rock * 255; d[o + 3] = 255;
@@ -231,8 +237,8 @@ const GfxWorld = (() => {
     maskG.putImageData(im, 0, 0);
     maskG.globalCompositeOperation = 'lighter';
     for (let i = 0; i < World.playTreeCount + 600 && i < World.trees.length; i++) {
-      const t = World.trees[i]; if (Math.abs(t.x) > 127 || Math.abs(t.z) > 127) continue;
-      const cx = m2c(t.x), cy = m2c(t.z), r = 3.4 * t.s * MS / 256, g = maskG.createRadialGradient(cx, cy, 0, cx, cy, r);
+      const t = World.trees[i]; if (Math.abs(t.x) > MW / 2 - 1 || Math.abs(t.z) > MW / 2 - 1) continue;
+      const cx = m2c(t.x), cy = m2c(t.z), r = 3.4 * t.s * MS / MW, g = maskG.createRadialGradient(cx, cy, 0, cx, cy, r);
       g.addColorStop(0, 'rgba(0,0,255,0.75)'); g.addColorStop(1, 'rgba(0,0,255,0)');
       maskG.fillStyle = g; maskG.fillRect(cx - r, cy - r, r * 2, r * 2);
     }
@@ -242,7 +248,7 @@ const GfxWorld = (() => {
     WU.uMaskTex.value = maskT;
   }
   function dirtBlob(x, z, r, a) {
-    const cx = m2c(x), cy = m2c(z), rr = r * MS / 256, g = maskG.createRadialGradient(cx, cy, rr * 0.3, cx, cy, rr);
+    const cx = m2c(x), cy = m2c(z), rr = r * MS / MW, g = maskG.createRadialGradient(cx, cy, rr * 0.3, cx, cy, rr);
     g.addColorStop(0, `rgba(255,0,0,${a})`); g.addColorStop(1, 'rgba(255,0,0,0)');
     maskG.fillStyle = g; maskG.fillRect(cx - rr, cy - rr, rr * 2, rr * 2); maskDirty = true;
   }
@@ -271,13 +277,14 @@ const GfxWorld = (() => {
   // Steinchen und ausgefranstem Rand, Bachkies, Schnee/Gletscher. Ab „Mittel“ (T_DETAIL) zusätzlich feine Körnung und
   // Detailnormalen aus dem Höhenwert; bei Regen Pfützen mit Himmelsglanz.
   function buildTerrain() {
+    if (terrainMat) return buildTerrainGeo();
     terrainMat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
     terrainMat.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, WU);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix*vec4(transformed,1.)).xyz; vWN = normalize(mat3(modelMatrix)*objectNormal);');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vWP; varying vec3 vWN; uniform sampler2D uNoiseTex, uMaskTex; uniform float uSnowS, uWet; uniform vec3 uSkyRefl, uSeasonT; float tRough, tHgt, tSky;
+        varying vec3 vWP; varying vec3 vWN; uniform sampler2D uNoiseTex, uMaskTex; uniform float uSnowS, uWet, uMapW, uMapH; uniform vec3 uSkyRefl, uSeasonT; float tRough, tHgt, tSky;
         ${GLSL_MEADOW}
         vec3 bumpN(vec3 sp, vec3 N, float h){
           vec3 sx = dFdx(sp), sy = dFdy(sp); vec3 r1 = cross(sy, N), r2 = cross(N, sx); float det = dot(sx, r1);
@@ -304,7 +311,7 @@ const GfxWorld = (() => {
           float valley = smoothstep(-40., -85., wp.y);
           g = mix(g, mix(vec3(0.115,0.20,0.045), vec3(0.27,0.26,0.10), step(0.55, fract(n4*7.))) * (0.8+0.3*n3), valley*0.8);
           // Bergwald färbt die fernen Hänge dunkel
-          float forest = smoothstep(0.42,0.6,n4+n2*0.2) * smoothstep(170.,120.,wp.y) * smoothstep(-70.,-40.,wp.y) * smoothstep(120.,135.,max(abs(wp.x),abs(wp.z)));
+          float forest = smoothstep(0.42,0.6,n4+n2*0.2) * smoothstep(170.,120.,wp.y) * smoothstep(-70.,-40.,wp.y) * smoothstep(uMapH-8.,uMapH+7.,max(abs(wp.x),abs(wp.z)));
           g = mix(g, vec3(0.022,0.05,0.024)*(0.7+0.6*n3), forest*0.85);
           // Fels: Kalkgrau mit Bänderung, warm verwitterten Partien, Rissen und Flechten
           float strata = texture2D(uNoiseTex, vec2(wp.y*0.013 + n1*0.6, n4)).g;
@@ -319,7 +326,7 @@ const GfxWorld = (() => {
           g = mix(g, mix(vec3(0.13,0.10,0.065), vec3(0.27,0.26,0.24), step(0.55, n5))*(0.6+0.7*n3), scree*0.6*smoothstep(0.35, 0.6, n6));
           vec3 col = mix(g, rock, rockM);
           tRough = mix(0.97, 0.86, rockM); tHgt = mix(hG, n3*0.55 + n5*0.2 + strata*0.3, rockM); tSky = 0.;
-          vec2 muv = wp.xz/256.+0.5;
+          vec2 muv = wp.xz/uMapW+0.5;
           if (muv.x > 0. && muv.x < 1. && muv.y > 0. && muv.y < 1.) {
             vec4 m = texture2D(uMaskTex, muv);
             // Waldboden: Nadelstreu
@@ -354,12 +361,18 @@ const GfxWorld = (() => {
         .replace('#include <opaque_fragment>', `if (tSky > 0.) { float fr = 0.04 + 0.96*pow(1.-saturate(dot(normal, normalize(vViewPosition))), 5.); outgoingLight += uSkyRefl*tSky*fr; }
           #include <opaque_fragment>`);
     };
+    buildTerrainGeo();
+  }
+  // Geländenetze und Höhentextur der aktiven Karte (bei Kartenwechsel neu; die alten Geometrien werden freigegeben)
+  function buildTerrainGeo() {
+    for (const m of [terrainInner, terrainOuter]) if (m) { scene.remove(m); m.geometry.dispose(); }
+    if (heightT) heightT.dispose();
     // inneres Detailgitter
     const H = Terrain.HALF, g1 = new THREE.PlaneGeometry(H * 2, H * 2, H * 2, H * 2); g1.rotateX(-Math.PI / 2);
     const p1 = g1.attributes.position;
     for (let i = 0; i < p1.count; i++) p1.setY(i, Terrain.h(p1.getX(i), p1.getZ(i)));
     g1.computeVertexNormals();
-    const inner = new THREE.Mesh(g1, terrainMat); inner.receiveShadow = true; scene.add(inner);
+    const inner = terrainInner = new THREE.Mesh(g1, terrainMat); inner.receiveShadow = true; scene.add(inner);
     // äußeres Bergpanorama
     const SEG = 176, EXT = 1408, g2 = new THREE.PlaneGeometry(EXT * 2, EXT * 2, SEG, SEG); g2.rotateX(-Math.PI / 2);
     const p2 = g2.attributes.position, inside = new Uint8Array(p2.count);
@@ -371,7 +384,7 @@ const GfxWorld = (() => {
     const idx = g2.index.array, keep = [];
     for (let i = 0; i < idx.length; i += 3) if (!(inside[idx[i]] && inside[idx[i + 1]] && inside[idx[i + 2]])) keep.push(idx[i], idx[i + 1], idx[i + 2]);
     g2.setIndex(keep); g2.computeVertexNormals();
-    const outer = new THREE.Mesh(g2, terrainMat); outer.receiveShadow = true; scene.add(outer);
+    const outer = terrainOuter = new THREE.Mesh(g2, terrainMat); outer.receiveShadow = true; scene.add(outer);
 
     // Höhentextur für Gras
     const G = H * 2 + 1, data = new Uint16Array(G * G);
@@ -385,13 +398,18 @@ const GfxWorld = (() => {
   // Fließendes Wasser: Wellennormalen aus wanderndem Rauschen, Himmelsspiegelung nach Fresnel, Sonnenglitzern,
   // am Ufer flach und klar (der Kies scheint durch), in der Mitte tiefer; Schaum in Stromschnellen und an den Rändern.
   function buildWater() {
-    const pos = [], uv = [], fall = [], idx = [];
+    if (water) { scene.remove(water); water.geometry.dispose(); water.material.dispose(); }
+    const pos = [], uv = [], fall = [], idx = [], R = Terrain.PLAY_R;
     let n = 0;
-    for (let z = -150; z <= 236; z += 1.5) {
-      const x = Terrain.streamX(z), y = Terrain.waterY(z), w = 3.1, f = clamp(((Terrain.waterY(z - 2) - Terrain.waterY(z + 2)) / 4 - 0.035) * 14, 0, 1);
-      pos.push(x - w, y, z, x + w, y, z); uv.push(-1, z, 1, z); fall.push(f, f);
-      if (n > 0) { const a = (n - 1) * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
-      n++;
+    // ein Band je Bachlauf der aktiven Karte (klein: nur der Bergbach, z von -150 bis 236)
+    for (const st of Terrain.streams) {
+      let first = true;
+      for (let z = -(R + 48); z <= R + 134; z += 1.5) {
+        const x = st.x(z), y = st.y(z), w = 3.1, f = clamp(((st.y(z - 2) - st.y(z + 2)) / 4 - 0.035) * 14, 0, 1);
+        pos.push(x - w, y, z, x + w, y, z); uv.push(-1, z, 1, z); fall.push(f, f);
+        if (!first) { const a = (n - 1) * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+        first = false; n++;
+      }
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
@@ -436,20 +454,20 @@ const GfxWorld = (() => {
   // Böen als wandernde Glanzwellen, Lichtdurchschein im Gegenlicht.
   const GRASS_HEAD = `
     attribute vec4 aOff; attribute vec3 aCol;
-    uniform sampler2D uHeightTex, uMaskTex, uNoiseTex; uniform vec2 uCenter; uniform float uGW, uTime, uWind, uGFar, uGWide, uSnowS, uFlower; uniform vec3 uSeasonT;
+    uniform sampler2D uHeightTex, uMaskTex, uNoiseTex; uniform vec2 uCenter; uniform float uGW, uGS, uTime, uWind, uGFar, uGWide, uSnowS, uFlower, uMapW, uMapH; uniform vec3 uSeasonT;
     varying float vTip;
     vec2 gW; float gSc, gH; vec3 gN;
     ${GLSL_MEADOW}`;
   function grassSetup(kind) {
     return `
     #include <color_vertex>
-    gW = aOff.xy + uGW*floor((uCenter-aOff.xy)/uGW + 0.5);
+    gW = aOff.xy*uGS + uGW*floor((uCenter-aOff.xy*uGS)/uGW + 0.5);
     {
-      vec2 huv = gW/256.+0.5; vec4 msk = texture2D(uMaskTex, huv);
+      vec2 huv = gW/uMapW+0.5; vec4 msk = texture2D(uMaskTex, huv);
       gH = texture2D(uHeightTex, huv).r;
-      gN = normalize(vec3(gH - texture2D(uHeightTex, huv+vec2(1./256.,0.)).r, 1., gH - texture2D(uHeightTex, huv+vec2(0.,1./256.)).r));
+      gN = normalize(vec3(gH - texture2D(uHeightTex, huv+vec2(1./uMapW,0.)).r, 1., gH - texture2D(uHeightTex, huv+vec2(0.,1./uMapW)).r));
       float edge = 1.-smoothstep(0.36, 0.5, max(abs(gW.x-uCenter.x), abs(gW.y-uCenter.y))/uGW);
-      float inb = step(abs(gW.x),126.)*step(abs(gW.y),126.);
+      float inb = step(abs(gW.x),uMapH-2.)*step(abs(gW.y),uMapH-2.);
       float nz = texture2D(uNoiseTex, gW*0.021).g, nl = texture2D(uNoiseTex, gW*0.0037).r;
       float keep = clamp(1.-max(msk.r*${kind === 'grass' ? '1.25' : '2.5'}, max(msk.g*2.5, msk.b*1.25)), 0., 1.);
       float gust = sin(dot(gW, vec2(0.05,0.03))-uTime*0.6)*0.5+0.5;
@@ -538,13 +556,13 @@ const GfxWorld = (() => {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).fill(0).map((v, i) => i % 3 === 1 ? 1 : 0), 3));
     return g;
   }
-  let grassMat, flowerMat, flowerG; const tuftG = {};
+  let grassMat, flowerMat, flowerG, grassW0 = 150; const tuftG = {};
   function buildGrass(q) {
     if (grass) { scene.remove(grass); grass.geometry.dispose(); scene.remove(flowers); flowers.geometry.dispose(); }
     grassMat = grassMat || grassMaterial('grass'); flowerMat = flowerMat || grassMaterial('flower');
     const nb = q.blades;            // Halme je Büschel – „Niedrig“/„Mittel“ wie bisher 6, „Hoch“ 7, „Ultra“ 8
     tuftG[nb] = tuftG[nb] || tuftGeometry(nb); flowerG = flowerG || flowerGeometry();
-    WU.uGW.value = q.grassW;
+    WU.uGW.value = grassW0 = q.grassW;
     grass = new THREE.Mesh(instanced(tuftG[nb], q.grass, q.grassW, 5, (c, o, r) => { c[o] = r(); c[o + 1] = r(); c[o + 2] = r(); }), grassMat);
     // Almblumen: Arnika/Hahnenfuß, Margerite, Enzian, Alpenrose, Glockenblume
     const FC = [[0.98, 0.80, 0.10], [0.96, 0.95, 0.90], [0.20, 0.27, 0.85], [0.86, 0.34, 0.50], [0.98, 0.58, 0.12], [0.55, 0.32, 0.78]].map(c => new THREE.Color().setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace));
@@ -628,7 +646,20 @@ const GfxWorld = (() => {
     { float ph = instanceMatrix[3].x*0.21 + instanceMatrix[3].z*0.17; float sw = transformed.y*transformed.y*0.0022*uWind;
       transformed.x += (sin(uTime*1.1+ph) + 0.4*sin(uTime*2.7+ph*1.7))*sw; transformed.z += cos(uTime*0.9+ph)*sw*0.6; }
     #endif`;
+  // Gibt Bäume und Felsen der vorigen Karte frei (Instanzdaten, Geometrien der Detailstufen, Materialien)
+  function disposeForest() {
+    const geos = new Set(), mats = new Set();
+    for (const m of treeMeshes.concat(rockMesh ? [rockMesh] : [])) {
+      scene.remove(m); const d = m.userData;
+      for (const g of [m.geometry, d.cone].concat(d.lods || [])) if (g) geos.add(g);
+      for (const x of [m.material, m.customDepthMaterial, d.depth].concat(d.mats || [])) if (x) mats.add(x);
+      m.dispose();
+    }
+    for (const g of geos) g.dispose(); for (const x of mats) { if (x.map) x.map.dispose(); x.dispose(); }
+    treeMeshes = []; treeIndex = []; rockMesh = null;
+  }
   function buildForest() {
+    disposeForest();
     const sway = sh => {
       sh.uniforms.uTime = U.uTime; sh.uniforms.uWind = U.uWind; sh.uniforms.uSnowAmt = U.uSnowAmt;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime, uWind;').replace('#include <begin_vertex>', WIND_SWAY);
@@ -656,6 +687,10 @@ const GfxWorld = (() => {
     const cardDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: bt, alphaTest: 0.24 });
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s = new THREE.Vector3(), p = new THREE.Vector3(), ic = new THREE.Color(), rc = mulberry32(88);
     // Die Bäume der Alm liegen in Kacheln (Fichten 3 × 3, die selteneren Lärchen 2 × 2 – wenige Zeichenaufrufe): was Kamera und Schattenkamera nicht sehen, wird gar nicht erst gezeichnet.
+    // Größere Karten: Die Bäume einer Kachel stehen in gemischter Reihenfolge, damit sich ferne Kacheln auf „Niedrig“/„Mittel“
+    // gleichmäßig ausdünnen lassen (treeLod). Die Karte „klein“ bleibt, wie sie war.
+    const thin = Terrain.map.size !== 'klein', mix = mulberry32(4242);
+    const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(mix() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } return a; };
     const make = (type, list, far, lods, cone) => {
       const mesh = new THREE.InstancedMesh(far ? cone : lods[1], far ? farMat : cardMat, list.length);
       mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = !far;
@@ -667,18 +702,18 @@ const GfxWorld = (() => {
         mesh.setColorAt(k, ic.setRGB(v * (0.92 + w * 0.2), v, v * (1.08 - w * 0.22)));
       });
       if (!far) { mesh.computeBoundingSphere(); mesh.boundingSphere.radius += 3; }
-      mesh.userData = { far, total: list.length, lods, type, cone, mats: far ? null : [farMat, cardMat], depth: far ? null : cardDepth, base: mesh.instanceColor ? Float32Array.from(mesh.instanceColor.array) : null };
+      mesh.userData = { far, total: list.length, lods, type, cone, thin, mats: far ? null : [farMat, cardMat], depth: far ? null : cardDepth, base: mesh.instanceColor ? Float32Array.from(mesh.instanceColor.array) : null };
       treeMeshes.push(mesh); scene.add(mesh);
     };
     for (let type = 0; type < 2; type++) {
-      const lods = [conifer(type, 0), conifer(type, 1), conifer(type, 2)], cone = treeGeometry(type), tiles = [], farList = [], CH = type ? 2 : 3, cell = 256 / CH;
+      const lods = [conifer(type, 0), conifer(type, 1), conifer(type, 2)], cone = treeGeometry(type), tiles = [], farList = [], MH = Terrain.HALF, CH = Math.round((type ? 2 : 3) * MH / 128), cell = MH * 2 / CH;
       World.trees.forEach((t, i) => {
         if (t.type !== type) return;
         if (i >= World.playTreeCount) { farList.push(i); return; }
-        const k = clamp(Math.floor((t.x + 128) / cell), 0, CH - 1) + clamp(Math.floor((t.z + 128) / cell), 0, CH - 1) * CH;
+        const k = clamp(Math.floor((t.x + MH) / cell), 0, CH - 1) + clamp(Math.floor((t.z + MH) / cell), 0, CH - 1) * CH;
         (tiles[k] || (tiles[k] = [])).push(i);
       });
-      for (const list of tiles) if (list) make(type, list, false, lods, cone);
+      for (const list of tiles) if (list) make(type, thin ? shuffle(list) : list, false, lods, cone);
       make(type, farList, true, null, cone);
     }
     // Felsen: unregelmäßig verformt, halb kantig/halb glatt schattiert, oben bemoost
@@ -727,11 +762,14 @@ const GfxWorld = (() => {
       const d = m.userData; if (!d.lods) continue;
       const dist = cp.distanceTo(m.boundingSphere.center) - m.boundingSphere.radius, g = q.det ? d.lods[Math.min(2, q.tree + (q.treeFar && dist > q.treeFar ? 1 : 0) + (q.treeFar && dist > q.treeFar * 2.7 ? 1 : 0))] : d.cone;
       if (m.geometry !== g) m.geometry = g;
+      // Dichte in der Ferne (nur größere Karten, nur Stufen mit ausgedünnter Kulisse): weit entfernte Kacheln zeichnen einen Teil ihrer Bäume
+      if (d.thin) m.count = dist > 150 ? Math.ceil(d.total * Math.max(q.trees, 0.5)) : d.total;
     }
   }
   // „Niedrig“: auch die Bäume der Alm als geschichtete Kegel ohne Durchsicht – Alpha-Test ist gerade auf Mobil-Grafikchips teuer,
   // und die Stufe darf nicht langsamer sein als früher. Ab „Mittel“ Astkarten mit durchscheinender Zweigtextur.
-  function applyQuality(q) {
+  function applyQuality(q) { applyWorldQuality(q); buildGrass(q); }
+  function applyWorldQuality(q) {
     for (const m of treeMeshes) {
       const d = m.userData; m.count = d.far ? Math.floor(d.total * q.trees) : d.total;
       if (d.mats) { m.material = d.mats[q.det ? 1 : 0]; m.customDepthMaterial = q.det ? d.depth : undefined; }
@@ -740,7 +778,14 @@ const GfxWorld = (() => {
     if (q.det) terrainMat.defines.T_DETAIL = 1; else delete terrainMat.defines.T_DETAIL;
     terrainMat.needsUpdate = true;
     lodT = 0; treeLod();
-    buildGrass(q);
+  }
+  // Kartenwechsel ('map:build'): Maske, Gelände, Bach, Wald und Felsen der neuen Karte aufbauen, die alten freigeben.
+  // Gras und Blumen hängen nur an der Kamera (Höhen- und Maskentextur kommen über die Uniforms) und bleiben stehen.
+  function rebuildMap() {
+    if (!scene) return;
+    buildMask(); buildTerrain(); buildWater(); buildForest();
+    applyWorldQuality(GfxCore.quality);
+    seasonNow = ''; seasonSnap = true; maskDirty = false;
   }
 
   function init(sc) {
@@ -748,6 +793,7 @@ const GfxWorld = (() => {
     noiseT = Tex.noiseTex(); WU.uNoiseTex.value = noiseT;
     buildMask(); buildTerrain(); buildWater(); buildForest();
     Bus.on('quality', applyQuality);
+    Bus.on('map:build', rebuildMap);
     Bus.on('state:new', () => { seasonSnap = true; });      // neuer/geladener Spielstand: Jahreszeit sofort, ohne Überblendung
   }
   // Jahreszeit: Wiese färbt sich (Frühling frisch, Herbst gelb), Blumen blühen nur im Frühling und Sommer, die Lärchen werden
@@ -771,6 +817,8 @@ const GfxWorld = (() => {
     applySeason(dt);
     WU.uCenter.value.set(focus.x, focus.z); WU.uGFar.value = clamp((camDist - 40) / 110, 0, 1) * 0.9;
     WU.uGWide.value = clamp(camDist / 15, 1.15, 6);
+    // Totale auf größeren Karten (Kamera weiter weg als auf „klein“ möglich): das Grasfenster wächst mit, statt als Fleck zu enden
+    WU.uGS.value = Math.max(1, camDist / 165); WU.uGW.value = grassW0 * WU.uGS.value;
     U.uWet.value = lerp(U.uWet.value, wet, Math.min(1, dt * 0.2));
     lodT -= dt; if (lodT <= 0) { lodT = 0.3; treeLod(); }
     maskTimer -= dt;

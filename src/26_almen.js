@@ -17,11 +17,13 @@
 //                     pastures, pastureMax, small, full }
 //   of(x, z)          zuständige Alm (Ansicht wie oben) oder null: gleicher Standort (Bachufer) und im Einzugsradius
 //   count(almId)      { main, pastures, small } – Gebäude im Bau zählen mit
-//   bridged()         gibt es eine fertige, benutzbare Brücke?
+//   bridged()         gibt es eine fertige, benutzbare Brücke? bridgedOver('bach' | 'wald'): … über diesen Bachlauf?
 //   canFound()        kann jetzt eine weitere Alm gegründet werden (freier, erreichbarer Standort)?
 //   foundHint()       '' oder der Grund, warum gerade keine Alm gegründet werden kann
 //   kindOf(typ)       'haupt' | 'weide' | 'klein' | 'fest' – wie ein Gebäudetyp gegen die Grenzen zählt
 //   siteOf(x, z)      Standort (Eintrag aus SITES) oder null
+//                     Die Standorte hängen an der aktiven Karte: klein = 'west' | 'ost'; mittel zusätzlich 'hoch' (Hochleger über der
+//                     Geländestufe, ohne Brücke gründbar); groß zusätzlich 'wald' (Waldalm jenseits des Waldbachs) und zwei Almen am Ostufer.
 //   deckY(x, z)       Höhe des Brückenbelags an dieser Stelle oder null (für die Darstellung von Leuten und Vieh)
 //   SITES, SMALL, NAMES, DECK, ARCH   Daten: Standorte, Liste der Kleinbauten (erweiterbar), Almnamen, Belaghöhe über Ufer, Wölbung
 // Kleinbauten zählen nicht mit: BUILDINGS.x.small = true setzen (oder den Typ in Sim.almen.SMALL eintragen).
@@ -48,12 +50,21 @@ BUILDINGS.weide.pasture = true;
 (() => {
   const X = Sim.X, CFG = BALANCE.alm, DECK = 0.3, ARCH = 0.4;   // Belag: so hoch über den Ufern, in der Mitte leicht gewölbt
   // Standorte: Wo Almen liegen können. „needs“ nennt, was den Standort erst erschließt.
-  const SITES = [
-    { id: 'west', name: 'Westufer', has: (x, z) => x < Terrain.streamX(z), almen: 1 },
-    { id: 'ost', name: 'Ostufer', has: (x, z) => x > Terrain.streamX(z), almen: 1, needs: 'bruecke' },
-  ];
+  // Die Liste richtet sich nach der aktiven Karte (Terrain.region): klein = West- und Ostufer; größere Karten kennen zusätzlich den
+  // Hochleger über der Geländestufe im Norden und (groß) den Waldboden jenseits des Waldbachs. „stream“ = Bachlauf, den die Brücke
+  // überspannen muss; „alm“ = fester Name der Alm an diesem Standort; Terrain.spots[id] nennt die Almböden (Lichtungen) dazu.
+  const SITES = [];
+  function buildSites() {
+    const big = Terrain.map.size !== 'klein', has = id => (x, z) => Terrain.region(x, z) === id;
+    SITES.length = 0;
+    if (big && Terrain.streams.length > 1) SITES.push({ id: 'wald', name: 'Waldboden', has: has('wald'), almen: 1, needs: 'bruecke', stream: 'wald', alm: 'Waldalm' });
+    if (big && Terrain.terrace !== null) SITES.push({ id: 'hoch', name: 'Hochleger', has: has('hoch'), almen: 1, alm: 'Hochleger' });
+    SITES.push({ id: 'west', name: 'Westufer', has: has('west'), almen: 1 },
+      { id: 'ost', name: 'Ostufer', has: has('ost'), almen: (Terrain.spots.ost || [0]).length, needs: 'bruecke', stream: 'bach' });
+  }
+  buildSites();
   const SMALL = ['bruecke', 'feuerstelle', 'wetterhahn', 'palisade'];   // Kleinbauten anderer Module, falls dort das Kennzeichen fehlt
-  const NAMES_ALM = ['Bachalm', 'Hochleger', 'Sonnalm', 'Niederleger', 'Hinteralm', 'Steinalm'];
+  const NAMES_ALM = ['Bachalm', 'Hochleger', 'Sonnalm', 'Niederleger', 'Hinteralm', 'Steinalm', 'Waldalm'];
   const def = t => BUILDINGS[t] || {};
   const kindOf = t => { const d = def(t); return d.fixed || d.almCenter ? 'fest' : d.pasture ? 'weide' : d.small || SMALL.includes(t) ? 'klein' : 'haupt'; };
   const siteOf = (x, z) => SITES.find(s => s.has(x, z)) || null;
@@ -63,7 +74,10 @@ BUILDINGS.weide.pasture = true;
   function nameFor(S, b) {
     const used = S.almen.map(a => a.name);
     if (def(b.type).fixed && !used.includes('Heimalm')) return 'Heimalm';
-    return X.freshName(NAMES_ALM, used);
+    // Standorte mit festem Namen (Hochleger, Waldalm) behalten ihn; die übrigen Almen bekommen keinen dieser Namen
+    const site = siteOf(b.x, b.z);
+    if (site && site.alm && !used.includes(site.alm)) return site.alm;
+    return X.freshName(NAMES_ALM, used.concat(SITES.filter(q => q.alm).map(q => q.alm)));
   }
   // Mittelpunkt b bekommt seine Alm (eine ruhende Alm am selben Standort lebt dabei wieder auf)
   function adopt(S, b, live) {
@@ -112,7 +126,9 @@ BUILDINGS.weide.pasture = true;
   const list = () => (Sim.S.almen || []).map(view);
   const of = (x, z) => { const a = Sim.S.almen && ofRaw(Sim.S, x, z); return a ? view(a) : null; };
   const bridged = () => Sim.S.buildings.some(b => b.type === 'bruecke' && Sim.usable(b));
-  const open = site => !site.needs || bridged();
+  // Brücke über einen bestimmten Bachlauf ('bach' = Bergbach, 'wald' = Waldbach)
+  const bridgedOver = id => Sim.S.buildings.some(b => b.type === 'bruecke' && Sim.usable(b) && Terrain.streamNear(b.x, b.z).id === id);
+  const open = site => !site.needs || bridgedOver(site.stream || 'bach');
   const room = site => Sim.S.almen.filter(a => a.site === site.id && a.hut).length < site.almen;
   const canFound = () => SITES.some(s => open(s) && room(s));
   const foundHint = () => canFound() ? '' : SITES.some(s => room(s)) ? 'Erst eine Brücke über den Bach bauen' : 'Es gibt keinen freien Standort für eine weitere Alm';
@@ -120,7 +136,7 @@ BUILDINGS.weide.pasture = true;
   // --------------------------------- Brücke --------------------------------
   // Liegt entlang ihrer lokalen x-Achse: beide Enden trocken auf verschiedenen Ufern, dazwischen der Bach.
   function bridgeCheck(x, z, rot, r) {
-    const L = BUILDINGS.bruecke.size[0], off = p => p[0] - Terrain.streamX(p[1]);
+    const L = BUILDINGS.bruecke.size[0], stream = Terrain.streamNear(x, z), off = p => p[0] - stream.x(p[1]);
     // 0 = spannt den Bach sauber, sonst der Grund
     const span = rt => {
       const fake = { type: 'bruecke', x, z, rot: rt }, P = lx => Sim.localToWorld(fake, lx, 0), A = P(-L / 2), B = P(L / 2);
@@ -196,6 +212,8 @@ BUILDINGS.weide.pasture = true;
   function fullHint(S, a) {
     const other = S.almen.find(o => o !== a && o.hut && o.founded && count(o.id).main < CFG.main);
     if (other) return `auf der ${other.name} ist noch Platz`;
+    const free = SITES.find(s => !s.needs && room(s));
+    if (free) return `gründe mit einer Almhütte eine weitere Alm (${free.name})`;
     if (canFound()) return 'gründe jenseits der Brücke mit einer Almhütte eine zweite Alm';
     if (SITES.some(s => room(s))) return 'baue eine Brücke und gründe drüben eine zweite Alm';
     return 'reiß zuerst etwas ab';
@@ -205,11 +223,13 @@ BUILDINGS.weide.pasture = true;
     const S = Sim.S;
     if ((opt && opt.ignoreAlm) || !S.almen || !S.almen.length) return undefined;
     const site = siteOf(x, z); if (!site) return undefined;
-    if (!open(site)) return no('Jenseits des Bachs – erst eine Brücke bauen');
+    if (!open(site)) return no(site.stream === 'wald' ? 'Jenseits des Waldbachs – erst eine Brücke bauen' : 'Jenseits des Bachs – erst eine Brücke bauen');
     const here = S.almen.filter(a => a.site === site.id);
     if (def(type).almCenter) {
       const a = here.find(q => q.hut);
       if (a && !room(site)) return no(`Hier liegt schon die ${a.name} – eine neue Alm braucht einen eigenen Standort${SITES.some(s => s !== site && room(s)) ? ' jenseits des Bachs' : ''}`);
+      const near = here.find(q => q.hut && dist2(q.x, q.z, x, z) < CFG.radius);   // mehrere Almen an einem Standort (große Karte): mit Abstand
+      if (near) return no(`Zu nah an der ${near.name} – eine weitere Alm braucht ihren eigenen Boden`);
       return undefined;
     }
     const a = ofRaw(S, x, z);
@@ -256,6 +276,8 @@ BUILDINGS.weide.pasture = true;
       if (!bridged()) { Bus.emit('alm:bridge', false); if (!quiet(S) && S.buildings.some(q => SITES.some(s => s.needs && s.has(q.x, q.z)))) Bus.emit('toast', 'Ohne Brücke lässt sich jenseits des Bachs nichts Neues bauen.', 'warn'); }
     }
   });
+  // Kartenwechsel: Standorte und Wasserzellen gehören zur Karte
+  Bus.on('map:build', () => { buildSites(); baseWater = null; spans = []; sig = -1; });
   Sim.hooks.newGame.push(S => { sync(S); sig = -1; ensureWater(S); });
   Sim.hooks.migrate.push(S => {
     sync(S); sig = -1; ensureWater(S);
@@ -264,5 +286,5 @@ BUILDINGS.weide.pasture = true;
   // Brücken können auch beschädigt, repariert oder mit einem zurückgenommenen Spielstand verschwunden sein
   Sim.hooks.update.push((dt, S) => ensureWater(S));
 
-  Sim.almen = { list, of, count, bridged, canFound, foundHint, kindOf, siteOf, deckY, SITES, SMALL, NAMES: NAMES_ALM, DECK, ARCH };
+  Sim.almen = { list, of, count, bridged, bridgedOver, canFound, foundHint, kindOf, siteOf, deckY, SITES, SMALL, NAMES: NAMES_ALM, DECK, ARCH };
 })();

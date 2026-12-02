@@ -20,8 +20,8 @@ const Gfx = (() => {
       if (snap) { this.x = this.tx; this.z = this.tz; this.dist = this.tdist; this.az = this.taz; this.tilt = this.ttilt; }
     },
     clampTargets() {
-      const r = Math.hypot(this.tx, this.tz), max = 100; if (r > max) { this.tx *= max / r; this.tz *= max / r; }
-      this.tdist = clamp(this.tdist, 14, 165); this.ttilt = clamp(this.ttilt, -0.3, 0.3);
+      const r = Math.hypot(this.tx, this.tz), max = Terrain.PLAY_R - 2; if (r > max) { this.tx *= max / r; this.tz *= max / r; }
+      this.tdist = clamp(this.tdist, 14, 63 + Terrain.PLAY_R);   // klein: 165; größere Karten lassen sich weiter überblicken this.ttilt = clamp(this.ttilt, -0.3, 0.3);
     },
     update(dt) {
       let px, py, pz, lx, ly, lz;
@@ -241,7 +241,9 @@ const Gfx = (() => {
       if (d > 2.7) { const s = Math.min(d - 2.7, 3.4 * dt); mule.x += dx / d * s; mule.z += dz / d * s; mule.hd = Math.atan2(dx, dz); moving = s > 0.001; }
       place(muleObj.root, mule.x, mule.z, mule.hd, dt, true); Models.animateQuad(muleObj, moving ? 'walk' : 'idle', dt, 1);
     }
-    S.bushes.forEach((b, i) => { const o = bushObj[i]; if (o.n !== b.n) { o.n = b.n; o.umbels.forEach((u, k) => u.visible = k < b.n * 3); } });
+    // Holunderdolden sind Einzelteile: aus großer Entfernung (nur wenige Bildpunkte) werden sie nicht gezeichnet – auf großen Karten sonst Hunderte Zeichenaufrufe
+    const cp = camera.position;
+    S.bushes.forEach((b, i) => { const o = bushObj[i]; if (!o) return; const p = o.g.position, n = (p.x - cp.x) ** 2 + (p.y - cp.y) ** 2 + (p.z - cp.z) ** 2 > 200 * 200 ? 0 : b.n; if (o.n !== n) { o.n = n; o.umbels.forEach((u, k) => u.visible = k < n * (o.per || 3)); } });
     Models.M.window.emissiveIntensity = lerp(Models.M.window.emissiveIntensity, night > 0.15 || S.weather.dark > 0.5 ? 2.6 : 0, Math.min(1, dt * 1.5));
     Models.M.fire.emissiveIntensity = 2.2 + Math.sin(GfxCore.U.uTime.value * 11) * 0.5 + Math.sin(GfxCore.U.uTime.value * 17.3) * 0.3;
   }
@@ -330,7 +332,32 @@ const Gfx = (() => {
   function init(canvas) {
     const r = GfxCore.init(canvas); renderer = r.renderer; scene = r.scene; camera = r.camera;
     Models.initMaterials(); GfxWorld.init(scene); initParticles(); initHelpers();
-    World.bushes.forEach((b, i) => { const o = Models.bush(i); o.g.position.set(b.x, Terrain.h(b.x, b.z) - 0.1, b.z); o.g.rotation.y = b.rot; o.g.scale.setScalar(b.s); o.n = -1; scene.add(o.g); bushObj.push(o); });
+    // Holundersträucher der aktiven Karte (bei Kartenwechsel neu, die alten Geometrien werden freigegeben)
+    // Je Reifestufe (drei Dolden) ein Netz statt drei: gleiche Ansicht, ein Drittel der Zeichenaufrufe – größere Karten haben viele Sträucher.
+    const m4 = new THREE.Matrix4();
+    const mergeUmbels = o => {
+      const out = [];
+      for (let l = 0; l < o.umbels.length; l += 3) {
+        const part = o.umbels.slice(l, l + 3), src = [];
+        for (const u of part) { u.updateMatrix(); u.traverse(m => { if (m.isMesh) { m.updateMatrix(); src.push([m, u]); } }); }
+        const first = src[0] && src[0][0], names = first && Object.keys(first.geometry.attributes);
+        if (!first || src.some(([m, u]) => m.material !== first.material || m.parent !== u || Object.keys(m.geometry.attributes).join() !== names.join())) return;   // unerwarteter Aufbau: alles lassen, wie es ist
+        const data = {}; for (const n of names) data[n] = [];
+        const geos = src.map(([m, u]) => { const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone(); g.applyMatrix4(m4.multiplyMatrices(u.matrix, m.matrix)); return g; });
+        for (const g of geos) { for (const n of names) { const a = g.attributes[n].array; for (let k = 0; k < a.length; k++) data[n].push(a[k]); } g.dispose(); }
+        const geo = new THREE.BufferGeometry(); for (const n of names) geo.setAttribute(n, new THREE.Float32BufferAttribute(data[n], first.geometry.attributes[n].itemSize));
+        const mesh = new THREE.Mesh(geo, first.material); mesh.castShadow = first.castShadow; mesh.receiveShadow = first.receiveShadow; out.push(mesh);
+      }
+      for (const u of o.umbels) { o.g.remove(u); u.traverse(m => { if (m.geometry) m.geometry.dispose(); }); }
+      for (const m of out) o.g.add(m);
+      o.umbels = out; o.per = 1;
+    };
+    const buildBushes = () => {
+      for (const o of bushObj) { scene.remove(o.g); o.g.traverse(m => { if (m.geometry) m.geometry.dispose(); }); }
+      bushObj.length = 0;
+      World.bushes.forEach((b, i) => { const o = Models.bush(i); mergeUmbels(o); o.g.position.set(b.x, Terrain.h(b.x, b.z) - 0.1, b.z); o.g.rotation.y = b.rot; o.g.scale.setScalar(b.s); o.n = -1; scene.add(o.g); bushObj.push(o); });
+    };
+    buildBushes(); Bus.on('map:build', buildBushes);
     Bus.on('quality', buildRain);
     Bus.on('state:new', reset);
     Bus.on('state:new', S => { GfxWorld.WU.uSnow.value = SEASONS[S.season].snowLine; });
@@ -365,6 +392,6 @@ const Gfx = (() => {
   function render() { GfxCore.render(Cam.dist, clamp(smooth(75, 20, Cam.dist) * 0.9 + 0.12 + Cam.dofBoost, 0, 1.4), Cam.fade); }
   return { init, update, render, Cam, pick, groundAt, toScreen, setGhost, setMarker, thumbnail, dust, smoke, emit, chips, place, hooks: HOOKS,
     get scene() { return scene; }, get camera() { return camera; }, buildingObj: id => bObj.get(id), agentObj: id => aObj.get(id), cowObj: id => cObj.get(id),
-    info() { const i = renderer.info; return { calls: i.render.calls, tris: i.render.triangles }; }, setSelection(s) { sel = s; }, setHover(h) { hover = h; }, get selection() { return sel; },
+    info() { const i = renderer.info; return { calls: i.render.calls, tris: i.render.triangles, geo: i.memory.geometries, tex: i.memory.textures }; }, setSelection(s) { sel = s; }, setHover(h) { hover = h; }, get selection() { return sel; },
     resize: (w, h) => GfxCore.resize(w, h), setQuality: n => GfxCore.setQuality(n) };
 })();

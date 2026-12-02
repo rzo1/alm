@@ -51,14 +51,21 @@ Sim.nahrung = (() => {
   const S = () => Sim.S;
 
   // ------------------------------- Bergbach --------------------------------
+  // Abschnitte entlang aller Bachläufe der aktiven Karte (s = Lauf-Index, fehlt beim Hauptbach); wird bei Kartenwechsel neu angelegt
   const SECTIONS = [];
-  for (let z = -98; z <= 104; z += N.sectionLen) {
-    const x = Terrain.streamX(z);
-    if (Terrain.inPlay(x, z) && Math.hypot(x, z) < Terrain.PLAY_R - 4) SECTIONS.push({ x, z });
+  function buildSections() {
+    SECTIONS.length = 0;
+    Terrain.streams.forEach((st, si) => {
+      for (let z = -(Terrain.PLAY_R - 4); z <= Terrain.PLAY_R + 2; z += N.sectionLen) {
+        const x = st.x(z);
+        if (Terrain.inPlay(x, z) && Math.hypot(x, z) < Terrain.PLAY_R - 4) SECTIONS.push(si ? { x, z, s: si } : { x, z });
+      }
+    });
   }
+  buildSections();
   function waterDist(x, z) {
     let best = 1e9;
-    for (let dz = -16; dz <= 16; dz += 1) { const d = Math.hypot(x - Terrain.streamX(z + dz), dz); if (d < best) best = d; }
+    for (const st of Terrain.streams) for (let dz = -16; dz <= 16; dz += 1) { const d = Math.hypot(x - st.x(z + dz), dz); if (d < best) best = d; }
     return Math.max(0, best - 2.4);
   }
   const flood = () => S().weather.type === 'storm';
@@ -73,7 +80,7 @@ Sim.nahrung = (() => {
   function bankSpot(sec, fromX, fromZ) {
     let best = null, bd = 1e9;
     for (const dz of [0, -3, 3, -5.5, 5.5]) for (const side of [-1, 1]) {
-      const z = sec.z + dz, wx = Terrain.streamX(z), x = wx + side * 3.5;
+      const z = sec.z + dz, wx = Terrain.streams[sec.s || 0].x(z), x = wx + side * 3.5;
       if (Terrain.isWater(x, z) || !Terrain.inPlay(x, z) || X.blocked(x, z)) continue;
       const d = dist2(x, z, fromX, fromZ) + Math.abs(dz) * 0.5; if (d < bd) { bd = d; best = [x, z, wx, z]; }
     }
@@ -87,15 +94,20 @@ Sim.nahrung = (() => {
 
   // --------------------------------- Wild ----------------------------------
   const alive = () => S().game.filter(g => g.state !== 'dead');
-  const passable = (x, z) => Terrain.inPlay(x, z) && Math.hypot(x, z) < Terrain.PLAY_R - 3 && z < 102 && !Terrain.isWater(x, z) && !X.blocked(x, z);
+  const passable = (x, z) => Terrain.inPlay(x, z) && Math.hypot(x, z) < Terrain.PLAY_R - 3 && z < Terrain.PLAY_R && !Terrain.isWater(x, z) && !X.blocked(x, z);
   // Baumdichte (4-m-Raster): das Wild hält sich auf Lichtungen und am Waldsaum auf – dort sieht man es auch
-  const TG = 4, TN = 64, treeGrid = new Uint8Array(TN * TN);
-  for (let i = 0; i < World.playTreeCount; i++) {
-    const t = World.trees[i], gi = Math.floor((t.x + 128) / TG), gj = Math.floor((t.z + 128) / TG);
-    if (gi >= 0 && gj >= 0 && gi < TN && gj < TN) treeGrid[gj * TN + gi]++;
+  const TG = 4; let TN, TH, treeGrid;
+  function buildTreeGrid() {
+    TH = Terrain.HALF; TN = Math.ceil(TH * 2 / TG); treeGrid = new Uint8Array(TN * TN);
+    for (let i = 0; i < World.playTreeCount; i++) {
+      const t = World.trees[i], gi = Math.floor((t.x + TH) / TG), gj = Math.floor((t.z + TH) / TG);
+      if (gi >= 0 && gj >= 0 && gi < TN && gj < TN) treeGrid[gj * TN + gi]++;
+    }
   }
+  buildTreeGrid();
+  Bus.on('map:build', () => { buildSections(); buildTreeGrid(); });
   function treesNear(x, z) {
-    const gi = Math.floor((x + 128) / TG), gj = Math.floor((z + 128) / TG); let n = 0;
+    const gi = Math.floor((x + TH) / TG), gj = Math.floor((z + TH) / TG); let n = 0;
     for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const i = gi + di, j = gj + dj; if (i >= 0 && j >= 0 && i < TN && j < TN) n += treeGrid[j * TN + i]; }
     return n;
   }
@@ -103,7 +115,7 @@ Sim.nahrung = (() => {
     for (let i = 0; i < 160; i++) {
       const a = Math.random() * TAU; let x, z;
       if (cx !== undefined) { const r = Math.random() * rad; x = cx + Math.sin(a) * r; z = cz + Math.cos(a) * r; }
-      else { const r = 56 + Math.random() * 38; x = Math.sin(a) * r; z = Math.cos(a) * r; }
+      else { const r = 56 + Math.random() * (Terrain.PLAY_R - 64); x = Math.sin(a) * r; z = Math.cos(a) * r; }
       if (!passable(x, z) || Terrain.onPath(x, z)) continue;
       if (treesNear(x, z) > (i < 110 ? 2 : 6)) continue;   // erst lichte Stellen suchen, dann nehmen, was da ist
       if (cx === undefined && S().buildings.some(b => dist2(b.x, b.z, x, z) < 22)) continue;

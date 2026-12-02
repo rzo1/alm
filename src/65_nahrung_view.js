@@ -201,7 +201,7 @@
   }
 
   // ------------------------- Wasser: Spritzer, Sprünge ---------------------
-  const waterYAt = (x, z) => Terrain.waterY(z) + 0.05;
+  const waterYAt = (x, z) => Terrain.streamNear(x, z).y(z) + 0.05;
   function ripple(x, z, n, power) {
     const y = waterYAt(x, z);
     for (let i = 0; i < n; i++) Gfx.emit(x + (Math.random() - 0.5) * 0.3, y, z + (Math.random() - 0.5) * 0.3, { life: 0.45 + Math.random() * 0.35, vx: (Math.random() - 0.5) * 2.2 * power, vy: (1.2 + Math.random() * 2.2) * power, vz: (Math.random() - 0.5) * 2.2 * power, s0: 0.14, s1: 0.07, a: 0.95, r: 0.9, g: 0.96, b: 1, grav: 1 });
@@ -229,7 +229,7 @@
       const i = Math.floor(Math.random() * secs.length), s = secs[i];
       if (!S.fish[i] || S.fish[i].n < 1 || dist2(s.x, s.z, cam.x, cam.z) > 50 + cam.dist) continue;
       const z = s.z + (Math.random() - 0.5) * N.sectionLen;
-      fishJump(Terrain.streamX(z) + (Math.random() - 0.5) * 2.2, z); break;
+      fishJump(Terrain.streams[s.s || 0].x(z) + (Math.random() - 0.5) * 2.2, z); break;
     }
   }
 
