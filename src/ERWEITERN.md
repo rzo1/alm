@@ -83,6 +83,13 @@ BUILD_ORDER.push('fischer');                                        // erscheint
   `UI.ext.act.name = (sel, S) => …` (Klick auf `data-act="name"`), `UI.ext.agent.push((a, S) => html)`, `UI.ext.cow.push((c, S) => html)` (Zusatz im Kuhfenster). Helfer `UI.ic(ware)`, `UI.bar(prozent)`, `UI.toast`, `UI.openModal`.
 - Einstellungen: `UI.ext.settings.push({ key, label, hint, type: 'toggle' })` – zusätzlicher Schalter ganz unten im Einstellungsdialog. Der Wert liegt in den
   gespeicherten Einstellungen (`almsim.settings.v1`); Module erfahren ihn beim Start und bei jeder Änderung über `Bus.on('settings', (key, wert) => …)`.
+- Bauleiste und Vorratsfenster (`61_oberflaeche_daten.js`): Ab acht freigeschalteten Gebäuden ordnet die Bauleiste nach Kategorien. Neue Gebäude bekommen
+  `BUILDINGS.x.cat = 'wohnen' | 'vieh' | 'nahrung' | 'handwerk' | 'gaeste' | 'wehr'`, neue Waren `RES.x.group = 'handel' | 'nahrung' | 'rohstoff' | 'ausruestung'`
+  und `RES.x.use` / `RES.x.from` (wofür, woher) – ohne Angabe landen sie unter „Sonstiges“ und bleiben sichtbar. Oben in der Leiste stehen nur die Kernwaren.
+- Almanach (`6d_almanach.js`): eigene Seite mit `UI.ext.almanach.push({ id, title, html: S => '<h3>…</h3><p>…</p>' })`; Zahlen aus den Daten nehmen,
+  Bausteine in `Almanach.fmt` (`sek`, `uhr`, `kosten`, `tabelle`, `zitat`, `liste`). Gebäude und Waren erscheinen dort von selbst.
+- Eigene Leisten: nicht frei über die Karte legen, sondern andocken – `UI.dock(element, 'dock-left' | 'dock-top')` (linke Spalte unten bzw. oben unter der
+  Leiste; die Bereiche stapeln und weichen einander aus). Meldungen über `UI.toast` landen zusätzlich im Protokoll (`UI.log`).
 - Symbole: `Icons.D.name = g => { … }` (Canvas-2D, 64×64). Jede neue Ware braucht ein Symbol gleichen Namens.
 - Klänge: `Sound.FX.name = (a, b) => { … }` mit `Sound.kit` (`tone`, `noise`, `now`), abspielen mit `Sound.play/playAt`.
 - Eingabe: `Game.hooks.click.push((sx, sy, hit, touch) => true|false)`; `Game.hooks.rclick.push((sx, sy) => true|false)` (Rechtsklick ohne Ziehen, `true` = war ein Befehl);

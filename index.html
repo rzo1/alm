@@ -19,7 +19,7 @@ h1,h2,h3,h4{margin:0;font-weight:700;letter-spacing:.04em}
   box-shadow:inset 0 0 0 1px #8a6a45,inset 0 2px 0 1px rgba(255,225,170,.22),inset 0 -6px 14px rgba(0,0,0,.45),0 6px 18px rgba(0,0,0,.55);text-shadow:0 1px 0 rgba(0,0,0,.85);position:relative}
 .panel::before,.panel::after{content:"";position:absolute;top:5px;width:9px;height:9px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#9a938a,#2a2724 70%);box-shadow:0 1px 1px rgba(0,0,0,.8)}
 .panel::before{left:5px}.panel::after{right:5px}
-.btn{font:inherit;font-weight:700;color:var(--cream);padding:9px 16px;border-radius:7px;border:2px solid var(--iron);cursor:pointer;min-height:40px;
+.btn{font:inherit;font-weight:700;color:var(--cream);padding:9px 16px;border-radius:7px;border:2px solid var(--iron);cursor:pointer;min-height:40px;max-width:100%;overflow-wrap:break-word;line-height:1.2;
   background:linear-gradient(#7a5a3a,#4a3220);box-shadow:inset 0 1px 0 rgba(255,225,170,.35),inset 0 -3px 6px rgba(0,0,0,.4),0 2px 4px rgba(0,0,0,.5);text-shadow:0 1px 0 #000;transition:filter .12s,transform .08s}
 .btn:hover{filter:brightness(1.18)}.btn:active{transform:translateY(1px);filter:brightness(.92)}
 .btn.gold{background:linear-gradient(#e2b54a,#9a6a18);color:#2a1a06;text-shadow:0 1px 0 rgba(255,240,190,.6)}
@@ -35,43 +35,70 @@ h1,h2,h3,h4{margin:0;font-weight:700;letter-spacing:.04em}
 .bar i{display:block;height:100%;background:linear-gradient(#f4d67a,#c08a22);transition:width .3s}.bar.low i{background:linear-gradient(#e2734a,#9a3018)}
 .row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:6px 0}.row.sm{margin:2px 0 2px 12px;font-size:13px}.row.big{font-size:17px;margin-top:10px}
 .seg{display:flex;border:2px solid var(--iron);border-radius:7px;overflow:hidden}
+.seg{max-width:100%}.seg button{white-space:nowrap}.row{flex-wrap:wrap}.row>span{min-width:0}
 .seg button{font:inherit;color:var(--cream);background:linear-gradient(#5a4028,#3a2616);border:0;border-right:1px solid #000;padding:7px 11px;cursor:pointer;min-height:36px}
 .seg button:last-child{border:0}.seg button.on{background:linear-gradient(#e2b54a,#9a6a18);color:#2a1a06;text-shadow:none;font-weight:700}
 .hint{font-size:12.5px;font-style:italic;opacity:.82;margin-top:9px;line-height:1.35}.bad{color:#ffab8f}
 /* ---------- HUD ---------- */
-#topbar{position:absolute;top:8px;left:8px;right:8px;display:flex;align-items:center;gap:6px;padding:6px 10px;flex-wrap:wrap}
-#resbar{display:flex;gap:4px;flex-wrap:wrap}
-.res{display:flex;align-items:center;gap:5px;padding:3px 9px 3px 5px;border-radius:6px;background:rgba(20,12,5,.5);box-shadow:inset 0 1px 3px rgba(0,0,0,.7);min-width:62px}
+#topbar{position:absolute;top:8px;left:8px;right:8px;display:flex;align-items:center;gap:6px;padding:6px 10px;flex-wrap:nowrap}
+#resbar{display:flex;gap:4px;flex-wrap:nowrap;min-width:0;overflow:hidden}
+.res{flex:none;display:flex;align-items:center;gap:5px;padding:3px 9px 3px 5px;border-radius:6px;background:rgba(20,12,5,.5);box-shadow:inset 0 1px 3px rgba(0,0,0,.7);min-width:62px}
 .res b{font-size:16px;font-variant-numeric:tabular-nums}.res.zero b{opacity:.45}.res.low b{color:#ffab8f}
 .res.bump{animation:bump .45s}@keyframes bump{30%{transform:scale(1.18);background:rgba(242,201,76,.5)}}
 .grow{flex:1}
-#clock{display:flex;align-items:center;gap:7px;padding:2px 10px;border-radius:6px;background:rgba(20,12,5,.5)}#clock b{font-size:17px;display:block;line-height:1}#clock small{font-size:11px;opacity:.8}
-#speed{display:flex;gap:3px}
-#objectives{position:absolute;top:var(--top,74px);left:8px;width:min(330px,calc(100vw - 16px));padding:14px 14px 10px}
+#clock{flex:none;display:flex;align-items:center;gap:7px;padding:2px 10px;border-radius:6px;background:rgba(20,12,5,.5)}#clock b{font-size:17px;display:block;line-height:1}#clock small{font-size:11px;opacity:.8}
+#speed{flex:none;display:flex;gap:3px}#speed-cycle{display:none;letter-spacing:-3px}
+.rbtn{font:inherit;color:var(--cream);border:2px solid var(--iron);cursor:pointer;background:linear-gradient(#5a4028,#3a2616);box-shadow:inset 0 1px 0 rgba(255,225,170,.25);min-width:0;text-shadow:0 1px 0 #000}
+.rbtn b{font-size:14px}.rbtn:hover{filter:brightness(1.2)}.rbtn.on{background:linear-gradient(#e2b54a,#9a6a18);color:#2a1a06;text-shadow:none}
+.ibtn{position:relative;flex:none}.ibtn .ic{width:20px;height:20px;vertical-align:-5px}
+.badge{position:absolute;top:-7px;right:-7px;min-width:18px;height:18px;border-radius:9px;background:#b3261e;border:1px solid #000;color:#fff;font-style:normal;font-size:11px;line-height:16px;letter-spacing:0;text-align:center;padding:0 3px}
+/* Linke Spalte: oben Andockbereich und Aufgaben, unten die Leisten der Module (Gefahren, Wehrleute …) – nichts überlappt sich */
+#hud>#col-left{position:absolute;top:var(--top,74px);left:8px;bottom:var(--dock,136px);width:min(330px,calc(100vw - 16px));display:flex;flex-direction:column;gap:6px;pointer-events:none}
+#col-left>.grow{flex:1 1 0;min-height:0}
+#dock-top,#dock-left{display:flex;flex-direction:column;gap:6px;align-items:flex-start;flex:0 1 auto;min-height:0}
+#dock-left{min-height:min(130px,55%)}
+#hud #dock-top>*,#hud #dock-left>*{position:relative;left:auto;right:auto;top:auto;bottom:auto;max-width:100%;flex:none;pointer-events:auto}
+/* Wird es eng, gibt das Fenster mit der Liste nach (scrollt in sich); Knöpfe wie „Alle Wehrleute“ bleiben stehen */
+#hud #dock-left>.panel{flex:0 1 auto;min-height:48px;overflow-y:auto;touch-action:pan-y}
+#objectives{width:100%;flex:0 1 auto;min-height:min(64px,30%);overflow:auto;padding:14px 14px 10px;pointer-events:auto;touch-action:pan-y}
 .obj-h small{color:var(--gold);letter-spacing:.14em;text-transform:uppercase;font-size:11px}.obj-h h3{font-size:19px;margin:1px 0 8px;color:#fff3d2}
 .goal{display:flex;gap:9px;margin:7px 0;line-height:1.3;font-size:14px}.goal i{flex:none;width:19px;height:19px;border-radius:4px;border:2px solid var(--iron);background:#241709;font-style:normal;font-size:13px;line-height:15px;text-align:center;color:#2a1a06}
 .goal.done{opacity:.6}.goal.done i{background:var(--gold)}.goal.done span{text-decoration:line-through}.goal.locked{opacity:.4}.goal.info i{border-color:transparent;background:none;color:var(--gold);font-size:14px}.goal b{color:var(--gold);white-space:nowrap}
-#info{position:absolute;top:var(--top,74px);right:8px;width:min(310px,calc(100vw - 16px));padding:14px 16px 14px;max-height:calc(100vh - 220px);overflow:auto}
+#info{position:absolute;top:var(--top,74px);right:8px;width:min(310px,calc(100vw - 16px));padding:14px 16px 14px;max-height:calc(100vh - var(--top,74px) - var(--bar,136px) - 4px);overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
+#info .close,.pop .close{position:sticky;top:0;float:right;right:auto;margin:-6px -8px 2px 8px}
+.idle{color:#ffab8f;font-weight:700}.idle-hint{margin-top:4px}
+/* Klappfenster unter der oberen Leiste: Vorrat und Meldungen */
+.pop{position:absolute;top:var(--top,74px);left:8px;width:min(400px,calc(100vw - 16px));max-height:calc(100vh - var(--top,74px) - var(--bar,136px) - 4px);overflow:auto;overscroll-behavior:contain;touch-action:pan-y;padding:14px 14px 10px;z-index:8}
+.pop h3{font-size:20px;color:#fff3d2}
+.vrow{display:flex;gap:9px;align-items:flex-start;padding:5px 0;border-bottom:1px solid rgba(0,0,0,.3)}.vrow>.ic{flex:none;width:28px;height:28px;margin-top:2px}.vn{flex:1;min-width:0}.vn b{display:block;font-size:14.5px}
+.vn small{display:block;font-size:12px;opacity:.85;line-height:1.3}.vn .vf{color:var(--gold);opacity:1}.vv{font-size:17px;font-variant-numeric:tabular-nums;min-width:34px;text-align:right}.vrow.zero{opacity:.55}
+.lrow{padding:6px 2px;border-bottom:1px solid rgba(0,0,0,.3);font-size:14px;line-height:1.35}.lrow small{display:block;font-size:11px;color:var(--gold);letter-spacing:.06em}.lrow.warn{color:#ffd9c9}.lrow.good{color:#fff0b8}
 #info h3{font-size:20px;color:#fff3d2;padding-right:34px}#info .sub{color:var(--gold);font-size:13px;letter-spacing:.06em}
 #info .desc{font-size:13.5px;line-height:1.38;opacity:.9;margin:6px 0 8px}
 .status{margin:7px 0;padding:6px 9px;border-radius:6px;background:rgba(20,12,5,.5);font-style:italic;font-size:14px}.list{font-size:14px;opacity:.9}
 .slots{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px}
 .slot{aspect-ratio:1;border-radius:50%;border:2px solid var(--iron);background:#241709;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700}
 .slot.full{background:conic-gradient(#e9a52c var(--p),#f2e7b4 0);color:#2a1a06;text-shadow:none;box-shadow:inset 0 0 0 3px rgba(120,80,20,.35)}
-#buildbar{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);display:flex;gap:6px;padding:8px 10px 8px 14px;max-width:calc(100vw - 16px);overflow-x:auto;align-items:stretch}
+#buildbar{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:4px;padding:6px 8px 6px 10px;max-width:calc(100vw - 16px)}
+.bb-list{display:flex;gap:6px;overflow-x:auto;align-items:stretch;padding:5px 5px 2px;touch-action:pan-x}
+.bb-tabs{display:flex;gap:4px;overflow-x:auto;touch-action:pan-x;padding:1px 5px 0}
+.bb-tab{flex:none;font:inherit;font-size:13px;font-weight:700;color:var(--cream);min-height:34px;padding:4px 11px;border-radius:7px;border:2px solid var(--iron);background:linear-gradient(#5a4028,#3a2616);cursor:pointer;display:flex;align-items:center;gap:6px;text-shadow:0 1px 0 #000;white-space:nowrap}
+.bb-tab:hover{filter:brightness(1.2)}.bb-tab.on{background:linear-gradient(#e2b54a,#9a6a18);color:#2a1a06;text-shadow:none}.bb-tab small{font-size:11px;font-weight:400;opacity:.75}.bb-tab .s{display:none}
+.bb-alm{position:absolute;right:12px;bottom:100%;display:flex;gap:12px;padding:2px 10px 1px;font-size:12px;border-radius:7px 7px 0 0;background:rgba(24,15,7,.86);border:2px solid var(--iron);border-bottom:0;white-space:nowrap}
+.bb-alm b{color:var(--gold)}.bb-alm .bad,.bb-alm .bad b{color:#ffab8f}
 .bb-title{writing-mode:vertical-rl;transform:rotate(180deg);text-align:center;color:var(--gold);letter-spacing:.2em;font-size:12px;text-transform:uppercase}
 .bbtn{flex:none;width:92px;font:inherit;color:var(--cream);background:linear-gradient(rgba(60,38,20,.6),rgba(20,12,5,.7));border:2px solid var(--iron);border-radius:8px;cursor:pointer;padding:3px 3px 5px;display:flex;flex-direction:column;align-items:center;gap:1px;box-shadow:inset 0 1px 0 rgba(255,225,170,.2);text-shadow:0 1px 0 #000;transition:transform .1s,filter .1s}
 .bbtn img:not(.ic){width:68px;height:68px}.bbtn span{font-size:12.5px;font-weight:700;line-height:1.1}.bbtn em{font-style:normal;font-size:12px;color:var(--gold)}.bbtn em .ic{width:15px;height:15px}
 .bbtn:hover{transform:translateY(-3px);filter:brightness(1.2)}.bbtn.active{border-color:var(--gold);box-shadow:0 0 12px var(--gold)}.bbtn.poor em{color:#ff9a7a}.bbtn.poor img:not(.ic){filter:grayscale(.7) brightness(.7)}
 .bbtn.soon{cursor:default;opacity:.55;justify-content:center}.bbtn.soon .ic{width:30px;height:30px;margin:14px 0 6px}
 #placebar{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);display:flex;gap:8px;align-items:center;padding:8px 12px;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 16px)}
-#trade-btn{position:absolute;bottom:128px;left:50%;transform:translateX(-50%);font-size:17px;animation:pulse 1.6s infinite}
-#dialog{position:absolute;left:50%;bottom:126px;transform:translateX(-50%);width:min(760px,calc(100vw - 16px));display:flex;gap:14px;padding:14px;align-items:flex-start;cursor:pointer}
+#trade-btn{position:absolute;bottom:calc(var(--bot,120px) + 8px);left:50%;transform:translateX(-50%);font-size:17px;animation:pulse 1.6s infinite}
+#dialog{position:absolute;left:50%;bottom:calc(var(--bar,124px) + 2px);transform:translateX(-50%);width:min(760px,calc(100vw - 16px));display:flex;gap:14px;padding:14px;align-items:flex-start;cursor:pointer}
 #dialog.pop{animation:pop .25s}@keyframes pop{from{transform:translateX(-50%) translateY(14px);opacity:0}}
 #dlg-portrait{width:108px;height:108px;border-radius:8px;border:3px solid var(--iron);box-shadow:0 0 0 1px #8a6a45,0 3px 8px rgba(0,0,0,.6);flex:none}
 #dlg-body{flex:1;min-height:104px}#dlg-name{color:var(--gold);font-weight:700;font-size:17px;letter-spacing:.06em;margin-bottom:3px}#dlg-text{font-size:17px;line-height:1.42}
 #dlg-next{align-self:flex-end;flex:none}
-#toasts{position:absolute;top:var(--top,74px);left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center;width:min(480px,calc(100vw - 16px))}
+#toasts{position:fixed;top:var(--top,74px);left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center;width:min(480px,calc(100vw - 16px));pointer-events:none}
 .toast{padding:8px 16px;font-size:15px;animation:pop2 .3s;transition:opacity .6s}.toast.out{opacity:0}.toast.warn{border-color:#7a2010;color:#ffd9c9}.toast.good{color:#fff0b8}
 @keyframes pop2{from{transform:translateY(-10px);opacity:0}}
 .floater{position:absolute;left:0;top:0;font-weight:700;font-size:17px;color:#fff3b8;text-shadow:0 1px 3px #000,0 0 6px #000;white-space:nowrap;will-change:transform}.floater .ic{width:22px;height:22px}
@@ -98,7 +125,7 @@ body.cine #letterbox i{height:11vh}body.cine #hud,body.cine #toasts,body.cine #f
 /* ---------- Dialogfenster ---------- */
 #modal{position:absolute;inset:0;background:rgba(8,6,2,.55);display:flex;align-items:center;justify-content:center;padding:12px;z-index:40}
 #modal-box{padding:22px 24px 18px;width:min(460px,100%);max-height:calc(100vh - 24px);overflow:auto}#modal-box h2{color:#fff3d2;font-size:25px;margin-bottom:10px;text-align:center}
-#modal-box.m-trade{width:min(640px,100%)}#modal-box h4{color:var(--gold);letter-spacing:.16em;text-transform:uppercase;font-size:12px;margin:12px 0 4px;border-bottom:1px solid rgba(242,201,76,.35);padding-bottom:3px}
+#modal-box.m-trade{width:min(640px,100%)}#modal-box h4,.pop h4{color:var(--gold);letter-spacing:.16em;text-transform:uppercase;font-size:12px;margin:12px 0 4px;border-bottom:1px solid rgba(242,201,76,.35);padding-bottom:3px}
 .t-head{display:flex;gap:12px;align-items:center}.t-head img:not(.ic){width:76px;height:76px;border-radius:8px;border:3px solid var(--iron)}.t-head h2{text-align:left!important;margin:0!important}.t-head p{margin:2px 0;font-style:italic;opacity:.9}
 .t-gold{margin-left:auto;margin-right:30px;display:flex;align-items:center;gap:6px;font-size:24px}
 .trow{display:flex;align-items:center;gap:10px;padding:5px 0;border-bottom:1px solid rgba(0,0,0,.3)}.tn{flex:1;min-width:0}.tn small{display:block;color:var(--gold);font-size:12px}.ts{font-size:13px;opacity:.9;width:82px}.tp{width:58px;font-weight:700;color:var(--gold)}.tp .ic{width:18px;height:18px}
@@ -113,12 +140,12 @@ input[type=range]{width:170px;accent-color:#e2b54a;height:26px}
 .boot-bar{width:min(320px,70vw);height:12px;border:2px solid #6b5230;border-radius:7px;margin:18px auto;background:#1a1410;overflow:hidden}.boot-bar i{display:block;height:100%;width:0;background:linear-gradient(#f0cf7a,#b8862e);transition:width .25s}
 #boot p{opacity:.8;font-style:italic}
 @media (max-width:820px){body{font-size:14px}.res{min-width:0;padding:2px 6px 2px 3px}.res b{font-size:14px}.ic{width:22px;height:22px}#dialog{bottom:8px;z-index:6}#dlg-portrait{width:72px;height:72px}#dlg-text{font-size:15px}.camp{width:calc(50vw - 22px)}.camp p{display:none}.btn.big{min-width:220px;font-size:17px;padding:10px 18px}.bbtn{width:80px}.bbtn img:not(.ic){width:54px;height:54px}}
-@media (max-height:560px){#dialog{bottom:8px;z-index:6}#objectives{max-height:38vh;overflow:auto}}
+@media (max-height:560px){#dialog{bottom:8px;z-index:6}}
 
 @media (max-height:520px){#topbar{padding:3px 8px;gap:4px}.res{min-width:0;padding:1px 6px 1px 3px}.res b{font-size:13px}#topbar .ic{width:20px;height:20px}.ibtn{height:30px;min-width:32px}#clock small{display:none}
- #objectives{width:min(270px,44vw);padding:8px 10px 6px;max-height:calc(100vh - var(--top,74px) - 8px);overflow:auto}.obj-h h3{font-size:15px;margin-bottom:3px}.goal{font-size:12.5px;margin:4px 0}
- #info{width:min(260px,42vw);max-height:calc(100vh - var(--top,74px) - 8px);padding:10px 12px;font-size:13px}#info h3{font-size:16px}
- .bbtn{width:70px}.bbtn img:not(.ic){width:40px;height:40px}.bbtn span{font-size:11px}.bb-title{display:none}#buildbar{padding:4px 6px}
+ #hud>#col-left{width:min(270px,44vw)}#objectives{padding:8px 10px 6px}.obj-h h3{font-size:15px;margin-bottom:3px}.goal{font-size:12.5px;margin:4px 0}
+ #info{width:min(260px,42vw);padding:10px 12px;font-size:13px}#info h3{font-size:16px}
+ .bbtn{width:70px}.bbtn img:not(.ic){width:40px;height:40px}.bbtn span{font-size:11px}.bb-title{display:none}#buildbar{padding:3px 5px}
  #dialog{padding:8px;gap:8px}#dlg-portrait{width:64px;height:64px}#dlg-body{min-height:60px}#dlg-text{font-size:14px}
  #menu{padding-top:1vh}#menu-main{flex-direction:row;padding:10px 12px;margin:1vh 0}.btn.big{min-width:0;font-size:15px;padding:8px 14px}.camp{width:150px;padding:6px 8px}.camp p{display:none}.camp h3{font-size:13px}#menu-foot{display:none}#title h1{font-size:38px}}
 
@@ -127,7 +154,45 @@ input[type=range]{width:170px;accent-color:#e2b54a;height:26px}
 .mis i{font-style:normal;flex:0 0 18px;height:18px;border-radius:50%;background:rgba(255,220,150,.18);font-size:11px;line-height:18px;text-align:center}
 .mis:hover:not(:disabled){background:rgba(120,80,30,.6);border-color:var(--gold)}.mis.done i{background:var(--gold);color:#2b1a08}.mis:disabled{opacity:.45;cursor:default}
 .m-defeat{text-align:center;width:min(480px,100%)!important}
-.res.extra.zero{display:none}
+
+/* ---------- Almanach ---------- */
+#modal-box.m-almanach{width:min(960px,100%);height:min(700px,calc(100vh - 24px));display:flex;flex-direction:column;overflow:hidden;padding:16px 18px 14px}
+.alm-wrap{flex:1;min-height:0;display:flex;gap:14px}
+.alm-nav{flex:none;width:186px;display:flex;flex-direction:column;gap:3px;overflow:auto;touch-action:pan-y;padding:1px}
+.alm-nav button{flex:none;font:inherit;text-align:left;color:var(--cream);padding:7px 10px;min-height:38px;border-radius:6px;border:2px solid var(--iron);background:linear-gradient(#5a4028,#3a2616);cursor:pointer;text-shadow:0 1px 0 #000}
+.alm-nav button:hover{filter:brightness(1.2)}.alm-nav button.on{background:linear-gradient(#e2b54a,#9a6a18);color:#2a1a06;text-shadow:none;font-weight:700}
+.alm-body{flex:1;min-width:0;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;padding:2px 12px 10px 4px;line-height:1.45;font-size:14.5px}
+.alm-body h3{font-size:23px;color:#fff3d2;margin-bottom:6px}.alm-body h4{margin-top:16px}.alm-body p{margin:6px 0}.alm-body ul{margin:6px 0;padding-left:20px}.alm-body li{margin:3px 0}.alm-body .ic{width:18px;height:18px;vertical-align:-3px}
+.alm-body blockquote{margin:6px 0 10px;padding:7px 12px;border-left:3px solid var(--gold);font-style:italic;background:rgba(20,12,5,.42);border-radius:0 6px 6px 0}.alm-body cite{display:block;font-size:12px;color:var(--gold);font-style:normal;margin-top:2px}
+.alm-tw{overflow-x:auto;margin:8px 0;touch-action:pan-x pan-y}.alm-t{border-collapse:collapse;width:100%;font-size:13.5px}
+.alm-t th{text-align:left;color:var(--gold);font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;border-bottom:1px solid rgba(242,201,76,.4);padding:3px 10px 3px 0}.alm-t td{padding:4px 10px 4px 0;border-bottom:1px solid rgba(0,0,0,.3);vertical-align:top}
+.alm-card{display:flex;gap:10px;padding:6px 0;border-bottom:1px solid rgba(0,0,0,.3)}.alm-card>img{flex:none;width:64px;height:64px}.alm-card>img.ic{width:34px;height:34px;margin:2px 4px 0 0}.alm-card>div{min-width:0}
+.alm-card p{margin:2px 0;font-size:13.5px;line-height:1.35}.alm-card small{font-size:12px;color:var(--gold)}.alm-card b small{color:var(--cream);font-weight:400;opacity:.8}.alm-card.locked{opacity:.55}.alm-card.locked>img{filter:grayscale(1) brightness(.7)}
+
+/* ---------- Anpassung an Bildschirmgrößen ---------- */
+/* Breite: wenig wichtige Kernwaren weichen ins Vorratsfenster, das Tempo wird zu einem einzigen Wechselknopf */
+@media (max-width:1340px){.res.p3{display:none}}
+@media (max-width:900px){.rbtn b{display:none}#speed [data-speed="1"],#speed [data-speed="2"],#speed [data-speed="3"]{display:none}#speed-cycle{display:inline-block;min-width:44px}.bb-tab .l{display:none}.bb-tab .s{display:inline}
+ #toasts{width:min(300px,calc(100vw - 16px))}.toast{font-size:13.5px;padding:6px 12px}}
+@media (max-width:700px){.alm-wrap{flex-direction:column;gap:8px}.alm-nav{width:auto;flex-direction:row;overflow-x:auto;touch-action:pan-x;padding-bottom:3px}.alm-nav button{white-space:nowrap}#modal-box.m-almanach{padding:12px 10px 8px}}
+/* Niedrig (Handy quer): die Bauleiste zeigt entweder die Reiter oder die Gebäude der offenen Kategorie */
+@media (max-height:560px),(max-width:600px){#buildbar.cats{flex-direction:row;align-items:stretch}#buildbar.cats:not(.open) .bb-list{display:none}#buildbar.cats.open .bb-tab:not(.on){display:none}#buildbar.cats.open .bb-tab.on::before{content:"‹"}
+ #buildbar.cats.open .bb-tabs{flex:none}.bb-tabs{padding:2px}.bb-list{padding:3px 3px 1px}}
+@media (max-height:560px){.seg button{padding:7px 8px}.alm-nav{width:150px}#modal-box.m-almanach{padding:8px 10px;height:calc(100vh - 12px)}#modal-box.m-almanach h2{font-size:17px;margin-bottom:4px}#modal{padding:6px}.pop{padding:10px 10px 8px}}
+/* Klein: Ist etwas ausgewählt, macht die Bauleiste dem Infofenster Platz */
+@media (max-height:560px),(max-width:820px){#hud.sel #buildbar{display:none!important}}
+/* Schmal (Handy hoch): obere Leiste zweizeilig, Infofenster als Blatt am unteren Rand, Meldungen über der Bauleiste */
+@media (max-width:600px){#topbar{flex-wrap:wrap;gap:4px 3px;padding:4px 6px}#topbar>.grow{flex-basis:100%;height:0}#clock{margin-right:auto;padding:2px 7px;gap:5px}#jahr-sun{display:none!important}.res.p2{display:none}
+ .res{padding:1px 5px 1px 2px;gap:3px}.res b{font-size:13px}#topbar .ic{width:19px;height:19px}
+ #hud>#col-left{width:calc(100vw - 16px)}#objectives{max-height:34vh}
+ #info{top:auto;bottom:8px;left:8px;right:8px;width:auto;max-height:46vh}
+ #buildbar.cats:not(.open){width:calc(100vw - 16px)}#buildbar.cats:not(.open) .bb-tabs{display:grid;grid-template-columns:repeat(3,1fr);flex:1;overflow:visible}#buildbar.cats:not(.open) .bb-tab{justify-content:center}
+ #toasts{position:static;transform:none;width:100%;flex:0 1 auto;min-height:0;overflow:hidden}}
+/* Touch: Ziele mindestens 40 px */
+body.touch .ibtn{min-width:40px;height:40px}body.touch .rbtn{min-height:40px;min-width:40px;justify-content:center}body.touch .close{width:40px;height:40px;font-size:15px}
+body.touch .seg button,body.touch .tb .btn,body.touch .bb-tab,body.touch .alm-nav button{min-height:40px}body.touch .mis{min-height:38px}
+body.touch #hud .ev-row,body.touch #hud .ev-btns .btn,body.touch #hud .ev-send,body.touch #hud #kampf-all{min-height:40px}
+body.touch .seg button{min-width:40px}
 
 </style>
 </head>
@@ -8326,6 +8391,10 @@ const Icons = (() => {
     brewing(g) { D.cloudShape(g, '#6d7480'); g.fillStyle = '#ffd24a'; g.font = 'bold 22px Georgia'; g.fillText('!', 30, 62); },
     storm(g) { D.cloudShape(g, '#59606c'); g.fillStyle = '#ffe14a'; g.beginPath(); g.moveTo(34, 44); g.lineTo(24, 56); g.lineTo(31, 56); g.lineTo(27, 64); g.lineTo(41, 51); g.lineTo(33, 51); g.closePath(); g.fill(); },
   };
+  // Knöpfe der oberen Leiste: Vorrat (Kiste), Meldungen (Brief), Almanach (Buch)
+  D.vorrat = g => { g.fillStyle = '#b98649'; g.fillRect(9, 24, 46, 30); g.strokeStyle = '#5a3a1a'; g.lineWidth = 3; g.strokeRect(9, 24, 46, 30); g.fillStyle = '#d6a868'; g.beginPath(); g.moveTo(6, 24); g.lineTo(16, 12); g.lineTo(48, 12); g.lineTo(58, 24); g.closePath(); g.fill(); g.stroke(); g.beginPath(); g.moveTo(9, 38); g.lineTo(55, 38); g.moveTo(24, 24); g.lineTo(24, 54); g.moveTo(40, 24); g.lineTo(40, 54); g.stroke(); };
+  D.protokoll = g => { g.fillStyle = '#f3e3bd'; g.beginPath(); g.roundRect(8, 16, 48, 34, 4); g.fill(); g.strokeStyle = '#6b4a22'; g.lineWidth = 3; g.stroke(); g.beginPath(); g.moveTo(9, 18); g.lineTo(32, 36); g.lineTo(55, 18); g.stroke(); };
+  D.almanach = g => { g.fillStyle = '#8c2f25'; g.beginPath(); g.roundRect(12, 8, 42, 50, 4); g.fill(); g.strokeStyle = '#3a120c'; g.lineWidth = 3; g.stroke(); g.fillStyle = '#f3e3bd'; g.fillRect(18, 50, 34, 5); g.fillStyle = '#f2c94c'; g.font = 'bold 26px Georgia'; g.textAlign = 'center'; g.fillText('A', 33, 40); };
   const get = name => { if (!cache[name]) { const c = Tex.mk(64), g = c.getContext('2d'); g.lineJoin = g.lineCap = 'round'; (D[name] || D.lock)(g); cache[name] = c.toDataURL(); } return cache[name]; };
   get.D = D;   // eigene Symbole: Icons.D.name = g => { … } (64×64-Canvas)
   return get;
@@ -8383,14 +8452,19 @@ const Portraits = (() => {
 
 const UI = (() => {
   const $ = s => document.querySelector(s), el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
-  let root, hl = null, hlSel = null, infoSel = null, infoHTML = '', infoT = 0, thumbs = {}, lastRes = {}, dlg = null, floaters = [], modalKind = null, demolishArm = 0;
+  let root, hl = null, hlSel = null, hlTab = false, hlAuto = '', infoSel = null, infoHTML = '', infoT = 0, thumbs = {}, lastRes = {}, dlg = null, floaters = [], modalKind = null, demolishArm = 0;
   const ic = (n, cls = '') => `<img class="ic ${cls}" src="${Icons(n)}" alt="">`;
   const bar = (v, cls = '') => `<span class="bar ${cls}"><i style="width:${clamp(v, 0, 100).toFixed(0)}%"></i></span>`;
   const click = () => Sound.play('click');
   // Erweiterungspunkte: info[Gebäudetyp](b, S) → HTML-Zusatz; sel[Art](sel, S) → HTML für eigene Auswahl-Arten (null = Auswahl ungültig);
   // act[Name](sel, S) → Klick auf data-act="Name"; agent(a, S) → HTML-Zusatz im Bewohnerfenster; cow(c, S) → Zusatz im Kuhfenster;
   // settings: [{ key, label, hint, type: 'toggle' }] → zusätzliche Schalter ganz unten im Einstellungsdialog (Wert in settings[key], Bus 'settings')
-  const EXT = { info: {}, sel: {}, act: {}, agent: [], cow: [], settings: [] };
+  // almanach: [{ id, title, html: S => '…' }] → eigene Seiten im Almanach (6d_almanach.js)
+  const EXT = { info: {}, sel: {}, act: {}, agent: [], cow: [], settings: [], almanach: [] };
+  // Bauleiste (Kategorien), Vorratsfenster, Meldungsprotokoll, Andockbereiche
+  let bbUnlocked = [], bbCat = '', bbOpen = false, bbHTML = '', almHTML = '', chips = {}, pop = '', popHTML = '', log = [], unread = 0, lastToast = '', lastToastT = 0, layT = '', nowT = 0;
+  const DOCK = { 'ev-panel': 'dock-left', 'kampf-hud': 'dock-left', 'zombie-hud': 'dock-top' };   // Leisten der Module → Andockbereich
+  const small = () => innerHeight <= 560 || innerWidth <= 820;
 
   function init() {
     root = $('#ui');
@@ -8404,22 +8478,27 @@ const UI = (() => {
     root.innerHTML = `
       <div id="hud" class="hidden">
         <div id="topbar" class="wood">
-          <div id="resbar">${RES_ORDER.map((r, i) => `<div class="res${i > 7 ? ' extra' : ''}" data-res="${r}" title="${RES[r].name}">${ic(r)}<b>0</b></div>`).join('')}</div>
+          <div id="resbar">${RES_ORDER.filter(r => Oberflaeche.resInfo(r).core).map(r => `<div class="res p${Oberflaeche.resInfo(r).core}" data-res="${r}" title="${RES[r].name}">${ic(r)}<b>0</b></div>`).join('')}</div>
+          <button class="res rbtn" id="btn-vorrat" title="Vorrat: alle Waren (V)">${ic('vorrat')}<b>Vorrat</b></button>
           <div class="res" id="pop" title="Bewohner / Schlafplätze">${ic('pop')}<b>0</b></div>
           <div class="res" id="sat" title="Zufriedenheit">${ic('sat')}<b>0%</b></div>
           <div class="grow"></div>
           <div id="clock"><img class="ic" id="wx"><div><b id="clock-time">08:00</b><small id="clock-day">Tag 1 · Sommer</small></div></div>
-          <div id="speed">${[['0', '❚❚', 'Pause (Leertaste)'], ['1', '▶', 'Normal (1)'], ['2', '▶▶', 'Schnell (2)'], ['3', '▶▶▶', 'Sehr schnell (3)']].map(s => `<button class="ibtn" data-speed="${s[0]}" title="${s[2]}">${s[1]}</button>`).join('')}</div>
+          <div id="speed">${[['0', '❚❚', 'Pause (Leertaste)'], ['1', '▶', 'Normal (1)'], ['2', '▶▶', 'Schnell (2)'], ['3', '▶▶▶', 'Sehr schnell (3)']].map(s => `<button class="ibtn" data-speed="${s[0]}" title="${s[2]}">${s[1]}</button>`).join('')}<button class="ibtn" id="speed-cycle" title="Tempo wechseln">▶</button></div>
+          <button class="ibtn" id="btn-log" title="Meldungen (M)">${ic('protokoll')}<i class="badge hidden"></i></button>
+          <button class="ibtn" id="btn-alm" title="Almanach: Nachschlagewerk (F1)">${ic('almanach')}</button>
           <button class="ibtn" id="btn-menu" title="Menü (Esc)">☰</button>
         </div>
-        <div id="objectives" class="wood panel hidden"></div>
+        <div id="col-left"><div id="dock-top"></div><div id="objectives" class="wood panel hidden"></div><div id="toasts"></div><div class="grow"></div><div id="dock-left"></div></div>
         <div id="info" class="wood panel hidden"></div>
+        <div id="vorrat" class="wood panel pop hidden"></div>
+        <div id="logpanel" class="wood panel pop hidden"></div>
         <div id="buildbar" class="wood hidden"></div>
         <div id="placebar" class="wood hidden"><span id="place-hint"></span><button class="btn" data-place="rot">⟳ Drehen (R)</button><button class="btn gold" data-place="ok">✓ Bauen</button><button class="btn" data-place="cancel">✕ Abbrechen</button></div>
         <button id="trade-btn" class="btn gold hidden">${ic('taler')} Mit dem Händler handeln</button>
         <div id="dialog" class="wood hidden"><img id="dlg-portrait"><div id="dlg-body"><div id="dlg-name"></div><div id="dlg-text"></div></div><button class="btn gold" id="dlg-next">Weiter ▸</button></div>
       </div>
-      <div id="toasts"></div><div id="floaters"></div>
+      <div id="floaters"></div>
       <div id="arrow" class="hidden"><svg viewBox="0 0 40 48"><path d="M20 46 L4 22 H14 V2 H26 V22 H36 Z" fill="#f2c94c" stroke="#5a3a0a" stroke-width="3" stroke-linejoin="round"/></svg></div>
       <div id="letterbox"><i></i><i></i></div>
       <div id="menu" class="hidden"></div>
@@ -8427,7 +8506,27 @@ const UI = (() => {
 
     $('#speed').addEventListener('click', e => { const b = e.target.closest('[data-speed]'); if (b) { click(); Bus.emit('ui:speed', +b.dataset.speed); } });
     $('#btn-menu').addEventListener('click', () => { click(); Bus.emit('ui:pause'); });
-    $('#buildbar').addEventListener('click', e => { const b = e.target.closest('[data-build]'); if (b) { click(); Bus.emit('ui:build', b.dataset.build); } });
+    $('#buildbar').addEventListener('click', e => {
+      const b = e.target.closest('[data-build]'), c = e.target.closest('[data-cat]');
+      if (b) { click(); Bus.emit('ui:build', b.dataset.build); }
+      else if (c) { click(); if (c.dataset.cat === bbCat) bbOpen = !bbOpen; else { bbCat = c.dataset.cat; bbOpen = true; } renderBuild(); }
+    });
+    $('#speed-cycle').addEventListener('click', () => { click(); Bus.emit('ui:speed', lastSpeed >= 3 || lastSpeed < 1 ? 1 : lastSpeed + 1); });
+    $('#btn-vorrat').addEventListener('click', () => { click(); togglePop('vorrat'); });
+    $('#btn-log').addEventListener('click', () => { click(); togglePop('log'); });
+    $('#btn-alm').addEventListener('click', () => { click(); Almanach.open(); });
+    for (const id of ['vorrat', 'logpanel']) $('#' + id).addEventListener('click', e => { if (e.target.closest('.close')) { click(); togglePop(''); } });
+    document.body.classList.toggle('touch', IS_TOUCH);
+    // Tasten der Oberfläche: Tab = nächste Baukategorie, V = Vorrat, M = Meldungen, F1 = Almanach; Esc schließt zuerst ein offenes Klappfenster
+    window.addEventListener('keydown', e => {
+      if (e.target.tagName === 'INPUT' || $('#hud').classList.contains('hidden') || document.body.classList.contains('cine')) return;
+      const k = e.key.toLowerCase();
+      if (k === 'escape' && pop && !modalKind) { togglePop(''); e.stopImmediatePropagation(); return; }
+      if (modalKind || dlg || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (k === 'tab') { if (cycleCat(e.shiftKey ? -1 : 1)) e.preventDefault(); }
+      else if (k === 'v') togglePop('vorrat'); else if (k === 'm') togglePop('log');
+      else if (k === 'f1') { e.preventDefault(); Almanach.open(); }
+    }, true);
     $('#placebar').addEventListener('click', e => { const b = e.target.closest('[data-place]'); if (b) { click(); Bus.emit('ui:place', b.dataset.place); } });
     $('#trade-btn').addEventListener('click', () => { click(); openTrade(); });
     $('#dlg-next').addEventListener('click', nextDialog);
@@ -8471,17 +8570,38 @@ const UI = (() => {
   function showHUD(on) { show('#hud', on); }
 
   // ------------------------------- Bauleiste -------------------------------
-  function setBuildList(unlocked) {
-    const bb = $('#buildbar');
-    if (!unlocked.length) { show('#buildbar', false); return; }
-    bb.innerHTML = `<div class="bb-title">Bauen</div>` + BUILD_ORDER.filter(t => unlocked.includes(t)).map(t => {
-      const d = BUILDINGS[t]; if (!thumbs[t]) thumbs[t] = Gfx.thumbnail(t);
-      return `<button class="bbtn" data-build="${t}" title="${d.desc}"><img src="${thumbs[t]}"><span>${d.name}</span><em>${Object.keys(d.cost).map(k => `${ic(k)}${d.cost[k]}`).join(' ')}</em></button>`;
-    }).join('') + `<div class="bbtn soon" title="Räucherkammer, Sägewerk, Brennerei, Markt, Lager – in späteren Kampagnen">${ic('lock')}<span>Weitere</span><em>Demnächst</em></div>`;
-    show('#buildbar', true);
+  // Bis Oberflaeche.FLAT_MAX freigeschaltete Gebäude: flache Leiste wie eh und je. Darüber: Reiter je Kategorie (BUILDINGS.x.cat).
+  // Auf niedrigen Bildschirmen zeigt die Leiste entweder die Reiter oder die Gebäude der offenen Kategorie (bbOpen).
+  function setBuildList(unlocked) { bbUnlocked = unlocked.slice(); bbHTML = ''; renderBuild(); show('#buildbar', bbUnlocked.length > 0 && !$('#placebar').offsetParent); }
+  const thumb = t => thumbs[t] || (thumbs[t] = Gfx.thumbnail(t));
+  const buildTypes = () => BUILD_ORDER.filter(t => bbUnlocked.includes(t));
+  const buildCats = () => { const l = buildTypes(), g = Oberflaeche.groups(l); return l.length > Oberflaeche.FLAT_MAX && g.length > 1 ? g : null; };
+  function renderBuild() {
+    const bb = $('#buildbar'), list = buildTypes(), cats = buildCats(), placing = (bb.querySelector('.bbtn.active') || { dataset: {} }).dataset.build;
+    const btn = t => { const d = BUILDINGS[t]; return `<button class="bbtn${t === placing ? ' active' : ''}" data-build="${t}" title="${d.desc}"><img src="${thumb(t)}"><span>${d.name}</span><em>${Object.keys(d.cost).map(k => `${ic(k)}${d.cost[k]}`).join(' ')}</em></button>`; };
+    let h;
+    if (!cats) h = `<div class="bb-list"><div class="bb-title">Bauen</div>${list.map(btn).join('')}<div class="bbtn soon" title="Räucherkammer, Sägewerk, Brennerei, Markt, Lager – in späteren Kampagnen">${ic('lock')}<span>Weitere</span><em>Demnächst</em></div></div>`;
+    else {
+      if (!cats.some(g => g.cat.id === bbCat)) bbCat = cats[0].cat.id;
+      h = `<div class="bb-tabs" title="Kategorie wechseln: Tab">${cats.map(g => `<button class="bb-tab${g.cat.id === bbCat ? ' on' : ''}" data-cat="${g.cat.id}"><span class="l">${g.cat.name}</span><span class="s">${g.cat.short}</span><small>${g.types.length}</small></button>`).join('')}</div>
+        <div class="bb-list">${cats.find(g => g.cat.id === bbCat).types.map(btn).join('')}</div>`;
+    }
+    if (h !== bbHTML) { bbHTML = h; almHTML = ''; bb.innerHTML = `<div class="bb-alm hidden"></div>` + h; }
+    bb.classList.toggle('cats', !!cats); bb.classList.toggle('open', bbOpen);
+  }
+  function cycleCat(dir) {
+    const cats = buildCats(); if (!cats || !$('#buildbar').offsetParent) return false;
+    const i = cats.findIndex(g => g.cat.id === bbCat); bbCat = cats[(i + dir + cats.length) % cats.length].cat.id; bbOpen = true; click(); renderBuild(); return true;
+  }
+  // Dezenter Zähler der Alm-Grenze über der Bauleiste („Heimalm 5 / 8“); in der flachen Leiste erst, wenn es eng wird
+  function updateAlmCount() {
+    const e = $('#buildbar .bb-alm'); if (!e) return;
+    const l = Sim.almen && Sim.S.mode !== 'menu' ? Sim.almen.list().filter(a => a.founded) : [], flat = !buildCats();
+    const h = l.filter(a => !flat || a.main >= a.mainMax - 2).map(a => `<span class="${a.main >= a.mainMax ? 'bad' : ''}" title="Hauptgebäude dieser Alm – Kleinbauten, Weiden und Einbauten zählen nicht mit">${a.name} <b>${a.main} / ${a.mainMax}</b></span>`).join('');
+    if (h !== almHTML) { almHTML = h; e.innerHTML = h; e.classList.toggle('hidden', !h); }
   }
   function setPlacing(type, why) {
-    show('#placebar', !!type); show('#buildbar', !type && Sim.S.unlocked.length > 0);
+    show('#placebar', !!type); show('#buildbar', !type && bbUnlocked.length > 0);
     if (type) $('#place-hint').innerHTML = `<b>${BUILDINGS[type].name}</b> ${why ? `<span class="bad">– ${why}</span>` : IS_TOUCH ? '– Tippe auf die Wiese, dann „Bauen“' : '– Klicken zum Bauen, Rechtsklick bricht ab'}`;
     document.querySelectorAll('.bbtn').forEach(b => b.classList.toggle('active', b.dataset.build === type));
   }
@@ -8513,11 +8633,24 @@ const UI = (() => {
     if (o.dataset.h !== html) { o.dataset.h = html; o.innerHTML = html; }
     show('#objectives', true);
   }
-  function highlight(sel) { if (hlSel === sel) return; hlSel = sel; if (hl) hl.classList.remove('hl'); hl = null; }
+  function highlight(sel) { if (hlSel === sel) return; hlSel = sel; hlTab = false; if (hl) hl.classList.remove('hl'); hl = null; }
+  const visible = e => !!(e && e.offsetParent && e.getBoundingClientRect().width);
+  // Zielt die Hervorhebung auf ein Gebäude der Bauleiste, das in einer nicht geöffneten Kategorie liegt, geht die Kategorie einmal
+  // von selbst auf; wechselt der Spieler danach woandershin, zeigt der Pfeil auf den Reiter.
+  function resolveHighlight() {
+    let e = document.querySelector(hlSel); hlTab = false;
+    if (visible(e)) return e;
+    const m = /^\[data-build="([\w-]+)"\]$/.exec(hlSel), t = m && m[1];
+    if (!t || !bbUnlocked.includes(t) || !buildCats()) return null;
+    const cat = Oberflaeche.catOf(t);
+    if (hlAuto !== hlSel) { hlAuto = hlSel; bbCat = cat; bbOpen = true; renderBuild(); e = document.querySelector(hlSel); if (visible(e)) return e; }
+    e = document.querySelector(`.bb-tab[data-cat="${cat}"]`); hlTab = true;
+    return visible(e) ? e : null;
+  }
   function updateHighlight() {
     const a = $('#arrow');
-    if (hl && !hl.isConnected) hl = null;
-    if (hlSel && !hl) { const e = document.querySelector(hlSel); if (e && e.offsetParent) { hl = e; e.classList.add('hl'); } }
+    if (hl && (!hl.isConnected || !visible(hl) || (hlTab && visible(document.querySelector(hlSel))))) { hl.classList.remove('hl'); hl = null; }
+    if (hlSel && !hl) { const e = resolveHighlight(); if (e) { hl = e; e.classList.add('hl'); } }
     if (!hl || !hlSel || dlg || modalKind) { a.classList.add('hidden'); return; }
     const r = hl.getBoundingClientRect(); if (!r.width) { a.classList.add('hidden'); return; }
     const above = r.top > innerHeight * 0.4;
@@ -8539,7 +8672,8 @@ const UI = (() => {
     if (sel.kind === 'agent') {
       const a = sel.ref; if (!S.agents.includes(a)) return null;
       const job = a.job && Sim.getB(a.job), role = a.base === 'vroni' ? 'Sennerin' : job ? BUILDINGS[job.type].worker || BUILDINGS[job.type].hand : a.base === 'sepp' ? 'Altknecht' : 'Knecht';
-      return `<h3>${a.name}</h3><div class="sub">${role}${job ? ' · ' + BUILDINGS[job.type].name : ''}</div><div class="status">${a.status}</div>${EXT.agent.map(f => f(a, S) || '').join('')}${needsBlock(S, a)}${rationCtl(S)}<div class="hint">Satte, gut untergebrachte Leute arbeiten schneller.</div>`;
+      const idle = !job && !a.duty && !a.arriving && a.base !== 'vroni';
+      return `<h3>${a.name}</h3><div class="sub">${role}${job ? ' · ' + BUILDINGS[job.type].name : idle ? ' · <span class="idle">ohne Arbeit</span>' : ''}</div>${idle ? '<div class="hint idle-hint">Hat gerade keine Stelle. Ein Betrieb mit freiem Arbeitsplatz gibt ihm zu tun.</div>' : ''}<div class="status">${a.status}</div>${EXT.agent.map(f => f(a, S) || '').join('')}${needsBlock(S, a)}${rationCtl(S)}<div class="hint">Satte, gut untergebrachte Leute arbeiten schneller.</div>`;
     }
     if (sel.kind === 'cow') {
       const c = sel.ref; if (!S.cows.includes(c)) return null;
@@ -8613,22 +8747,81 @@ const UI = (() => {
   function select(sel) {
     infoSel = sel; Gfx.setSelection(sel); demolishArm = 0; infoHTML = '';
     if (sel && sel.kind === 'agent') Sim.S.flags.inspectedResident = true;
+    if (sel && pop && small()) togglePop('');
     refreshInfo();
   }
   function refreshInfo() {
     const p = $('#info');
     const h = infoSel ? infoFor(infoSel) : null;
-    if (!h) { if (infoSel) { infoSel = null; Gfx.setSelection(null); } show('#info', false); return; }
-    if (h !== infoHTML) { infoHTML = h; p.innerHTML = `<button class="close" title="Schließen">✕</button>` + h; }
-    show('#info', true);
+    if (!h) { if (infoSel) { infoSel = null; Gfx.setSelection(null); } show('#info', false); $('#hud').classList.remove('sel'); return; }
+    if (h !== infoHTML) { infoHTML = h; const y = p.scrollTop; p.innerHTML = `<button class="close" title="Schließen">✕</button>` + h; p.scrollTop = y; }
+    show('#info', true); $('#hud').classList.add('sel');
   }
 
   // ------------------------------ Meldungen --------------------------------
+  // Jede Meldung landet im Protokoll (die letzten 40, Knopf mit dem Brief in der oberen Leiste); eingeblendet werden höchstens drei
+  // zugleich, dieselbe Meldung nicht mehrfach kurz hintereinander.
   function toast(text, kind) {
+    const S = Sim.S, dup = text === lastToast && nowT - lastToastT < 4;
+    if (dup && log.length) log[0].n++; else { log.unshift({ text, kind: kind || '', day: S ? S.day : 0, clock: S ? S.clock : 0, n: 1 }); if (log.length > 40) log.pop(); }
+    lastToast = text; lastToastT = nowT;
+    if (pop !== 'log' && kind === 'warn' && !dup) { unread++; updateBadge(); }
+    if (dup) return;
     const t = el('div', 'toast wood ' + (kind || ''), text); $('#toasts').appendChild(t);
     if (kind === 'warn') Sound.play('error');
     setTimeout(() => t.classList.add('out'), 5200); setTimeout(() => t.remove(), 5900);
-    while ($('#toasts').children.length > 4) $('#toasts').firstChild.remove();
+    while ($('#toasts').children.length > (small() ? 2 : 3)) $('#toasts').firstChild.remove();
+  }
+  function updateBadge() { const b = $('#btn-log .badge'); b.textContent = unread > 9 ? '9+' : unread; b.classList.toggle('hidden', !unread); }
+  const hhmm = c => `${String(Math.floor(c)).padStart(2, '0')}:${String(Math.floor((c % 1) * 6) * 10).padStart(2, '0')}`;
+  function logHTML() {
+    return `<button class="close" title="Schließen">✕</button><h3>Meldungen</h3>` + (log.length ? log.map(m => `<div class="lrow ${m.kind}"><small>Tag ${m.day} · ${hhmm(m.clock)}${m.n > 1 ? ' · ' + m.n + '×' : ''}</small>${m.text}</div>`).join('') : '<div class="hint">Noch ist nichts vorgefallen.</div>');
+  }
+
+  // ------------------------------ Vorratsfenster ----------------------------
+  // Alle Waren nach Gruppen mit Bestand, Zweck, Herkunft und Haltbarkeit; die Kernwaren stehen zusätzlich oben in der Leiste.
+  function vorratHTML(S) {
+    const spoil = {}, live = !!(Sim.jahr && Sim.jahr.active());
+    if (live) for (const e of Sim.jahr.spoilage()) spoil[e.res] = e;
+    const std = h => h >= 24 ? `${Oberflaeche.num(h / 24)} Tagen` : `${Math.max(1, Math.round(h))} Std.`;
+    const row = k => {
+      const i = Oberflaeche.resInfo(k), v = Math.floor(S.res[k] || 0), sp = spoil[k], f = Oberflaeche.resFacts(k);
+      const keep = !RES[k].perish ? '' : sp ? (sp.left <= 0 ? '<span class="bad">verdirbt gerade!</span>' : `verdirbt in ${std(sp.left)}`) : live ? '' : 'verdirbt nur, wenn das Jahr läuft';
+      return `<div class="vrow${v ? '' : ' zero'}" data-ware="${k}">${ic(k)}<div class="vn"><b>${RES[k].name}</b><small>${[i.use, i.from ? 'Woher: ' + i.from : ''].filter(Boolean).join(' ')}</small><small class="vf">${f.concat(keep || []).join(' · ')}</small></div><b class="vv">${v}</b></div>`;
+    };
+    const heads = S.agents.filter(a => !a.arriving).length || 1, meal = heads * BALANCE.eatPerHead * BALANCE.rations[S.ration];
+    const food = FOOD.reduce((n, f) => n + Math.floor(S.res[f[0]] || 0) * f[1], 0), meals = Math.floor(food / meal);
+    return `<button class="close" title="Schließen">✕</button><h3>Vorrat</h3>
+      <div class="row"><span>Das Essen reicht für</span><b class="${meals < 8 ? 'bad' : ''}">${meals} Mahlzeiten</b></div>
+      <div class="hint">${heads} ${heads === 1 ? 'Esser' : 'Esser'}, Rationen „${BALANCE.rationNames[S.ration]}“ – gegessen wird ${Math.round(BALANCE.dayLength / BALANCE.eatInterval)}-mal am Tag, das Billigste zuerst.</div>` +
+      Oberflaeche.resGroups().map(g => `<h4>${g.group.name}</h4>` + g.list.map(row).join('')).join('');
+  }
+  function togglePop(which) {
+    pop = pop === which ? '' : which; popHTML = '';
+    show('#vorrat', pop === 'vorrat'); show('#logpanel', pop === 'log');
+    $('#btn-vorrat').classList.toggle('on', pop === 'vorrat'); $('#btn-log').classList.toggle('on', pop === 'log');
+    if (pop === 'log') { unread = 0; updateBadge(); }
+    if (pop && small() && infoSel) select(null);
+    updatePop();
+  }
+  function updatePop() {
+    if (!pop || !Sim.S) return;
+    const h = pop === 'vorrat' ? vorratHTML(Sim.S) : logHTML();
+    if (h !== popHTML) { popHTML = h; const e = $(pop === 'vorrat' ? '#vorrat' : '#logpanel'), y = e.scrollTop; e.innerHTML = h; e.scrollTop = y; }
+  }
+  // Andockbereiche: Leisten der Module (per Id aus DOCK oder über UI.dock) wandern in die linke Spalte und stapeln sich dort, statt sich
+  // mit festen Abständen zu überlagern. Dazu die Maße für das Raster: --top (unter der oberen Leiste), --bar (Bau-/Platzierleiste), --bot.
+  function dock(e, where) { const d = $('#' + (where || 'dock-left')); if (e && d && e.parentNode !== d) d.appendChild(e); }
+  function updateLayout() {
+    for (const id in DOCK) { const e = document.getElementById(id); if (e) dock(e, DOCK[id]); }
+    const tb = $('#topbar'), info = $('#info'); let bar = 8, bot;
+    for (const id of ['buildbar', 'placebar']) { const e = $('#' + id); if (e.offsetParent) bar = Math.max(bar, innerHeight - e.getBoundingClientRect().top + 8); }
+    bot = bar;
+    if (info.offsetParent) { const r = info.getBoundingClientRect(); if (r.left < 24 && r.bottom > innerHeight - 24) bot = Math.max(bot, innerHeight - r.top + 8); }   // Infofenster als Bodenblatt (Hochformat)
+    // Schmal: Der Handelsknopf steht mittig über der Leiste – die linke Spalte endet dann darüber
+    const tr = $('#trade-btn'), dockB = innerWidth <= 600 && tr.offsetParent ? bot + tr.offsetHeight + 12 : bot;
+    const key = `${tb.offsetHeight}|${Math.round(bar)}|${Math.round(bot)}|${Math.round(dockB)}`;
+    if (key !== layT) { layT = key; const st = document.documentElement.style; st.setProperty('--top', (tb.offsetHeight || 50) + 16 + 'px'); st.setProperty('--bar', Math.round(bar) + 'px'); st.setProperty('--bot', Math.round(bot) + 'px'); st.setProperty('--dock', Math.round(dockB) + 'px'); }
   }
   function floater(html, x, z) { const e = el('div', 'floater', html); $('#floaters').appendChild(e); floaters.push({ e, x, z, t: 0 }); }
 
@@ -8670,8 +8863,8 @@ const UI = (() => {
     box.oninput = e => { const k = e.target.dataset.v; if (k) { set[k] = e.target.value / 100; onChange(k); } };
   }
   function openPause(endless) {
-    openModal('pause', `<h2>Pause</h2><button class="btn gold wide" data-p="resume">Weiterspielen</button><button class="btn wide" data-p="save">Spiel speichern</button><button class="btn wide" data-p="settings">Einstellungen</button><button class="btn wide" data-p="menu">Speichern & zum Hauptmenü</button><div class="hint">Das Spiel speichert automatisch im Browser.</div>`);
-    $('#modal-box').onclick = e => { const b = e.target.closest('[data-p]'); if (b) { click(); const p = b.dataset.p; if (p !== 'save') closeModal(); Bus.emit('ui:pausemenu', p); } };
+    openModal('pause', `<h2>Pause</h2><button class="btn gold wide" data-p="resume">Weiterspielen</button><button class="btn wide" data-p="save">Spiel speichern</button><button class="btn wide" data-p="almanach">Almanach</button><button class="btn wide" data-p="settings">Einstellungen</button><button class="btn wide" data-p="menu">Speichern & zum Hauptmenü</button><div class="hint">Das Spiel speichert automatisch im Browser.</div>`);
+    $('#modal-box').onclick = e => { const b = e.target.closest('[data-p]'); if (b) { click(); const p = b.dataset.p; if (p !== 'save') closeModal(); if (p === 'almanach') Almanach.open(null, () => openPause(endless)); else Bus.emit('ui:pausemenu', p); } };
   }
   // stats: [[Symbol, Wert, Beschriftung], …]; next: Titel der nächsten Mission oder null
   function victory(v, stats, next) {
@@ -8720,26 +8913,125 @@ const UI = (() => {
       f.e.style.transform = `translate(${p.x.toFixed(0)}px,${p.y.toFixed(0)}px) translate(-50%,-50%)`; f.e.style.opacity = p.ok ? clamp(2.2 - f.t, 0, 1) : 0;
       if (f.t > 2.2) { f.e.remove(); floaters.splice(i, 1); }
     }
-    updateHighlight();
+    nowT += dt; updateHighlight();
     slow -= dt; if (slow > 0) return; slow = 0.2;
     if (demolishArm > 0) { demolishArm -= 0.2; if (demolishArm <= 0) infoHTML = ''; }
+    let hidden = false;
     for (const r of RES_ORDER) {
-      const v = Math.floor(S.res[r]);
-      if (lastRes[r] !== v) { const e = root.querySelector(`[data-res="${r}"]`); e.querySelector('b').textContent = v; if (lastRes[r] !== undefined) { e.classList.remove('bump'); void e.offsetWidth; e.classList.add('bump'); } e.classList.toggle('zero', v === 0 && r !== 'taler'); lastRes[r] = v; }
+      const v = Math.floor(S.res[r] || 0); if (lastRes[r] === v) continue;
+      const e = chips[r] === undefined ? (chips[r] = root.querySelector(`#resbar [data-res="${r}"]`)) : chips[r];
+      if (e) { e.querySelector('b').textContent = v; if (lastRes[r] !== undefined) { e.classList.remove('bump'); void e.offsetWidth; e.classList.add('bump'); } e.classList.toggle('zero', v === 0 && r !== 'taler'); }
+      else if (lastRes[r] !== undefined && v > lastRes[r]) hidden = true;
+      lastRes[r] = v;
     }
+    if (hidden) { const e = $('#btn-vorrat'); e.classList.remove('bump'); void e.offsetWidth; e.classList.add('bump'); }   // Zuwachs bei einer Ware, die nur im Vorratsfenster steht
     const hs = Sim.housing(); $('#pop b').textContent = `${S.agents.length} / ${hs.cap}`;
     $('#sat b').textContent = S.sat.toFixed(0) + ' %'; $('#sat').classList.toggle('low', S.sat < 50);
     const hh = Math.floor(S.clock), mm = Math.floor((S.clock % 1) * 6) * 10;
     $('#clock-time').textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`; $('#clock-day').textContent = `Tag ${S.day} · ${SEASONS[S.season].name}`;
     if (lastWx !== S.weather.type) { lastWx = S.weather.type; $('#wx').src = Icons(lastWx); $('#wx').title = WEATHER[lastWx].name; }
-    if (lastSpeed !== speed) { lastSpeed = speed; document.querySelectorAll('[data-speed]').forEach(b => b.classList.toggle('on', +b.dataset.speed === speed)); }
+    if (lastSpeed !== speed) { lastSpeed = speed; document.querySelectorAll('[data-speed]').forEach(b => b.classList.toggle('on', +b.dataset.speed === speed)); $('#speed-cycle').textContent = '▶'.repeat(speed || 1); }
+    updateAlmCount(); updatePop(); updateLayout();
     document.querySelectorAll('.bbtn[data-build]').forEach(b => b.classList.toggle('poor', !Sim.canAfford(b.dataset.build)));
     show('#trade-btn', !!(S.trader && S.trader.state === 'waiting') && !dlg && S.mode !== 'menu');
     if (infoSel) refreshInfo();
   }
-  function reset() { lastRes = {}; select(null); highlight(null); floaters.forEach(f => f.e.remove()); floaters = []; $('#toasts').innerHTML = ''; dlg = null; show('#dialog', false); setObjectives(null); closeModal(); }
+  function reset() { lastRes = {}; log = []; unread = 0; updateBadge(); lastToast = ''; hlAuto = ''; bbOpen = false; if (pop) togglePop(''); select(null); highlight(null); floaters.forEach(f => f.e.remove()); floaters = []; $('#toasts').innerHTML = ''; dlg = null; show('#dialog', false); setObjectives(null); closeModal(); }
   return { init, update, reset, showMenu, hideMenu, showHUD, setBuildList, setPlacing, dialog, dialogOpen, nextDialog, setObjectives, highlight, select, toast, floater,
-    openTrade, openSettings, openPause, openEndless, victory, defeat, confirm, cinematic, closeModal, openModal, ext: EXT, ic, bar, refresh() { infoHTML = ''; refreshInfo(); }, get modal() { return modalKind; }, get selection() { return infoSel; } };
+    openTrade, openSettings, openPause, openEndless, victory, defeat, confirm, cinematic, closeModal, openModal, ext: EXT, ic, bar, thumb, dock, togglePop, get log() { return log; }, refresh() { infoHTML = ''; refreshInfo(); }, get modal() { return modalKind; }, get selection() { return infoSel; } };
+})();
+
+
+/* ===================== 61_oberflaeche_daten.js ===================== */
+// ---------------------------------------------------------------------------
+// OBERFLÄCHE (Daten): Einteilung der Gebäude in Kategorien der Bauleiste und der Waren in Gruppen
+// des Vorratsfensters, dazu die Kurzbeschreibungen der Waren. Kein DOM – wird auch von
+// tools/test/oberflaeche.test.mjs geladen.
+//
+//   Oberflaeche.CATS                 Kategorien der Bauleiste in Anzeigereihenfolge [{ id, name, short }]
+//   Oberflaeche.catOf(typ)           Kategorie eines Gebäudetyps (BUILDINGS.x.cat; Unbekanntes → 'sonstiges')
+//   Oberflaeche.groups(typen)        [{ cat, types }] – nur Kategorien, in denen einer der Typen liegt
+//   Oberflaeche.FLAT_MAX             bis zu so vielen freigeschalteten Gebäuden bleibt die Bauleiste flach
+//   Oberflaeche.RES_GROUPS           Gruppen des Vorratsfensters [{ id, name }]
+//   Oberflaeche.resInfo(ware)        { group, core (0 = nur im Vorratsfenster, 1…3 = Rang in der oberen Leiste), use, from }
+//   Oberflaeche.resGroups()          [{ group, list }] – alle Waren aus RES_ORDER, keine geht verloren
+//   Oberflaeche.resFacts(ware)       ['Nährwert 2', 'Händler zahlt 3 T', …] – aus FOOD/BALANCE/RES errechnet
+//
+// Neue Gebäude/Waren eines Moduls: BUILDINGS.x.cat = 'nahrung' bzw. RES.x.group = 'nahrung', RES.x.use / RES.x.from
+// setzen – oder nichts tun, dann landen sie unter „Sonstiges“ und bleiben trotzdem sichtbar.
+// ---------------------------------------------------------------------------
+const Oberflaeche = (() => {
+  const CATS = [
+    { id: 'wohnen', name: 'Wohnen & Alm', short: 'Wohnen' },
+    { id: 'vieh', name: 'Vieh & Käse', short: 'Vieh' },
+    { id: 'nahrung', name: 'Nahrung', short: 'Nahrung' },
+    { id: 'handwerk', name: 'Handwerk & Holz', short: 'Handwerk' },
+    { id: 'gaeste', name: 'Gäste & Handel', short: 'Gäste' },
+    { id: 'wehr', name: 'Wehr & Schutz', short: 'Wehr' },
+    { id: 'sonstiges', name: 'Sonstiges', short: 'Sonstiges' },
+  ];
+  const CAT_OF = {
+    almhaus: 'wohnen', kapelle: 'wohnen', wohnhuette: 'wohnen', almhuette: 'wohnen', bruecke: 'wohnen', feuerstelle: 'wohnen',
+    weide: 'vieh', stall: 'vieh', heustadel: 'vieh', heuschober: 'vieh', sennerei: 'vieh', kaesekeller: 'vieh',
+    fischer: 'nahrung', jagdhuette: 'nahrung', huehnerstall: 'nahrung', kueche: 'nahrung', raeucherkammer: 'nahrung',
+    holzfaeller: 'handwerk', sudhuette: 'handwerk', saegewerk: 'handwerk', brennerei: 'handwerk',
+    wirtshaus: 'gaeste', lager_gaeste: 'gaeste', markt: 'gaeste', lager: 'gaeste',
+    waffenkammer: 'wehr', wachturm: 'wehr', wetterhahn: 'wehr',
+  };
+  const isCat = id => CATS.some(c => c.id === id);
+  for (const t in BUILDINGS) if (!isCat(BUILDINGS[t].cat)) BUILDINGS[t].cat = CAT_OF[t] || 'sonstiges';
+  // Auch für Gebäude, die erst nach dieser Datei angelegt werden
+  const catOf = t => { const d = BUILDINGS[t]; return d && isCat(d.cat) ? d.cat : CAT_OF[t] || 'sonstiges'; };
+  const groups = types => CATS.map(c => ({ cat: c, types: types.filter(t => catOf(t) === c.id) })).filter(g => g.types.length);
+
+  const RES_GROUPS = [
+    { id: 'handel', name: 'Geld & Handelsware' },
+    { id: 'nahrung', name: 'Nahrung' },
+    { id: 'rohstoff', name: 'Rohstoffe' },
+    { id: 'ausruestung', name: 'Ausrüstung' },
+    { id: 'sonstiges', name: 'Sonstiges' },
+  ];
+  const RES_INFO = {
+    taler:     { group: 'handel', core: 1, use: 'Für Kühe, Hühner, Ausbauten und alles, was der Händler bringt.', from: 'Verkauf beim Händler, Gäste im Berggasthaus.' },
+    bretter:   { group: 'rohstoff', core: 1, use: 'Baustoff für alles – und Brennholz für Winter und Feuerstelle.', from: 'Holzfällerhütte, Händler.' },
+    proviant:  { group: 'nahrung', core: 1, use: 'Wird als Erstes gegessen.', from: 'Vom Händler; frisch gerissenes oder notgeschlachtetes Vieh.' },
+    milch:     { group: 'nahrung', core: 2, use: 'Wird zu Käse, in der Küche gebraucht, getrunken und ausgeschenkt.', from: 'Kühe auf der Weide – der Hirte melkt, du darfst auch selbst.' },
+    kaese:     { group: 'handel', core: 3, use: 'Reift im Käsekeller zu Bergkäse; für Kasnocken.', from: 'Sennerei.' },
+    bergkaese: { group: 'handel', core: 2, use: 'Die beste Handelsware der Alm.', from: 'Käsekeller (gereifter Jungkäse).' },
+    holunder:  { group: 'rohstoff', use: 'Wird in der Sudhütte zu Sirup gekocht.', from: 'Holundersträucher am Bach.' },
+    sirup:     { group: 'handel', use: 'Handelsware; auch für den Hollerkuchen.', from: 'Sudhütte.' },
+    gewehr:    { group: 'ausruestung', use: 'Bewaffnet aufgebotene Wehrleute (braucht Munition).', from: 'Händler; manchmal Beute.' },
+    munition:  { group: 'ausruestung', use: 'Für Gewehre und den Stutzen am Wachturm.', from: 'Händler; manchmal Beute.' },
+    medizin:   { group: 'ausruestung', use: 'Hilft kranken Leuten und krankem Vieh.', from: 'Händler.' },
+    forelle:   { group: 'nahrung', use: 'Nahrhaftes Essen, auch verkäuflich.', from: 'Fischerhütte am Bach.' },
+    wildbret:  { group: 'nahrung', use: 'Kräftiges Essen, auch verkäuflich.', from: 'Jagdhütte.' },
+    fell:      { group: 'handel', use: 'Reine Handelsware.', from: 'Erlegte Wölfe, die weggeräumt wurden.' },
+    ei:        { group: 'nahrung', use: 'Zum Essen und für die Almküche.', from: 'Hühnerstall.' },
+    mehl:      { group: 'rohstoff', use: 'Zutat für die Almküche.', from: 'Nur vom Händler.' },
+    schmarrn:  { group: 'nahrung', use: 'Sehr nahrhaft, hebt die Stimmung, gut für Gäste.', from: 'Almküche.' },
+    kuchen:    { group: 'nahrung', use: 'Das Nahrhafteste und Teuerste aus der Küche.', from: 'Almküche.' },
+    nocken:    { group: 'nahrung', use: 'Nahrhaft, hebt die Stimmung, gut für Gäste.', from: 'Almküche.' },
+    heu:       { group: 'rohstoff', use: 'Winterfutter für die Kühe.', from: 'Der Mahder am Heustadel oder Heuschober.' },
+  };
+  const isGroup = id => RES_GROUPS.some(g => g.id === id);
+  function resInfo(k) {
+    const d = RES[k] || {}, i = RES_INFO[k] || {};
+    const group = isGroup(d.group) ? d.group : i.group || (FOOD.some(f => f[0] === k) ? 'nahrung' : BALANCE.prices[k] > 0 ? 'handel' : 'sonstiges');
+    return { group, core: i.core || 0, use: d.use || i.use || '', from: d.from || i.from || '' };
+  }
+  const resGroups = () => RES_GROUPS.map(g => ({ group: g, list: RES_ORDER.filter(k => resInfo(k).group === g.id) })).filter(g => g.list.length);
+  const num = v => String(Math.round(v * 10) / 10).replace('.', ',');
+  // Haltbarkeit in Spieltagen als Text („1 Tag“, „1,5 Tage“)
+  const tage = sec => { const d = sec / BALANCE.dayLength; return `${num(d)} ${d === 1 ? 'Tag' : 'Tage'}`; };
+  function resFacts(k) {
+    const f = [], food = FOOD.find(q => q[0] === k), d = RES[k] || {};
+    if (food) f.push(`Nährwert ${num(food[1])}`);
+    if (BALANCE.prices[k] > 0) f.push(`Händler zahlt ${num(BALANCE.prices[k])} T`);
+    if (BALANCE.buy[k] > 0) f.push(`Einkauf ${num(BALANCE.buy[k])} T`);
+    if (d.perish > 0) f.push(`hält etwa ${tage(d.perish)}`);
+    return f;
+  }
+  return { CATS, CAT_OF, catOf, groups, FLAT_MAX: 7, RES_GROUPS, RES_INFO, resInfo, resGroups, resFacts, num, tage };
 })();
 
 
@@ -11895,6 +12187,244 @@ Sim.hooks.migrate.push(S => {
 })();
 
 
+/* ===================== 6d_almanach.js ===================== */
+// ---------------------------------------------------------------------------
+// ALMANACH: das Nachschlagewerk im Spiel. Eine Seite je Thema, dazu selbst erzeugte Einträge
+// für jedes Gebäude und jede Ware. Alle Zahlen im Text kommen aus den Spieldaten (BALANCE,
+// BUILDINGS, SEASONS, RES, FOOD …) – ändert sich die Balance, stimmt der Almanach weiter.
+//
+//   Almanach.open(seitenId?, zurück?)   öffnet das Fenster (UI.modal === 'almanach' – das Spiel pausiert)
+//   Almanach.pages()                    alle Seiten [{ id, title, html: S => '…' }] samt denen der Module
+//   Almanach.render(seitenId, S)        HTML einer Seite (ohne DOM, auch für Tests)
+//
+// Module tragen eigene Seiten nach:  UI.ext.almanach.push({ id, title, html: S => '<h3>…</h3><p>…</p>' })
+// Bausteine für den Text: Almanach.fmt = { num, sek (Sekunden → „3 Spielstunden“), uhr, kosten, pct, tabelle }
+// ---------------------------------------------------------------------------
+const Almanach = (() => {
+  const B = BALANCE, ic = n => UI.ic(n), num = Oberflaeche.num;
+  // Spielsekunden als Zeitspanne der Spieluhr (BALANCE.dayLength Sekunden = 24 Spielstunden)
+  const sek = s => { const h = s / B.dayLength * 24; return h >= 1 ? `${num(h)} ${h === 1 ? 'Spielstunde' : 'Spielstunden'}` : `${Math.max(1, Math.round(h * 60))} Spielminuten`; };
+  const uhr = h => `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.round((h % 1) * 60)).padStart(2, '0')} Uhr`;
+  const pct = v => `${Math.round(v * 100)} %`;
+  const kosten = c => Object.keys(c || {}).map(k => `${ic(k)} ${num(c[k])} ${RES[k] ? RES[k].name : k}`).join(', ') || 'nichts';
+  const name = t => BUILDINGS[t] ? BUILDINGS[t].name : t;
+  const ware = k => RES[k] ? RES[k].name : k;
+  const tabelle = (kopf, zeilen) => `<div class="alm-tw"><table class="alm-t"><tr>${kopf.map(k => `<th>${k}</th>`).join('')}</tr>${zeilen.map(z => `<tr>${z.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</table></div>`;
+  const zitat = (text, wer) => `<blockquote>„${text}“<cite>– ${wer}</cite></blockquote>`;
+  const liste = l => `<ul>${l.filter(Boolean).map(x => `<li>${x}</li>`).join('')}</ul>`;
+  const fmt = { num, sek, uhr, pct, kosten, tabelle, zitat, liste };
+  const built = t => !!BUILDINGS[t] && !BUILDINGS[t].future;
+  const faktor = (o, f) => SEASON_ORDER.filter(k => (o[k] || {})[f]).map(k => `${SEASONS[k].name}: ${Object.keys(SEASONS[k][f]).map(w => `${ware(w)} ×${num(SEASONS[k][f][w])}`).join(', ')}`);
+
+  const PAGES = [
+    { id: 'grundlagen', title: 'Grundlagen', html: () => `<h3>Grundlagen</h3>
+      ${zitat('A Alm baut ma ned an oam Tag – aber oa Hüttn nach der andern.', 'Sepp')}
+      <h4>Bauen</h4>
+      <p>Unten in der Bauleiste wählst du ein Gebäude und setzt es auf die Wiese; <b>R</b> dreht es. Ab ${Oberflaeche.FLAT_MAX + 1} freigeschalteten Gebäuden ist die Leiste nach Kategorien geordnet (<b>Tab</b> wechselt). Gebaut wird nur im Umkreis einer Alm – siehe „Almen“. Wer abreißt, bekommt die halben Baukosten zurück.</p>
+      <p>Beschädigte Gebäude zeigen im Infofenster ihren Zustand. Unter der Hälfte steht der Betrieb still, bis du reparierst.</p>
+      <h4>Leute und Arbeit</h4>
+      <p>Jeder freie Schlafplatz lockt einen Knecht aus dem Tal herauf (etwa alle ${sek(B.immigration)}, solange Betten frei sind). Betriebe mit Arbeitsplatz holen sich von selbst einen freien Bewohner. Wer keine Stelle hat, steht im Bewohnerfenster als <b>„ohne Arbeit“</b>.</p>
+      <p>Gearbeitet wird von ${uhr(B.nightTo)} bis ${uhr(B.nightFrom)} – läuft das Jahr, hängt das Tagwerk von der Jahreszeit ab. Nachts schlafen die Leute, und die Uhr läuft ${num(B.nightSpeed)}-mal so schnell.</p>
+      <h4>Bedürfnisse</h4>
+      <p>Vier Dinge machen die Zufriedenheit aus: <b>Nahrung</b>, <b>Unterkunft</b> (ein Bett für jeden, im Winter eine warme Stube), <b>Glaube</b> (die Bergkapelle) und <b>Feiern</b> (Feuerstelle, Schmankerl aus der Küche, Feste). Zufriedene Leute arbeiten schneller, unzufriedene trödeln.</p>
+      <h4>Essen und Rationen</h4>
+      <p>Gegessen wird alle ${sek(B.eatInterval)} – also ${Math.round(B.dayLength / B.eatInterval)}-mal am Tag. Die Leute nehmen zuerst, was beim Händler am wenigsten brächte; der Bergkäse kommt zuletzt auf den Tisch. Die Rationen stellst du im Almhaus oder im Bewohnerfenster ein:</p>
+      ${tabelle(['Ration', 'Essen je Kopf und Mahlzeit', 'Bedürfnis Nahrung'], B.rationNames.map((n, i) => [n, num(B.eatPerHead * B.rations[i]), `bis ${B.rationFood[i]} %`]))}
+      <p>Das Vorratsfenster (Knopf „Vorrat“ oben, Taste <b>V</b>) rechnet dir vor, für wie viele Mahlzeiten das Essen reicht.</p>
+      <h4>Bedienung</h4>
+      ${tabelle(['Taste', 'Wirkung'], [['W A S D / Pfeile', 'Karte verschieben'], ['Q / E', 'Kamera drehen'], ['+ / − / Mausrad', 'Näher heran, weiter weg'], ['Leertaste', 'Pause'], ['1 · 2 · 3', 'Spieltempo'], ['B', 'Bauen'], ['R', 'Gebäude beim Setzen drehen'], ['Tab', 'Nächste Kategorie der Bauleiste'], ['V', 'Vorrat'], ['M', 'Meldungen'], ['F1', 'Almanach'], ['Esc', 'Schließen, abbrechen, Pausenmenü']])}
+      <p>Am Handy: mit einem Finger schieben, mit zweien drehen und zoomen. Ist etwas ausgewählt, macht die Bauleiste dem Infofenster Platz – ✕ schließt es wieder.</p>` },
+
+    { id: 'vieh', title: 'Vieh und Milch', html: () => `<h3>Vieh und Milch</h3>
+      ${zitat('A Kuah, de ned auf d’Woad kimmt, gibt koa Milli.', 'Vroni')}
+      <p>Ein <b>${name('stall')}</b> fasst ${BUILDINGS.stall.cows} Kühe und braucht einen ${BUILDINGS.stall.worker}n. Eine Kuh kostet ${B.cowPrice} Taler (Knopf „Kuh holen“ im Stall) und steigt dann vom Tal herauf. Dazu gehört eine <b>${name('weide')}</b>${B.alm ? ` – jede Alm trägt höchstens ${B.alm.pastures}` : ''}.</p>
+      <h4>Melken</h4>
+      <p>Milch gibt es nur auf der Weide: Etwa alle ${sek(B.milkTime)} füllt sich eine Kanne, mehr als ${B.milkMax} trägt eine Kuh nicht. Der Hirte melkt reihum und trägt die Milch in den Stall. Dauert dir das zu lang, klick eine Kuh an und wähle <b>„Selber melken“</b>.</p>
+      <h4>Stall, Abendtrieb und Wetterglocke</h4>
+      ${liste([
+        'Bei <b>Gewitter</b> gehören die Kühe in den Stall. Draußen geraten sie in Panik und verlieren ihre Milch.',
+        'Im Stall: „Glocke läuten“ holt die Kühe dieses Stalls herein und lässt sie wieder aus.',
+        Sim.komfort ? 'Die <b>Wetterglocke</b> der Kapelle ruft die Kühe aller Ställe auf einmal.' : '',
+        built('wetterhahn') ? `Steht ein <b>${name('wetterhahn')}</b> (${kosten(BUILDINGS.wetterhahn.cost)}), treiben die Hirten bei Gewitter von selbst ein.` : '',
+        Sim.komfort ? '<b>Abendtrieb:</b> Zum Feierabend bringt der Hirte die Herde in den Stall und lässt sie in der Früh wieder aus.' : '',
+      ])}
+      <p>Milch ist frisch am besten: Läuft das Jahr, verdirbt sie nach etwa ${RES.milch.perish ? Oberflaeche.tage(RES.milch.perish) : 'einiger Zeit'} – mach Käse draus.</p>` },
+
+    { id: 'kaese', title: 'Käse', html: () => `<h3>Käse</h3>
+      ${zitat('Da Kas braucht sei Zeit. Wer’n z’früh verkafft, verschenkt as Göld.', 'Vroni')}
+      <p>In der <b>${name('sennerei')}</b> wird aus ${B.milkPerCheese} Kannen Milch ein Laib ${ware('kaese')}; das Rühren im Kessel dauert ${sek(B.cheeseTime)}. Kurze Wege zwischen Stall und Sennerei sparen Zeit.</p>
+      <p>Im <b>${name('kaesekeller')}</b> (${BUILDINGS.kaesekeller.slots} Plätze) reift der Jungkäse in ${sek(B.ripenTime)} zu ${ware('bergkaese')} – auch nachts. Die Laibe wandern von selbst in den Keller.</p>
+      ${tabelle(['Ware', 'Händler zahlt', 'Nährwert'], ['milch', 'kaese', 'bergkaese'].map(k => [`${ic(k)} ${ware(k)}`, `${num(B.prices[k] || 0)} Taler`, num((FOOD.find(f => f[0] === k) || [0, 0])[1])]))}
+      <p>Für den Bergkäse steckt ${B.milkPerCheese}-mal Milch im Laib – und er bringt das ${num(B.prices.bergkaese / B.prices.kaese)}fache des Jungkäses. Sennerei und Käsekeller lassen sich auch ins Almhaus einbauen (siehe „Almen“).</p>` },
+
+    { id: 'almen', title: 'Almen', need: () => !!B.alm, html: () => { const A = B.alm, lv = t => (BUILDINGS[t].levels || []).map(l => [l.name, kosten(l.cost), l.housing ? `${l.housing} Betten` : '–', l.annexSlots ? `${l.annexSlots} Einbauten` : '–']);
+      const klein = Object.keys(BUILDINGS).filter(t => built(t) && Sim.almen.kindOf(t) === 'klein').map(name), anx = Object.keys(BUILDINGS).filter(t => built(t) && BUILDINGS[t].annexOf);
+      return `<h3>Almen</h3>
+      ${zitat(`Mehra wia ${A.main} Häusa vertragt koa Alm – nachad wird’s a Dorf, und des mog da Berg ned.`, 'Sepp')}
+      <p>Jede Alm hat einen Mittelpunkt (auf der Heimalm das Almhaus) und ein Einzugsgebiet von ${A.radius} Metern. Nur dort darfst du bauen – und je Alm höchstens <b>${A.main} Hauptgebäude</b> und <b>${A.pastures} Weiden</b>. Der Zähler über der Bauleiste zeigt, wie viele Plätze schon vergeben sind.</p>
+      <p>Nicht mitgezählt werden die festen Gebäude, Einbauten und Kleinbauten${klein.length ? ` (${klein.join(', ')})` : ''}.</p>
+      <h4>Ausbauen statt neu bauen</h4>
+      <p>Wohngebäude lassen sich im Infofenster ausbauen – mehr Betten, ohne einen Bauplatz zu verbrauchen:</p>
+      ${tabelle(['Stufe', 'Kosten', 'Platz', 'Einbauten'], Object.keys(BUILDINGS).filter(t => built(t) && BUILDINGS[t].levels).flatMap(lv))}
+      <h4>Einbauten</h4>
+      <p>Manche Betriebe müssen kein eigenes Haus sein. Als Einbau sitzen sie in einem anderen Gebäude und zählen nicht zur Grenze:</p>
+      ${tabelle(['Betrieb', 'lässt sich einbauen in'], anx.map(t => [name(t), BUILDINGS[t].annexOf.filter(built).map(name).join(', ')]))}
+      ${built('bruecke') && built('almhuette') ? `<h4>Brücke und zweite Alm</h4>
+      <p>Jenseits des Bachs ist Platz für eine zweite Alm. Dazu braucht es zuerst eine <b>${name('bruecke')}</b> (${kosten(BUILDINGS.bruecke.cost)}) und drüben eine <b>${name('almhuette')}</b> (${kosten(BUILDINGS.almhuette.cost)}) als neuen Mittelpunkt. In ihrem Umkreis darfst du wieder ${A.main} Hauptgebäude und ${A.pastures} Weiden errichten. Die Vorräte bleiben gemeinsam.</p>
+      <p>Geht die Brücke bei Sturm oder Hochwasser zu Bruch, müssen Leute und Vieh durch den Bach waten – das kostet Zeit.</p>` : ''}`; } },
+
+    { id: 'jahr', title: 'Das Jahr', html: () => { const J = B.jahr, heu = Object.keys(BUILDINGS).filter(t => built(t) && BUILDINGS[t].hay);
+      return `<h3>Das Jahr</h3>
+      ${zitat('Im Summa denkt koana an Winta. Drum hod da Winta scho so manchn dawischt.', 'Sepp')}
+      <p>Im Endlosspiel und in manchen Missionen zieht das Jahr durchs Land. Ein Jahr hat ${SEASON_ORDER.reduce((n, k) => n + SEASONS[k].days, 0)} Tage:</p>
+      ${tabelle(['Jahreszeit', 'Tage', 'Tagwerk', 'Arbeit', 'Milch', 'Händler'], SEASON_ORDER.map(k => { const s = SEASONS[k]; return [s.name, s.days, `${uhr(s.nightTo === undefined ? B.nightTo : s.nightTo)} – ${uhr(s.nightFrom === undefined ? B.nightFrom : s.nightFrom)}`, pct(s.work), pct(s.milk), s.trader ? 'kommt' : 'bleibt aus']; }))}
+      <h4>Winter und Brennholz</h4>
+      <p>Im Winter ist der Saumpfad verschneit: kein Händler, wenig Milch, nichts wächst nach. Jedes bewohnte Haus braucht alle ${sek(B.heatInterval)} ${num(SEASONS.winter.heat)} ${SEASONS.winter.heat === 1 ? 'Brett' : 'Bretter'} Brennholz – fehlt es, frieren die Leute, die Unterkunft gilt weniger und die Arbeit geht langsamer. Leg vor dem ersten Schnee Bretter und Essen zurück.</p>
+      ${J ? `<h4>Heu und Winterfütterung</h4>
+      <p>Im Winter stehen die Kühe im Stall und fressen ${J.hayPerCowDay} Heu je Kuh und Tag – macht ${J.hayPerCowDay * SEASONS.winter.days} Heu je Kuh für den ganzen Winter. Das Heu macht der Mahder am ${heu.map(name).join(' oder ')} (je ${heu.map(t => BUILDINGS[t].hay).join(' bzw. ')} Heu Fassungsvermögen). Ohne Heu gibt es keine Milch mehr, und nach etwa ${J.starveDays} Tagen verendet das Vieh.</p>
+      <h4>Almabtrieb</h4>
+      <p>Reicht das Heu nicht, gib die Kühe im Herbst im Stall auf den <b>Almabtrieb</b>: Sie ziehen geschmückt ins Tal, überwintern dort und kommen im Frühling von selbst zurück – ab ${J.calfMin} Kühen mit einem Kalb. Bis dahin gibt es keine Milch, dafür brauchst du kein Heu.</p>
+      <h4>Verderb</h4>
+      <p>Frische Ware hält nicht ewig. In der Winterkälte hält alles ${num(1 / SEASONS.winter.spoil)}-mal so lang.</p>
+      ${tabelle(['Ware', 'hält etwa'], RES_ORDER.filter(k => RES[k].perish).map(k => [`${ic(k)} ${ware(k)}`, Oberflaeche.tage(RES[k].perish)]))}
+      <p>Alles andere – Käse, Sirup, Proviant, Mehl, Bretter – hält unbegrenzt. Im Vorratsfenster siehst du, was als Nächstes verdirbt.</p>` : ''}`; } },
+
+    { id: 'handel', title: 'Handel', html: () => { const E = B.events && B.events.blockade, R = Sim.events && Sim.events.REASONS;
+      return `<h3>Handel</h3>
+      ${zitat('Griaß di! Was host heit Guats für mi?', 'Händler Xaver')}
+      <p>Im Endlosspiel ist alle ${B.marketEvery} Tage <b>Markttag</b>: Händler Xaver kommt gegen ${uhr(B.marketFrom)} den Saumpfad herauf und bleibt bis ${uhr(B.marketTo)}. Im Winter kommt er nicht. Wann der nächste Markttag ist, steht im Infofenster des Almhauses.</p>
+      ${tabelle(['Ware', 'Händler zahlt'], Object.keys(B.prices).filter(k => RES[k]).sort((a, b) => B.prices[b] - B.prices[a]).map(k => [`${ic(k)} ${ware(k)}`, `${num(B.prices[k])} Taler`]))}
+      ${tabelle(['Ware', 'kostet beim Händler'], Object.keys(B.buy).filter(k => RES[k]).map(k => [`${ic(k)} ${ware(k)}`, `${num(B.buy[k])} Taler`]))}
+      ${faktor(SEASONS, 'sell').length || faktor(SEASONS, 'buy').length ? `<h4>Preise nach Jahreszeit</h4>${liste(faktor(SEASONS, 'sell').map(t => 'Verkauf im ' + t).concat(faktor(SEASONS, 'buy').map(t => 'Einkauf im ' + t)))}` : ''}
+      ${built('wirtshaus') ? '<p>Besser als der Händler zahlen die Gäste im Berggasthaus – siehe „Gasthaus und Ruf“.</p>' : ''}
+      ${E ? `<h4>Der Händler bleibt aus</h4>
+      <p>Manchmal ist der Weg ins Tal versperrt – dann fallen bis zu ${E.markets} Markttage aus. ${R ? `Mögliche Gründe: ${R.map(r => r.text).join('; ')}.` : ''}</p>
+      <p>Lässt sich der Grund beheben, erscheint im Gefahren-Fenster links der Knopf <b>„Knecht ins Tal entsenden“</b>. Der Knecht ist etwa ${sek(E.away)} unten beschäftigt, dazu kommt der Weg${R && R.some(r => r.cost && Object.keys(r.cost).length) ? '; manche Arbeit kostet Bretter' : ''}. Danach ist der Pfad wieder frei.</p>` : ''}`; } },
+
+    { id: 'gasthaus', title: 'Gasthaus und Ruf', need: () => !!B.gaeste && built('wirtshaus'), html: () => { const G = B.gaeste, W = BUILDINGS.wirtshaus, L = BUILDINGS.lager_gaeste;
+      return `<h3>Gasthaus und Ruf</h3>
+      ${zitat('A zfriedna Gast kimmt wieda – und bringt an zwoatn mit.', 'Vroni')}
+      <p>Das <b>${W.name}</b> (${kosten(W.cost)}) braucht einen ${W.worker}. Wanderer steigen zwischen ${uhr(G.from)} und ${uhr(G.to)} herauf, kehren ein und zahlen für das, was die Alm hergibt – deutlich mehr als der Händler:</p>
+      ${tabelle(['Ware', 'Gast zahlt', 'Händler zahlt'], Object.keys(G.prices).filter(k => RES[k]).map(k => [`${ic(k)} ${ware(k)}`, `${num(G.prices[k])} Taler`, `${num(B.prices[k] || 0)} Taler`]))}
+      <p>Alles andere, was sich ausschenken lässt, geht zum ${num(G.markup)}fachen des Händlerpreises über den Tresen. Im Gasthaus legst du fest, was ausgeschenkt wird.</p>
+      <h4>Betten</h4>
+      <p>Manche Wanderer wollen zum Hausberg und übernachten. Das Gasthaus hat ${W.beds} Betten${L && built('lager_gaeste') ? `, ein <b>${L.name}</b> (${kosten(L.cost)}) bringt ${L.beds} weitere` : ''}; eine Nacht kostet ${G.bedPrice} Taler.</p>
+      <h4>Ruf</h4>
+      <p>Der Ruf der Alm beginnt bei ${G.repStart} von 100. Satte Gäste mit Auswahl und Bett heben ihn; wer nichts bekommt, zu lange wartet (${sek(G.patience)}) oder kein Bett findet, erzählt es im Tal herum. Vom Ruf hängt ab, wie viele kommen.</p>
+      ${tabelle(['Jahreszeit', 'Zustrom'], SEASON_ORDER.map(k => [SEASONS[k].name, G.season[k] ? pct(G.season[k]) : 'niemand']))}
+      <p>Bei Regen kommen wenige (${pct(G.weather.rain)}), bei Gewitter niemand. Kapelle, brennende Feuerstelle und ein Gipfelsieg bessern die Laune der Gäste; Brände, Wölfe und Überfälle verderben sie.</p>`; } },
+
+    { id: 'nahrung', title: 'Nahrung', html: () => { const N = B.nahrung, H = B.hof, rec = Sim.hof && Sim.hof.RECIPES;
+      return `<h3>Nahrung</h3>
+      ${zitat('Vo Proviant alloa werd koana oid. A Forelln, a Oa, a Schmarrn – des is a Lebn!', 'Sepp')}
+      <p>Alles Essbare zählt. Je höher der Nährwert, desto weiter reicht ein Stück:</p>
+      ${tabelle(['Ware', 'Nährwert', 'Händler zahlt'], FOOD.filter(f => RES[f[0]]).map(f => [`${ic(f[0])} ${ware(f[0])}`, num(f[1]), B.prices[f[0]] ? `${num(B.prices[f[0]])} Taler` : '–']))}
+      ${N && built('fischer') ? `<h4>Fischen</h4>
+      <p>Die <b>${name('fischer')}</b> (${kosten(BUILDINGS.fischer.cost)}) muss nah am Bach stehen. Jeder Bachabschnitt trägt höchstens ${N.fishMax} Forellen; ein Fisch wächst in ${sek(N.fishRegrow)} nach, in leergefischten Abschnitten nur halb so schnell. Eine zweite Hütte am selben Wasser bringt deshalb wenig. Bei Regen und in der Dämmerung beißen die Fische besser, bei Gewitter wird nicht geangelt.</p>` : ''}
+      ${N && built('jagdhuette') ? `<h4>Jagd</h4>
+      <p>Der Jäger der <b>${name('jagdhuette')}</b> (${kosten(BUILDINGS.jagdhuette.cost)}) pirscht am Waldrand auf Rehe und Gämsen; ein erlegtes Tier gibt ${N.meat} ${ware('wildbret')}. Die letzten ${N.gameKeep} Tiere schont er, damit sich der Bestand erholt (Nachwuchs etwa alle ${sek(N.gameBreed)}).</p>` : ''}
+      ${H && built('huehnerstall') ? `<h4>Hühner</h4>
+      <p>Ein <b>${name('huehnerstall')}</b> (${kosten(BUILDINGS.huehnerstall.cost)}, Kleinbau) hält ${BUILDINGS.huehnerstall.hens} Hennen; ein Huhn kostet ${H.henPrice} Taler. Frei laufend legt jede Henne etwa alle ${sek(H.eggTime)} ein Ei, eingesperrt nur ${pct(H.shutLay)} davon – dafür ist sie im Stall vor dem Adler sicher. Kreist der Adler, sperr die Hühner ein oder stell jemanden dazu.</p>` : ''}
+      ${rec && built('kueche') ? `<h4>Almküche</h4>
+      <p>Die Köchin der <b>${name('kueche')}</b> (${kosten(BUILDINGS.kueche.cost)}) macht aus einfachen Zutaten Schmankerl. Mehl gibt es nur beim Händler. Jedes Rezept lässt sich in der Küche an- und abschalten.</p>
+      ${tabelle(['Gericht', 'Zutaten', 'Nährwert', 'Händler zahlt'], rec.map(r => [`${ic(r.id)} ${ware(r.id)}`, Object.keys(r.in).map(k => `${r.in[k]} ${ware(k)}`).join(', '), num((FOOD.find(f => f[0] === r.id) || [0, 0])[1]), `${num(B.prices[r.id] || 0)} Taler`]))}` : ''}`; } },
+
+    { id: 'gefahren', title: 'Gefahren', need: () => !!B.events, html: () => { const E = B.events;
+      return `<h3>Gefahren</h3>
+      ${zitat('Da Berg gibt, und da Berg nimmt. Schau, dass d’ vorbereit’ bist.', 'Sepp')}
+      <p>Im Endlosspiel schlägt der Berg von Zeit zu Zeit zu – frühestens nach ${sek(E.grace)} Schonfrist und nie zweimal zugleich. Was droht oder läuft, zeigt das Fenster <b>„Gefahren“</b> links; ein Klick springt zum Ort. Alle Meldungen stehen im Protokoll (Taste <b>M</b>).</p>
+      <h4>Gewitter</h4>
+      <p>Zieht ein Gewitter auf, gehören die Kühe in den Stall (siehe „Vieh und Milch“). Im Sommer können Blitz und Funkenflug Gebäude in Brand setzen.</p>
+      <h4>Hochwasser</h4>
+      <p>Nach starkem Regen und zur Schneeschmelze steigt der Bach. Zwischen Warnung und Flut liegen etwa ${sek(E.flood.warn)}. Gebäude am Ufer nehmen Schaden, und ein Teil der Vorräte geht verloren. Ein <b>Uferverbau</b> (${kosten(E.flood.shoreCost)}, im Infofenster ufernaher Gebäude) senkt den Schaden auf ${pct(E.flood.shoreK)}.</p>
+      <h4>Mure und Lawine</h4>
+      <p>Unter Steilhängen droht im Sommer die Mure, bei Schnee die Lawine (Vorwarnung etwa ${sek(E.avalanche.warn)}). Ein voller Treffer kostet ein Gebäude bis zu ${pct(E.avalanche.dmg)} seines Zustands. <b>Schutzwald</b> hilft: Stehen Bäume zwischen Hang und Haus, bremst das den Abgang – lass den Holzknecht dort nicht alles schlagen. Das Infofenster gefährdeter Gebäude zeigt die Gefahr.</p>
+      ${E.rockfall ? `<h4>Steinschlag</h4>
+      <p>Kommt fast ohne Vorwarnung (${sek(E.rockfall.warn)}) von den Felsen und trifft, was im Weg steht: Gebäude (${pct(E.rockfall.dmg)} Schaden), Leute und Vieh.</p>` : ''}
+      <h4>Feuer und Löschen</h4>
+      <p>Brennt ein Gebäude, bilden bis zu ${E.fire.crew} Bewohner von selbst eine Eimerkette zum Bach – je näher das Wasser, desto schneller. Regen hilft mit. Ein Feuer kann auf Nachbarn überspringen, die näher als ${E.fire.spreadDist} Meter stehen; bau also nicht zu eng. Nach dem Löschen bleibt Schaden, den du reparieren musst.</p>
+      <h4>Krankheit</h4>
+      <p>Ein Fieber geht von Haus zu Haus. Kranke bleiben im Bett. ${ic('medizin')} <b>${ware('medizin')}</b> vom Händler (${num(B.buy.medizin || 0)} Taler) lässt sie ${num(E.plague.medK)}-mal so schnell genesen; üppige Rationen helfen, Hunger verschlimmert es. Schwere Fälle können sterben.</p>
+      <h4>Viehseuche</h4>
+      <p>Kranke Kühe stecken die Herde an. Im Infofenster kannst du sie <b>absondern</b>, mit Medizin <b>behandeln</b> oder <b>notschlachten</b> (${E.cattle.meat} ${ware('proviant')}).</p>
+      <h4>Hunger</h4>
+      <p>Reicht das Essen für weniger als ${E.hunger.warnMeals} Mahlzeiten, warnt das Gefahren-Fenster. Ist nichts mehr da, sinkt die Arbeitsleistung auf ${pct(E.hunger.work[1])}; nach ${sek(E.hunger.leaveAt)} ziehen die ersten Knechte fort, nach ${sek(E.hunger.sickAt)} werden die Leute krank.</p>`; } },
+
+    { id: 'wehr', title: 'Wehr', need: () => !!B.kampf, html: () => { const K = B.kampf, W = K.weapons, F = K.foes;
+      return `<h3>Wehr</h3>
+      ${zitat('Mit da Mistgabel hob i scho mehra Wölf vertriebn wia du Kiah gmolkn host.', 'Sepp')}
+      <p>Im Endlosspiel kommen nach einer Schonfrist von ${sek(K.grace)} Wölfe, Viehdiebe und – frühestens ab Tag ${K.soeldnerFromDay} – Söldner.</p>
+      <h4>Aufbieten</h4>
+      <p>Wähle einen Bewohner und drück <b>„Aufbieten“</b> – oder biete in der Waffenkammer alle auf. Wehrleute lassen ihre Arbeit liegen, bis du sie mit „Zurück an die Arbeit“ entlässt. Vroni bleibt bei ihrer Arbeit. Verwundete erholen sich mit der Zeit, im Schlaf zu Hause ${num(K.healHome)}-mal so schnell.</p>
+      <h4>Waffen</h4>
+      ${tabelle(['Waffe', 'Schaden', 'Reichweite', 'Pause'], Object.keys(W).map(k => [W[k].name, W[k].dmg, `${num(W[k].range)} m`, `${num(W[k].cd)} s`]))}
+      <p>Ohne <b>${name('waffenkammer')}</b> greifen die Leute zu Axt, Mistgabel oder Knüppel. Mit Waffenkammer und ${ic('gewehr')} Gewehren (${num(B.buy.gewehr || 0)} Taler) schießen sie – solange ${ic('munition')} Munition da ist (${num(B.buy.munition || 0)} Taler je Schuss).</p>
+      <h4>Befehle</h4>
+      ${tabelle(['', 'Maus und Tasten', 'Touch'], [
+        ['Auswählen', 'Klick auf einen Wehrmann; Umschalt+Klick nimmt dazu; Umschalt+Ziehen zieht einen Rahmen; <b>G</b> wählt alle', 'Wehrmann antippen oder Knopf „Alle Wehrleute“ unten links'],
+        ['Hingehen', 'Rechtsklick auf den Boden', 'Ziel am Boden antippen'],
+        ['Angreifen', 'Rechtsklick auf einen Feind', 'Feind antippen'],
+        ['Stellung halten', 'Taste <b>H</b> oder Knopf im Infofenster', 'Knopf im Infofenster']])}
+      <h4>Feinde</h4>
+      ${tabelle(['Feind', 'Leben', 'Schaden', 'Vorwarnung'], Object.keys(F).map(k => [F[k].name, F[k].hp, F[k].dmg, K.warn[k] ? sek(K.warn[k]) : 'keine']))}
+      ${liste([
+        `<b>Wölfe</b> reißen Kühe auf der Weide. Feuer hält sie fern: Im Umkreis von ${K.fireRadius} Metern um eine brennende Feuerstelle trauen sie sich nicht heran. Verliert das Rudel die Hälfte, flieht es. Erlegte Wölfe geben ein ${ware('fell')}.`,
+        `<b>Viehdiebe</b> treiben eine Kuh weg oder bestehlen das Almhaus. Sie fliehen, sobald ein Wehrmann näher als ${K.scare} Meter kommt – stell sie, bevor sie entkommen, dann bleibt die Beute da.`,
+        `<b>Söldner</b> plündern das Almhaus (${pct(K.plunder)} der Taler) und zünden Häuser an. Sie sind zäh, manche schießen.`])}
+      ${built('wachturm') ? `<h4>${name('wachturm')}</h4>
+      <p>Der Turmwächter (${kosten(BUILDINGS.wachturm.cost)}) meldet Überfälle ${sek(K.towerWarn)} früher und schießt mit dem Stutzen ${W.turm.range} Meter weit; ohne Munition wirft er Steine (${W.steine.range} Meter).</p>` : ''}`; } },
+
+    { id: 'tote', title: 'Tote und Friedhof', need: () => !!B.kadaver, html: () => { const K = B.kadaver;
+      return `<h3>Tote und Friedhof</h3>
+      ${zitat('An jedn, der do herobn bleibt, tragn mia zur Kapelln. Des san mia eahm schuldig.', 'Vroni')}
+      <p>Wer stirbt, bleibt liegen. Ein freier Bewohner trägt Tote zur Kapelle und begräbt sie auf dem <b>Friedhof</b>; Kadaver und tote Feinde werden am Waldrand verscharrt. Nachts und bei Gefahr räumt niemand. Eilt es, wähle den Leichnam und drück <b>„Vorrangig wegräumen“</b>.</p>
+      <h4>Liegenlassen hat Folgen</h4>
+      ${liste([
+        `Unbestattete Bewohner drücken die Zufriedenheit (je ${K.sat.mensch} Punkte, höchstens ${K.sat.menschMax}).`,
+        `Nach ${K.rotAfter} Spielstunden beginnt die Verwesung (Warnung nach ${K.warnAt}): Dann drohen Krankheit und Viehseuche, und nachts lockt der Geruch Wölfe an.`,
+        `Nach ${K.boneAfter} Spielstunden ist nur noch Gebein übrig.`,
+        `Jeder Tote hinterlässt Trauer: ${K.sat.burial} Punkte nach einem Begräbnis, ${K.sat.lost}, wenn nur Gebeine bleiben. Sie vergeht mit der Zeit.`])}
+      <h4>Beute</h4>
+      ${liste([
+        `Ein frisch gerissenes Rind gibt noch ${K.meat} ${ware('proviant')}, wenn es binnen ${K.meatHours} Spielstunden geborgen wird.`,
+        `Ein Wolf gibt ein ${ware('fell')} (${num(B.prices.fell || 0)} Taler beim Händler).`,
+        `Diebe und Söldner tragen Taler bei sich, Söldner manchmal ein Gewehr oder Munition.`])}`; } },
+
+    { id: 'gebaeude', title: 'Gebäude', html: S => { const types = Object.keys(BUILDINGS).filter(built);
+      const card = t => { const d = BUILDINGS[t], locked = S && !d.fixed && !(S.unlocked || []).includes(t) && !S.buildings.some(b => b.type === t);
+        const facts = [d.fixed ? 'steht von Anfang an' : `Kosten: ${kosten(d.cost)}`, d.buildTime ? `Bauzeit ${sek(d.buildTime)}` : '', d.worker ? `Arbeitsplatz: ${d.worker}` : d.hand ? `Hilfskraft: ${d.hand}` : '', d.housing ? `${d.housing} Betten` : '',
+          d.levels ? `Ausbau: ${d.levels.map(l => l.name).join(' → ')}` : '', d.annexOf ? `Einbau möglich in: ${d.annexOf.filter(built).map(name).join(', ')}` : '', d.small ? 'Kleinbau – zählt nicht zur Alm-Grenze' : ''].filter(Boolean);
+        return `<div class="alm-card${locked ? ' locked' : ''}" data-typ="${t}"><img src="${UI.thumb(t)}" alt=""><div><b>${d.name}</b>${locked ? ' <small>(noch nicht freigeschaltet)</small>' : ''}<p>${d.desc || ''}</p><small>${facts.join(' · ')}</small></div></div>`; };
+      return `<h3>Gebäude</h3>` + Oberflaeche.groups(types).map(g => `<h4>${g.cat.name}</h4>` + g.types.map(card).join('')).join(''); } },
+
+    { id: 'waren', title: 'Waren', html: S => `<h3>Waren</h3>` + Oberflaeche.resGroups().map(g => `<h4>${g.group.name}</h4>` + g.list.map(k => { const i = Oberflaeche.resInfo(k), f = Oberflaeche.resFacts(k);
+      return `<div class="alm-card" data-ware="${k}">${ic(k)}<div><b>${RES[k].name}</b>${S ? ` <small>(Vorrat: ${Math.floor(S.res[k] || 0)})</small>` : ''}<p>${i.use}${i.from ? ` <i>Woher:</i> ${i.from}` : ''}</p><small>${f.join(' · ')}</small></div></div>`; }).join('')).join('') },
+  ];
+
+  const pages = () => PAGES.filter(p => !p.need || p.need()).concat(UI.ext.almanach || []);
+  function render(id, S) {
+    const p = pages().find(q => q.id === id) || pages()[0];
+    try { return p.html(S) || ''; } catch (e) { console.error('Almanach', p.id, e); return `<h3>${p.title}</h3><p class="bad">Diese Seite lässt sich gerade nicht aufschlagen.</p>`; }
+  }
+  let cur = 'grundlagen';
+  function open(id, back) {
+    if (id && pages().some(p => p.id === id)) cur = id;
+    if (!pages().some(p => p.id === cur)) cur = pages()[0].id;
+    const html = () => `<button class="close" title="Schließen">✕</button><h2>Almanach</h2>
+      <div class="alm-wrap"><div class="alm-nav">${pages().map(p => `<button class="${p.id === cur ? 'on' : ''}" data-alm="${p.id}">${p.title}</button>`).join('')}</div>
+      <div class="alm-body">${render(cur, Sim.S)}</div></div>`;
+    UI.openModal('almanach', html()); Sound.play('open');
+    const box = document.getElementById('modal-box');
+    box.onclick = e => {
+      const n = e.target.closest('[data-alm]');
+      if (n) { Sound.play('click'); cur = n.dataset.alm; box.innerHTML = html(); const on = box.querySelector('.alm-nav .on'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+      else if (e.target.closest('.close')) { Sound.play('click'); UI.closeModal(); if (back) back(); }
+    };
+  }
+  return { open, pages, render, fmt, get page() { return cur; } };
+})();
+
+
 /* ===================== 70_tutorial.js ===================== */
 // ---------------------------------------------------------------------------
 // MISSIONSSTEUERUNG: arbeitet die datengetriebenen Schritte einer Mission ab
@@ -12345,7 +12875,7 @@ const Game = (() => {
     requestAnimationFrame(frame);
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
     const S = Sim.S; if (!S) return;
-    const paused = state === 'game' && (UI.modal === 'pause' || UI.modal === 'settings' || UI.modal === 'trade' || UI.modal === 'defeat');
+    const paused = state === 'game' && (UI.modal === 'pause' || UI.modal === 'settings' || UI.modal === 'trade' || UI.modal === 'defeat' || UI.modal === 'almanach');
     const sp = state === 'game' ? (paused ? 0 : speed) : 1;
     if (sp > 0) { const simDt = dt * sp, n = Math.ceil(simDt / (1 / 30)); for (let i = 0; i < n; i++) Sim.update(simDt / n); }
     keyControls(dt);
