@@ -181,7 +181,7 @@ test('Ein Gefallener steht in der nächsten Nacht wieder auf, ein Bestatteter ni
   assert.equal(g.S().zombie.graves.length, 1); assert.equal(g.Sim.stat('zombie.bestattet'), 1);
   toDay(g); assert.equal(ev.filter(e => e[0] === 'zombie:risen').length, 0, 'in derselben Nacht steht noch niemand auf');
   repairAll(g);
-  g.S().clock = 20.6;   // gleich wieder Abend: sonst tragen die Bewohner (Kadaver-Modul) den Toten tagsüber zu Grabe
+  g.S().clock = g.Sim.nightFrom() - 0.1;   // gleich wieder Abend: sonst tragen die Bewohner (Kadaver-Modul) den Toten tagsüber zu Grabe
   toNight(g); g.run(1);
   const risen = ev.filter(e => e[0] === 'zombie:risen');
   assert.equal(risen.length, 1); assert.equal(risen[0][1].name, a.name); assert.equal(risen[0][2].aid, a.id);

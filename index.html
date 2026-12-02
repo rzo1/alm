@@ -435,11 +435,12 @@ const WEATHER = {
 // Jahreszeiten: Im Endlosspiel (und in Missionen mit seasons: true) läuft das Jahr durch; days = Länge in Spieltagen.
 // Im Winter ist der Saumpfad verschneit (trader: false) – dann kommt kein Händler, die Alm lebt von ihren Vorräten.
 // work = Arbeitstempo, grow = Nachwachsen von Holunder und Bäumen, heat = Brennholz (Bretter) je bewohntem Haus und Heizrunde.
+// nightFrom/nightTo = Feierabend und Tagwerksbeginn dieser Jahreszeit (gilt nur bei laufendem Jahr, sonst BALANCE.nightFrom/nightTo).
 const SEASONS = {
-  fruehling: { name: 'Frühling', grass: [0.9, 1.1, 0.8], snowLine: 190, milk: 0.9, days: 4, trader: true, work: 1, grow: 1, heat: 0 },
-  sommer:    { name: 'Sommer',   grass: [1, 1, 1],       snowLine: 205, milk: 1.0, days: 6, trader: true, work: 1, grow: 1, heat: 0 },
-  herbst:    { name: 'Herbst',   grass: [1.25, 0.95, 0.6], snowLine: 200, milk: 0.8, days: 4, trader: true, work: 0.95, grow: 0.6, heat: 0 },
-  winter:    { name: 'Winter',   grass: [1.6, 1.7, 1.9], snowLine: 20,  milk: 0.4, days: 3, trader: false, work: 0.7, grow: 0, heat: 1 },
+  fruehling: { name: 'Frühling', grass: [0.9, 1.1, 0.8], snowLine: 190, milk: 0.9, days: 4, trader: true, work: 1, grow: 1, heat: 0, nightFrom: 21, nightTo: 5 },
+  sommer:    { name: 'Sommer',   grass: [1, 1, 1],       snowLine: 205, milk: 1.0, days: 6, trader: true, work: 1, grow: 1, heat: 0, nightFrom: 21.5, nightTo: 4.5 },
+  herbst:    { name: 'Herbst',   grass: [1.25, 0.95, 0.6], snowLine: 200, milk: 0.8, days: 4, trader: true, work: 0.95, grow: 0.6, heat: 0, nightFrom: 20, nightTo: 5.5 },
+  winter:    { name: 'Winter',   grass: [1.6, 1.7, 1.9], snowLine: 20,  milk: 0.4, days: 3, trader: false, work: 0.7, grow: 0, heat: 1, nightFrom: 18.5, nightTo: 7 },
 };
 const SEASON_ORDER = ['fruehling', 'sommer', 'herbst', 'winter'];
 
@@ -938,7 +939,10 @@ const Sim = (() => {
     }
   }
   // Feierabend: nachts wird nicht gearbeitet (bei angehaltener Uhr – Titelbild, Siegesfeier – gibt es keine Nacht)
-  const isNight = () => !S.frozenClock && (S.clock >= BALANCE.nightFrom || S.clock < BALANCE.nightTo);
+  // Läuft das Jahr, folgt der Arbeitstag der Jahreszeit (SEASONS[k].nightFrom/nightTo): lange Sommertage, kurze Wintertage
+  const nightFrom = () => { const s = S.seasons && SEASONS[S.season]; return s && s.nightFrom !== undefined ? s.nightFrom : BALANCE.nightFrom; };
+  const nightTo = () => { const s = S.seasons && SEASONS[S.season]; return s && s.nightTo !== undefined ? s.nightTo : BALANCE.nightTo; };
+  const isNight = () => !S.frozenClock && (S.clock >= nightFrom() || S.clock < nightTo());
   function addAgent(o) {
     const a = { id: S.nextId++, name: o.name, look: o.look, base: o.look, x: o.x, z: o.z, hd: o.hd || 0, anim: 'idle', carry: null,
       job: null, home: o.home || null, plan: [], status: 'Ruht sich aus', arriving: false, mood: Math.random() * 8 - 4 };
@@ -1288,8 +1292,11 @@ const Sim = (() => {
   const MARKET = [3.5, 13.5];
   function spawnTrader() {
     if (S.trader) return;
-    const prices = {}; for (const k in BALANCE.prices) prices[k] = Math.max(1, Math.round(BALANCE.prices[k] * (0.9 + Math.random() * 0.25)));
+    // Läuft das Jahr, schwanken die Preise mit der Jahreszeit (SEASONS[k].sell / .buy = { Ware: Faktor })
+    const sf = (S.seasons && SEASONS[S.season].sell) || {}, bf = S.seasons && SEASONS[S.season].buy;
+    const prices = {}; for (const k in BALANCE.prices) prices[k] = Math.max(1, Math.round(BALANCE.prices[k] * (0.9 + Math.random() * 0.25) * (sf[k] || 1)));
     S.trader = { x: Terrain.pathX(VALLEY.z), z: VALLEY.z, hd: Math.PI, state: 'coming', path: trailFromValley(MARKET[0], MARKET[1]), pi: 0, prices, t: 1e9, anim: 'walk' };
+    if (bf) { S.trader.buy = {}; for (const k in bf) if (BALANCE.buy[k]) S.trader.buy[k] = Math.max(1, Math.round(BALANCE.buy[k] * bf[k])); }
     Bus.emit('trader:spawn', S.trader);
   }
   function stepTrader(dt) {
@@ -1358,9 +1365,12 @@ const Sim = (() => {
   }
   function buy(res, n) {
     const t = S.trader; if (!t || t.state !== 'waiting') return 0;
-    n = Math.min(n, Math.floor(S.res.taler / BALANCE.buy[res])); if (n <= 0) return 0;
-    S.res.taler -= n * BALANCE.buy[res]; S.res[res] += n; Bus.emit('bought', res, n); return n;
+    const p = buyPrice(res);
+    n = Math.min(n, Math.floor(S.res.taler / p)); if (n <= 0) return 0;
+    S.res.taler -= n * p; S.res[res] += n; Bus.emit('bought', res, n); return n;
   }
+  // Einkaufspreis beim Händler (je Jahreszeit kann er vom Grundpreis abweichen)
+  const buyPrice = res => (S.trader && S.trader.buy && S.trader.buy[res]) || BALANCE.buy[res];
 
   // ------------------------------ Bedürfnisse ------------------------------
   function stepNeeds(dt) {
@@ -1486,7 +1496,7 @@ const Sim = (() => {
   function update(dt) {
     S.t += dt;
     if (!S.frozenClock) {
-      const night = S.clock > 21.5 || S.clock < 4.5;
+      const night = S.clock > nightFrom() + 0.5 || S.clock < nightTo() - 0.5;
       S.clock += dt * 24 / BALANCE.dayLength * (night ? BALANCE.nightSpeed : 1);
       if (S.clock >= 24) { S.clock -= 24; S.day++; stepSeason(); Bus.emit('newday', S.day); }
     }
@@ -1525,7 +1535,7 @@ const Sim = (() => {
     get S() { return S; }, newGame, load, serialize, update,
     canPlace, canAfford, place, demolish, rectOf, doorOf, localToWorld, getB, getA, builtOf,
     buyCow, cowBlock, milkCow, milkBlock, adoptStrays, isNight, setShelter, cowsSheltered, cowsGrazing, setWeather, spawnTrader, sell, buy, setRation,
-    stat, addStat, housing, findPath, MARKET, marketIn,
+    stat, addStat, housing, findPath, MARKET, marketIn, buyPrice, nightFrom, nightTo,
     // Übergang ins Endlosspiel (nach einer Mission): Jahreslauf und Markttage beginnen
     unlockAll,
     goEndless() { S.mode = 'endless'; unlockAll(); S.seasons = true; S.nextMarket = Math.max(S.nextMarket || 0, S.day + 1); },
@@ -1534,7 +1544,7 @@ const Sim = (() => {
     hooks: HOOKS,
     // Innenleben für Erweiterungsmodule (nicht für Oberfläche/Grafik gedacht)
     X: { PLANNERS, ACTIONS, DUTIES, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley,
-      done, isNight, driveToStall, navWater, cellX, cellZ, pasturePoint, freshName, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
+      done, isNight, driveToStall, trimMilk, navWater, cellX, cellZ, pasturePoint, freshName, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
       blocked: (x, z) => { const c = cellOf(x, z); return c < 0 || !!nav[c]; } },
   };
 })();
@@ -1549,7 +1559,8 @@ const Sim = (() => {
 //                      Gilt als Handbefehl (setzt b.shelter über Sim.setShelter). Liefert die Zahl der betroffenen Ställe.
 //   ringState()        { stalls, cows, in, canIn, canOut } – Ställe mit Kühen, Kühe gesamt, davon im Stall/auf dem Weg dorthin, was die Glocke gerade bewirken kann
 //   hasVane()          steht ein benutzbarer Wetterhahn?
-//   autoIn(stallId)    hält der Hirte die Kühe dieses Stalls gerade selbsttätig drin? → '' | 'wetter' | 'nacht'
+//   autoIn(stallId)    hält der Hirte die Kühe dieses Stalls gerade selbsttätig drin? → '' | 'wetter' | 'nacht' (| Anlass eines anderen Moduls, z. B. 'winter')
+//   reasons            Liste weiterer Anlässe fürs Eintreiben: reasons.push((S, stall) => '' | 'anlass') – gilt auch für Ställe ohne Hirten
 //   fireLit()          brennt irgendwo ein Feuer?
 //   fires()            [{ id, x, z }] aller brennenden Feuerstellen (hält z. B. Wölfe fern)
 //   setFire(id, on)    Schalter einer Feuerstelle (aus = spart Holz)
@@ -1588,7 +1599,10 @@ BALANCE.fireFestRate = 0.6;        // … je Sekunde
   const hasVane = () => Sim.S.buildings.some(b => b.type === 'wetterhahn' && Sim.usable(b));
   const stormy = S => S.weather.type === 'brewing' || S.weather.type === 'storm';
   // Anlass, aus dem der Hirte dieses Stalls die Kühe von selbst drin hält ('' = keiner)
+  // Weitere Anlässe anderer Module (z. B. 'winter' aus dem Jahreslauf): (S, stall) => '' | Anlass – gelten auch ohne Hirten
+  const REASONS = [];
   function reason(S, b, vane) {
+    for (const f of REASONS) { const r = f(S, b); if (r) return r; }
     if (!Sim.usable(b) || !herder(b)) return '';
     if (vane && stormy(S)) return 'wetter';
     return X.isNight() ? 'nacht' : '';
@@ -1716,7 +1730,7 @@ BALANCE.fireFestRate = 0.6;        // … je Sekunde
   }
   // Vor dem Schlafengehen ans Feuer: ein Sonderauftrag, der erst NACH Feierabend beginnt (der Arbeitstag wird nicht kürzer)
   // und von selbst endet – danach greift die normale Nachtruhe.
-  const gatherTime = S => X.isNight() && S.clock >= BALANCE.nightFrom && S.clock < BALANCE.fireGatherUntil;
+  const gatherTime = S => X.isNight() && S.clock >= Sim.nightFrom() && S.clock < Sim.nightFrom() + BALANCE.fireGatherUntil - BALANCE.nightFrom;   // Feierabend folgt der Jahreszeit
   // Sitzplätze: vier Bänke mit je drei Plätzen im Kreis ums Feuer (dieselben Maße nutzt das Modell); wer keinen Platz findet, steht dazwischen
   const BENCH = { r: 2.7, gap: 0.62, seats: 12 };
   function seatOf(b, s) {
@@ -1774,7 +1788,7 @@ BALANCE.fireFestRate = 0.6;        // … je Sekunde
     if (tick <= 0) { tick = 0.5; stepStalls(S); gather(S); }
   });
 
-  Sim.komfort = { ringAll, ringState, hasVane, autoIn: id => { const b = Sim.getB(id); return (b && !b.autoOff && b.auto) || ''; }, fireLit, fires, setFire, gathering, seatOf, BENCH };
+  Sim.komfort = { ringAll, ringState, hasVane, autoIn: id => { const b = Sim.getB(id); return (b && !b.autoOff && b.auto) || ''; }, fireLit, fires, setFire, gathering, seatOf, BENCH, reasons: REASONS };
 })();
 
 
@@ -5062,6 +5076,372 @@ const RECIPES = [
 })();
 
 
+/* ===================== 2a_jahr.js ===================== */
+// ---------------------------------------------------------------------------
+// JAHR (Logik): Realismus rund um den Jahreslauf – Heu und Winterfütterung, Almabtrieb und -auftrieb,
+// Verderb frischer Ware, Holunder mit Jahreslauf, Preise nach Jahreszeit. Die Darstellung liegt in 6a_jahr_view.js.
+// Die Tageslänge je Jahreszeit steht im Kern (SEASONS[k].nightFrom/nightTo, Sim.nightFrom()/nightTo()).
+//
+// GRUNDSATZ: Alles hier greift nur, wenn das Jahr läuft (S.seasons === true – Endlosspiel und Missionen mit
+// seasons: true). Im Tutorial und im Titelbild gibt es weder Verderb noch Heu-Zwang, noch einen Mahder.
+//
+// Öffentliche API – Sim.jahr:
+//   active()                läuft das Jahr (gelten die Regeln)?
+//   hay()                   { n, cap, cows, perDay, days, winterNeed } – Heu im Stadel, Fassungsvermögen, Kühe auf der Alm,
+//                           Bedarf je Wintertag, Reichweite in Tagen (Infinity ohne Kühe), Bedarf für einen ganzen Winter
+//   setMow(gebäudeId, an)   Mahd an einem Heustadel/Heuschober ein- oder ausschalten (aus = der Knecht wird frei)
+//   hungry()                Kühe, die gerade hungern (c.hunger > 0)
+//   abtriebBlock()          warum gerade kein Almabtrieb möglich ist ('' = möglich)
+//   abtrieb()               Almabtrieb: alle Kühe ziehen geschmückt ins Tal und überwintern dort → Anzahl (0 = nicht möglich)
+//   auftrieb()              Almauftrieb: die Kühe im Tal kommen zurück (im Frühling von selbst) → Anzahl
+//   inValley()              die im Tal überwinternden Kühe [{ id, name, hue, stall }]
+//   spoilage()              [{ res, n, perish, age, left, lost }] je verderblicher Ware mit Vorrat: Haltbarkeit und mittleres Alter
+//                           (Sekunden Spielzeit, 720 = ein Tag), left = Spielstunden bis zum Verderb (0 = verdirbt gerade), lost = bisher verdorben
+//   setSeason(k, tag = 0)   Jahreszeit sofort setzen (Tests, Missionen) – löst das Bus-Ereignis 'season' aus
+//   sun()                   [Tagwerksbeginn, Feierabend] der laufenden Jahreszeit in Stunden
+//
+// Bus-Ereignisse:
+//   'jahr:mahder' (bewohner, gebäude)   ein Knecht wurde als Mahder eingeteilt
+//   'produced' ('heu', n, bewohner)     wie im Kern
+//   'jahr:hay' (stufe)                  1 = Heu ist aus (keine Milch), 2 = die Kühe magern ab, 0 = wieder versorgt
+//   'cow:died' (kuh, 'hunger')          eine Kuh ist verhungert (kommt, BEVOR sie aus S.cows verschwindet)
+//   'jahr:abtrieb' (anzahl) · 'cow:left' (kuh) (im Tal angekommen) · 'jahr:auftrieb' (anzahl, kalb | null)
+//   'spoiled' (ware, anzahl)            Ware ist verdorben
+//
+// Zustand (alles JSON):
+//   S.res.heu                     Heu (gemeinsamer Vorrat aller Stadel, höchstens hay().cap)
+//   S.jahr = { clock, age: {ware: Sek.}, seen: {ware: Bestand}, rot: {ware: Bruchteil}, told: {ware: true}, lost: {ware: n heute},
+//              tal: [Kühe im Tal], stage (Hungerstufe 0…2), low (Warnung „Heu geht zur Neige“ schon gegeben) }
+//   Heustadel/Heuschober: b.worker (Mahder – teilt dieses Modul selbst ein, erst wenn alle anderen Stellen besetzt sind), b.mow (false = Mahd aus)
+//   Kuh: c.hunger (0 = satt … 1 = verhungert; fehlt = satt), c.abtrieb (true = zieht gerade ins Tal; Zustand 'path' mit next 'tal')
+//
+// Kennzeichnungen in den Daten: RES.x.perish = Haltbarkeit in Sekunden (720 = ein Spieltag); BUILDINGS.x.hay = Fassungsvermögen an Heu,
+//   BUILDINGS.x.hand = Bezeichnung der Hilfskraft (wird nicht vom Kern zugeteilt); SEASONS[k].spoil (Tempo des Verderbs),
+//   .holler (Ertrag der Holundersträucher), .sell / .buy ({ Ware: Preisfaktor } beim Händler).
+// ---------------------------------------------------------------------------
+RES.heu = { name: 'Heu' }; RES_ORDER.push('heu');
+// Haltbarkeit: frische Milch etwa einen Tag, Fisch zwei, Wild drei (Eier und Gerichte kennzeichnet das Hof-Modul selbst).
+// Käse, Bergkäse, Sirup, Proviant und Mehl halten.
+RES.milch.perish = 720;
+if (RES.forelle) RES.forelle.perish = 1440;
+if (RES.wildbret) RES.wildbret.perish = 2160;
+
+Object.assign(BUILDINGS.heustadel, { hay: 60, hand: 'Mahder' });
+BUILDINGS.heuschober = { name: 'Heuschober', size: [6, 5], h: 4.2, cost: { bretter: 8 }, buildTime: 8, hay: 60, hand: 'Mahder',
+  desc: 'Ein zweiter Stadel fürs Bergheu samt eigenem Mahder. Jeder Schober fasst Heu für sechs Kühe über einen Winter.' };
+BUILD_ORDER.push('heuschober');
+
+BALANCE.jahr = {
+  hayPerTrip: 1, mowTime: 8, mowNear: 9, mowFar: 26,   // ein Gang auf die Bergwiese bringt ein Bündel Heu (ein Mahder schafft rund 20 am Tag)
+  hayStart: 20,                                        // so viel liegt zu Spielbeginn schon im Stadel
+  hayPerCowDay: 3,                                     // Heu je Kuh und Wintertag
+  starveDays: 2, recoverDays: 1,                       // ohne Heu verendet eine Kuh nach etwa zwei Tagen; satt erholt sie sich in einem
+  calfMin: 2, festAbtrieb: 45,                         // ab so vielen Kühen im Tal gibt es im Frühling ein Kalb dazu; Feststimmung beim Abtrieb
+  rotSpan: 0.5,                                        // überlagerte Ware schwindet mit dieser Zeitkonstante (Anteil der Haltbarkeit)
+};
+// Verderb: im Winter hält die Kälte alles etwa dreimal so lang frisch
+SEASONS.fruehling.spoil = 1; SEASONS.sommer.spoil = 1; SEASONS.herbst.spoil = 0.8; SEASONS.winter.spoil = 0.33;
+// Holunder: Blüte im Frühling, im Hochsommer wenig, ab dem Herbst die Beeren (wirkt zusätzlich zu SEASONS[k].grow)
+SEASONS.fruehling.holler = 1; SEASONS.sommer.holler = 0.45; SEASONS.herbst.holler = 1.7; SEASONS.winter.holler = 1;
+// Preise: nach dem Winter sind die Keller im Tal leer (Käse teurer), im Herbst deckt sich jeder ein (Proviant und Mehl teurer)
+SEASONS.fruehling.sell = { kaese: 1.25, bergkaese: 1.2 };
+SEASONS.sommer.sell = { ei: 0.9 };
+SEASONS.herbst.sell = { sirup: 1.15, wildbret: 1.15 };
+SEASONS.herbst.buy = { proviant: 1.5, mehl: 1.5 };
+
+(() => {
+  const X = Sim.X, J = BALANCE.jahr;
+  const on = S => !!S.seasons;
+  const winter = S => on(S) && S.season === 'winter';
+  const isHay = b => !!BUILDINGS[b.type].hay;
+  const hayCap = S => { let c = 0; for (const b of S.buildings) if (isHay(b) && b.prog >= 1) c += BUILDINGS[b.type].hay; return c; };
+  const warn = (S, text, kind) => { if (S.mode !== 'menu') Bus.emit('toast', text, kind); };
+  let tick = 0, accDt = 0, accDh = 0, openAge = 0;
+  Bus.on('state:new', () => { tick = 0; accDt = 0; accDh = 0; openAge = 0; });
+
+  // ----------------------------------- Heu -----------------------------------
+  function hay() {
+    const S = Sim.S, cows = S.cows.length, perDay = cows * J.hayPerCowDay;
+    return { n: S.res.heu || 0, cap: hayCap(S), cows, perDay, days: perDay ? (S.res.heu || 0) / perDay : Infinity, winterNeed: perDay * SEASONS.winter.days };
+  }
+  // Freie Wiese in der Nähe des Stadels (auch auf den Weiden wird gemäht)
+  function meadow(b) {
+    for (let i = 0; i < 16; i++) {
+      const a = Math.random() * TAU, r = J.mowNear + Math.random() * (J.mowFar - J.mowNear), x = b.x + Math.sin(a) * r, z = b.z + Math.cos(a) * r;
+      if (!Terrain.inPlay(x, z) || Terrain.isWater(x, z) || X.blocked(x, z) || Terrain.slope(x, z) > 0.45) continue;
+      if (World.bushes.some(q => dist2(q.x, q.z, x, z) < 3)) continue;
+      return [x, z, a];
+    }
+    return null;
+  }
+  function mowPlan(a, b) {
+    const S = Sim.S, d = Sim.doorOf(b), name = BUILDINGS[b.type].name;
+    const idle = s => dist2(a.x, a.z, d[0], d[1]) > 3 ? [X.go(d[0], d[1], 'Geht zum ' + name)] : [X.wait(4, s)];
+    if (S.res.heu > hayCap(S) - 1) return idle('Der Stadel ist voll bis unters Dach');
+    if (S.weather.rain > 0.3) return idle('Wartet auf trockenes Wetter – nasses Gras gibt kein Heu');
+    if (S.season === 'winter' && on(S)) return idle('Im Winter gibt es nichts zu mähen');
+    const p = meadow(b); if (!p) return idle('Findet keine freie Wiese');
+    return [X.go(p[0], p[1], 'Geht auf die Bergwiese'),
+      X.anim('mow', J.mowTime, 'Mäht die Bergwiese', { fx: p[0] + Math.sin(p[2]) * 3, fz: p[1] + Math.cos(p[2]) * 3, snd: 'sense' }),
+      X.act('hayTake'), X.go(d[0], d[1], 'Trägt Heu zum ' + name), X.act('hayStore', { n: J.hayPerTrip })];
+  }
+  X.PLANNERS.heustadel = mowPlan; X.PLANNERS.heuschober = mowPlan;
+  X.ACTIONS.hayTake = a => { a.carry = 'heu'; };
+  X.ACTIONS.hayStore = (a, st) => {
+    const S = Sim.S, n = Math.max(0, Math.min(st.n, hayCap(S) - S.res.heu)); a.carry = null;
+    if (n <= 0) return;
+    S.res.heu += n; Sim.addStat('produced.heu', n); Bus.emit('produced', 'heu', n, a);
+  };
+  // Der Mahder ist eine Hilfskraft: Er wird erst eingeteilt, wenn alle anderen Stellen besetzt sind, und gibt seine Sense
+  // wieder ab, sobald anderswo jemand fehlt. Im Winter (und ohne Jahreslauf) ruht die Mahd.
+  const eligible = (S, b) => b.type !== 'sennerei' || !S.agents.some(q => q.base === 'vroni' && !q.job);   // wie im Kern: am Kessel steht zuerst Vroni
+  function stepMowers(S) {
+    const want = on(S) && S.season !== 'winter';
+    const free = S.agents.filter(a => !a.job && !a.arriving && !a.duty && a.base !== 'vroni' && !(a.sick > 0) && !(a.hp < 0.5));
+    let open = false;
+    for (const b of S.buildings) if (BUILDINGS[b.type].worker && Sim.usable(b) && !(b.worker && Sim.getA(b.worker)) && eligible(S, b)) { open = true; break; }
+    openAge = open && free.length ? openAge + 1 : 0;   // bleibt eine Stelle trotz freier Leute offen, ist sie für sie nicht gedacht
+    for (const b of S.buildings) {
+      if (!BUILDINGS[b.type].hand) continue;
+      const w = b.worker && Sim.getA(b.worker), ok = want && Sim.usable(b) && b.mow !== false;
+      if (w) { if (!ok || (open && !free.length)) { X.freeAgent(w); open = false; } continue; }
+      b.worker = null;
+      if (!ok || !free.length || (open && openAge < 4)) continue;
+      let best = 0; for (let i = 1; i < free.length; i++) if (dist2(free[i].x, free[i].z, b.x, b.z) < dist2(free[best].x, free[best].z, b.x, b.z)) best = i;
+      const a = free.splice(best, 1)[0];
+      a.job = b.id; b.worker = a.id; a.plan = []; X.releaseHolds(a);
+      Bus.emit('jahr:mahder', a, b);
+      if (S.t > 1) warn(S, `${a.name} arbeitet jetzt: ${BUILDINGS[b.type].hand} (${BUILDINGS[b.type].name}).`);
+    }
+    if (S.res.heu > hayCap(S)) S.res.heu = hayCap(S);
+  }
+  function setMow(id, onOff) { const b = Sim.getB(id); if (!b || !BUILDINGS[b.type].hand) return false; b.mow = !!onOff; tick = 0; return true; }
+
+  // ------------------------- Winter: Stall, Heu, Hunger ------------------------
+  // Im Winter hält jeder Stall seine Kühe drin – als dritter Anlass neben Gewitter und Nacht (gilt auch ohne Hirten).
+  if (Sim.komfort && Sim.komfort.reasons) Sim.komfort.reasons.push(S => winter(S) ? 'winter' : '');
+  // Der Spieler kann sie im Winter nicht auf die verschneite Weide lassen
+  Bus.on('cow:bellring', b => {
+    const S = Sim.S; if (!S || !S.jahr || !winter(S) || b.shelter) return;
+    b.autoOff = false;
+    if (S.cows.some(c => c.stall === b.id)) warn(S, 'Im Winter bleibt das Vieh im Stall – auf der Weide liegt Schnee.');
+  });
+  // Im Winterstall füttert und melkt der Hirte drinnen
+  const stallPlan = X.PLANNERS.stall;
+  X.PLANNERS.stall = (a, b) => {
+    const S = Sim.S;
+    if (!winter(S)) return stallPlan(a, b);
+    const d = Sim.doorOf(b);
+    if (dist2(a.x, a.z, d[0], d[1]) > 2) return [X.go(d[0], d[1], 'Geht zum Stall')];
+    let cow = null;
+    for (const c of S.cows) if (c.stall === b.id && c.state === 'inStall' && c.milk >= 1 && (!cow || c.milk > cow.milk)) cow = c;
+    if (cow) return [X.anim('idle', 3.2, 'Melkt ' + cow.name + ' im Stall', { busy: b.id, snd: 'milk' }), X.act('takeMilk', { cow: cow.id }), X.act('deliver', { res: 'milch', n: 1, at: b.id })];
+    return [X.wait(3, S.cows.some(c => c.stall === b.id) ? (S.res.heu >= 1 ? 'Füttert die Kühe mit Heu' : 'Im Stadel ist kein Heu mehr!') : 'Wartet auf Kühe')];
+  };
+  const starveRate = c => 0.8 + ((c.id * 7) % 5) * 0.1;   // nicht alle Tiere halten gleich lang durch
+  function die(S, c) {
+    Bus.emit('cow:died', c, 'hunger');
+    const i = S.cows.indexOf(c); if (i >= 0) S.cows.splice(i, 1);
+    Sim.addStat('jahr.starved', 1);
+    warn(S, `${c.name} ist im Winterstall verhungert.`, 'warn');
+  }
+  function stepHerd(S, dt, dh) {
+    const Y = S.jahr, day = dh / 24;
+    if (!winter(S)) {
+      for (const c of S.cows) if (c.hunger > 0) c.hunger = Math.max(0, c.hunger - day / J.recoverDays);
+      if (Y.stage) { Y.stage = 0; Bus.emit('jahr:hay', 0); }
+      Y.low = false; return;
+    }
+    const night = X.isNight(), need = J.hayPerCowDay * day;
+    let unfed = 0, worst = 0;
+    for (const c of S.cows.slice()) {
+      if (c.abtrieb) continue;
+      if (S.res.heu >= need) {
+        S.res.heu -= need;
+        if (c.hunger > 0) c.hunger = Math.max(0, c.hunger - day / J.recoverDays);
+        // mit Heu geben sie auch im Stall etwas Milch (im Kern wächst das Euter nur auf der Weide)
+        if (c.state === 'inStall' && !night && !(c.hunger > 0.3)) c.milk = Math.min(BALANCE.milkMax, c.milk + dt / BALANCE.milkTime * SEASONS.winter.milk);
+      } else {
+        unfed++; c.hunger = (c.hunger || 0) + day / J.starveDays * starveRate(c);
+        if (c.hunger >= 1) { die(S, c); continue; }
+      }
+      worst = Math.max(worst, c.hunger || 0);
+    }
+    if (S.res.heu < 1e-6) S.res.heu = 0;
+    const cows = S.cows.length;
+    if (unfed && Y.stage < 1) { Y.stage = 1; Bus.emit('jahr:hay', 1); warn(S, 'Das Heu ist aus! Die Kühe im Stall hungern und geben keine Milch mehr.', 'warn'); }
+    if (worst >= 0.5 && Y.stage < 2) { Y.stage = 2; Bus.emit('jahr:hay', 2); warn(S, 'Die Kühe magern ab – ohne Heu verenden sie bald!', 'warn'); }
+    if (!unfed && worst < 0.1 && Y.stage) { Y.stage = 0; Bus.emit('jahr:hay', 0); }
+    const rest = SEASONS.winter.days - S.seasonDay - S.clock / 24;   // Wintertage, die noch kommen
+    if (cows && !unfed && !Y.low && S.res.heu < cows * J.hayPerCowDay * Math.min(1, rest - 0.1)) { Y.low = true; warn(S, 'Das Heu geht zur Neige – es reicht nicht einmal mehr für einen Tag.', 'warn'); }
+  }
+
+  // ------------------------- Almabtrieb und Almauftrieb ------------------------
+  const trailTop = () => [Terrain.pathX(18), 18];
+  function sendDown(S, c) {
+    if (c.state === 'inStall') { const st = c.stall && Sim.getB(c.stall); if (st) { const d = Sim.doorOf(st); c.x = d[0]; c.z = d[1]; } }
+    const top = trailTop(), path = Sim.findPath(c.x, c.z, top[0], top[1]);
+    for (let z = 23; z < X.VALLEY.z; z += 5) path.push([Terrain.pathX(z), z]);
+    path.push([Terrain.pathX(X.VALLEY.z), X.VALLEY.z]);
+    c.path = path; c.pi = 0; c.state = 'path'; c.next = 'tal'; c.hurry = false; c.hold = null; c.moving = false; c.abtrieb = true;
+  }
+  function abtriebBlock() {
+    const S = Sim.S;
+    if (!on(S)) return 'Ohne Jahreslauf bleibt das Vieh auf der Alm.';
+    if (S.cows.some(c => c.abtrieb)) return 'Die Herde ist schon unterwegs ins Tal.';
+    if (!S.cows.length) return 'Es sind keine Kühe auf der Alm.';
+    if (S.season === 'winter') return 'Der Saumpfad ist verschneit – jetzt kommt kein Tier mehr ins Tal.';
+    if (S.season !== 'herbst') return 'Der Almabtrieb ist im Herbst.';
+    return '';
+  }
+  function abtrieb() {
+    const S = Sim.S; if (abtriebBlock()) return 0;
+    for (const c of S.cows) sendDown(S, c);
+    for (const b of S.buildings) if (b.type === 'stall' && b.worker) { const w = Sim.getA(b.worker); if (w) { X.releaseHolds(w); w.plan = []; w.carry = null; } }
+    S.festBoost = Math.max(S.festBoost, J.festAbtrieb);
+    Sim.addStat('jahr.abtrieb', 1);
+    warn(S, `Almabtrieb! ${S.cows.length} geschmückte ${S.cows.length === 1 ? 'Kuh zieht' : 'Kühe ziehen'} ins Tal – die ganze Alm feiert. Im Frühling kommen sie wieder.`, 'good');
+    Bus.emit('jahr:abtrieb', S.cows.length);
+    return S.cows.length;
+  }
+  function stepTrek(S) {
+    let moving = false, arrived = false;
+    for (let i = S.cows.length - 1; i >= 0; i--) {
+      const c = S.cows[i]; if (!c.abtrieb) continue;
+      if (c.state === 'tal') {
+        S.cows.splice(i, 1); arrived = true;
+        S.jahr.tal.push({ id: c.id, name: c.name, hue: c.hue, stall: c.stall });
+        Bus.emit('cow:left', c);
+      } else { moving = true; if (c.state !== 'path' || c.next !== 'tal') sendDown(S, c); }   // unterwegs umgelenkt (Abendtrieb, Glocke): weiter ins Tal
+    }
+    if (arrived && !moving) warn(S, 'Die Herde ist wohlbehalten im Tal angekommen und überwintert dort.');
+  }
+  const stallRoom = (S, b) => BUILDINGS.stall.cows - S.cows.filter(c => c.stall === b.id).length;
+  function comeUp(S, o, i) {
+    const st = o.stall && Sim.getB(o.stall), home = st && st.type === 'stall' && stallRoom(S, st) > 0 ? st : S.buildings.find(b => b.type === 'stall' && b.prog >= 1 && stallRoom(S, b) > 0);
+    const c = { id: o.id, name: o.name, x: Terrain.pathX(X.VALLEY.z) + Math.random() * 2, z: X.VALLEY.z + i * 2.5, hd: Math.PI, state: 'path', next: 'graze', anim: 'walk',
+      milk: 0, t: 3, stall: home ? home.id : null, hold: null, pi: 0, hue: o.hue || 0 };
+    const tp = X.pasturePoint(c); c.path = X.trailFromValley(tp[0], tp[1]);
+    S.cows.push(c); Bus.emit('cow:add', c); return c;
+  }
+  function auftrieb() {
+    const S = Sim.S, Y = S.jahr, list = Y.tal; if (!list.length || winter(S)) return 0;
+    Y.tal = [];
+    list.forEach((o, i) => comeUp(S, o, i));
+    // Lohn fürs gute Überwintern: ein Kalb, wenn im Stall noch Platz ist
+    let calf = null;
+    if (list.length >= J.calfMin && S.buildings.some(b => b.type === 'stall' && b.prog >= 1 && stallRoom(S, b) > 0)) {
+      calf = comeUp(S, { id: S.nextId++, name: X.freshName(NAMES.cow, S.cows.map(c => c.name)), hue: Math.floor(Math.random() * 3), stall: null }, list.length);
+      Sim.addStat('jahr.calves', 1);
+    }
+    warn(S, `Almauftrieb! ${list.length} ${list.length === 1 ? 'Kuh kehrt' : 'Kühe kehren'} aus dem Tal zurück${calf ? ` – und mit ihnen ein Jungtier: ${calf.name}` : ''}.`, 'good');
+    Bus.emit('jahr:auftrieb', list.length, calf);
+    return list.length;
+  }
+
+  // ---------------------------------- Verderb ----------------------------------
+  // Je Ware wird nur das mittlere Alter des Vorrats geführt: Zugänge sind frisch und verjüngen den Bestand, Abgänge ändern das
+  // Alter nicht. Wer laufend verarbeitet, bleibt so weit unter der Haltbarkeit; ein gehorteter Vorrat altert darüber hinaus
+  // und schwindet dann stetig (das Älteste zuerst).
+  const perishables = () => RES_ORDER.filter(k => RES[k].perish > 0);
+  const hoursLeft = (S, k) => Math.max(0, (RES[k].perish - (S.jahr.age[k] || 0)) / (SEASONS[S.season].spoil || 1) / BALANCE.dayLength * 24);
+  function stepSpoil(S, dh) {
+    const Y = S.jahr, dAge = dh / 24 * BALANCE.dayLength * (SEASONS[S.season].spoil === undefined ? 1 : SEASONS[S.season].spoil);
+    for (const k of perishables()) {
+      const n = S.res[k] || 0, seen = Y.seen[k] || 0, P = RES[k].perish;
+      if (n < 1) { Y.age[k] = 0; Y.rot[k] = 0; Y.seen[k] = n; continue; }
+      let age = Y.age[k] || 0;
+      if (n > seen) age *= seen / n;
+      age += dAge;
+      if (age > P) {
+        Y.rot[k] = (Y.rot[k] || 0) + n * dAge / (P * J.rotSpan); age = P;
+        const lose = Math.min(Math.floor(Y.rot[k]), Math.floor(n));
+        if (lose >= 1) {
+          Y.rot[k] -= lose; S.res[k] -= lose; Y.lost[k] = (Y.lost[k] || 0) + lose;
+          Sim.addStat('spoiled.' + k, lose); Bus.emit('spoiled', k, lose);
+          if (k === 'milch') X.trimMilk();
+          if (!Y.told[k]) {
+            Y.told[k] = true; Y.lost[k] -= lose;
+            warn(S, `${lose} ${RES[k].name} ${lose === 1 ? 'ist' : 'sind'} verdorben! Frisches hält nur ${shelf(P)} – verarbeite, iss oder verkaufe es rechtzeitig.`, 'warn');
+          }
+        }
+      }
+      Y.age[k] = age; Y.seen[k] = S.res[k];
+    }
+  }
+  const shelf = P => { const d = P / BALANCE.dayLength; return d <= 1 ? 'etwa einen Tag' : `etwa ${Math.round(d)} Tage`; };
+  function spoilage() {
+    const S = Sim.S; if (!on(S)) return [];
+    return perishables().filter(k => S.res[k] >= 1).map(k => ({ res: k, n: Math.floor(S.res[k]), perish: RES[k].perish, age: S.jahr.age[k] || 0, left: hoursLeft(S, k), lost: Sim.stat('spoiled.' + k) }));
+  }
+  Bus.on('newday', () => {
+    const S = Sim.S; if (!S || !S.jahr) return;
+    const L = S.jahr.lost, ks = Object.keys(L).filter(k => L[k] > 0);
+    if (ks.length) warn(S, 'Verdorben seit gestern: ' + ks.map(k => `${L[k]} ${RES[k].name}`).join(', ') + '.', 'warn');
+    S.jahr.lost = {};
+  });
+
+  // ------------------------------ Jahreszeiten ---------------------------------
+  Bus.on('season', (now, was) => {
+    const S = Sim.S; if (!S || !S.jahr || !on(S)) return;
+    const h = hay();
+    if (now === 'fruehling' && S.jahr.tal.length) auftrieb();
+    else if (now === 'herbst' && h.cows) {
+      const text = `Herbst: Im Stadel liegen ${Math.floor(h.n)} Heu, über den Winter brauchen deine ${h.cows} Kühe etwa ${Math.ceil(h.winterNeed)}.`;
+      if (h.n < h.winterNeed) warn(S, text + ' Lass weiter mähen – oder gib das Vieh beim Almabtrieb ins Tal (Kuhstall anwählen).', 'warn');
+      else warn(S, text + ' Das reicht – oder du gibst das Vieh beim Almabtrieb ins Tal (Kuhstall anwählen).');
+    }
+    else if (now === 'winter' && h.cows) {
+      if (h.n < h.winterNeed) warn(S, `Die Kühe stehen jetzt im Stall. Das Heu reicht nur für etwa ${h.days < 1 ? 'einen halben Tag' : Math.floor(h.days) + (Math.floor(h.days) === 1 ? ' Tag' : ' Tage')} – danach hungern sie!`, 'warn');
+      else warn(S, 'Die Kühe stehen jetzt im Stall und fressen Heu. Mit Heu geben sie auch im Winter etwas Milch.');
+    }
+  });
+  function setSeason(k, day = 0) {
+    const S = Sim.S; if (!SEASONS[k]) return false;
+    const was = S.season; S.season = k; S.seasonDay = day; tick = 0;
+    Bus.emit('season', k, was); return true;
+  }
+
+  // --------------------------------- Zustand -----------------------------------
+  function init(S, fresh) {
+    const old = !S.jahr;
+    if (old) S.jahr = { clock: S.clock };
+    const Y = S.jahr;
+    for (const k of ['age', 'seen', 'rot', 'told', 'lost']) if (!Y[k] || typeof Y[k] !== 'object') Y[k] = {};
+    if (!Array.isArray(Y.tal)) Y.tal = [];
+    if (Y.stage === undefined) Y.stage = 0;
+    if (Y.low === undefined) Y.low = false;
+    if (S.res.heu === undefined) S.res.heu = 0;
+    if (old) {
+      // Vorräte gelten zu Beginn als frisch
+      for (const k of perishables()) Y.seen[k] = S.res[k] || 0;
+      // Der alte Stadel ist nicht leer: zu Spielbeginn ein Grundstock, in alten Ständen genug für den ersten Winter
+      if (on(S) && S.res.heu <= 0) S.res.heu = Math.min(hayCap(S), fresh ? J.hayStart : J.hayStart + S.cows.length * J.hayPerCowDay * SEASONS.winter.days);
+    }
+    if (S.trader && S.trader.prices.heu !== undefined) delete S.trader.prices.heu;
+  }
+  Sim.hooks.newGame.push(S => init(S, true));
+  Sim.hooks.migrate.push(S => init(S, false));
+  Sim.hooks.update.push((dt, S) => {
+    const Y = S.jahr;
+    let dh = S.frozenClock ? 0 : S.clock - Y.clock; if (dh < 0) dh += 24; if (dh > 0.5) dh = 0; Y.clock = S.clock;
+    stepTrek(S);
+    if (!on(S)) { accDt = accDh = 0; return; }
+    // Holunder: Ertrag je Jahreszeit (der Kern lässt mit SEASONS[k].grow nachwachsen, hier kommt der Zu- oder Abschlag dazu)
+    const f = (SEASONS[S.season].holler === undefined ? 1 : SEASONS[S.season].holler) - 1, grow = SEASONS[S.season].grow === undefined ? 1 : SEASONS[S.season].grow;
+    if (f && grow) for (const b of S.bushes) if (b.n < BALANCE.bushMax) b.t = Math.max(0, b.t + dt * grow * f);
+    accDt += dt; accDh += dh; tick -= dt;
+    if (tick > 0) return;
+    tick = 1;
+    stepMowers(S); stepHerd(S, accDt, accDh); stepSpoil(S, accDh);
+    accDt = accDh = 0;
+  });
+
+  Sim.jahr = { active: () => on(Sim.S), hay, setMow, hungry: () => Sim.S.cows.filter(c => c.hunger > 0), abtrieb, abtriebBlock, auftrieb, inValley: () => Sim.S.jahr.tal,
+    spoilage, setSeason, sun: () => [Sim.nightTo(), Sim.nightFrom()] };
+})();
+
+
 /* ===================== 2b_zombie.js ===================== */
 // ---------------------------------------------------------------------------
 // UNHEIMLICHE NÄCHTE (Logik) – Easter Egg „Zombie Survival“.
@@ -7670,7 +8050,7 @@ const UI = (() => {
     const S = Sim.S;
     if (sel.kind === 'agent') {
       const a = sel.ref; if (!S.agents.includes(a)) return null;
-      const job = a.job && Sim.getB(a.job), role = a.base === 'vroni' ? 'Sennerin' : job ? BUILDINGS[job.type].worker : a.base === 'sepp' ? 'Altknecht' : 'Knecht';
+      const job = a.job && Sim.getB(a.job), role = a.base === 'vroni' ? 'Sennerin' : job ? BUILDINGS[job.type].worker || BUILDINGS[job.type].hand : a.base === 'sepp' ? 'Altknecht' : 'Knecht';
       return `<h3>${a.name}</h3><div class="sub">${role}${job ? ' · ' + BUILDINGS[job.type].name : ''}</div><div class="status">${a.status}</div>${EXT.agent.map(f => f(a, S) || '').join('')}${needsBlock(S, a)}${rationCtl(S)}<div class="hint">Satte, gut untergebrachte Leute arbeiten schneller.</div>`;
     }
     if (sel.kind === 'cow') {
@@ -7765,8 +8145,8 @@ const UI = (() => {
     const goal = (k, n) => S.mode === 'tutorial' ? `<small>verkauft ${Math.min(Sim.stat('sold.' + k), n)} / ${n}</small>` : '';
     const row = (k, extra) => `<div class="trow">${ic(k, 'lg')}<div class="tn"><b>${RES[k].name}</b>${extra || ''}</div><div class="ts">Vorrat <b>${Math.floor(S.res[k])}</b></div><div class="tp">${ic('taler')} ${t.prices[k]}</div>
       <div class="tb">${[1, 5, 999].map(n => `<button class="btn" data-sell="${k}:${n}" ${S.res[k] >= 1 ? '' : 'disabled'}>${n === 999 ? 'Alle' : n}</button>`).join('')}</div></div>`;
-    const brow = k => `<div class="trow">${ic(k, 'lg')}<div class="tn"><b>${RES[k].name}</b></div><div class="ts">Vorrat <b>${Math.floor(S.res[k])}</b></div><div class="tp">${ic('taler')} ${BALANCE.buy[k]}</div>
-      <div class="tb">${[1, 5, 20].map(n => `<button class="btn" data-buy="${k}:${n}" ${S.res.taler >= BALANCE.buy[k] ? '' : 'disabled'}>${n}</button>`).join('')}</div></div>`;
+    const brow = k => `<div class="trow">${ic(k, 'lg')}<div class="tn"><b>${RES[k].name}</b></div><div class="ts">Vorrat <b>${Math.floor(S.res[k])}</b></div><div class="tp">${ic('taler')} ${Sim.buyPrice(k)}</div>
+      <div class="tb">${[1, 5, 20].map(n => `<button class="btn" data-buy="${k}:${n}" ${S.res.taler >= Sim.buyPrice(k) ? '' : 'disabled'}>${n}</button>`).join('')}</div></div>`;
     return `<button class="close">✕</button><div class="t-head"><img src="${Portraits('xaver')}"><div><h2>Händler Xaver</h2><p>„Griaß di! Was host heit Guats für mi?“</p></div><div class="t-gold">${ic('taler', 'lg')}<b>${Math.floor(S.res.taler)}</b></div></div>
       <h4>Verkaufen</h4>${row('bergkaese', goal('bergkaese', 10))}${row('sirup', goal('sirup', 5))}${RES_ORDER.filter(k => t.prices[k] > 0 && k !== 'bergkaese' && k !== 'sirup').map(k => row(k)).join('')}
       <h4>Kaufen</h4>${RES_ORDER.filter(k => BALANCE.buy[k] > 0).map(brow).join('')}`;
@@ -10047,6 +10427,216 @@ const KadaverView = (() => {
     return h + `<div class="hint">Die Köchin kocht reihum, wofür alle Zutaten da sind. ${ic('mehl')} Mehl bringt der Händler mit. Gerichte sättigen viel besser als ihre Zutaten und heben die Stimmung.</div>`;
   };
   for (const r of Sim.hof.recipes()) UI.ext.act['rec_' + r.id] = sel => Sim.hof.setRecipe(sel.ref.id, r.id, !Sim.hof.recipeOn(sel.ref, r.id));
+})();
+
+
+/* ===================== 6a_jahr_view.js ===================== */
+// ---------------------------------------------------------------------------
+// JAHR (Darstellung): Heuschober, Mahder mit Sense und Heubündel, Heuhaufen am Stadel (wächst mit dem Vorrat),
+// geschmückte Kühe beim Almabtrieb, magere Kühe im Hungerwinter, Symbol und Klänge, Infofenster
+// (Heustadel, Kuhstall, Almhaus, Sudhütte) und die Tagwerk-Anzeige neben der Uhr.
+// Logik und öffentliche API: 2a_jahr.js (Sim.jahr). Ohne Jahreslauf (Tutorial) bleibt alles, wie es war.
+// ---------------------------------------------------------------------------
+(() => {
+  const Y = Sim.jahr, HAY = 0xd2b45c, HAY2 = 0xc9ab52;
+
+  // --------------------------------- Modelle ---------------------------------
+  Models.B.heuschober = b => {
+    b.base(5.2, 4.0, 0.4);
+    const r = b.house({ w: 5.0, d: 3.8, h: 2.1, y: 0.4, pitch: 1.8, ov: 0.9, wc: 0x6b5340, rc: 0x5d544b });
+    for (let i = 0; i < 4; i++) b.box('plain', 5.04, 0.06, 3.84, 0, 0.82 + i * 0.42, 0, { c: 0x1d1610 });       // Fugen der Blockwand
+    b.box('plain', 1.9, 1.6, 0.1, 0, 0.42, 1.91, { c: HAY2 }); b.box('plain', 2.2, 0.75, 0.55, 0, 0.4, 2.0, { c: HAY });   // offenes Tor, das Heu quillt heraus
+    b.box('wood', 0.14, 1.75, 0.14, -1.05, 0.4, 1.95, { c: 0x4a3524 }); b.box('wood', 0.14, 1.75, 0.14, 1.05, 0.4, 1.95, { c: 0x4a3524 }); b.box('wood', 2.3, 0.14, 0.14, 0, 2.1, 1.95, { c: 0x4a3524 });
+    b.box('wood', 1.0, 0.8, 0.08, 0, 2.75, 1.92, { c: 0x2c2018 }); b.box('plain', 0.8, 0.55, 0.2, 0, 2.8, 1.93, { c: HAY });   // Heuluke im Giebel
+    b.stones(4, 4.6, 3.4, r.roofAt, 13);
+    // Heugabel und Rechen an der Wand
+    b.beam('wood', [2.2, 0.4, 2.05], [2.0, 2.2, 1.95], 0.05, { c: 0x7d6044 });
+    for (const dx of [-0.1, 0, 0.1]) b.beam('metal', [2.0 + dx, 2.2, 1.95], [1.98 + dx * 1.4, 2.55, 1.93], 0.025, { c: 0x6a6d72 });
+    b.beam('wood', [-2.2, 0.4, 2.05], [-2.0, 2.3, 1.95], 0.05, { c: 0x7d6044 }); b.box('wood', 0.6, 0.05, 0.05, -2.0, 2.3, 1.95, { c: 0x7d6044 });
+  };
+  const part = fn => Models.partMesh(fn);
+  // Sense (in der rechten Hand) und Heubündel (vor der Brust) – werden einer Figur erst angehängt, wenn sie mäht
+  function gear(h) {
+    if (h.jahr) return h.jahr;
+    const sense = part(b => {
+      b.cyl('wood', 0.022, 0.026, 1.4, 0, -1.25, 0.02, { c: 0x7d6044, seg: 6 });
+      b.box('wood', 0.2, 0.04, 0.04, -0.08, -0.55, 0.02, { c: 0x5a4330 });
+      b.box('metal', 0.8, 0.02, 0.11, -0.38, -1.26, 0.06, { c: 0xb9bcc0, ry: -0.2 });
+    });
+    sense.position.set(0, -0.56, 0); sense.visible = false; h.armR.add(sense);
+    const heu = part(b => {
+      b.ball('plain', 0.34, 0, 0, 0, { sx: 1.25, sy: 0.8, c: HAY, detail: 1 }); b.ball('plain', 0.24, 0.12, 0.2, -0.05, { c: HAY2, detail: 1 });
+      b.box('plain', 0.9, 0.04, 0.5, 0, 0, 0, { c: 0x6b4c30 });
+    });
+    heu.position.set(0, 1.0, 0.42); heu.visible = false; h.body.add(heu);
+    return (h.jahr = { sense, heu, k: 0, tr: 0 });
+  }
+  // Heuhaufen neben jedem Stadel: wächst und schrumpft mit dem gemeinsamen Vorrat
+  const piles = new Map();
+  function pileOf(b) {
+    let o = piles.get(b.id); if (o) return o;
+    const g = part(m => {
+      m.ball('plain', 1, 0, 0.45, 0, { sy: 0.95, c: HAY, detail: 2 }); m.ball('plain', 0.62, 0.35, 0.95, 0.1, { c: HAY2, detail: 1 }); m.ball('plain', 0.5, -0.5, 0.25, 0.4, { sy: 0.7, c: HAY2, detail: 1 });
+    });
+    const pole = part(m => { m.cyl('wood', 0.05, 0.07, 2.6, 0, -0.2, 0, { c: 0x5a4330, seg: 6 }); for (const y of [0.7, 1.3, 1.9]) m.box('wood', 0.9, 0.05, 0.05, 0, y, 0, { c: 0x6b4c30, ry: y * 2 }); });
+    const p = Sim.localToWorld(b, 2.25, 3.5), y = Terrain.h(p[0], p[1]);
+    g.position.set(p[0], y, p[1]); pole.position.set(p[0], y, p[1]); g.scale.setScalar(0.01);
+    Gfx.scene.add(g, pole);
+    o = { g, pole, s: 0 }; piles.set(b.id, o); return o;
+  }
+  function dropPile(id) { const o = piles.get(id); if (o) { Gfx.scene.remove(o.g, o.pole); piles.delete(id); } }
+  // Kopfschmuck für den Almabtrieb: Tannenbuschen mit Blumenkranz und Bändern
+  const FLOWERS = [0xd12a2a, 0xf2c230, 0xf4f1e6, 0x3f6fc4, 0xe46a9c];
+  function crown() {
+    const g = part(b => {
+      b.add('plain', new THREE.ConeGeometry(0.17, 0.5, 7), { x: 0, y: 0.62, z: 0.3, c: 0x2f6b3f });
+      b.add('plain', new THREE.ConeGeometry(0.22, 0.3, 7), { x: 0, y: 0.45, z: 0.3, c: 0x27592f });
+      for (let i = 0; i < 9; i++) { const a = i / 9 * TAU; b.ball('plain', 0.07, Math.sin(a) * 0.22, 0.34 + (i % 2) * 0.03, 0.3 + Math.cos(a) * 0.2, { c: FLOWERS[i % FLOWERS.length], detail: 0 }); }
+      b.ball('plain', 0.06, 0, 0.9, 0.3, { c: 0xf2c230, detail: 0 });
+      for (const s of [-1, 1]) b.box('plain', 0.05, 0.45, 0.02, s * 0.24, -0.1, 0.3, { c: s > 0 ? 0xd12a2a : 0xf4f1e6, rz: s * 0.25 });
+    });
+    return g;
+  }
+
+  Gfx.hooks.reset.push(() => { for (const id of Array.from(piles.keys())) dropPile(id); });
+  Bus.on('building:remove', b => dropPile(b.id));
+  Gfx.hooks.update.push((S, dt) => {
+    if (!S.jahr) return;
+    const time = GfxCore.U.uTime.value, on = Y.active();
+    // Heuhaufen
+    if (on || piles.size) {
+      const h = on ? Y.hay() : null, fill = h && h.cap ? clamp(h.n / h.cap, 0, 1) : 0;
+      for (const b of S.buildings) {
+        if (!BUILDINGS[b.type].hay || b.prog < 1) continue;
+        if (!on && !piles.has(b.id)) continue;
+        const o = pileOf(b), want = fill > 0.01 ? 0.45 + 1.0 * Math.sqrt(fill) : 0.01;
+        o.s = lerp(o.s || want, want, Math.min(1, dt * 1.5)); o.g.scale.set(o.s, o.s * (0.75 + 0.35 * fill), o.s); o.g.visible = o.s > 0.05; o.pole.visible = on;
+      }
+    }
+    // Mahder: Sense schwingen, Heu tragen
+    for (const a of S.agents) {
+      const h = Gfx.agentObj(a.id); if (!h) continue;
+      const mow = a.anim === 'mow', carry = a.carry === 'heu';
+      if (!mow && !carry && !h.jahr) continue;
+      const G = gear(h);
+      G.sense.visible = mow; G.heu.visible = carry;
+      G.k = clamp(G.k + (mow ? dt * 4 : -dt * 5), 0, 1);
+      if (G.k > 0) {
+        const s = Math.sin(time * 3.4 + a.id), k = G.k;
+        h.body.rotation.y = s * 0.6 * k; h.body.rotation.x = lerp(h.body.rotation.x, 0.3, k);
+        h.armR.rotation.x = lerp(h.armR.rotation.x, -0.85, k); h.armL.rotation.x = lerp(h.armL.rotation.x, -1.05, k);
+        h.armR.rotation.z = lerp(h.armR.rotation.z, 0.1, k); h.armL.rotation.z = lerp(h.armL.rotation.z, -0.55, k);
+        h.legL.rotation.x = lerp(h.legL.rotation.x, 0.28, k); h.legR.rotation.x = lerp(h.legR.rotation.x, -0.28, k);
+        if (mow) {
+          G.tr -= dt;
+          if (G.tr <= 0) {
+            G.tr = 0.5;
+            const fx = a.x + Math.sin(a.hd) * 1.3 + (Math.random() - 0.5) * 1.6, fz = a.z + Math.cos(a.hd) * 1.3 + (Math.random() - 0.5) * 1.6, fy = Terrain.h(fx, fz);
+            GfxWorld.trample(fx, fz);
+            for (let i = 0; i < 4; i++) Gfx.emit(fx, fy + 0.25, fz, { life: 0.7 + Math.random() * 0.5, vx: (Math.random() - 0.5) * 2.2, vy: 1 + Math.random() * 1.4, vz: (Math.random() - 0.5) * 2.2, s0: 0.14, s1: 0.08, a: 0.9, r: 0.55, g: 0.7, b: 0.25, drag: 1.2, wind: 0.5 });
+          }
+        }
+      } else if (h.body.rotation.y) h.body.rotation.y = 0;
+    }
+    // Kühe: Schmuck beim Almabtrieb, eingefallene Flanken bei Hunger
+    for (const c of S.cows) {
+      const q = Gfx.cowObj(c.id); if (!q) continue;
+      if (c.abtrieb && !q.jahrKranz) { q.jahrKranz = crown(); q.head.add(q.jahrKranz); }
+      if (q.jahrKranz) q.jahrKranz.visible = !!c.abtrieb;
+      const thin = 1 - 0.24 * clamp(c.hunger || 0, 0, 1);
+      if (q.body.scale.x !== thin) q.body.scale.x = thin;
+    }
+  });
+
+  // --------------------------------- Klänge ----------------------------------
+  Sound.FX.sense = (k = 1) => {
+    const { noise, now } = Sound.kit, t = now();
+    noise(t, 0.34, 'bandpass', 2600, 1.2, 0.16 * k, undefined, { to: 5200, a: 0.12 });
+    noise(t + 0.42, 0.12, 'highpass', 4200, 0.7, 0.05 * k);
+  };
+  Bus.on('jahr:abtrieb', () => { for (let i = 0; i < 4; i++) setTimeout(() => Sound.play('bell', 0.8, 480 + i * 90), i * 260); });
+  Bus.on('jahr:auftrieb', () => { for (let i = 0; i < 3; i++) setTimeout(() => Sound.play('bell', 0.7, 560 + i * 80), i * 300); });
+  Bus.on('cow:died', (c, why) => { if (why === 'hunger') Sound.playAt('moo', c.x, c.z, 200); });
+
+  // --------------------------------- Symbol ----------------------------------
+  Icons.D.heu = g => {
+    const gr = g.createRadialGradient(26, 26, 4, 32, 40, 30); gr.addColorStop(0, '#f6e39a'); gr.addColorStop(0.6, '#d9b54e'); gr.addColorStop(1, '#9a7420');
+    g.fillStyle = gr; g.beginPath(); g.moveTo(5, 54); g.quadraticCurveTo(8, 16, 32, 12); g.quadraticCurveTo(56, 16, 59, 54); g.closePath(); g.fill();
+    g.strokeStyle = '#7a5a14'; g.lineWidth = 2; g.stroke();
+    g.strokeStyle = 'rgba(122,90,20,.7)'; g.lineWidth = 1.5;
+    for (const [x0, y0, x1, y1] of [[14, 50, 22, 26], [24, 52, 28, 22], [34, 52, 36, 20], [44, 52, 42, 26], [52, 50, 48, 32], [10, 44, 4, 36], [54, 44, 61, 37], [30, 14, 26, 6], [36, 14, 41, 7]]) { g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); }
+    g.strokeStyle = '#8a5a2a'; g.lineWidth = 3; g.beginPath(); g.moveTo(8, 40); g.quadraticCurveTo(32, 48, 56, 40); g.stroke();
+  };
+
+  // ------------------------------- Infofenster --------------------------------
+  const ic = UI.ic;
+  const chain = (type, fn) => { const prev = UI.ext.info[type]; UI.ext.info[type] = (b, S) => (prev ? prev(b, S) || '' : '') + (fn(b, S) || ''); };
+  const hhmm = t => `${String(Math.floor(t)).padStart(2, '0')}:${String(Math.round((t % 1) * 60)).padStart(2, '0')}`;
+  const span = h => h >= 36 ? `etwa ${Math.round(h / 24)} Tagen` : h >= 20 ? 'etwa einem Tag' : h >= 1.5 ? `etwa ${Math.round(h)} Std.` : 'einer Stunde';
+  const days = d => d === Infinity ? '' : d < 0.4 ? 'weniger als einen halben Tag' : d < 1.5 ? 'etwa einen Tag' : `etwa ${Math.round(d)} Tage`;
+  const hayInfo = (b, S) => {
+    if (!Y.active()) return '';
+    const h = Y.hay(), w = b.worker && Sim.getA(b.worker), mow = b.mow !== false, win = S.season === 'winter';
+    let s = `<div class="row"><span>${ic('heu')} Heu</span><b>${Math.floor(h.n)} / ${h.cap}</b></div><div class="row">${UI.bar(h.cap ? h.n / h.cap * 100 : 0, h.cows && h.n < h.winterNeed ? 'low' : '')}</div>`;
+    s += `<div class="row"><span>Mahd</span><div class="seg"><button class="${mow ? 'on' : ''}" data-act="jahrmow1">An</button><button class="${mow ? '' : 'on'}" data-act="jahrmow0">Aus</button></div></div>`;
+    s += w ? `<div class="row"><span>${BUILDINGS[b.type].hand}</span><b>${w.name}</b></div><div class="status">${w.status}</div>`
+      : `<div class="status">${!mow ? 'Die Mahd ruht – hier wird kein Knecht gebraucht.' : win ? 'Im Winter ruht die Mahd.' : 'Kein Knecht frei – gemäht wird erst, wenn alle anderen Stellen besetzt sind.'}</div>`;
+    if (h.cows) s += `<div class="row"><span>Winterbedarf (${h.cows} ${h.cows === 1 ? 'Kuh' : 'Kühe'})</span><b class="${h.n < h.winterNeed ? 'bad' : ''}">${Math.ceil(h.winterNeed)} Heu</b></div>`;
+    if (h.cows && win) s += `<div class="status${h.days < 1 ? ' bad' : ''}">${h.n >= 1 ? `Das Heu reicht noch ${days(h.days)}.` : 'Kein Heu mehr – die Kühe hungern!'}</div>`;
+    return s + `<div class="hint">Von Frühling bis Herbst wird bei trockenem Wetter gemäht. Im Winter stehen die Kühe im Stall und fressen ${BALANCE.jahr.hayPerCowDay} Heu je Tier und Tag – ohne Heu keine Milch, und nach etwa ${BALANCE.jahr.starveDays} Tagen verenden sie.</div>`;
+  };
+  chain('heustadel', hayInfo); chain('heuschober', hayInfo);
+  UI.ext.act.jahrmow1 = sel => Y.setMow(sel.ref.id, true);
+  UI.ext.act.jahrmow0 = sel => Y.setMow(sel.ref.id, false);
+  chain('stall', (b, S) => {
+    if (!Y.active()) return '';
+    const h = Y.hay(), mine = S.cows.filter(c => c.stall === b.id), tal = Y.inValley(), trek = S.cows.filter(c => c.abtrieb).length;
+    let s = '';
+    if (S.season === 'winter' && mine.length) {
+      const hungry = mine.filter(c => c.hunger > 0);
+      s += `<div class="status${h.n < 1 ? ' bad' : ''}">Winter: Die Kühe stehen im Stall und fressen Heu. ${h.n >= 1 ? `${ic('heu')} ${Math.floor(h.n)} – reicht noch ${days(h.days)}.` : 'Der Stadel ist leer!'}</div>`;
+      if (hungry.length) s += `<div class="status bad">${hungry.length === 1 ? hungry[0].name + ' hungert' : hungry.length + ' Kühe hungern'}${hungry.some(c => c.hunger >= 0.5) ? ' und magert ab – ohne Heu verendet das Vieh bald!' : ' und geben keine Milch.'}</div>` +
+        hungry.map(c => `<div class="row sm"><span>${c.name}: Hunger</span>${UI.bar(c.hunger * 100, 'low')}</div>`).join('');
+    }
+    if (trek) s += `<div class="status">Almabtrieb: ${trek} ${trek === 1 ? 'Kuh ist' : 'Kühe sind'} unterwegs ins Tal.</div>`;
+    if (tal.length) s += `<div class="row"><span>Im Tal über den Winter</span><b>${tal.length} ${tal.length === 1 ? 'Kuh' : 'Kühe'}</b></div>` +
+      (S.season === 'winter' ? '<div class="hint">Im Frühling, wenn der Saumpfad frei ist, kommen sie von selbst zurück.</div>' : '<button class="btn wide" data-act="jahrauftrieb">Almauftrieb: Kühe heraufholen</button>');
+    if (S.season === 'herbst' && !trek && S.cows.length) {
+      const block = Y.abtriebBlock();
+      s += `<button class="btn wide" data-act="jahrabtrieb" ${block ? 'disabled' : ''} title="${block}">Almabtrieb: alle Kühe ins Tal geben</button>
+        <div class="hint">Für den Winter brauchen deine ${h.cows} Kühe etwa ${Math.ceil(h.winterNeed)} ${ic('heu')} Heu (im Stadel: ${Math.floor(h.n)}). Im Tal kosten sie nichts, geben aber auch keine Milch – im Frühling kehren sie zurück.</div>`;
+    }
+    return s;
+  });
+  UI.ext.act.jahrabtrieb = () => {
+    const h = Y.hay();
+    UI.confirm('Almabtrieb', `Alle ${h.cows} Kühe ziehen geschmückt ins Tal und überwintern dort. Bis zum Frühling gibt es keine Milch – dafür brauchst du kein Heu.`, 'Ins Tal treiben', () => { if (!Y.abtrieb()) Sound.play('error'); UI.refresh(); });
+  };
+  UI.ext.act.jahrauftrieb = () => { if (!Y.auftrieb()) Sound.play('error'); };
+  const PRICE_HINT = { fruehling: 'Nach dem Winter zahlt der Händler mehr für Käse.', herbst: 'Im Herbst sind Proviant und Mehl beim Händler teurer; Sirup bringt mehr.' };
+  chain('almhaus', (b, S) => {
+    if (!Y.active()) return '';
+    const sun = Y.sun(), list = Y.spoilage();
+    let s = `<div class="row"><span>Tagwerk im ${SEASONS[S.season].name}</span><b>${hhmm(sun[0])} – ${hhmm(sun[1])} Uhr</b></div>`;
+    s += list.map(e => `<div class="row sm"><span>${ic(e.res)} ${RES[e.res].name}</span><b class="${e.left <= 0 ? 'bad' : ''}">${e.left <= 0 ? 'verdirbt gerade!' : 'verdirbt in ' + span(e.left)}</b></div>`).join('');
+    s += `<div class="hint">Frisches verdirbt: Milch nach etwa einem Tag, Eier, Fisch und Wild nach zwei bis drei Tagen${S.season === 'winter' ? ' – in der Winterkälte hält alles dreimal so lang' : ''}. Käse, Sirup, Proviant und Mehl halten. ${PRICE_HINT[S.season] || ''}</div>`;
+    return s;
+  });
+  const HOLLER = { fruehling: 'Der Holunder blüht – gute Ernte.', sommer: 'Hochsommer: Die Blüte ist vorbei, die Beeren sind noch grün – die Sträucher geben wenig her.', herbst: 'Die Beeren sind reif – beste Erntezeit.', winter: 'Im Winter wächst nichts nach.' };
+  chain('sudhuette', (b, S) => Y.active() ? `<div class="hint">${HOLLER[S.season]}</div>` : '');
+
+  // ------------------------- Tagwerk-Anzeige neben der Uhr ----------------------
+  let sunEl = null, sunTxt = '', sunT = 0;
+  Gfx.hooks.update.push((S, dt) => {
+    sunT -= dt; if (sunT > 0) return; sunT = 0.5;
+    if (!sunEl) {
+      const clock = document.querySelector('#clock'); if (!clock) return;
+      sunEl = document.createElement('small'); sunEl.id = 'jahr-sun'; sunEl.style.whiteSpace = 'nowrap'; sunEl.title = 'Tagwerk: von früh bis Feierabend – im Sommer lang, im Winter kurz';
+      clock.appendChild(sunEl);
+    }
+    const txt = S.jahr && Y.active() && S.mode !== 'menu' ? `☀ ${hhmm(Y.sun()[0])}–${hhmm(Y.sun()[1])}` : '';
+    if (txt !== sunTxt) { sunTxt = txt; sunEl.textContent = txt; sunEl.style.display = txt ? '' : 'none'; }
+  });
 })();
 
 
