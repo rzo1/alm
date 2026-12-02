@@ -139,7 +139,7 @@ test('Sturz in eine Spalte: abseits des Steigs möglich, am Steig nicht', () => 
   const falls = []; g.Bus.on('berg:fall', (f, e) => falls.push([f, e]));
   const off = S.agents[2], on = S.agents[3], mid = r[Math.round(r.length * 0.55)];
   assert.ok(T.ice(mid[0], mid[1]) > 0.9, 'der Steigpunkt liegt auf dem Eis');
-  assert.ok(B.risk(c.x, c.z) > 0.01); assert.equal(B.risk(mid[0], mid[1]), 0); assert.equal(B.danger(c.x, c.z).crevasse, 1); assert.equal(B.danger(mid[0], mid[1]).crevasse, 0);
+  assert.ok(B.risk(c.x, c.z) > 0.01); assert.equal(B.risk(mid[0], mid[1]), 0); assert.equal(B.danger(c.x, c.z).crevasse, 1); assert.ok(B.danger(mid[0], mid[1]).crevasse <= g.BALANCE.berg.herd.crev, 'am Steig bleibt für eine Herde nur ein Restrisiko');
   const hold = () => { off.x = c.x; off.z = c.z; on.x = mid[0]; on.z = mid[1]; };
   off.plan = [g.Sim.X.wait(9999)]; on.plan = [g.Sim.X.wait(9999)]; hold();
   assert.ok(g.run(400, () => { if (!falls.length) hold(); return falls.length > 0; }) >= 0, 'in der Spaltenzone stürzt man');
@@ -190,7 +190,7 @@ test('Vieh auf dem Eis: ein gestürztes Tier ist meist verloren', () => {
 
 test('Wettersturz: Vorwarnung, Pass zu, Vieh im Freien friert, Neuschnee, Ende', () => {
   const g = boot(hgAlm({ clock: 9 })), B = g.Sim.berg, S = g.S(), W = g.BALANCE.berg.ws; quiet(g);
-  const log = []; g.Bus.on('berg:wettersturz', (ws, ph) => log.push(ph)); g.Bus.on('berg:pass', o => log.push(o ? 'auf' : 'zu'));
+  const log = []; g.Bus.on('berg:warnung', ws => log.push(ws.phase)); g.Bus.on('berg:wettersturz', (ws, ph) => { log.push(ph); assert.equal(ws.phase, ph === 'start' ? 'run' : 'end'); if (ph === 'start') assert.ok(ws.dur > 0); }); g.Bus.on('berg:pass', o => log.push(o ? 'auf' : 'zu'));
   assert.equal(B.passOpen(), true); assert.equal(B.cold(), 0);
   const st = S.buildings.find(b => b.type === 'stall'); g.put('stall', 60, 30); g.Sim.adoptStrays();
   // eine Kuh steht im Stall, die anderen draußen
@@ -221,7 +221,7 @@ test('Wettersturz: Vorwarnung, Pass zu, Vieh im Freien friert, Neuschnee, Ende',
 test('Wettersturz kommt im Hochgebirge von selbst – auf der Alm nie', () => {
   for (const land of ['hochgebirge', 'alm']) {
     const g = boot(alm({ map: { size: 'mittel', land } })), S = g.S(); g.Sim.events.random(false); S.berg.wsGap = 0; S.t = 1000;
-    let n = 0; g.Bus.on('berg:wettersturz', (ws, ph) => { if (ph === 'warn') n++; });
+    let n = 0; g.Bus.on('berg:warnung', () => n++);
     const save = g.BALANCE.berg.ws.chance.sommer; g.BALANCE.berg.ws.chance.sommer = 40; S.ev.off = false; S.ev.cool = 1e9;
     g.run(400); g.BALANCE.berg.ws.chance.sommer = save;
     assert.equal(n > 0, land === 'hochgebirge', land + ': ' + n);
@@ -281,7 +281,7 @@ test('Wegsicherung: Bautrupp baut, Sicherung senkt die Stürze nachweisbar und v
   const m = seg(g, 'bruch').mitte;
   // ohne Neuschnee ist der Steig sicher, mit Neuschnee nicht
   assert.equal(seg(g, 'bruch').risk, 0); B.setSnow(1); const r0 = seg(g, 'bruch').risk; assert.ok(r0 > 0.004);
-  const count = () => { B.setSnow(1); let n = 0; for (let i = 0; i < 6000; i++) if (B.check({ x: m[0], z: m[1] }, 0.5)) n++; return n; };
+  const count = () => { B.setSnow(1); let n = 0; for (let i = 0; i < 40000; i++) if (B.check({ x: m[0], z: m[1] }, 0.5)) n++; return n; };
   const before = count(); assert.ok(before > 8, 'Stürze ungesichert: ' + before);
   // Auswahl der Sicherungen und Kosten
   assert.deepEqual(B.options('bruch').map(o => o.art), ['stangen', 'steg', 'biwak']); assert.deepEqual(B.options('joch').map(o => o.art), ['stangen', 'seil', 'verbau', 'biwak']);
@@ -441,4 +441,83 @@ test('Wechsel der Landschaft im selben Prozess: keine Reste (Alm ↔ Hochgebirge
   assert.equal(T.PLAY_R, 198); assert.ok(T.pass.z < -180); assert.equal(g.S().berg.falls.length, 0); g.run(60);
   // Laden schlägt fehl → die vorige Landschaft steht wieder
   assert.throws(() => g.Sim.load('{"kaputt":'), /./); assert.equal(T.map.land, 'hochgebirge'); assert.equal(T.map.size, 'gross'); g.run(30);
+});
+
+// ---------------------------------------------------------------------------
+// Zusammenspiel mit dem echten Schafe-Modul (2h_schafe.js): Trieb über den Pass, Wettersturz, Sicherung, Bergführer, Hund
+// ---------------------------------------------------------------------------
+function mitSchafen(extra, n = 20, seed = 1) {
+  const g = boot(hgAlm(extra), seed); quiet(g);
+  const fold = g.put('schaeferei', -12, 30); g.run(2.5);
+  assert.ok(fold.worker, 'die Schäferei hat einen Schäfer');
+  g.Sim.schafe.add(n, { f: fold.id, wool: 0.2 });
+  return Object.assign(g, { fold, sf: g.Sim.schafe });
+}
+const triebEnde = (g, sec = 2500, each) => { let res = null; g.Bus.on('trieb:end', r => { res = r; }); const t = g.run(sec, () => { if (each) each(); return !!res; }); assert.ok(t >= 0, 'der Trieb endet'); return res; };
+
+test('Schaftrieb über das Joch (echtes Schafe-Modul): geht über den markierten Steig, kommt an und bringt den Passpreis', () => {
+  const g = mitSchafen({ clock: 6 }), T = g.Terrain, S = g.S();
+  const p = g.sf.trieb.plan({ von: g.fold.id, ziel: 'pass' }); assert.equal(p.ok, true, p.why); assert.equal(p.ziel, 'pass'); assert.ok(p.len > 150, 'Weg ' + p.len);
+  assert.ok(g.sf.trieb.start({ von: g.fold.id, ziel: 'pass' }));
+  let onIce = 0, off = 0, far = 0;
+  const res = triebEnde(g, 3000, () => { const t = S.schafe.trieb; if (!t) return; far = Math.min(far, t.z); if (T.ice(t.x, t.z) > 0.5) { onIce++; if (!T.onRoute(t.x, t.z, 4)) off++; } });
+  assert.equal(res.ok, true, JSON.stringify(res)); assert.equal(res.ziel, 'pass'); assert.ok(res.sold > 10, 'verkauft ' + res.sold); assert.ok(res.taler >= res.sold * g.BALANCE.schafe.trieb.passPrice * 0.9);
+  assert.ok(onIce > 100 && off === 0, `der Trupp bleibt auf dem Eis am Steig (${onIce} Schritte, ${off} daneben)`); assert.ok(far < T.pass.z + 8, 'bis ans Joch');
+  assert.equal(g.Sim.berg.falls().length, 0, 'kein Hirte stürzt am Steig');
+  // bei geschlossenem Pass geht kein Trieb los
+  g.Sim.berg.setSnow(1); assert.match(g.sf.trieb.plan({ von: g.fold.id, ziel: 'pass', zweck: 'holen', kauf: 2 }).why, /gesperrt/);
+});
+
+test('Wettersturz und Trieb: das Schafe-Modul erfährt Beginn und Ende, der Trieb muss sich entscheiden; kein Sturm durch das Ende-Ereignis', () => {
+  const g = mitSchafen({ clock: 6 }), B = g.Sim.berg, S = g.S();
+  // Warnung allein löst beim Schafe-Modul noch nichts aus
+  B.wettersturz({ warn: 30, dur: 120 }); assert.equal(S.schafe.sturz, 0); B.endStorm(); assert.equal(S.schafe.sturz, 0, 'das Ende-Ereignis startet keinen Sturm');
+  assert.ok(g.sf.trieb.start({ von: g.fold.id, ziel: 'pass' }));
+  let dec = 0; g.Bus.on('trieb:decide', () => dec++);
+  assert.ok(g.run(900, () => { const t = S.schafe.trieb; return !!t && t.phase === 'hin' && g.Terrain.ice(t.x, t.z) > 0.5; }) >= 0, 'der Trieb ist auf dem Gletscher');
+  B.wettersturz({ warn: 0, dur: 300 });
+  assert.ok(S.schafe.sturz > 250 && S.schafe.sturz <= 300, 'Dauer kommt beim Schafe-Modul an: ' + S.schafe.sturz); assert.equal(B.passOpen(), false);
+  assert.ok(g.run(60, () => dec > 0) >= 0, 'Entscheidung verlangt'); assert.ok(g.sf.trieb.status().decision);
+  assert.equal(g.sf.trieb.decide('umkehr'), true);
+  const res = triebEnde(g, 3000); assert.equal(res.abbruch, true); assert.equal(res.sold, 0);
+  B.endStorm(); assert.equal(S.schafe.sturz, 0, 'Ende kommt an'); g.run(30); assert.equal(S.schafe.sturz, 0);
+  // der Sturm endet von selbst: auch dann ist beim Schafe-Modul Schluss
+  B.wettersturz({ warn: 0, dur: 60 }); g.run(80); assert.equal(B.storm(), null); assert.ok(S.schafe.sturz <= 0.5);
+});
+
+test('Trieb bei Neuschnee: der gesicherte Steig kostet deutlich weniger Schafe als der ungesicherte; mit Hund und Führer geht es auch ohne', () => {
+  const run = (secure, helpers, seed) => {
+    const g = mitSchafen({ clock: 6 }, 24, seed), B = g.Sim.berg, S = g.S(), W = g.BALANCE.berg.ws; W.passSnow = 2;   // der Pass bleibt trotz Neuschnee offen (nur für diesen Vergleich)
+    if (secure) for (const id of ['zunge', 'bruch']) S.berg.seg[id] = { s: { steg: 1, stangen: 1 }, job: null };
+    if (helpers) { g.sf.addDog(g.fold.id); const a = g.Sim.X.addAgent({ name: 'Führer', look: 'knecht', x: -6, z: 8 }); assert.equal(g.sf.setGuide(a.id), true); }
+    B.setSnow(0.5); assert.ok(g.sf.trieb.start({ von: g.fold.id, ziel: 'pass' }), 'Start');
+    const res = triebEnde(g, 4000, () => { S.berg.snow = 0.5; }); W.passSnow = 0.6;
+    return (res.why && res.why.spalte) || 0;
+  };
+  let bare = 0, safe = 0, led = 0;
+  for (const seed of [1, 2, 3, 4]) { bare += run(false, false, seed); safe += run(true, false, seed); led += run(false, true, seed); }
+  assert.ok(bare >= 6, 'ungesichert stürzen Schafe in die Spalten: ' + bare);
+  assert.ok(safe <= bare * 0.4, `gesichert ${safe} gegen ungesichert ${bare}`); assert.ok(led <= bare * 0.4, `mit Hund und Führer ${led} gegen ${bare}`);
+});
+
+test('Bergführer und Hund: der Führer baut am Steig und am Kreuz mit und nimmt danach seinen Dienst wieder auf; Hund und Führer verkürzen die Bergung', () => {
+  const g = mitSchafen({ clock: 7 }, 8), B = g.Sim.berg, S = g.S(), K = g.BALANCE.berg; rich(g); S.frozenClock = true;
+  const f = g.Sim.X.addAgent({ name: 'Naz', look: 'knecht', x: -6, z: 8 }); assert.equal(g.sf.setGuide(f.id), true); assert.equal(g.sf.guide(), f);
+  // Wegsicherung: der Führer ist der Erste im Trupp
+  assert.equal(B.secure('zunge', 'stangen').ok, true); g.run(4);
+  assert.equal(f.duty.k, 'steigbau'); assert.deepEqual(f.duty.back, { k: 'fuehrer' }); assert.equal(S.schafe.guide, f.id);
+  assert.ok(g.run(1500, () => seg(g, 'zunge').arten.stangen === 1) >= 0); g.run(20);
+  assert.equal(f.duty.k, 'fuehrer', 'der Dienst als Bergführer lebt wieder auf'); assert.equal(g.sf.guide(), f);
+  // Gipfelkreuz: er arbeitet mit, danach ist er wieder Bergführer
+  B.kreuzStart(); assert.ok(g.run(900, () => B.kreuz().st >= 1 && f.duty.k === 'kreuz') >= 0, 'der Führer arbeitet am Kreuz mit');
+  assert.ok(g.run(20000, () => B.kreuz().st >= 4) >= 0); g.run(300); assert.equal(f.duty.k, 'fuehrer'); assert.equal(duty(g, 'kreuz').length, 0);
+  // am Seil des Führers stürzt niemand; Hund und Führer verkürzen die Bergung
+  const c = g.Terrain.crevasses[0]; let n = 0; for (let i = 0; i < 3000; i++) if (B.check({ x: c.x, z: c.z, roped: true }, 0.5)) n++; assert.equal(n, 0);
+  assert.equal(g.sf.rescueFactor(), 0.7); g.sf.addDog(g.fold.id); assert.equal(g.sf.rescueFactor(), 0.35);
+  B.autoRescue(false); const v = S.agents.find(a => a.base === 'knecht' && !a.duty && a !== f); v.plan = [g.Sim.X.wait(9999)];
+  assert.ok(g.run(600, () => { if (!B.falls().length) { v.x = c.x; v.z = c.z; } return B.falls().length > 0; }) >= 0);
+  const h = B.rescue(); assert.equal(h, f, 'der Bergführer rückt als Erster aus'); assert.equal(f.duty.k, 'bergung');
+  assert.ok(g.run(250, () => f.plan.some(p => p.k === 'anim' && p.s && /Seil/.test(p.s))) >= 0);
+  const step = f.plan.find(p => p.k === 'anim'); assert.ok(step.t <= K.fall.rescue * 0.35 + 0.01, 'Bergung dauert nur ' + step.t);
+  assert.ok(g.run(200, () => B.falls().length === 0) >= 0); assert.ok(S.agents.includes(v)); assert.equal(f.duty.k, 'fuehrer');
 });

@@ -153,6 +153,7 @@ const BergView = (() => {
   Bus.on('berg:fall', f => { if (live()) Sound.play('bell', 0.8, 300); if (f && live()) Gfx.dust(f.x, Terrain.h(f.x, f.z) + 0.5, f.z, 10, 2); });
   Bus.on('berg:rescued', () => { if (live()) Sound.play('produce'); UI.refresh(); });
   Bus.on('berg:wettersturz', (ws, ph) => { if (live() && ph === 'start') Sound.play('bell', 0.7, 170); });
+  Bus.on('berg:warnung', () => { if (live()) Sound.play('bell', 0.4, 240); });
   const live = () => typeof Game !== 'undefined' && Game.state === 'game';
 
   Gfx.hooks.reset.push(() => { if (!built) buildFx(); placeBank(); dirty = true; weiheT = 0; fogK = snowK = 0; GfxCore.env.fog = 0; GfxWorld.WU.uFresh.value = Sim.berg ? Sim.berg.snow() : 0; });

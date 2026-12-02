@@ -26,11 +26,14 @@ auf derselben Alm im Endlosspiel weiterspielen. Die Kampagnen „Speck und Gaudi
 - **Endlosspiel** direkt aus dem Menü, mit Wahl von Jahreszeit, Kartengröße (Klein, Mittel, Groß mit bis zu fünf Almen) und Schwierigkeit (Friedlich, Normal, Hart).
 - **Almen:** höchstens 8 Hauptgebäude und 2 Weiden je Alm; Wohnhäuser, Almhaus und Almhütte lassen sich ausbauen, Betriebe wie Sennerei, Käsekeller, Küche oder Waffenkammer ins Haus einbauen. Weitere Almen gründet man jenseits einer Brücke.
 - **Wirtschaft:** Milch, Käse, Bergkäse, Holunder und Sirup, Fischen, Jagd, Hühner und Eier, Küche mit Kaiserschmarrn, Kuchen und Kasnocken, Berggasthaus für Wanderer; Betrieben lässt sich mehr Personal zuteilen.
+- **Schweine und Speck:** Saustall mit einzeln simulierten Schweinen (Ferkel → Mastsau, Muttersau mit Würfen), gefüttert mit Molke aus der Sennerei, Küchenabfällen, Verdorbenem und im Herbst vom Wald; Schlachten von Hand oder per Automatik, Räucherkammer (auch als Einbau) macht aus Frischfleisch und Holz haltbaren Speck – Brettljause im Gasthaus, Speckknödel und Schweinsbraten in der Küche.
 - **Jahr:** Tag und Nacht mit Feierabend, vier Jahreszeiten mit eigener Tageslänge, Markttag alle drei Tage (im Winter keiner), Brennholz, Heu und Winterfütterung, Almabtrieb, Verderb frischer Waren.
 - **Wald:** Arbeitsgebiete für Holzknechte, Rodung vor dem Bauen im Wald, dichter Wald bremst, Schutzwald gegen Muren.
 - **Gefahren:** Gewitter, Hochwasser, Mure und Lawine, Steinschlag, Feuer mit Löschtrupp, Krankheit und Viehseuche, Hunger, ausbleibender Händler (ein Knecht kann den Weg freiräumen), Adler.
 - **Wehr:** Knechte aufbieten (mit Gewehr oder mit Axt, Mistgabel, Knüppel), auswählen und befehligen; Wölfe, Viehdiebe, Söldner; Wachturm, Palisade und Tor, Sturmläuten.
+- **Gaudi:** Tanzboden mit Musikpavillon, planbare Feste (Tanzabend, Almkirchweih, Sautanz, im Winter Stubenmusi) mit Tafel aus dem Vorrat, Musikanten aus den eigenen Reihen oder aus dem Tal, eigener Festmusik (Polka, Boarischer, Zwiefacher) und Gästen aus dem Tal; Brennerei und Schnaps; Ruf-Stufen und Sommerfrischler – und die Kehrseite: Kater, Gewöhnung und Schlendrian drücken die Arbeitsmoral.
 - **Tote** bleiben liegen, bis sie auf dem Friedhof bei der Kapelle bestattet oder verscharrt sind.
+- **Schafe:** Schäferei mit frei weidender Herde (keine Weide nötig), Schur im Frühsommer und Herbst, Spinn- und Webstube für Loden (ein Lodenjanker je Bewohner spart Brennholz), Hirtenhund mit Namen und Befehlen, Bergführer für Wanderer – und der Schaftrieb über den Pass oder ins Tal mit Unterstand, Wettersturz-Entscheidung, Sommerweide und Winterquartier.
 - **Hochgebirge:** zweite Landschaft neben der Alm (im Dialog vor dem Endlosspiel: „Landschaft: Alm · Hochgebirge“, Karten Mittel und Groß) – eine karge Hochalm über der Baumgrenze mit Felsriegeln und Geröll, Gletscher mit Spaltenzonen, Gletscherbach, Bergsee und einem Joch am Kartenrand, über das ein markierter Steig führt. Holz ist knapp (Zirben und Latschen statt Wald), geheizt wird länger. Gefahren: Sturz in die Spalte abseits des Steigs (mit **Bergung** am Seil), **Wettersturz** mit Nebel, Schneetreiben und Neuschnee, Steinschlagrinnen und Lawinenstriche (Lawinenverbau schützt).
 - **Wegsicherung und Gipfelkreuz** (auf beiden Landschaften): Die Steige bestehen aus Abschnitten, die ein Bautrupp mit Stangen, Drahtseil, Stegen, Verbau oder einer Biwakschachtel sichert – Winter, Lawinen und Steinschlag setzen den Sicherungen zu. Auf dem Gipfel lässt sich in Etappen ein Kreuz errichten (zimmern, hinauftragen, aufrichten, weihen); es hebt Glaube und Ruf und zieht Gipfelgeher an. Zugang: Abschnitt am Steig anklicken oder „Steig und Gipfel“ in der Bergkapelle.
 - Im Spiel erklärt der **Almanach** (`F1`) alle Regeln mit den aktuellen Zahlen.
@@ -83,6 +86,10 @@ node tools/play-mission.mjs sommer /tmp/shots   # eine Mission im Browser durchs
 node tools/probe-gfx.mjs /tmp/gfx   # Grafik: feste Kamerapositionen, Tageszeiten, Wetter, Jahreszeiten, alle Stufen + Messung
 node tools/probe-karte.mjs /tmp/karte high [perf]   # Kartengrößen: Übersicht, Ränder, Almen auf „Groß“, Kartenwechsel, Laden (+ Bildrate)
 node tools/probe-wald.mjs /tmp/wald high           # Wald: Arbeitsgebiet per Klick/Touch, Bauplatz im Wald, Markierungen, Ring
+node tools/probe-sau.mjs /tmp/sau high             # Schweine: Saustall, Räucherkammer (auch Einbau), Infofenster, Funkenflug, Waldmast (+ Bildrate)
+node tools/balance-sau.mjs [tage] [kühe] [jahr]    # Messung: Ertrag von Saustall + Räucherkammer gegen die Käsekette
+node tools/probe-schafe.mjs /tmp/schafe high       # Schafe: Schäferei, Herde, Hund, Bergführer, Webstube, Trieb mit Wettersturz
+node tools/balance-schafe.mjs                      # Zahlen: Schafe + Loden gegen Kühe + Käse, Trieb mit/ohne Hund und Führer
 node tools/probe-hochgebirge.mjs /tmp/hg high [perf] # Hochgebirge: Landschaft, Sturz und Bergung, Wegsicherung, Wettersturz, Gipfelkreuz, Wechsel Alm ↔ Hochgebirge (+ Bildrate)
 node tools/dauerlauf.mjs --land=hochgebirge        # derselbe Dauerlauf auf der Landschaft „Hochgebirge“ (ebenso: node tools/chaos.mjs --land=hochgebirge --map=mittel)
 ```

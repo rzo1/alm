@@ -6,8 +6,9 @@
 //
 // Öffentliche API – Sim.berg (auf der Alm liefern die Abfragen Leerwerte; niemand muss nach der Landschaft fragen):
 //   crevasseAt(x, z)        Spaltenzone an dieser Stelle ({ x, z, r, len, rot }) oder null
-//   danger(x, z)            { ice, crevasse, rockfall, avalanche } je 0…1 – Gefahr des Ortes (Eis, Spaltenzone abseits des Steigs,
-//                           Nähe einer Steinschlagrinne, Nähe eines Lawinenstrichs gewichtet mit der Neuschneelage)
+//   danger(x, z)            { ice, crevasse, rockfall, avalanche } je 0…1 – Gefahr des Ortes für eine Herde oder einen Trupp: Spaltenzone abseits
+//                           des Steigs 1, sonst auf dem Eis 0,15; AUF dem Steig in Spaltenabschnitten BALANCE.berg.herd.crev (mit Neuschnee bis 1),
+//                           Steinschlag nahe einer Rinne, Lawine nahe einem Lahner (× Neuschnee) – auf dem Steig jeweils × (1 − Sicherung)
 //   risk(x, z)              Unfallwahrscheinlichkeit je Sekunde für jemanden, der dort geht (berücksichtigt Steig, Sicherung, Neuschnee,
 //                           Nebel, Nässe);  speed(x, z) = Tempofaktor ≥ 1 auf gesicherten Abschnitten (für eigene Läufer anderer Module)
 //   check(e, dt, opt)       würfelt für einen fremden Läufer e ({ x, z }; Schaf, Träger …): null oder { kind: 'sturz' | 'verletzt' |
@@ -32,13 +33,18 @@
 //   kreuzStart() / kreuzWeihe() / kreuzHit(schaden) / kreuzRepair()   Vorhaben beginnen, Weihe sofort halten, Blitzschaden, Ausbessern
 //   hazard(kind, id?)       lässt an einer Rinne ('rockfall') bzw. einem Lahner ('avalanche') der Karte etwas abgehen (über Sim.events)
 //   guard(slideId)          Schutz eines Lawinenstrichs 0…1 durch Lawinenverbau
-// Bus-Ereignisse: 'berg:wettersturz' (zustand | null, 'warn' | 'start' | 'end') · 'berg:fall' (fall { kind, ref, x, z, lost, what }, wesen) ·
+// Bus-Ereignisse: 'berg:warnung' (zustand { phase: 'warn', t, dur }) – ein Wettersturz zieht auf · 'berg:wettersturz' ({ phase: 'run', t, dur }, 'start')
+//   beim Losbrechen und ({ phase: 'end', over: true }, 'end') am Ende (so versteht es auch 2h_schafe.js: { dur } = Beginn, phase 'end' = vorbei) · 'berg:fall' (fall { kind, ref, x, z, lost, what }, wesen) ·
 //   'berg:rescued' (fall, helfer) · 'berg:tot' (fall) · 'berg:pass' (offen) · 'berg:secured' (segId, art) · 'berg:decay' (segId, art, zustand) ·
 //   'berg:kreuz' (kreuz()) · 'berg:weihe' (kreuz()) · 'berg:snow' wird nicht gesendet (Sim.berg.snow() abfragen)
 // Zustand: S.berg = { snow, ws, falls, nextId, seg: { id: { s: { art: zustand }, job } }, kreuz: { st, t, up, hp, buch, fix, tag }, open, auto, … }
 //   Bewohner: a.duty.k = 'spalte' (liegt in der Spalte) | 'bergung' | 'steigbau' | 'kreuz', a.seilT (bis zu diesem Zeitpunkt S.t am Seil);
 //   Kühe: c.kraft (fehlt = 1)
 // Statistik: berg.stuerze, berg.gerettet, berg.tote, berg.vieh, berg.wetterstuerze, berg.gesichert, berg.gipfel (Besteigungen), berg.kreuz
+// Zusammenspiel mit 2h_schafe.js (alles defensiv): Wer am Seil des Führers geht (a.roped, Sim.schafe.secured(x, z)), stürzt nicht; Hund und Führer
+//   verkürzen die Bergung (Sim.schafe.rescueFactor()); der Bergführer wird für Bergung, Bautrupp und Gipfelkreuz als Erster geholt, solange er
+//   weder führt noch mit dem Trieb zieht – sein Auftrag 'fuehrer' ruht so lange (a.duty.back) und lebt danach wieder auf. Für den Trieb nennt
+//   danger(x, z) AUF dem Steig die Gefahr des Abschnitts (Spalten mit Neuschnee, Steinschlag) abzüglich der Sicherung.
 // Daten: BALANCE.berg; neue Ware „eisen“; Kleinbau „lawinenverbau“; Wetterlage WEATHER.wettersturz; Kern-Haken Sim.hooks.heat / .faith.
 // ---------------------------------------------------------------------------
 RES.eisen = { name: 'Eisenzeug', group: 'rohstoff', use: 'Drahtseile, Klammern und Beschläge für Steige und Gipfelkreuz', from: 'Händler' }; RES_ORDER.push('eisen');
@@ -72,6 +78,8 @@ BALANCE.berg = {
     verbau:  { name: 'Lawinenverbau am Steig', for: ['lawine', 'steinschlag'], cost: { bretter: 10 }, work: 240, s: 0.65, decay: 0.25, desc: 'Schneerechen und Fangmauern über dem Steig.' },
     biwak:   { name: 'Biwakschachtel', for: ['geroell', 'spalten', 'lawine', 'steinschlag', 'fels'], cost: { bretter: 12, eisen: 1 }, work: 300, s: 0.1, decay: 0.15, shelter: true, desc: 'Unterstand auf halbem Weg: Schutz bei Wettersturz.' },
   },
+  herd: { crev: 0.2 },   // danger().crevasse auf einem ungesicherten Spaltenabschnitt des Steigs ohne Neuschnee (eine Herde geht breiter als ein Mensch)
+  guideRescue: 0.7,      // birgt der Bergführer selbst, geht es so viel schneller (wie Sim.schafe.rescueFactor für den Führer)
   crew: 2, hitDecay: 0.5, fast: 0.3, guideK: 1.5,   // Bautrupp, Schaden durch Lawine/Steinschlag, Tempogewinn gesicherter Abschnitte, Arbeitstempo des Bergführers
   // Wettersturz: Vorwarnung (s), Dauer von–bis (s), Chance je Spieltag nach Jahreszeit (nur Hochgebirge, nur Endlosspiel), Neuschnee je Sekunde,
   // Abtauen je Sekunde, Kraftverlust des Viehs im Freien je Sekunde, ab dieser Neuschneelage ist der Pass zu, Faktor auf die Lawinengefahr
@@ -88,7 +96,7 @@ BALANCE.berg = {
 (() => {
   const X = Sim.X, K = BALANCE.berg, F = K.fall;
   const toast = (t, k) => Bus.emit('toast', t, k);
-  const hg = () => Terrain.map.land === 'hochgebirge';
+  const hg = () => Terrain.map.land === 'hochgebirge' && !!Terrain.glacier;
   const st = () => Sim.S && Sim.S.berg, S0 = () => Sim.S;
   const affordable = c => Object.keys(c).every(k => (Sim.S.res[k] || 0) >= c[k]);
   const pay = c => { for (const k in c) Sim.S.res[k] -= c[k]; };
@@ -137,8 +145,9 @@ BALANCE.berg = {
   }
   function danger(x, z) {
     const B = st(), ice = Terrain.ice(x, z), near = (l, k) => { let m = 0; for (const q of l) { const t = clamp((x - q.x) * -q.dx + (z - q.z) * -q.dz, 0, q.len), d = Math.hypot(x - (q.x - q.dx * t), z - (q.z - q.dz * t)); m = Math.max(m, 1 - smooth(q.w * 0.5, q.w * 0.5 + k, d)); } return m; };
-    const c = crevasseAt(x, z), onR = Terrain.onRoute(x, z, F.routeW);
-    return { ice, crevasse: ice > 0.3 && !onR ? (c ? 1 : 0.15) : 0, rockfall: near(Terrain.chutes, 8), avalanche: near(Terrain.slides, 10) * (0.3 + 0.7 * (B ? B.snow : 0)) };
+    const c = crevasseAt(x, z), q = B ? segNear(x, z, F.routeW + 1.5) : null, free = q ? 1 - sicher(q) : 1, snow = B ? B.snow : 0;
+    const crev = q ? (q.def.gefahr === 'spalten' ? Math.min(1, K.herd.crev + (1 - K.herd.crev) * snow) * free : 0) : ice > 0.3 ? (c ? 1 : 0.15) : 0;
+    return { ice, crevasse: crev, rockfall: near(Terrain.chutes, 8) * free, avalanche: near(Terrain.slides, 10) * (0.3 + 0.7 * snow) * free };
   }
   // Weg über einen Steig: von (x, z) zum Wegpunkt i der Route (unterwegs Befindliche gehen am Steig weiter, auch abwärts)
   function pathTo(x, z, rn, i) {
@@ -162,18 +171,20 @@ BALANCE.berg = {
   const onMountain = (a, rn) => { const r = Terrain.routes[rn]; if (!r || !r.pts.length) return false; const n = nearIdx(r.pts, a.x, a.z); return n[1] < 14 && n[0] > 0; };
 
   // ------------------------------- Helfer ----------------------------------
-  const fit = (a, sleepOk) => !a.duty && !a.arriving && (sleepOk || !a.asleep) && !(a.sick > 0) && !(a.hp < 0.5);
-  function guide() {
-    const g = Sim.schafe && typeof Sim.schafe.guide === 'function' ? Sim.schafe.guide() : null, a = g && (typeof g === 'object' ? g : Sim.getA(g));
-    return a && Sim.S.agents.includes(a) ? a : null;
-  }
+  // Der Bergführer des Schafe-Moduls (S.schafe.guide) – auch während er an uns ausgeliehen ist
+  function guide() { const Y = Sim.S.schafe, a = Y && Y.guide ? Sim.getA(Y.guide) : null; return a || null; }
+  // … und ob er gerade abkömmlich ist: sein Auftrag 'fuehrer' läuft, aber er führt niemanden und zieht mit keinem Trieb
+  const guideIdle = a => { const Y = Sim.S.schafe; return !!Y && Y.guide === a.id && !!a.duty && a.duty.k === 'fuehrer' && !Y.tour && !(Y.trieb && Y.trieb.crew && Y.trieb.crew.includes(a.id)); };
+  const fit = (a, sleepOk) => (!a.duty || guideIdle(a)) && !a.arriving && (sleepOk || !a.asleep) && !(a.sick > 0) && !(a.hp < 0.5);
+  // Auftrag am Berg beenden: ein ausgeliehener Bergführer nimmt seinen Dienst wieder auf
+  function release(a) { const b = a.duty && a.duty.back, Y = Sim.S.schafe; a.duty = b && Y && Y.guide === a.id ? b : null; }
   // Die n geeignetsten Bewohner für einen Auftrag am Berg: der Bergführer zuerst, dann Leute ohne Stelle, dann die nächsten
   function pickCrew(x, z, n, sleepOk) {
     const S = Sim.S, g = guide(), l = S.agents.filter(a => fit(a, sleepOk));
     const score = a => (a === g ? -1e6 : 0) + (a.job ? 400 : 0) + (a.base === 'vroni' ? 800 : 0) + dist2(a.x, a.z, x, z);
     return l.sort((p, q) => score(p) - score(q)).slice(0, n);
   }
-  function enlist(a, duty) { X.releaseHolds(a); a.carry = null; a.asleep = false; a.plan = []; a.duty = duty; }
+  function enlist(a, duty) { X.releaseHolds(a); a.carry = null; a.asleep = false; a.plan = []; if (a.duty && a.duty.k === 'fuehrer') duty.back = a.duty; a.duty = duty; }
   const depotDoor = a => { const d = Sim.depot(a.x, a.z) || Sim.S.buildings.find(b => b.prog >= 1); return d ? Sim.doorOf(d) : [a.x, a.z]; };
   // Rückzug bei Wettersturz: ins Biwak (wenn eines am Steig steht und näher liegt), sonst hinunter zum Einstieg
   function retreat(a, rn) {
@@ -224,8 +235,8 @@ BALANCE.berg = {
     return fallRec('gast', g, 'spalte');
   }
   // am Seil: wer geführt wird (e.seil), wer birgt – und Retter wie Geretteter noch eine Weile beim gemeinsamen Abstieg (e.seilT)
-  const roped = e => !!e.seil || !!(e.duty && e.duty.k === 'bergung') || e.seilT > Sim.S.t;
-  const ropeDown = e => { const d = depotDoor(e); e.seilT = +(Sim.S.t + 150).toFixed(1); e.plan = [X.go(d[0], d[1], 'Steigt am Seil vom Gletscher ab')]; };
+  const roped = e => !!e.seil || !!e.roped || !!(e.duty && e.duty.k === 'bergung') || e.seilT > Sim.S.t || !!(Sim.schafe && Sim.schafe.secured && Sim.S.schafe && Sim.schafe.secured(e.x, e.z));
+  const ropeDown = e => { const d = depotDoor(e); e.seilT = +(Sim.S.t + 150).toFixed(1); if (!e.duty) e.plan = [X.go(d[0], d[1], 'Steigt am Seil vom Gletscher ab')]; };
   function check(e, dt, opt) {
     if (!st() || roped(e) || (opt && opt.roped)) return null;
     const r = riskAt(e.x, e.z); return r && Math.random() < r.p * dt ? r : null;
@@ -240,10 +251,10 @@ BALANCE.berg = {
     }
     if (!H) return;
     for (const c of S.cows.slice()) { if (c.z >= zs || c.state === 'inStall' || c.thief) continue; const r = riskAt(c.x, c.z); if (r && r.kind === 'sturz' && Math.random() < r.p * dt) fallCow(c); }
-    for (const g of S.guests || []) { if (g.z >= zs || g.state !== 'walk' || g.cos || g.seil) continue; const r = riskAt(g.x, g.z); if (r && r.kind === 'sturz' && Math.random() < r.p * dt) fallGuest(g); }
+    for (const g of S.guests || []) { if (g.z >= zs || g.state !== 'walk' || g.cos || roped(g) || g.gf) continue; /* g.gf: vom Bergführer geführt */ const r = riskAt(g.x, g.z); if (r && r.kind === 'sturz' && Math.random() < r.p * dt) fallGuest(g); }
   }
   const victim = f => f.kind === 'agent' ? Sim.getA(f.ref) : f.kind === 'gast' ? (Sim.S.guests || []).find(g => g.id === f.ref) : null;
-  function dropFall(f) { const B = st(), i = B.falls.indexOf(f); if (i >= 0) B.falls.splice(i, 1); const h = f.helper && Sim.getA(f.helper); if (h && h.duty && h.duty.k === 'bergung' && h.duty.f === f.id) { h.duty = null; h.plan = []; } }
+  function dropFall(f) { const B = st(), i = B.falls.indexOf(f); if (i >= 0) B.falls.splice(i, 1); const h = f.helper && Sim.getA(f.helper); if (h && h.duty && h.duty.k === 'bergung' && h.duty.f === f.id) { release(h); h.plan = []; } }
   function stepFalls(dt, S, B) {
     for (const f of B.falls.slice()) {
       const v = victim(f);
@@ -280,18 +291,20 @@ BALANCE.berg = {
   }
   X.DUTIES.spalte = () => [X.wait(2)];
   X.DUTIES.bergung = a => {
-    const B = st(), f = B.falls.find(q => q.id === a.duty.f); if (!f) { a.duty = null; return null; }
+    const B = st(), f = B.falls.find(q => q.id === a.duty.f); if (!f) { release(a); return null; }
     if (dist2(a.x, a.z, f.x, f.z) > 3.5) {
       const off = !Terrain.inPlay(f.x, f.z), rn = off ? 'gipfel' : 'pass', r = Terrain.routes[rn];
       const p = r ? pathTo(a.x, a.z, rn, nearIdx(r.pts, f.x, f.z)[0]) : Sim.findPath(a.x, a.z, f.x, f.z);
       p.push([f.x + 1.2, f.z + 1.2]);
       return walk(p, 'Eilt mit dem Seil zur Unglücksstelle');
     }
-    return [X.anim('work', F.rescue, 'Lässt das Seil hinab und zieht', { fx: f.x, fz: f.z }), X.act('bergRescue', { fall: f.id })];
+    // Hirtenhund und Bergführer verkürzen die Bergung (birgt der Führer selbst, ruht sein Dienst gerade – dann zählt er hier)
+    const k = (Sim.schafe && Sim.schafe.rescueFactor && Sim.S.schafe ? Sim.schafe.rescueFactor() : 1) * (a.duty.back ? K.guideRescue : 1);
+    return [X.anim('work', F.rescue * k, 'Lässt das Seil hinab und zieht', { fx: f.x, fz: f.z }), X.act('bergRescue', { fall: f.id })];
   };
   X.DUTY_END.bergung = (a, d) => { const B = st(), f = B && B.falls.find(q => q.id === d.f); if (f && f.helper === a.id) f.helper = null; };
   X.ACTIONS.bergRescue = (a, s) => {
-    const B = st(), f = B.falls.find(q => q.id === s.fall); a.duty = null; if (!f) return;
+    const B = st(), f = B.falls.find(q => q.id === s.fall); release(a); if (!f) return;
     const v = victim(f); f.helper = null; dropFall(f);
     ropeDown(a);
     if (!v) return;
@@ -310,7 +323,7 @@ BALANCE.berg = {
     Sim.addStat('berg.wetterstuerze', 1);
     if (ws.t > 0) {
       toast(vane() ? 'Der Wetterhahn dreht jäh nach Norden und das Wetterglas fällt: Ein Wettersturz kommt! Vieh in den Stall, Leute vom Berg.' : hg() ? 'Über dem Joch steht eine dunkle Wolkenbank …' : 'Im Norden zieht eine dunkle Wolkenbank auf …', 'warn');
-      Bus.emit('berg:wettersturz', ws, 'warn');
+      Bus.emit('berg:warnung', ws);
     } else startWs(S, B);
     return ws;
   }
@@ -324,7 +337,7 @@ BALANCE.berg = {
     if (!B.ws) return; const run = B.ws.phase === 'run'; B.ws = null; B.wsGap = K.ws.gap;
     if (run && S.weather.type === 'wettersturz') Sim.setWeather('cloudy', 70);
     if (run && !quiet) toast('Der Wettersturz ist vorüber. Der Neuschnee bleibt noch eine Weile liegen – er verdeckt die Spalten.', 'good');
-    Bus.emit('berg:wettersturz', null, 'end');
+    Bus.emit('berg:wettersturz', { phase: 'end', over: true }, 'end');
   }
   function stepWs(dt, S, B) {
     const ws = B.ws, W = K.ws;
@@ -435,6 +448,11 @@ BALANCE.berg = {
     return { ok: true, why: '' };
   }
   function crews(S, B) {
+    // Bergführer (2h_schafe.js): Wird er für eine Führung oder einen Trieb gebraucht, geben wir ihn her; hat ihm jemand unseren Auftrag
+    // genommen, ohne dass sein Dienst wieder auflebte, nimmt er ihn hier wieder auf
+    const Y = S.schafe, g = Y && Y.guide ? Sim.getA(Y.guide) : null;
+    if (g && g.duty && g.duty.back && MINE[g.duty.k] && g.duty.k !== 'bergung' && (Y.tour || Y.trieb || (Y.lostG && Y.lostG.length)) && !onMountain(g, 'gipfel')) { g.carry = null; release(g); g.plan = []; }
+    if (g && !g.duty && !g.arriving && !(g.sick > 0)) g.duty = { k: 'fuehrer' };
     if (stormy() || X.isNight()) return;
     for (const q of segs()) {
       const s = B.seg[q.id]; if (!s || !s.job) continue;
@@ -446,10 +464,10 @@ BALANCE.berg = {
   }
   X.DUTIES.steigbau = a => {
     const B = st(), q = segById(a.duty.seg), s = q && B.seg[q.id];
-    if (!s || !s.job) { a.duty = null; return onMountain(a, q ? q.route : 'pass') ? walk(pathDown(a.x, a.z, q ? q.route : 'pass', ...depotDoor(a)), 'Steigt vom Berg ab') : null; }
+    if (!s || !s.job) { release(a); return onMountain(a, q ? q.route : 'pass') ? walk(pathDown(a.x, a.z, q ? q.route : 'pass', ...depotDoor(a)), 'Steigt vom Berg ab') : null; }
     if (stormy()) return retreat(a, q.route);
     // Feierabend: absteigen, dann ist der Auftrag für heute zu Ende (am Morgen stellt crews() den Trupp neu zusammen)
-    if (X.isNight()) { if (onMountain(a, q.route)) return walk(pathDown(a.x, a.z, q.route, ...depotDoor(a)), 'Steigt zum Feierabend ab'); a.duty = null; return null; }
+    if (X.isNight()) { if (onMountain(a, q.route)) return walk(pathDown(a.x, a.z, q.route, ...depotDoor(a)), 'Steigt zum Feierabend ab'); release(a); return null; }
     const m = segMid(q), mi = Math.round((q.def.a + q.def.b) / 2);
     if (dist2(a.x, a.z, m[0], m[1]) > 4) return walk(pathTo(a.x, a.z, q.route, mi), `Steigt zum ${q.def.name} auf`);
     return [X.anim('work', 8, `${s.job.fix ? 'Bessert aus' : 'Baut'}: ${K.secure[s.job.art].name}`, { fx: m[0] + 1, fz: m[1], snd: 'chop' }), X.act('bergWork', { seg: q.id })];
@@ -528,7 +546,7 @@ BALANCE.berg = {
   X.DUTIES.kreuz = a => {
     const B = st(), k = B.kreuz, d = a.duty, G = Terrain.summit, door = depotDoor(a), top = Terrain.routes.gipfel.pts.length - 1;
     const down = s => onMountain(a, 'gipfel') ? walk(pathDown(a.x, a.z, 'gipfel', door[0], door[1]), s) : null;
-    const done = () => { a.duty = null; a.carry = null; return down('Steigt vom Gipfel ab'); };
+    const done = () => { release(a); a.carry = null; return down('Steigt vom Gipfel ab'); };
     const atTop = dist2(a.x, a.z, G.x, G.z) < 4;
     if (k.st === 1) {
       if (dist2(a.x, a.z, door[0], door[1]) > 3) return [X.go(door[0], door[1], 'Geht zum Zimmerplatz')];
@@ -536,7 +554,7 @@ BALANCE.berg = {
     }
     if (k.st !== 2 && k.st !== 3 && !(k.fix > 0)) return done();
     if (stormy()) return retreat(a, 'gipfel');
-    if (X.isNight()) { if (onMountain(a, 'gipfel')) return down('Steigt zum Feierabend ab'); a.duty = null; a.carry = null; return null; }
+    if (X.isNight()) { if (onMountain(a, 'gipfel')) return down('Steigt zum Feierabend ab'); release(a); a.carry = null; return null; }
     if (k.st === 2) {
       if (!d.load) {
         if (k.up + loaded() >= KZ.balken) return done();

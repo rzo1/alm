@@ -122,7 +122,8 @@ BUILD_ORDER.push('fischer');                                        // erscheint
     berücksichtigt Steig, Sicherung, Neuschnee, Nebel), `speed(x, z)` (Tempofaktor gesicherter Abschnitte).
   - **Eigene Läufer** (Herde, Träger, Schmuggler): `check(e, dt, opt)` würfelt für `e = { x, z }` und liefert `null` oder
     `{ kind: 'sturz' | 'verletzt' | 'verirrt', seg, crevasse }`; wer am Seil eines Führers geht, bekommt `e.seil = true` (oder `opt.roped`).
-    Was das Modul daraus macht, meldet es mit `report(art, wesen, x, z, verloren)` (Bus `berg:fall`, Statistik). Bewohner, Kühe und Wanderer
+    Ebenso sicher ist, wen das Schafe-Modul als gesichert meldet (`a.roped`, `Sim.schafe.secured(x, z)`); `danger(x, z)` nennt auf dem Steig die
+    Gefahr des Abschnitts abzüglich seiner Sicherung (Verlustrate für Herden). Was das Modul daraus macht, meldet es mit `report(art, wesen, x, z, verloren)` (Bus `berg:fall`, Statistik). Bewohner, Kühe und Wanderer
     behandelt `Sim.berg` selbst. Weg über den Steig: `pathTo(x, z, 'pass' | 'gipfel', wegpunkt?)`.
   - Wetter: `wettersturz({ warn, dur })`, `storm()`, `endStorm()`, `snow()` / `setSnow(v)`, `passOpen()`, `cold()` (Kälte fürs Vieh 0…1).
     Die Wetterlage heißt `WEATHER.wettersturz` (`S.weather.type`); wer Wetterlagen aufzählt, sollte unbekannte wie „bewölkt“ behandeln.
@@ -134,7 +135,8 @@ BUILD_ORDER.push('fischer');                                        // erscheint
     `berg.gerettet`, `berg.stuerze`, `berg.tote`, `berg.wetterstuerze`.
   - Karten-Gefahren: `hazard('rockfall' | 'avalanche', id?)` löst an einer Rinne/einem Lahner aus (über `Sim.events`), `guard(lahnerId)` = Schutz
     durch `lawinenverbau` (Kleinbau).
-  - Bus: `berg:wettersturz (zustand | null, 'warn' | 'start' | 'end')`, `berg:fall (fall, wesen)`, `berg:rescued`, `berg:tot`, `berg:pass (offen)`,
+  - Bus: `berg:warnung (zustand)` (ein Wettersturz zieht auf), `berg:wettersturz ({ phase: 'run', t, dur }, 'start')` beim Losbrechen und
+    `berg:wettersturz ({ phase: 'end', over: true }, 'end')` am Ende, `berg:fall (fall, wesen)`, `berg:rescued`, `berg:tot`, `berg:pass (offen)`,
     `berg:secured (segId, art)`, `berg:decay`, `berg:kreuz (kreuz())`, `berg:weihe (kreuz())` – an `berg:weihe` kann ein Fest-Modul eine Bergmesse hängen.
   - Zustand: `S.berg`; an Bewohnern `a.duty.k = 'spalte' | 'bergung' | 'steigbau' | 'kreuz'`, `a.seilT`; an Kühen `c.kraft` (fehlt = 1).
     Schwierigkeit: Schlüssel `berg` in `BALANCE.diff`. Neue Ware `eisen`, Bauverbote auf Eis und Geröll über `Sim.hooks.canPlace`.
@@ -155,6 +157,26 @@ BUILD_ORDER.push('fischer');                                        // erscheint
 - Arbeitsgebiet der Holzfällerhütte, „bleibt Wiese“, Lichtung für Missionen (`Sim.wald.clearing(x, z, r)`), Bus `wald:area` / `wald:marks` /
   `wald:cleared` / `wald:done`: Kopf von `2d_wald.js`. Der Planer des Holzknechts bleibt `X.PLANNERS.holzfaeller` (darf weiter umhüllt werden).
 
+## Schweine und Speck – `Sim.sau` (`2e_sau.js`, vollständige Liste im Dateikopf)
+
+- Kette: Sennerei → `molke` (fällt über Bus `produced ('kaese', n)` an; ohne Saustall wird sie weggeschüttet) → `saustall` (`S.pigs`, einzeln simuliert:
+  `kg`, Hunger `h`, `sow`, `mark`, `sick`) → `fleisch` + `schmalz` → `raeucherkammer` (`b.hams`, `b.fuel`; bewusst nicht `b.slots` – das ist der Käsekeller
+  des Kerns) → `speck`. Rezepte `knoedel`, `braten` hängen sich an `RECIPES` der Almküche.
+- Abfragen/Auslöser für Missionen und Tests: `pigs()`, `pigsOf(stallId)`, `addPig(stallId, { kg, sow, st })`, `setWeight(id, kg)`, `buyPig`, `slaughter(id | 'ripe', { now })`,
+  `setAuto(stallId, { on, kg, keep, cold })`, `setSow`, `setShut`, `feed()` (Futterlage, Hungerstufe), `smokehouse(id)`, `setSafe(id, an)`, `spark(id, vorwarnzeit)`
+  (Funkenflug → `Sim.events.ignite`), `sicken(id?)` / `treat(id)` (Rotlauf), `litter(sauId)`, `smell(x, z)`.
+- Bus: `pig:add`, `pig:grown` (schlachtreif), `pig:lost (schwein, 'wolf' | 'hunger' | 'krank' | 'abriss' | 'schlachtung')`, `pig:litter`, `slaughter (schwein, { fleisch, schmalz }, bewohner)`,
+  `smoked (n, gebäude, bewohner)`, `sau:feed (stufe 0…3)`, `sau:glut (gebäude, an)`. Statistik: `sau.max` (meiste Schweine zugleich), `sau.gekauft`, `sau.ferkel`,
+  `sau.geschlachtet`, `fed.molke`, `sau.reste`, `produced.molke|fleisch|schmalz|speck`, `sold.speck`, `sau.holz`, `sau.wolf`, `sau.verendet`.
+- **Waren, die es erst später gibt:** `RES.x.when = S => bool` („gibt es auf dieser Alm“). Solange die Funktion `false` liefert, fehlt die Ware im Vorratsfenster,
+  auf der Karte des Gasthauses (`Sim.gaeste.menu()/demand()`) und – als Gericht – unter den Rezepten der Almküche (`Sim.hof.recipes()`, `recipeOn`).
+  So stören Waren einer späteren Kampagne frühere Missionen nicht.
+- Geruch: `b.stink` (Punkte) an Wohnhäusern zieht der Kern in `stepNeeds` vom Wohnwert ab – gesetzt wird es nur von `2e_sau.js` (Abstand zum belegten Saustall).
+- Wölfe: kleine Beute über `Sim.kampf.lures` (`kind: 'ferkel'`); weil der Auslauf im (für Wege gesperrten) Grundriss liegt, nennt das Modul dem Wolf den Punkt außen am Zaun.
+  Kadaver verendeter Schweine: `Sim.kadaver.add('sau', x, z, { name, kg, tainted })`.
+- Darstellung (`6f_sau_view.js`): alle Schweine in einem `InstancedMesh` (Größe aus dem Gewicht), Speckseiten an den Hakenplätzen `b.ud.speck` des Modells bzw. Anbauteils,
+  Funken am Punkt `b.ud.vent`; `SauView.pig(farbe)` liefert ein einzelnes Schwein (Kadaver).
+
 ## Ereignisse – `Sim.events` (`23_ereignisse.js`, vollständige Liste im Dateikopf)
 
 - Auslösen (Missionen, Tests, andere Module): `Sim.events.trigger(name, opt)` mit `'flood' | 'avalanche' | 'rockfall' | 'fire' | 'bridge' |
@@ -169,6 +191,45 @@ BUILD_ORDER.push('fischer');                                        // erscheint
 - Zufall nur im Endlosspiel: Schonfrist, nie zwei Katastrophen zugleich, nicht während eines Überfalls (`Sim.kampf.threat()/pending()`); Häufigkeiten in
   `BALANCE.events.chance`, Einfluss der Jahreszeit in `BALANCE.events.season`. Für Missionen: `Tutorial.ACT.event { ev, … }`,
   `Tutorial.CHECK.evOver { ev }`, `fireOut { n }`, `healthy`, `traderFree`.
+
+## Feste, Musik und Arbeitsmoral – `Sim.gaudi` (`2f_gaudi.js`, vollständige Liste im Dateikopf)
+
+- Feste: `plan(art, { in | day, tafel: 0…2, schnaps, musi })` setzt an (`block(art, opt)` nennt den Hinderungsgrund, `preview(art, opt)` die Vorschau),
+  `start(art, opt)` beginnt sofort (Missionen, Tests; `opt.gaeste`, `opt.dauer`), `finish()` wertet sofort, `cancel()` sagt ab, `fest()` liefert das
+  laufende/angesetzte Fest mit `phase: 'geplant' | 'aufbau' | 'fest' | 'abbau'`. Festarten sind Daten: `BALANCE.gaudi.feste.art = { name, von, dauer,
+  aufbau, gaeste, eintritt, holz, ruf, boost, gewohnt, kater, helfer, gross?, season?, fleisch? }`. Was auf die Tafel kommt, steht in
+  `BALANCE.gaudi.speisen` / `.getraenke` (`ware: [Wert, ab Tafelstufe]`) – neue Waren eines Moduls dort eintragen.
+- Kehrseite: `kater(id?)`, `setKater(v, id?)`, `moral()` → `{ faktor, wert, kater, schlendrian, gewohnt, tief }`, `setGewohnt(v)`. Das Modul drückt
+  `S.workSpeed` in jedem Schritt anteilig – wer selbst an der Arbeitsleistung dreht, multipliziert ebenfalls nur.
+- Musik: `talent(a)`, `band()` (was gerade erklingt), `musicians()`, `hire(n)`; Leute aus dem Tal liegen in `S.gaudi.leut` (keine Bewohner).
+  Klang: `Sound.setBand({ on, instr, x, z })` in `50_audio.js` spielt Polka/Boarischer/Zwiefacher in der gemeldeten Besetzung, laut am Ort der Kapelle.
+- Ruf-Stufen als Daten in `BALANCE.gaudi.stufen` (`ab`, `gaeste`, `preise`, `musi`, `festgaeste`, `frischler`); Abfrage `milestone()`.
+- Bus: `fest:plan` / `fest:aufbau` / `fest:start` / `fest:end (fest, ergebnis)` / `fest:cancel` / `fest:abbau`, `musik:on` / `musik:off`, `kater`, `ruf:stufe`.
+  Statistik für Missionsziele (`type: 'stat'`): `gaudi.feste`, `gaudi.gelungen`, `gaudi.best` (höchste Bewertung), `gaudi.gaeste`, `earned.fest`,
+  `produced.schnaps`, `gaudi.stufe`; Arbeitsmoral über `Sim.gaudi.moral().wert` bzw. `.tief` (mit `type: 'fn'`).
+- Sonderaufträge `a.duty.k = 'fest'` (Rollen `aufbau | abbau | musi | gast | hocker`) und `'kater'` – beide räumen über `X.DUTY_END` auf; bei
+  Sturmläuten (`kampf:alarm`) werden Feiernde und Katerschläfer geweckt und aufgeboten.
+- Gasthaus (`27_gaeste.js`): `Sim.gaeste.addMenu(ware, getränk?)` setzt eine Ware auf die Karte, `Sim.gaeste.mods.push(S => faktor)` verändert den Zustrom,
+  `spawn(n, { stay: nächte, rich: faktor })` erzeugt Sommerfrischler (Bus `guest:morning (g)` an jedem Morgen ihres Aufenthalts, `Sim.gaeste.mood(g, ±)`).
+- Schwierigkeit: Schlüssel `kater` (Stärke des Katers) und `gaudi` (Tempo der Gewöhnung) – eingetragen in `2f_gaudi.js`, gelesen über `Sim.diff`.
+## Schafe, Hund, Bergführer, Trieb – `Sim.schafe` (`2h_schafe.js`, vollständige Liste im Dateikopf)
+
+- Zustand: `S.sheep` (einzelne Tiere, günstig simuliert: jedes läuft nur seinem Bezugspunkt nach – Herde `s.f`, Trupp/Trieb `s.c`), `S.dogs`, `S.schafe`
+  (`guide`, `tour`, `trieb`, `away`, `last`, `sturz` …); an Bewohnern `a.loden` (Lodenjanker), `a.roped` (am Seil des Führers),
+  Sonderaufträge `a.duty.k = 'fuehrer'` (dauerhaft – schläft nachts trotzdem) und `'trieb'`.
+- Abfragen und Auslöser: `flock(id?)`, `buy/sell/slaughter`, `shear()`, `keep(id, an)`, `dog(id)`, `buyDog/addDog/dogMode`, `guide()`, `setGuide(id | null)`,
+  `accident(gastId?)`, `trieb.plan(opt) / start(opt) / abort() / decide('umkehr' | 'warten' | 'weiter') / status() / last()`, `away()`, `add(n, opt)`,
+  `lose(n, grund)`, `lambs()`, `scatter(id, n, weit)`, `wettersturz(sek)`. Missionsstart: `mission.start.sheep = n` und `.dog = true` setzen eine Herde
+  an die erste Schäferei der Startaufstellung.
+- Bus: `sheep:add`, `sheep:lost (schaf, grund)`, `sheep:stray/back`, `shorn`, `lambs`, `dog:add/alarm/bite/hurt`, `trieb:start/progress/arrive/decide/loss/end (ergebnis)`,
+  `guide:set/tour/accident/rescue`, `janker`. Statistik für Missionsziele: `produced.wolle`, `produced.loden`, `schafe.max`, `schafe.trieb`, `schafe.trieb.pass`,
+  `schafe.triebClean`, `schafe.triebLost`, `earned.trieb`, `sold.schafe`, `schafe.gefuehrt`, `earned.fuehrer`, `schafe.gerettet`, `schafe.janker`; das Ergebnis des
+  letzten Triebs (`{ ok, abbruch, sold, lost, why, taler … }`) liegt in `S.schafe.last`.
+- Hochgebirge (nur defensiv abgefragt, auf der gewöhnlichen Alm geht der Trieb über den Saumpfad ins Tal): `Terrain.route('pass')`, `Terrain.pass`,
+  `Terrain.ice`, `Terrain.map.land`, `Sim.berg.danger(x, z)` (`crevasse`/`rockfall` 0…1 = Verlustrate am Ort), `passOpen()`, `snow()`, Bus `berg:wettersturz`
+  (`{ dur }` | Sekunden | `false` = vorbei). Für das Bergmodul: `Sim.schafe.secured(x, z)` (Trupp mit Führer oder Hund am Steig, Führung), `a.roped`,
+  `Sim.schafe.rescueFactor()` (Hund und Führer verkürzen eine Bergung).
+- Heu: weitere Heufresser melden ihren Bedarf je Wintertag mit `Sim.jahr.eaters.push(S => menge)` (Vorschau `Sim.jahr.hay()`); verbraucht wird im eigenen Modul.
 
 ## Darstellung
 
