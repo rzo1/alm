@@ -109,10 +109,10 @@ const Game = (() => {
       const n = nextMission(S.mission); UI.cinematic(false); store.del(LS.save); Tutorial.stop();
       if (n) startMission(n.id); else startMenu();
     } else if (choice === 'endless') {
-      S.mode = 'endless'; unlockAll(S); if (S.trader) S.trader.t = 120; Sim.setWeather('clear', 200);
+      Sim.goEndless(); unlockAll(S); if (S.trader) S.trader.t = 120; Sim.setWeather('clear', 200);
       Cam.orbit = null; Cam.tlift = 0; Cam.set({ dist: 70, tilt: 0 }); UI.cinematic(false); state = 'game'; Tutorial.stop(); UI.setBuildList(S.unlocked);
-      UI.toast('Endlosspiel: Die Alm gehört dir. Wetter und Händler kommen und gehen.', 'good'); save();
-    } else { S.mode = 'endless'; unlockAll(S); state = 'game'; save(); startMenu(); }
+      UI.toast('Endlosspiel: Die Alm gehört dir. Die Jahreszeiten ziehen durchs Land, alle drei Tage ist Markttag – nur im Winter nicht.', 'good'); save();
+    } else { Sim.goEndless(); unlockAll(S); state = 'game'; save(); startMenu(); }
   }
 
   // --------------------------------- Bauen ---------------------------------

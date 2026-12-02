@@ -26,9 +26,9 @@ export const ALM = {
 
 export function boot(start, seed = 1) {
   Math.random = seeded(seed);
-  const g = new Function('window', 'navigator', src + '\nreturn {Sim,Bus,World,Terrain,MISSIONS,BUILDINGS,BUILD_ORDER,BALANCE,NAMES,RES,RES_ORDER,FOOD,WEATHER};')({}, { maxTouchPoints: 0 });
+  const g = new Function('window', 'navigator', src + '\nreturn {Sim,Bus,World,Terrain,MISSIONS,BUILDINGS,BUILD_ORDER,BALANCE,NAMES,RES,RES_ORDER,FOOD,WEATHER,SEASONS,SEASON_ORDER};')({}, { maxTouchPoints: 0 });
   const toasts = []; g.Bus.on('toast', t => toasts.push(t));
-  const mission = start ? { id: 'test', season: 'sommer', mode: start.mode, start: Object.assign({ buildings: [], res: {} }, start), steps: [] } : g.MISSIONS.tutorial;
+  const mission = start ? { id: 'test', season: 'sommer', mode: start.mode, seasons: start.seasons, start: Object.assign({ buildings: [], res: {} }, start), steps: [] } : g.MISSIONS.tutorial;
   g.Sim.newGame(mission);
   const S = () => g.Sim.S;
   // Spielzeit vorspulen; mit Bedingung: liefert die verstrichenen Sekunden oder -1 bei Zeitüberschreitung

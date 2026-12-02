@@ -57,6 +57,8 @@ const BALANCE = {
   berriesPerTrip: 2, bushMax: 4, bushRegrow: 28,
   eatInterval: 45, eatPerHead: 0.4, rations: [0.5, 1, 2], rationNames: ['Karg', 'Normal', 'Üppig'], rationFood: [55, 85, 100],
   immigration: 14,
+  heatInterval: 90,        // Sekunden zwischen zwei Heizrunden (nur in Jahreszeiten mit heat > 0)
+  marketEvery: 3, marketFrom: 8, marketTo: 17,   // Markttag: alle drei Tage, der Händler bleibt von morgens bis zum Abend
   prices: { bergkaese: 18, sirup: 8, kaese: 6, milch: 1, bretter: 1 },
   buy: { proviant: 2, bretter: 3 },
 };
@@ -68,13 +70,16 @@ const WEATHER = {
   brewing: { name: 'Gewitter zieht auf', cover: 0.85, rain: 0, dark: 0.6, wind: 1.5 },
   storm:   { name: 'Gewitter',      cover: 1.0,  rain: 1.0, dark: 0.85, wind: 2.2 },
 };
-// Jahreszeiten sind vorgesehen – das Tutorial spielt im Sommer.
+// Jahreszeiten: Im Endlosspiel (und in Missionen mit seasons: true) läuft das Jahr durch; days = Länge in Spieltagen.
+// Im Winter ist der Saumpfad verschneit (trader: false) – dann kommt kein Händler, die Alm lebt von ihren Vorräten.
+// work = Arbeitstempo, grow = Nachwachsen von Holunder und Bäumen, heat = Brennholz (Bretter) je bewohntem Haus und Heizrunde.
 const SEASONS = {
-  fruehling: { name: 'Frühling', grass: [0.9, 1.1, 0.8], snowLine: 190, milk: 0.9 },
-  sommer:    { name: 'Sommer',   grass: [1, 1, 1],       snowLine: 205, milk: 1.0 },
-  herbst:    { name: 'Herbst',   grass: [1.25, 0.95, 0.6], snowLine: 200, milk: 0.8 },
-  winter:    { name: 'Winter',   grass: [1.6, 1.7, 1.9], snowLine: 20,  milk: 0.4 },
+  fruehling: { name: 'Frühling', grass: [0.9, 1.1, 0.8], snowLine: 190, milk: 0.9, days: 4, trader: true, work: 1, grow: 1, heat: 0 },
+  sommer:    { name: 'Sommer',   grass: [1, 1, 1],       snowLine: 205, milk: 1.0, days: 6, trader: true, work: 1, grow: 1, heat: 0 },
+  herbst:    { name: 'Herbst',   grass: [1.25, 0.95, 0.6], snowLine: 200, milk: 0.8, days: 4, trader: true, work: 0.95, grow: 0.6, heat: 0 },
+  winter:    { name: 'Winter',   grass: [1.6, 1.7, 1.9], snowLine: 20,  milk: 0.4, days: 3, trader: false, work: 0.7, grow: 0, heat: 1 },
 };
+const SEASON_ORDER = ['fruehling', 'sommer', 'herbst', 'winter'];
 
 const NAMES = {
   knecht: ['Hias', 'Girgl', 'Wastl', 'Toni', 'Lenz', 'Flori', 'Korbi', 'Naz', 'Bertl', 'Schorsch', 'Vinz', 'Luck', 'Kaspar', 'Blasi', 'Ferdl', 'Gustl', 'Hansl', 'Jackl', 'Loisl', 'Maxl',

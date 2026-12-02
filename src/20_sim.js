@@ -584,21 +584,53 @@ const Sim = (() => {
   function spawnTrader() {
     if (S.trader) return;
     const prices = {}; for (const k in BALANCE.prices) prices[k] = Math.max(1, Math.round(BALANCE.prices[k] * (0.9 + Math.random() * 0.25)));
-    S.trader = { x: Terrain.pathX(VALLEY.z), z: VALLEY.z, hd: Math.PI, state: 'coming', path: trailFromValley(MARKET[0], MARKET[1]), pi: 0, prices, t: 150, anim: 'walk' };
+    S.trader = { x: Terrain.pathX(VALLEY.z), z: VALLEY.z, hd: Math.PI, state: 'coming', path: trailFromValley(MARKET[0], MARKET[1]), pi: 0, prices, t: 1e9, anim: 'walk' };
     Bus.emit('trader:spawn', S.trader);
   }
   function stepTrader(dt) {
     const t = S.trader;
-    if (!t) { if (S.mode === 'endless') { S.traderT -= dt; if (S.traderT <= 0) spawnTrader(); } return; }
+    if (!t) {
+      // Markttag: nur alle paar Tage, morgens – und nie, wenn der Saumpfad verschneit ist
+      if (S.mode === 'endless' && S.day >= S.nextMarket && S.clock >= BALANCE.marketFrom && S.clock < BALANCE.marketTo - 3) {
+        S.nextMarket = S.day + BALANCE.marketEvery;
+        if (SEASONS[S.season].trader) spawnTrader();
+      }
+      return;
+    }
     if (t.state === 'coming') {
       t.anim = 'walk';
       if (follow(t, t.path, 2.9, dt)) { t.state = 'waiting'; t.anim = 'idle'; t.hd = 0.6; S.flags.traderArrived = true; Bus.emit('trader:arrived', t); }
     } else if (t.state === 'waiting') {
-      if (S.mode === 'endless') { t.t -= dt; if (t.t <= 0) { t.state = 'leaving'; t.path = t.path.slice().reverse(); t.pi = 0; Bus.emit('toast', 'Der Händler zieht wieder ins Tal.'); } }
+      if (S.mode === 'endless') { t.t -= dt; if (t.t <= 0 || S.clock >= BALANCE.marketTo || S.clock < BALANCE.marketFrom - 2) { t.state = 'leaving'; t.path = t.path.slice().reverse(); t.pi = 0; Bus.emit('toast', 'Der Händler zieht wieder ins Tal.'); } }
     } else if (t.state === 'leaving') {
       t.anim = 'walk';
-      if (follow(t, t.path, 2.9, dt)) { S.trader = null; S.traderT = 260; Bus.emit('trader:gone'); }
+      if (follow(t, t.path, 2.9, dt)) { S.trader = null; Bus.emit('trader:gone'); }
     }
+  }
+  // Tage bis zum nächsten Markttag (0 = heute), -1 = vorerst keiner (Winter) bzw. außerhalb des Endlosspiels unbestimmt
+  function marketIn() {
+    if (S.mode !== 'endless') return -1;
+    let d = Math.max(0, S.nextMarket - S.day), season = S.season, left = SEASONS[season].days - S.seasonDay;
+    if (SEASONS[season].trader && d < left) return d;
+    if (!S.seasons) return SEASONS[season].trader ? d : -1;
+    // der Markttag fällt in eine spätere Jahreszeit: bis zur nächsten mit offenem Pfad zählen
+    let skip = 0;
+    for (let i = 0; i < 8; i++) { if (SEASONS[season].trader && d < skip + left) return Math.max(d, skip); skip += left; season = SEASON_ORDER[(SEASON_ORDER.indexOf(season) + 1) % 4]; left = SEASONS[season].days; }
+    return -1;
+  }
+  // Jahreslauf: nach days Tagen beginnt die nächste Jahreszeit
+  function stepSeason() {
+    if (!S.seasons) return;
+    if (++S.seasonDay < SEASONS[S.season].days) {
+      const n = SEASON_ORDER[(SEASON_ORDER.indexOf(S.season) + 1) % 4];
+      if (S.seasonDay === SEASONS[S.season].days - 1 && !SEASONS[n].trader && SEASONS[S.season].trader) Bus.emit('toast', `Der ${SEASONS[n].name} steht vor der Tür: Bald ist der Saumpfad verschneit und der Händler bleibt aus. Leg Vorräte an!`, 'warn');
+      return;
+    }
+    const was = S.season; S.season = SEASON_ORDER[(SEASON_ORDER.indexOf(was) + 1) % 4]; S.seasonDay = 0;
+    Bus.emit('season', S.season, was);
+    if (!SEASONS[S.season].trader) Bus.emit('toast', `${SEASONS[S.season].name}: Der Saumpfad ist verschneit – bis zum ${SEASONS[SEASON_ORDER[(SEASON_ORDER.indexOf(S.season) + 1) % 4]].name} kommt kein Händler herauf.`, 'warn');
+    else if (!SEASONS[was].trader) Bus.emit('toast', `${SEASONS[S.season].name}: Der Saumpfad ist wieder frei, der Händler kommt bald.`, 'good');
+    else Bus.emit('toast', `Es wird ${SEASONS[S.season].name}.`);
   }
   function sell(res, n) {
     const t = S.trader; if (!t || t.state !== 'waiting') return 0;
@@ -639,15 +671,29 @@ const Sim = (() => {
       S.fed = clamp(1 - Math.max(0, need) / want, 0, 1);
       if (S.fed < 0.5) Bus.emit('toast', 'Die Vorräte sind aufgebraucht – deine Leute hungern!', 'warn');
     }
+    // Heizen: im Winter braucht jedes bewohnte Haus Brennholz, sonst frieren die Leute
+    const heat = SEASONS[S.season].heat || 0;
+    if (!heat) S.warm = 1;
+    else {
+      S.heatT -= dt;
+      if (S.heatT <= 0) {
+        S.heatT = BALANCE.heatInterval;
+        const homes = S.buildings.filter(b => b.prog >= 1 && BUILDINGS[b.type].housing && S.agents.some(a => a.home === b.id && !a.arriving)).length;
+        const want = Math.ceil(homes * heat), take = Math.min(want, Math.floor(S.res.bretter));
+        S.res.bretter -= take; if (take) addStat('burned.bretter', take);
+        const was = S.warm; S.warm = want ? take / want : 1;
+        if (S.warm < 1 && was >= 1) Bus.emit('toast', 'Das Brennholz ist aus – deine Leute frieren! Schlag Holz oder kauf Bretter.', 'warn');
+      }
+    }
     const foodT = S.fed < 0.5 ? 12 : BALANCE.rationFood[S.ration] * S.fed;
     let hs = 0, cnt = 0;
     for (const a of S.agents) { if (a.arriving) continue; const h = a.home && getB(a.home); hs += h ? BUILDINGS[h.type].comfort : 20; cnt++; }
     let faith = 20; for (const b of S.buildings) if (b.prog >= 1 && BUILDINGS[b.type].faith) faith = Math.max(faith, BUILDINGS[b.type].faith);
     const k = Math.min(1, dt * 0.35);
-    n.food = lerp(n.food, foodT, k); n.housing = lerp(n.housing, cnt ? hs / cnt : 50, k); n.faith = lerp(n.faith, faith, k); n.fest = lerp(n.fest, 40 + S.festBoost, k);
+    n.food = lerp(n.food, foodT, k); n.housing = lerp(n.housing, (cnt ? hs / cnt : 50) * (0.35 + 0.65 * S.warm), k); n.faith = lerp(n.faith, faith, k); n.fest = lerp(n.fest, 40 + S.festBoost, k);
     S.festBoost = Math.max(0, S.festBoost - dt * 0.05);
     S.sat = n.food * 0.4 + n.housing * 0.3 + n.faith * 0.15 + n.fest * 0.15;
-    S.workSpeed = 0.7 + 0.5 * S.sat / 100;
+    S.workSpeed = (0.7 + 0.5 * S.sat / 100) * (SEASONS[S.season].work || 1) * (0.8 + 0.2 * S.warm);   // Winter und Kälte bremsen die Arbeit
   }
   function setRation(r) { S.ration = clamp(r, 0, 2); Bus.emit('ration', S.ration); }
 
@@ -665,9 +711,9 @@ const Sim = (() => {
       stats: {}, flags: {}, unlocked: (st.unlocked || []).slice(), buildings: [], agents: [], cows: [], trees: {}, holds: {},
       bushes: World.bushes.map(() => ({ n: BALANCE.bushMax, t: 0, hold: null })),
       weather: { type: st.weather, t: 1e9, then: null, thenDur: 0, cover: WEATHER[st.weather].cover, rain: 0, dark: 0, wind: 0.6, lt: 3 },
-      ration: st.ration || 0, eatT: BALANCE.eatInterval, fed: 1, festBoost: 0,
+      ration: st.ration || 0, eatT: BALANCE.eatInterval, fed: 1, heatT: BALANCE.heatInterval, warm: 1, festBoost: 0,
       needs: { food: BALANCE.rationFood[st.ration || 0], housing: 60, faith: 80, fest: 40 }, sat: 60, workSpeed: 1,
-      immT: 6, trader: null, traderT: 200, tut: { step: 0, phase: 'intro', done: {} }, jobT: 0,
+      immT: 6, trader: null, nextMarket: 2, seasonDay: 0, seasons: !!mission.seasons, tut: { step: 0, phase: 'intro', done: {} }, jobT: 0,
     };
     nav.set(navStatic);
     for (const b of st.buildings) place(b.type, b.x, b.z, b.rot, { free: true, instant: true });
@@ -700,6 +746,8 @@ const Sim = (() => {
       MIGRATIONS[v](); S.v = v + 1;
     }
     for (const k of RES_ORDER) if (S.res[k] === undefined) S.res[k] = 0;
+    if (S.warm === undefined) { S.warm = 1; S.heatT = BALANCE.heatInterval; }
+    if (S.nextMarket === undefined) { S.nextMarket = S.day + 1; S.seasonDay = 0; S.seasons = S.mode === 'endless'; if (S.trader && S.trader.t < 1e6 && S.mode !== 'endless') S.trader.t = 1e9; }
     for (const h of HOOKS.migrate) h(S);   // jedes Modul ergänzt seine Felder selbst (muss mehrfach aufrufbar sein)
   }
   function migrate1() {
@@ -730,7 +778,7 @@ const Sim = (() => {
     if (!S.frozenClock) {
       const night = S.clock > 21.5 || S.clock < 4.5;
       S.clock += dt * 24 / BALANCE.dayLength * (night ? BALANCE.nightSpeed : 1);
-      if (S.clock >= 24) { S.clock -= 24; S.day++; Bus.emit('newday', S.day); }
+      if (S.clock >= 24) { S.clock -= 24; S.day++; stepSeason(); Bus.emit('newday', S.day); }
     }
     stepWeather(dt);
     for (const b of S.buildings) {
@@ -753,8 +801,9 @@ const Sim = (() => {
     stepTrader(dt);
     stepNeeds(dt);
     // Sträucher & Bäume wachsen nach
-    for (const b of S.bushes) if (b.n < BALANCE.bushMax) { b.t += dt; if (b.t >= BALANCE.bushRegrow) { b.t = 0; b.n++; } }
-    for (const k in S.trees) if (S.trees[k] > 0) { S.trees[k] -= dt; if (S.trees[k] <= 0) { delete S.trees[k]; Bus.emit('tree:regrow', +k); } }
+    const grow = SEASONS[S.season].grow === undefined ? 1 : SEASONS[S.season].grow;   // im Winter wächst nichts nach
+    for (const b of S.bushes) if (b.n < BALANCE.bushMax) { b.t += dt * grow; if (b.t >= BALANCE.bushRegrow) { b.t = 0; b.n++; } }
+    for (const k in S.trees) if (S.trees[k] > 0) { S.trees[k] -= dt * grow; if (S.trees[k] <= 0) { delete S.trees[k]; Bus.emit('tree:regrow', +k); } }
     // Zuzug aus dem Tal
     for (const h of HOOKS.update) h(dt, S);
     const h = housing();
@@ -765,7 +814,9 @@ const Sim = (() => {
     get S() { return S; }, newGame, load, serialize, update,
     canPlace, canAfford, place, demolish, rectOf, doorOf, localToWorld, getB, getA, builtOf,
     buyCow, cowBlock, adoptStrays, isNight, setShelter, cowsSheltered, cowsGrazing, setWeather, spawnTrader, sell, buy, setRation,
-    stat, addStat, housing, findPath, MARKET,
+    stat, addStat, housing, findPath, MARKET, marketIn,
+    // Übergang ins Endlosspiel (nach einer Mission): Jahreslauf und Markttage beginnen
+    goEndless() { S.mode = 'endless'; S.seasons = true; S.nextMarket = Math.max(S.nextMarket || 0, S.day + 1); },
     damage, repair, repairCost, hpOf, usable, SAVE_VERSION,
     hooks: HOOKS,
     // Innenleben für Erweiterungsmodule (nicht für Oberfläche/Grafik gedacht)
