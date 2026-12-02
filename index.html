@@ -270,19 +270,62 @@ function makeNoise(seed) {
   return { n2, fbm, ridged };
 }
 
-// Einfacher Ereignisbus – entkoppelt Spiellogik von Rendering, Audio und Oberfläche
+// Einfacher Ereignisbus – entkoppelt Spiellogik von Rendering, Audio und Oberfläche.
+// Wirft ein Empfänger, bekommen die übrigen das Ereignis trotzdem (der Fehler geht an Guard.fail, siehe unten).
+let __MOD = '';   // Datei, die gerade geladen wird (build.mjs setzt sie vor jeder Quelldatei) – so tragen Haken und Empfänger ihren Modulnamen
 const Bus = (() => {
   const map = {};
   return {
-    on(ev, fn) { (map[ev] || (map[ev] = [])).push(fn); },
-    emit(ev, a, b, c) { const l = map[ev]; if (l) for (let i = 0; i < l.length; i++) l[i](a, b, c); },
+    on(ev, fn) { Guard.tag(fn); (map[ev] || (map[ev] = [])).push(fn); },
+    // ein einziges try je Aufruf (nicht je Empfänger): nach einem Wurf geht es beim nächsten Empfänger weiter
+    emit(ev, a, b, c) {
+      const l = map[ev]; if (!l) return;
+      let i = 0;
+      while (i < l.length) { try { for (; i < l.length; i++) l[i](a, b, c); } catch (e) { Guard.fail('Ereignis „' + ev + '“', l[i], e, false); i++; } }
+    },
   };
 })();
+
+// Absicherung der Erweiterungspunkte: Ein Fehler in einem Modul darf weder die Simulation noch das Bild anhalten.
+//   Guard.list()                 Hakenliste (Array), deren Einträge beim Anmelden den Modulnamen bekommen
+//   Guard.run(liste, wo, a…d)    ruft alle Haken; wirft einer, laufen die übrigen weiter. Nach Guard.LIMIT Würfen wird der Haken abgeschaltet
+//   Guard.call(wo, fn, a…d)      einzelner abgesicherter Aufruf (liefert undefined nach einem Wurf)
+//   Guard.strict = true          schaltet die Absicherung ab (Fehler fliegen wie früher durch) – so bleiben Tests und Dauerlauf scharf
+//   Guard.fail(wo, fn, e, aus)   Fehler melden: Konsole behält den Stack (höchstens dreimal je Funktion), der Spieler erfährt es einmal
+//                                über Bus 'guard' ({ where, mod, msg, off, n })
+const Guard = (() => {
+  const seen = new Map(), LIMIT = 5;
+  let total = 0, strict = false;   // strict (Tests, Dauerlauf): Fehler nicht abfangen, sondern durchreichen
+  function fail(where, fn, e, canOff) {
+    if (strict) throw e;
+    const n = (seen.get(fn) || 0) + 1; seen.set(fn, n); total++;
+    const mod = (fn && fn.__mod) || '', msg = (e && e.message) || String(e);
+    if (n <= 3 && typeof console !== 'undefined') console.error(`[ALM] Fehler in ${where}${mod ? ' (' + mod + ')' : ''}:`, e);
+    const off = !!canOff && n >= LIMIT && !!fn; if (off) fn.__off = true;
+    if (n === 1 || off) Bus.emit('guard', { where, mod, msg, off, n });
+  }
+  function run(list, where, a, b, c, d) {
+    let i = 0;
+    while (i < list.length) {
+      try { for (; i < list.length; i++) { const f = list[i]; if (f.__off !== true) f(a, b, c, d); } }
+      catch (e) { fail(where, list[i], e, true); i++; }
+    }
+  }
+  function call(where, fn, a, b, c, d) { try { return fn(a, b, c, d); } catch (e) { fail(where, fn, e, false); } }
+  const tag = f => { if (typeof f === 'function' && __MOD && !f.__mod) f.__mod = __MOD; return f; };
+  function list() { const l = []; l.push = function () { for (let i = 0; i < arguments.length; i++) Array.prototype.push.call(this, tag(arguments[i])); return this.length; }; return l; }
+  return { run, call, fail, tag, list, LIMIT, get total() { return total; }, get strict() { return strict; }, set strict(v) { strict = !!v; } };
+})();
+
+// Text gefahrlos in HTML-Vorlagen einsetzen (Namen und Statuszeilen stammen aus dem Spielstand)
+const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const esc = s => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, c => ESC[c]);
 
 const IS_TOUCH = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
 
 
 /* ===================== 05_terrain.js ===================== */
+__MOD = '05_terrain';
 // ---------------------------------------------------------------------------
 // GELÄNDE: prozedurale Höhenfunktion (Alm-Plateau, Tal, Felsgrate, Gletscher, Bach)
 // Wird von Spiellogik (Platzierung, Wege) und Rendering gemeinsam genutzt.
@@ -426,6 +469,7 @@ const Terrain = (() => {
 
 
 /* ===================== 06_world.js ===================== */
+__MOD = '06_world';
 // ---------------------------------------------------------------------------
 // WELT: statische Kartenmerkmale (Bäume, Felsen, Holundersträucher) – deterministisch je Karte.
 // World.rebuild() streut neu (läuft von selbst bei Bus 'map:build'); die Felder trees/rocks/bushes bleiben dieselben
@@ -535,6 +579,7 @@ const World = (() => {
 
 
 /* ===================== 10_data.js ===================== */
+__MOD = '10_data';
 // ---------------------------------------------------------------------------
 // SPIELDATEN: Waren, Gebäude, Wetter, Jahreszeiten, Kampagnen und Missionen.
 // Missionen sind rein datengetrieben (Startbedingungen, Schritte, Ziele, Dialoge,
@@ -880,6 +925,7 @@ const CAMPAIGNS = [
 
 
 /* ===================== 20_sim.js ===================== */
+__MOD = '20_sim';
 // ---------------------------------------------------------------------------
 // SPIELLOGIK: Zustand, Gebäude, Produktionsketten, Bewohner, Kühe, Wetter, Handel.
 // Kennt weder three.js noch DOM – der gesamte Zustand S ist reines JSON (Speichern/Laden).
@@ -887,8 +933,18 @@ const CAMPAIGNS = [
 const Sim = (() => {
   let S = null;
   // Erweiterungspunkte für Module in eigenen Dateien (siehe src/ERWEITERN.md)
-  const HOOKS = { newGame: [], migrate: [], update: [], demolish: [], canPlace: [], market: [], marketSkip: [], clearSite: [] };
+  const HOOKS = { newGame: [], migrate: [], update: Guard.list(), demolish: [], canPlace: [], market: [], marketSkip: [], clearSite: [], endless: [] };
   const DUTIES = {};   // Sonderaufträge: a.duty = { k, … } → DUTIES[k](a) liefert den Plan, geht Arbeit und Nachtruhe vor
+  // Aufräumen je Auftragsart: DUTY_END[k](a, auftrag, grund) läuft, wenn ein Sonderauftrag über endDuty endet (Gewehr zurück, Vormerkung frei …)
+  const DUTY_END = {};
+  // Beendet den Sonderauftrag eines Bewohners – auch den eines fremden Moduls. Wer a.duty überschreibt (Krankheit, Abwanderung, Tod,
+  // Aufbieten), ruft vorher endDuty, damit das Modul des alten Auftrags aufräumen kann. Liefert den beendeten Auftrag oder null.
+  function endDuty(a, why) {
+    const d = a && a.duty; if (!d) return null;
+    a.duty = null;
+    const f = DUTY_END[d.k]; if (f) f(a, d, why || '');
+    return d;
+  }
   const NIGHT = {};    // Nachtarbeit: NIGHT[typ](a, b) === true → der Arbeiter dieses Gebäudes plant auch nachts wie am Tag (z. B. Jäger bei Wolfsalarm)
   // Wegegitter: Zellen à 2 m über die Spielfläche der aktiven Karte (klein: 112×112). Wird bei jedem Kartenwechsel
   // ('map:build') neu angelegt – samt der Arbeitsfelder der Wegsuche.
@@ -1461,7 +1517,8 @@ const Sim = (() => {
     },
     takeMilk(a, st) {
       const c = S.cows.find(c => c.id === st.cow);
-      if (c) { c.milk = Math.max(0, c.milk - 1); c.hold = null; if (c.state === 'wait') { c.state = 'graze'; c.t = 2; } }
+      if (!c) { a.plan = []; a.carry = null; return; }   // die Kuh gibt es nicht mehr (gekeult, verendet, gestohlen): keine Milch
+      c.milk = Math.max(0, c.milk - 1); c.hold = null; if (c.state === 'wait') { c.state = 'graze'; c.t = 2; }
       a.carry = 'milch';
     },
     pick(a, st) {
@@ -1564,10 +1621,20 @@ const Sim = (() => {
       for (const b of S.buildings) if (b.type === 'stall' && b.prog >= 1 && stallRoom(b) > 0) { const d = dist2(b.x, b.z, c.x, c.z); if (d < bd) { bd = d; best = b; } }
       if (!best) continue;
       c.stall = best.id;
-      if (best.shelter) driveToStall(c, best);
+      if (best.shelter && !c.thief) driveToStall(c, best);
       else if (c.state === 'graze') { c.moving = false; c.t = 0; }
       Bus.emit('cow:adopted', c, best);
     }
+  }
+  // Nimmt eine Kuh aus dem Spiel (verendet, gekeult, gestohlen, ins Tal gezogen): räumt die Pläne der Bewohner, die gerade zu ihr
+  // unterwegs sind oder sie melken. Meldungen und Bus-Ereignisse bleiben Sache des aufrufenden Moduls. Liefert die Kuh oder null.
+  function removeCow(ref, why) {
+    const c = typeof ref === 'object' ? ref : S.cows.find(q => q.id === ref), i = c ? S.cows.indexOf(c) : -1;
+    if (i < 0) return null;
+    for (const a of S.agents) if (a.plan.some(st => st.cow === c.id)) { a.plan = []; if (a.carry === 'milch') a.carry = null; }
+    c.hold = null; c.gone = why || 'weg';
+    S.cows.splice(i, 1);
+    return c;
   }
   function buyCow(stallId) {
     const b = getB(stallId);
@@ -1602,7 +1669,7 @@ const Sim = (() => {
     const b = getB(stallId); if (!done(b)) return;
     b.shelter = on; const d = doorOf(b);
     for (const c of S.cows) {
-      if (c.stall !== b.id) continue;
+      if (c.stall !== b.id || c.thief) continue;   // eine Kuh in der Hand eines Diebs hört nicht auf die Glocke
       if (on && c.state !== 'inStall') driveToStall(c, b);
       else if (!on && (c.state === 'inStall' || c.next === 'inStall')) {
         if (c.state === 'inStall') { c.x = d[0]; c.z = d[1]; }
@@ -1686,7 +1753,8 @@ const Sim = (() => {
   // ------------------------------- Händler ---------------------------------
   const MARKET = [3.5, 13.5];
   function spawnTrader() {
-    if (S.trader) return;
+    // steigt der Händler gerade ab, kommt er gleich danach wieder herauf (Missionsschritt mit { do: 'trader' } geht nie leer aus)
+    if (S.trader) { if (S.trader.state === 'leaving') S.trader.again = true; return; }
     // Läuft das Jahr, schwanken die Preise mit der Jahreszeit (SEASONS[k].sell / .buy = { Ware: Faktor })
     const sf = (S.seasons && SEASONS[S.season].sell) || {}, bf = S.seasons && SEASONS[S.season].buy;
     const prices = {}; for (const k in BALANCE.prices) prices[k] = Math.max(1, Math.round(BALANCE.prices[k] * (0.9 + Math.random() * 0.25) * (sf[k] || 1)));
@@ -1712,7 +1780,7 @@ const Sim = (() => {
       if (S.mode === 'endless') { t.t -= dt; if (t.t <= 0 || S.clock >= BALANCE.marketTo || S.clock < BALANCE.marketFrom - 2) { t.state = 'leaving'; t.path = t.path.slice().reverse(); t.pi = 0; Bus.emit('toast', 'Der Händler zieht wieder ins Tal.'); } }
     } else if (t.state === 'leaving') {
       t.anim = 'walk';
-      if (follow(t, t.path, 2.9, dt)) { S.trader = null; Bus.emit('trader:gone'); }
+      if (follow(t, t.path, 2.9, dt)) { S.trader = null; Bus.emit('trader:gone'); if (t.again) spawnTrader(); }
     }
   }
   // Tage bis zum nächsten Markttag (0 = heute), -1 = vorerst keiner (Winter) bzw. außerhalb des Endlosspiels unbestimmt
@@ -1794,7 +1862,9 @@ const Sim = (() => {
       if (S.heatT <= 0) {
         S.heatT = BALANCE.heatInterval / Math.max(0.1, diff('heat'));   // milder Winter: seltener nachlegen
         const homes = S.buildings.filter(b => b.prog >= 1 && prop(b, 'housing') && S.agents.some(a => a.home === b.id && !a.arriving)).length;
-        const want = Math.ceil(homes * heat), take = Math.min(want, Math.floor(S.res.bretter));
+        // Ohne besetzte Holzfällerhütte bleiben die Bretter für eine neue Hütte unangetastet – lieber frieren als nie wieder Holz haben
+        const cutter = S.buildings.some(b => b.type === 'holzfaeller' && usable(b) && b.worker), keep = cutter ? 0 : ((BUILDINGS.holzfaeller.cost || {}).bretter || 0);
+        const want = Math.ceil(homes * heat), take = Math.min(want, Math.max(0, Math.floor(S.res.bretter) - keep));
         S.res.bretter -= take; if (take) addStat('burned.bretter', take);
         const was = S.warm; S.warm = want ? take / want : 1;
         if (S.warm < 1 && was >= 1) Bus.emit('toast', 'Das Brennholz ist aus – deine Leute frieren! Schlag Holz oder kauf Bretter.', 'warn');
@@ -1881,6 +1951,15 @@ const Sim = (() => {
     for (const a of S.agents) { if (seenA.includes(a.name) || a.name === 'Knecht') a.name = freshName(NAMES.knecht, seenA.concat(S.agents.map(q => q.name)), NAMES.hof); seenA.push(a.name); }
     for (const c of S.cows) { if (seenC.includes(c.name) || c.name === 'Kuh') c.name = freshName(NAMES.cow, seenC.concat(S.cows.map(q => q.name))); seenC.push(c.name); }
   }
+  // Texte aus dem Spielstand landen in der Oberfläche: Spitzklammern überall entfernen, Namen auf harmlose Zeichen beschränken
+  function cleanText(o, depth = 0) {
+    if (!o || typeof o !== 'object' || depth > 12) return;
+    for (const k in o) {
+      const v = o[k];
+      if (typeof v === 'string') { if (k === 'name') o[k] = v.replace(/[<>&"'`\\]/g, '').slice(0, 48); else if (v.indexOf('<') >= 0 || v.indexOf('>') >= 0) o[k] = v.replace(/[<>]/g, ''); }
+      else if (v && typeof v === 'object') cleanText(v, depth + 1);
+    }
+  }
   function load(json) {
     // Scheitert das Laden (kaputt, zu neu, nicht migrierbar), bleibt der laufende Zustand unberührt und der Aufrufer bekommt den Fehler
     const prev = S;
@@ -1889,6 +1968,7 @@ const Sim = (() => {
       if (!S || typeof S !== 'object' || !S.res || !Array.isArray(S.buildings) || !Array.isArray(S.agents)) throw new Error('Spielstand ist unvollständig');
       if ((S.v || 1) > SAVE_VERSION) throw new Error('Spielstand stammt aus einer neueren Spielversion');
       // Zuerst die Welt dieses Stands aufbauen (alte Stände: klein) – alles Weitere rechnet schon mit Gelände und Wegegitter
+      cleanText(S);
       const m = Terrain.sizeOf(S.map); S.map = { size: m.size, seed: m.seed };
       Terrain.configure(S.map);
       migrate();
@@ -1939,7 +2019,7 @@ const Sim = (() => {
     for (const b of S.bushes) if (b.n < BALANCE.bushMax) { b.t += dt * grow; if (b.t >= BALANCE.bushRegrow) { b.t = 0; b.n++; } }
     for (const k in S.trees) if (S.trees[k] > 0) { S.trees[k] -= dt * grow; if (S.trees[k] <= 0) { delete S.trees[k]; Bus.emit('tree:regrow', +k); } }
     // Zuzug aus dem Tal
-    for (const h of HOOKS.update) h(dt, S);
+    Guard.run(HOOKS.update, 'Sim.hooks.update', dt, S);   // ein Fehler in einem Modul hält die übrigen nicht auf
     const h = housing();
     if (S.agents.length < h.cap && h.free.length) { S.immT -= dt; if (S.immT <= 0) { S.immT = BALANCE.immigration; spawnKnecht(h.free[0]); } }
   }
@@ -1947,18 +2027,19 @@ const Sim = (() => {
   return {
     get S() { return S; }, newGame, load, serialize, update, diff,
     canPlace, canAfford, place, demolish, rectOf, doorOf, localToWorld, getB, getA, builtOf,
-    buyCow, cowBlock, milkCow, milkBlock, adoptStrays, isNight, setShelter, cowsSheltered, cowsGrazing, setWeather, spawnTrader, sell, buy, setRation,
+    buyCow, removeCow, cowBlock, milkCow, milkBlock, adoptStrays, isNight, setShelter, cowsSheltered, cowsGrazing, setWeather, spawnTrader, sell, buy, setRation,
     stat, addStat, housing, findPath, MARKET, marketIn, buyPrice, nightFrom, nightTo, depot,
     // Übergang ins Endlosspiel (nach einer Mission): Jahreslauf und Markttage beginnen
     unlockAll,
-    goEndless() { S.mode = 'endless'; unlockAll(); S.seasons = true; S.nextMarket = Math.max(S.nextMarket || 0, S.day + 1); },
+    // Module richten sich über Sim.hooks.endless darauf ein (z. B. Heu für den ersten Winter, siehe 2a_jahr.js)
+    goEndless() { S.mode = 'endless'; unlockAll(); S.seasons = true; S.nextMarket = Math.max(S.nextMarket || 0, S.day + 1); for (const h of HOOKS.endless) h(S); },
     damage, repair, repairCost, hpOf, usable, SAVE_VERSION,
     setStaff, staffOf, maxStaff, crewOf,
     setKeepKaese(n) { S.keepKaese = clamp(Math.round(n), 0, 20); },
     prop, upgrade, nextLevel, annexesOf, annexOptions, addAnnex,
     hooks: HOOKS,
     // Innenleben für Erweiterungsmodule (nicht für Oberfläche/Grafik gedacht)
-    X: { PLANNERS, ACTIONS, DUTIES, NIGHT, depot, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley,
+    X: { PLANNERS, ACTIONS, DUTIES, DUTY_END, endDuty, NIGHT, depot, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley,
       done, isNight, driveToStall, trimMilk, get navWater() { return navWater; }, cellX, cellZ, pasturePoint, freshName, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
       blocked: (x, z) => { const c = cellOf(x, z); return c < 0 || !!nav[c]; },
       // Palisaden: Wege der Feinde (null = nicht erreichbar), Weg ohne Wände (zum Durchbrechen), Wandstück an einer Stelle, Raster-Einrasten
@@ -1974,6 +2055,7 @@ Sim.hooks.marketSkip.push(() => { const e = Sim.events && Sim.events.blockade &&
 
 
 /* ===================== 21_komfort.js ===================== */
+__MOD = '21_komfort';
 // ---------------------------------------------------------------------------
 // KOMFORT (Logik): Wetterglocke, Wetterhahn, abendliches Eintreiben, Dorfplatz mit Feuerstelle.
 //
@@ -2032,7 +2114,8 @@ BALANCE.fireFestRate = 0.6;        // … je Sekunde
   }
   function calmHerder(b) { const w = herder(b); if (w) { X.releaseHolds(w); w.plan = []; w.carry = null; } }
   function driveIn(S, b) {
-    for (const c of S.cows) if (c.stall === b.id && c.state !== 'inStall' && !(c.state === 'path' && c.next === 'inStall')) X.driveToStall(c, b);
+    // eine Kuh in der Hand eines Diebs (c.thief) folgt dem Hirten nicht – sie ist erst gerettet, wenn der Dieb gestellt ist oder aufgibt
+    for (const c of S.cows) if (c.stall === b.id && !c.thief && c.state !== 'inStall' && !(c.state === 'path' && c.next === 'inStall')) X.driveToStall(c, b);
     calmHerder(b);
   }
   function letOut(S, b) {
@@ -2065,7 +2148,7 @@ BALANCE.fireFestRate = 0.6;        // … je Sekunde
       } else {
         b.auto = why;   // geht ein Gewitter in die Nacht über (oder umgekehrt), bleiben die Kühe einfach drin
         // Nachzügler (frisch gekauft, zugelaufen, nach einer Panik) holt der Hirte nach
-        if (!b.shelter) for (const c of S.cows) if (c.stall === b.id && c.state === 'graze') X.driveToStall(c, b);
+        if (!b.shelter) for (const c of S.cows) if (c.stall === b.id && c.state === 'graze' && !c.thief) X.driveToStall(c, b);
       }
     }
     if (wxIn && !K.wx && S.mode !== 'menu') { K.wx = true; Bus.emit('toast', 'Der Wetterhahn dreht sich – ein Gewitter zieht auf! Die Hirten treiben die Kühe in den Stall.', 'good'); }
@@ -2217,6 +2300,7 @@ BALANCE.fireFestRate = 0.6;        // … je Sekunde
 
 
 /* ===================== 22_kampf.js ===================== */
+__MOD = '22_kampf';
 // ---------------------------------------------------------------------------
 // KAMPF (Logik): Wehrleute, Waffenkammer, Wachturm, Wölfe, Viehdiebe, Söldner.
 // Kein DOM, kein three.js – Darstellung und Bedienung stehen in 63_kampf_view.js.
@@ -2465,14 +2549,15 @@ Sim.kampf = (() => {
     if (a.hp > 0) return;
     if (a.base === 'vroni' || a.base === 'sepp') {   // die beiden sterben nie: sie gehen zu Boden und erholen sich
       const back = isWehr(a) ? a.duty : null;
-      a.duty = null; leaveTower(a); X.freeAgent(a);
+      if (back) a.duty = null; else X.endDuty(a, 'verwundet');   // als Wehrmann behält er Waffe und Posten für später (duty.back)
+      leaveTower(a); X.freeAgent(a);
       a.hp = 0.02; a.asleep = false; a.anim = 'idle'; a.status = 'Liegt verwundet am Boden';
       a.duty = { k: 'down', t: K.downTime, back }; a.plan = [];
       Bus.emit('agent:down', a, cause); toast(`${a.name} ist verwundet zu Boden gegangen!`, 'warn');
       return;
     }
     const job = jobOf(a);   // die Stelle merken, bevor sie frei wird (drittes Argument von agent:dead)
-    a.duty = null; leaveTower(a); X.freeAgent(a);   // Stelle, Vormerkungen und – über a.home – das Bett werden frei
+    X.endDuty(a, 'tod'); leaveTower(a); X.freeAgent(a);   // Auftrag (das Gewehr geht zurück ins Lager), Stelle, Vormerkungen und – über a.home – das Bett werden frei
     S.agents.splice(S.agents.indexOf(a), 1); S.jobT = 0;
     Sim.addStat('kampf.gefallen', 1);
     Bus.emit('agent:dead', a, cause, job);
@@ -2496,7 +2581,7 @@ Sim.kampf = (() => {
     c.hp = (c.hp === undefined ? 1 : c.hp) - frac;
     Bus.emit('cow:hurt', c);
     if (c.hp > 0) { if (c.state === 'graze' || c.state === 'wait' || c.state === 'panic') panic(c); return; }
-    dropPlans(c); S.cows.splice(S.cows.indexOf(c), 1);
+    Sim.removeCow(c, 'gerissen');
     Sim.addStat('kampf.kuhGerissen', 1);
     Bus.emit('cow:dead', c, f ? f.kind : 'wolf');
     toast(`Die Wölfe haben ${c.name} gerissen!`, 'warn');
@@ -2528,7 +2613,7 @@ Sim.kampf = (() => {
     const list = who === 'all' ? S.agents.filter(a => eligible(a) && (!a.duty || isHiding(a))) : [Sim.getA(who)].filter(a => eligible(a) && (!a.duty || a.duty.k === 'turm' || isHiding(a)));
     for (const a of list) {
       const melee = meleeFor(a), was = jobOf(a);
-      a.duty = null; leaveTower(a); X.freeAgent(a);
+      X.endDuty(a, 'wehr'); leaveTower(a); X.freeAgent(a);
       let arm = melee;
       if (hasArmory() && S.res.gewehr >= 1) { S.res.gewehr -= 1; arm = 'gewehr'; }
       a.asleep = false; a.plan = []; a.status = 'Hält Wache';
@@ -2544,16 +2629,22 @@ Sim.kampf = (() => {
     const list = who === 'all' ? S.agents.filter(mine) : [Sim.getA(who)].filter(mine);
     for (const a of list) {
       if (isDown(a)) {   // liegt verwundet am Boden: steht später als Zivilist wieder auf, nicht als Wehrmann
-        if (a.duty.back.arm === 'gewehr') S.res.gewehr += 1;
+        giveBack(a.duty.back);
         a.duty.back = null; n++; Bus.emit('kampf:dismiss', a); continue;
       }
-      if (a.duty.arm === 'gewehr') S.res.gewehr += 1;
-      a.duty = null; a.plan = []; a.anim = 'idle'; a.status = 'Ohne Arbeit';
+      X.endDuty(a, 'entlassen'); a.plan = []; a.anim = 'idle'; a.status = 'Ohne Arbeit';
       n++; Bus.emit('kampf:dismiss', a);
     }
     if (n) S.jobT = 0;
     return n;
   }
+  // Aufräumen, wenn ein Auftrag dieses Moduls endet – auch durch andere Module (Krankheit, Abwanderung …, siehe X.endDuty):
+  // das Gewehr geht zurück ins Lager, der Turmwächter steigt herunter
+  const giveBack = d => { if (d && d.arm === 'gewehr') { d.arm = d.melee; Sim.S.res.gewehr = (Sim.S.res.gewehr || 0) + 1; } };
+  X.DUTY_END.wehr = (a, d) => giveBack(d);
+  X.DUTY_END.down = (a, d) => giveBack(d.back);
+  X.DUTY_END.turm = a => leaveTower(a);
+  X.DUTY_END.flucht = a => { a.asleep = false; };
   function order(ids, o) {
     const list = (Array.isArray(ids) ? ids : [ids]).map(id => Sim.getA(id)).filter(isWehr);
     if (!list.length || !o) return 0;
@@ -2579,7 +2670,7 @@ Sim.kampf = (() => {
   X.DUTIES.flucht = () => [{ k: 'wehr' }];
   X.DUTIES.turm = a => {
     const b = Sim.getB(a.duty.b);
-    if (!b || a.job !== b.id || !Sim.usable(b)) { a.duty = null; leaveTower(a); return null; }
+    if (!b || a.job !== b.id || !Sim.usable(b)) { X.endDuty(a, 'turm'); return null; }
     if (a.onTower) return [X.wait(2)];
     const d = Sim.doorOf(b);
     return [X.go(d[0], d[1], 'Steigt auf den Wachturm'), X.act('turmAuf', { b: b.id })];
@@ -2672,7 +2763,7 @@ Sim.kampf = (() => {
   }
   function stepTurm(a, dt, S) {
     const d = a.duty, b = Sim.getB(d.b);
-    if (!b || a.job !== b.id || !Sim.usable(b)) { a.duty = null; leaveTower(a); a.plan = []; return; }
+    if (!b || a.job !== b.id || !Sim.usable(b)) { X.endDuty(a, 'turm'); a.plan = []; return; }
     d.cd = Math.max(0, (d.cd || 0) - dt);
     const w = S.res.munition >= 1 ? W.turm : W.steine;
     const f = S.foes.length ? nearestFoe(a.x, a.z, w.range, q => sight(a.x, a.z, q.x, q.z, K.towerEye, b.id)) : null;   // von oben über niedrige Dächer hinweg
@@ -3181,7 +3272,7 @@ Sim.kampf = (() => {
       for (const b of S.buildings) {   // Turmwächter: Dienst rund um die Uhr
         if (b.type !== 'wachturm' || !b.worker || !Sim.usable(b)) continue;
         const a = Sim.getA(b.worker);
-        if (a && (!a.duty || isHiding(a)) && !a.arriving) { a.duty = { k: 'turm', b: b.id, cd: 0 }; a.plan = []; a.asleep = false; }
+        if (a && (!a.duty || isHiding(a)) && !a.arriving) { X.endDuty(a, 'turm'); a.duty = { k: 'turm', b: b.id, cd: 0 }; a.plan = []; a.asleep = false; }
       }
       if (S.res.gewehr >= 1 && hasArmory()) for (const a of S.agents) {   // Gewehre nachträglich ausgeben
         if (S.res.gewehr < 1) break;
@@ -3236,7 +3327,7 @@ Sim.kampf = (() => {
       const c = S.cows[i];
       if (c.state === 'gone') {
         const f = S.foes.find(q => q.id === c.thief); if (f) f.gone = true;
-        S.cows.splice(i, 1); Sim.addStat('kampf.kuhGestohlen', 1);
+        Sim.removeCow(c, 'gestohlen'); Sim.addStat('kampf.kuhGestohlen', 1);
         Bus.emit('cow:stolen', c); toast(`${c.name} ist gestohlen worden!`, 'warn');
       } else if (c.thief && !getFoe(c.thief)) releaseCow(c);
     }
@@ -3278,6 +3369,7 @@ Sim.kampf = (() => {
 
 
 /* ===================== 23_ereignisse.js ===================== */
+__MOD = '23_ereignisse';
 // ---------------------------------------------------------------------------
 // EREIGNISSE (Logik): Hochwasser, Lawine/Mure, Feuer mit Eimerkette, Krankheit,
 // Viehseuche und Hunger. Kein DOM, kein three.js – der Zustand liegt in Sim.S
@@ -3365,7 +3457,7 @@ BALANCE.events = {
 
   function removeAgent(a) {
     const S = Sim.S, i = S.agents.indexOf(a); if (i < 0) return;
-    X.freeAgent(a); a.duty = null; S.agents.splice(i, 1); Bus.emit('agent:remove', a);
+    X.endDuty(a, 'fort'); X.freeAgent(a); S.agents.splice(i, 1); Bus.emit('agent:remove', a);
   }
 
   // ------------------------------ Lebenszyklus -----------------------------
@@ -3552,9 +3644,11 @@ BALANCE.events = {
   function infect(a, o = {}) {
     const S = Sim.S, P = E.plague;
     if (!a || a.sick > 0 || a.arriving || (!o.force && S.t < a.immune)) return false;
+    if (a.duty && a.duty.k === 'wegbau' && a.duty.st === 'work') return false;   // arbeitet gerade im Tal: Das Fieber auf der Alm erreicht ihn dort nicht
     a.sick = P.dur * (0.8 + Math.random() * 0.4); a.sickAge = 0; a.crisis = 0; a.med = false;
     a.sev = !core(a) && (o.severe !== undefined ? !!o.severe : Math.random() < P.severe * (S.fed < 0.5 ? 2 : 1)) ? 1 : 0;
     const jb = a.job && Sim.getB(a.job); if (jb) a.wasJob = jb.type; else delete a.wasJob;   // die Stelle wird jetzt frei – für agent:died merken
+    X.endDuty(a, 'krank');   // fremder Auftrag (Wehr, Turm, Eier …) endet sauber: das Gewehr geht zurück, Vormerkungen werden frei
     X.freeAgent(a); a.duty = { k: 'krank' }; a.plan = []; a.status = 'Fühlt sich krank';
     if (!find('plague')) begin('plague', { warn: 0, n: 0 });
     Bus.emit('agent:sick', a);
@@ -3616,7 +3710,7 @@ BALANCE.events = {
   function cureCow(c) { delete c.sick; delete c.sev; delete c.crisis; delete c.iso; c.immune = Sim.S.t + E.cattle.immune; Bus.emit('cow:cured', c); }
   function removeCow(c, cause) {
     const S = Sim.S, i = S.cows.indexOf(c); if (i < 0) return;
-    S.cows.splice(i, 1); Sim.addStat('ev.cowsLost', 1); Bus.emit('cow:died', c, cause);
+    Sim.removeCow(c, cause); Sim.addStat('ev.cowsLost', 1); Bus.emit('cow:died', c, cause);
   }
   function stepCattle(S) {      // einmal je Sekunde
     const C = E.cattle; let n = 0;
@@ -3657,6 +3751,9 @@ BALANCE.events = {
     return food / need;
   }
   const mealText = m => { const n = Math.max(1, Math.round(m)); return n === 1 ? 'eine Mahlzeit' : n + ' Mahlzeiten'; };
+  X.DUTY_END.loeschen = a => { if (a.carry === 'eimer') a.carry = null; };
+  X.DUTY_END.leave = a => { if (a.carry === 'buendel') a.carry = null; };
+  X.DUTY_END.wegbau = a => { if (a.carry === 'werkzeug') a.carry = null; };
   X.DUTIES.leave = a => [X.go(Terrain.pathX(20), 20, 'Verlässt hungrig die Alm'), X.act('evTrail')];
   X.ACTIONS.evTrail = a => {    // den Saumpfad hinunter ins Tal
     const pts = []; for (let z = 25; z <= X.VALLEY.z; z += 5) pts.push([Terrain.pathX(z), z]);
@@ -3696,7 +3793,7 @@ BALANCE.events = {
       if (ev.leaveT <= 0) {
         ev.leaveT = H.leaveEvery;
         const c = S.agents.filter(a => !core(a) && !a.arriving && !(a.duty && (a.duty.k === 'leave' || a.duty.k === 'wegbau')) && !(a.sick > 0));
-        if (c.length) { const a = pick(c); X.freeAgent(a); a.duty = { k: 'leave' }; a.plan = []; a.asleep = false; a.carry = 'buendel'; toast(`${a.name} hat genug vom Hungern und zieht ins Tal.`, 'warn'); }
+        if (c.length) { const a = pick(c); X.endDuty(a, 'abwanderung'); X.freeAgent(a); a.duty = { k: 'leave' }; a.plan = []; a.asleep = false; a.carry = 'buendel'; toast(`${a.name} hat genug vom Hungern und zieht ins Tal.`, 'warn'); }
       }
     }
     if (stage >= 3) {
@@ -4000,6 +4097,8 @@ BALANCE.events = {
       },
       step(e, dt, S) {
         const a = e.sent && Sim.getA(e.sent), on = !!a && !!a.duty && a.duty.k === 'wegbau';
+        // Im Winter kommt ohnehin kein Händler: Bis zum Frühling ist jeder Grund behoben – die Sperre zählt keine Frühjahrsmärkte mehr
+        if (S.seasons && SEASONS[S.season].trader === false && e.left > 0 && !e.sent) { e.left = 0; e.until = 0; e.snow = 1; }
         if (e.sent && !on) {      // der Entsandte ist ausgefallen (krank geworden, umgekommen …)
           e.sent = null;
           if (e.fixed) { e.cleared = 1; if (S.nextMarket > S.day + 1) S.nextMarket = S.day + 1; toast('Der Weg ins Tal ist frei – der Händler kommt bald wieder.', 'good'); }
@@ -4011,7 +4110,7 @@ BALANCE.events = {
         }
         return !!e.cleared || (!e.sent && e.left <= 0 && S.day >= e.until);
       },
-      end(e) { if (!e.cleared) toast('Der Weg ins Tal ist wieder frei – zum nächsten Markttag kommt der Händler.', 'good'); },
+      end(e) { if (e.snow) toast('Die Wegsperre im Tal hat sich über den Winter erledigt – im Frühling kommt der Händler wieder.'); else if (!e.cleared) toast('Der Weg ins Tal ist wieder frei – zum nächsten Markttag kommt der Händler.', 'good'); },
     },
     famine: {
       name: e => e.phase === 'warn' ? 'Vorräte knapp' : 'Hunger', manual: true,
@@ -4136,6 +4235,7 @@ BALANCE.events = {
 
 
 /* ===================== 24_nahrung.js ===================== */
+__MOD = '24_nahrung';
 // ---------------------------------------------------------------------------
 // NAHRUNG (Logik): Fischerhütte und Jagdhütte – Forellen aus dem Bergbach, Wildbret aus dem Wald.
 //
@@ -4593,6 +4693,7 @@ Sim.nahrung = (() => {
 
 
 /* ===================== 25_kadaver.js ===================== */
+__MOD = '25_kadaver';
 // ---------------------------------------------------------------------------
 // KADAVER (Logik): Wer stirbt, bleibt liegen. Tote Bewohner werden zur Kapelle getragen und dort
 // begraben (Friedhof), Tierkadaver und tote Feinde am Waldrand verscharrt. Liegenlassen hat Folgen:
@@ -4733,6 +4834,8 @@ Sim.kadaver = (() => {
   // ------------------------------- Wegräumen -------------------------------
   const mine = st => st.kad !== undefined;
   // Träger lösen (ohne den Kadaver zu entfernen); liegt er auf der Trage, bleibt er an Ort und Stelle liegen
+  // Endet der Trageauftrag von außen (Krankheit, Aufbieten, Tod …), bleibt der Kadaver liegen und wird wieder frei
+  X.DUTY_END.kadaver = (a, d) => { const c = get(d.c); if (c && c.by === a.id) { a.duty = d; release(c); } else if (a.carry === 'kadaver') a.carry = null; };
   function release(c) {
     const a = c.by && Sim.getA(c.by);
     if (a && a.duty && a.duty.k === 'kadaver' && a.duty.c === c.id) {
@@ -4984,6 +5087,7 @@ Sim.kadaver = (() => {
 
 
 /* ===================== 26_almen.js ===================== */
+__MOD = '26_almen';
 // ---------------------------------------------------------------------------
 // ALMEN: Siedlungseinheiten mit Mittelpunkt, Einzugsradius und Gebäudegrenze; Brücke und zweite Alm.
 //
@@ -5279,6 +5383,7 @@ BUILDINGS.weide.pasture = true;
 
 
 /* ===================== 27_gaeste.js ===================== */
+__MOD = '27_gaeste';
 // ---------------------------------------------------------------------------
 // GÄSTE: Berggasthaus, Matratzenlager, Wanderer und der Ruf der Alm (reine Logik).
 //
@@ -5751,6 +5856,7 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
 
 
 /* ===================== 28_hof.js ===================== */
+__MOD = '28_hof';
 // ---------------------------------------------------------------------------
 // HOF: Hühnerstall mit Hühnern und Eiern, Adler als Naturereignis, Almküche mit Rezepten.
 // Reine Spiellogik (kein DOM, kein three.js) – die Darstellung liegt in 69_hof_view.js.
@@ -5933,6 +6039,8 @@ const RECIPES = [
     const b = Sim.getB(d.stall); if (b && b.col === a.id) b.col = null;
     a.duty = null;
   }
+  // endet der Auftrag von außen (X.endDuty: Krankheit, Aufbieten …), gehen die Eier im Korb nicht verloren und das Nest wird wieder frei
+  X.DUTY_END.eier = (a, d) => { a.duty = d; endDuty(a); };
   function storeEggs(a, n) {
     S().res.ei += n; Sim.addStat('produced.ei', n); if (a.carry === 'korb') a.carry = null;
     if (a.duty && a.duty.k === 'eier') a.duty.n = 0;
@@ -6094,9 +6202,10 @@ const RECIPES = [
     for (const k in r.in) S().res[k] -= r.in[k];
     if (r.in.milch) X.trimMilk();   // die Milch in den Ställen kann nie mehr sein als der Gesamtvorrat
     a.carry = 'korb'; b.ri = (RECIPES.indexOf(r) + 1) % RECIPES.length;
+    b.pot = { r: r.id, by: a.id };   // Zutaten sind aus dem Vorrat genommen – wird die Köchin weggerufen, gehen sie zurück (stepPots)
   };
   X.ACTIONS.cookDone = (a, st) => {
-    const r = RECIPES.find(q => q.id === st.r), b = Sim.getB(st.b); a.carry = null; if (!r) return;
+    const r = RECIPES.find(q => q.id === st.r), b = Sim.getB(st.b); a.carry = null; if (b) delete b.pot; if (!r) return;
     S().res[r.id] = (S().res[r.id] || 0) + r.n; Sim.addStat('produced.' + r.id, r.n); Sim.addStat('cooked', r.n);
     Bus.emit('produced', r.id, r.n, a); Bus.emit('cooked', r.id, b, a);
   };
@@ -6121,7 +6230,20 @@ const RECIPES = [
   };
   Sim.hooks.newGame.push(init);
   Sim.hooks.migrate.push(init);
+  // Geholte Zutaten, die nicht mehr verkocht werden (Köchin aufgeboten, krank, umgekommen, Plan verworfen), kommen zurück in den Vorrat
+  let potT = 0;
+  function stepPots(s) {
+    for (const b of s.buildings) {
+      if (!b.pot) continue;
+      const a = Sim.getA(b.pot.by);
+      if (a && a.plan.some(st => st.f === 'cookDone' && st.b === b.id)) continue;
+      const r = RECIPES.find(q => q.id === b.pot.r); delete b.pot;
+      if (r) for (const k in r.in) s.res[k] = (s.res[k] || 0) + r.in[k];
+      if (a && a.carry === 'korb') a.carry = null;
+    }
+  }
   Sim.hooks.update.push((dt, s) => {
+    potT -= dt; if (potT <= 0) { potT = 1; stepPots(s); }
     if (s.hens.length) {
       stepWolves(dt, s);
       const night = X.isNight(), wantIn = dusk() || s.weather.rain > 0.5;
@@ -6162,6 +6284,7 @@ const RECIPES = [
 
 
 /* ===================== 29_einbauten.js ===================== */
+__MOD = '29_einbauten';
 // ---------------------------------------------------------------------------
 // EINBAUTEN: welche Betriebe der Module sich statt als eigenes Gebäude in ein Haus einbauen lassen
 // (Mehrzweckgebäude – spart Bauplätze der Alm). Steht hinter allen Modulen, weil es deren Gebäudetypen braucht.
@@ -6178,6 +6301,7 @@ const RECIPES = [
 
 
 /* ===================== 2a_jahr.js ===================== */
+__MOD = '2a_jahr';
 // ---------------------------------------------------------------------------
 // JAHR (Logik): Realismus rund um den Jahreslauf – Heu und Winterfütterung, Almabtrieb und -auftrieb,
 // Verderb frischer Ware, Holunder mit Jahreslauf, Preise nach Jahreszeit. Die Darstellung liegt in 6a_jahr_view.js.
@@ -6343,7 +6467,7 @@ SEASONS.herbst.buy = { proviant: 1.5, mehl: 1.5 };
   const starveRate = c => 0.8 + ((c.id * 7) % 5) * 0.1;   // nicht alle Tiere halten gleich lang durch
   function die(S, c) {
     Bus.emit('cow:died', c, 'hunger');
-    const i = S.cows.indexOf(c); if (i >= 0) S.cows.splice(i, 1);
+    Sim.removeCow(c, 'verhungert');
     Sim.addStat('jahr.starved', 1);
     warn(S, `${c.name} ist im Winterstall verhungert.`, 'warn');
   }
@@ -6402,7 +6526,7 @@ SEASONS.herbst.buy = { proviant: 1.5, mehl: 1.5 };
   function abtrieb() {
     const S = Sim.S; if (abtriebBlock()) return 0;
     const cost = abtriebCost(); S.res.taler -= cost; Sim.addStat('jahr.kostgeld', cost);
-    for (const c of S.cows) sendDown(S, c);
+    for (const c of S.cows) if (!c.thief) sendDown(S, c);   // was ein Dieb gerade wegtreibt, zieht nicht mit
     for (const b of S.buildings) if (b.type === 'stall' && b.worker) { const w = Sim.getA(b.worker); if (w) { X.releaseHolds(w); w.plan = []; w.carry = null; } }
     S.festBoost = Math.max(S.festBoost, J.festAbtrieb);
     Sim.addStat('jahr.abtrieb', 1);
@@ -6415,10 +6539,10 @@ SEASONS.herbst.buy = { proviant: 1.5, mehl: 1.5 };
     for (let i = S.cows.length - 1; i >= 0; i--) {
       const c = S.cows[i]; if (!c.abtrieb) continue;
       if (c.state === 'tal') {
-        S.cows.splice(i, 1); arrived = true;
+        Sim.removeCow(c, 'tal'); arrived = true;
         S.jahr.tal.push({ id: c.id, name: c.name, hue: c.hue, stall: c.stall });
         Bus.emit('cow:left', c);
-      } else { moving = true; if (c.state !== 'path' || c.next !== 'tal') sendDown(S, c); }   // unterwegs umgelenkt (Abendtrieb, Glocke): weiter ins Tal
+      } else { moving = true; if (!c.thief && (c.state !== 'path' || c.next !== 'tal')) sendDown(S, c); }   // unterwegs umgelenkt (Abendtrieb, Glocke): weiter ins Tal
     }
     if (arrived && !moving) warn(S, 'Die Herde ist wohlbehalten im Tal angekommen und überwintert dort.');
   }
@@ -6532,6 +6656,23 @@ SEASONS.herbst.buy = { proviant: 1.5, mehl: 1.5 };
   }
   Sim.hooks.newGame.push(S => init(S, true));
   Sim.hooks.migrate.push(S => init(S, false));
+  // Übergang ins Endlosspiel (nach einer Mission lief das Jahr nicht, im Stadel liegt nichts): Heu wie bei alten Ständen – der Grundstock
+  // und der Bedarf des ersten Winters, soweit die Lager reichen. Beginnt das Endlosspiel im Winter (nach „Der große Markttag“), fängt der
+  // Winter erst an, und was das Heu nicht ernährt, nimmt der Händler mit ins Winterquartier im Tal (kommt beim Almauftrieb zurück).
+  Sim.hooks.endless.push(S => {
+    init(S, false);
+    const Y = S.jahr, perCow = J.hayPerCowDay * Sim.diff('hay'), W = SEASONS.winter.days;
+    Y.clock = S.clock; Y.stage = 0; Y.low = false; tick = 0;
+    for (const k of perishables()) { Y.seen[k] = S.res[k] || 0; Y.age[k] = 0; Y.rot[k] = 0; }   // Vorräte gelten zu Beginn als frisch
+    const want = Math.min(hayCap(S), J.hayStart + S.cows.length * perCow * W);
+    if (S.res.heu < want) S.res.heu = want;
+    if (S.season !== 'winter') return;
+    S.seasonDay = 0;
+    const keep = perCow > 0 ? Math.floor(S.res.heu / (perCow * W) + 1e-9) : S.cows.length, go = S.cows.filter(c => !c.thief).slice(keep);
+    for (const c of go) { Sim.removeCow(c, 'tal'); Y.tal.push({ id: c.id, name: c.name, hue: c.hue, stall: c.stall }); Bus.emit('cow:left', c); }
+    if (go.length) Sim.addStat('jahr.abtrieb', 1);
+    warn(S, `Der Winter ist da. ${go.length ? `Das Heu im Stadel reicht für ${S.cows.length} ${S.cows.length === 1 ? 'Kuh' : 'Kühe'} – die übrigen ${go.length} nimmt der Xaver mit ins Winterquartier im Tal, im Frühling kommen sie wieder. ` : ''}Jedes bewohnte Haus braucht jetzt Brennholz: Halte Bretter vorrätig!`, 'warn');
+  });
   Sim.hooks.update.push((dt, S) => {
     const Y = S.jahr;
     let dh = S.frozenClock ? 0 : S.clock - Y.clock; if (dh < 0) dh += 24; if (dh > 0.5) dh = 0; Y.clock = S.clock;
@@ -6553,6 +6694,7 @@ SEASONS.herbst.buy = { proviant: 1.5, mehl: 1.5 };
 
 
 /* ===================== 2b_zombie.js ===================== */
+__MOD = '2b_zombie';
 // ---------------------------------------------------------------------------
 // UNHEIMLICHE NÄCHTE (Logik) – Easter Egg „Zombie Survival“.
 // Kein DOM, kein three.js – Darstellung, Klang und Bedienung stehen in 6b_zombie_view.js.
@@ -7020,6 +7162,7 @@ Sim.zombie = (() => {
 
 
 /* ===================== 2c_schwierigkeit.js ===================== */
+__MOD = '2c_schwierigkeit';
 // ---------------------------------------------------------------------------
 // SCHWIERIGKEITSGRAD (Logik): Friedlich · Normal · Hart.
 // Kein DOM, kein three.js – Auswahl vor dem Endlosspiel in 60_ui.js (openEndless), Anzeige und Wechsel im laufenden Spiel
@@ -7097,7 +7240,76 @@ Sim.schwierigkeit = (() => {
 })();
 
 
+/* ===================== 2d_bruchholz.js ===================== */
+__MOD = '2d_bruchholz';
+// ---------------------------------------------------------------------------
+// BRUCHHOLZ (Notnagel gegen die Pleite): Steht keine benutzbare Holzfällerhütte (auch keine im Bau) und reichen die Bretter
+// für keine neue, sammelt ein Bewohner am Waldrand Bruchholz – ein Brett je Gang, deutlich langsamer als ein Holzknecht.
+// So lässt sich immer wieder eine Holzfällerhütte bauen (oder reparieren), auch ohne Taler und ohne Händler.
+// Eigener kleiner Sonderauftrag (a.duty = { k: 'bruchholz' }), unabhängig von der Holzfäller-Logik im Kern.
+//
+//   Sim.bruchholz.need()     true, solange gesammelt werden muss
+//   Sim.bruchholz.who()      der Sammler oder null
+// Daten: BALANCE.bruchholz · Statistik: 'bruchholz' · Merker: S.flags.bruchholz (Erklärung kam schon)
+// ---------------------------------------------------------------------------
+BALANCE.bruchholz = { time: 16, n: 1, check: 3 };   // Sammeldauer je Gang (s), Bretter je Gang, Prüftakt (s)
+
+Sim.bruchholz = (() => {
+  const X = Sim.X, B = BALANCE.bruchholz;
+  let tick = 0;
+  const cost = () => (BUILDINGS.holzfaeller.cost || {}).bretter || 4;
+  const need = () => {
+    const S = Sim.S;
+    return !!S && S.mode !== 'menu' && S.unlocked.includes('holzfaeller') && S.res.bretter < cost() &&
+      !S.buildings.some(b => b.type === 'holzfaeller' && (b.prog < 1 || Sim.usable(b)));
+  };
+  const who = () => Sim.S.agents.find(a => a.duty && a.duty.k === 'bruchholz') || null;
+  const fit = a => !a.duty && !a.arriving && !a.asleep && !(a.sick > 0) && !(a.hp < 0.5);
+  // Der nächste stehende Baum am Rand der Alm (vom Lager aus gesehen); ohne Bäume ein Fleck abseits der Hütten
+  function spot(home) {
+    const S = Sim.S; let best = null, bd = 1e9;
+    for (let i = 0; i < World.playTreeCount; i++) {
+      if (S.trees[i] !== undefined) continue;
+      const t = World.trees[i], d = dist2(t.x, t.z, home.x, home.z);
+      if (d < bd) { bd = d; best = t; }
+    }
+    if (!best) return [home.x - 24, home.z - 6, home.x - 26, home.z - 6];
+    const ang = Math.atan2(home.x - best.x, home.z - best.z);
+    return [best.x + Math.sin(ang) * 1.6, best.z + Math.cos(ang) * 1.6, best.x, best.z];
+  }
+  X.DUTIES.bruchholz = a => {
+    const S = Sim.S;
+    if (!need() || X.isNight()) { X.endDuty(a, 'fertig'); return null; }
+    const home = X.depot(a.x, a.z) || S.buildings[0]; if (!home) { X.endDuty(a, 'fertig'); return null; }
+    const p = spot(home), d = Sim.doorOf(home);
+    return [X.go(p[0], p[1], 'Geht Bruchholz sammeln'), X.anim('gather', B.time, 'Sammelt Bruchholz am Waldrand', { fx: p[2], fz: p[3], snd: 'rustle' }),
+      X.act('bruchTake'), X.go(d[0], d[1], 'Trägt Bruchholz heim'), X.act('bruchStore')];
+  };
+  X.DUTY_END.bruchholz = a => { if (a.carry === 'korb') a.carry = null; if (a.plan.some(st => st.f === 'bruchTake' || st.f === 'bruchStore')) a.plan = []; };
+  X.ACTIONS.bruchTake = a => { a.carry = 'korb'; };
+  X.ACTIONS.bruchStore = a => {
+    const S = Sim.S; if (a.carry !== 'korb') return;
+    a.carry = null; S.res.bretter = (S.res.bretter || 0) + B.n; Sim.addStat('bruchholz', B.n);
+    Bus.emit('produced', 'bretter', B.n, a);
+    if (!need()) { X.endDuty(a, 'fertig'); a.plan = []; if (S.mode !== 'menu') Bus.emit('toast', 'Genug Bruchholz beisammen: Es reicht wieder für eine Holzfällerhütte.', 'good'); }
+  };
+  Sim.hooks.update.push((dt, S) => {
+    tick -= dt; if (tick > 0) return; tick = B.check;
+    if (!need() || X.isNight() || who()) return;
+    // zuerst, wer keine Stelle hat (Vroni zuletzt); notfalls unterbricht einer seine Arbeit – die Stelle behält er
+    const c = S.agents.filter(fit); if (!c.length) return;
+    const rank = a => (a.job ? 2 : 0) + (a.base === 'vroni' ? 1 : 0);
+    const a = c.sort((p, q) => rank(p) - rank(q))[0];
+    X.releaseHolds(a); a.plan = []; a.carry = null; a.duty = { k: 'bruchholz' };
+    if (!S.flags.bruchholz) { S.flags.bruchholz = true; Bus.emit('toast', `Kein Holz und keine Holzfällerhütte: ${a.name} sammelt Bruchholz am Waldrand. Das geht langsam – bau mit den ersten ${cost()} Brettern wieder eine Holzfällerhütte.`, 'warn'); }
+  });
+  Bus.on('state:new', () => { tick = 0; });
+  return { need, who };
+})();
+
+
 /* ===================== 2d_wald.js ===================== */
+__MOD = '2d_wald';
 // ---------------------------------------------------------------------------
 // WALD UND RODUNG: Arbeitsgebiet der Holzfällerhütte, Rodung von Bauplätzen, „bleibt Wiese“.
 // (Dass dichter Wald bremst – Wegkosten und Gehgeschwindigkeit –, steckt im Kern: Waldraster in 20_sim.js.)
@@ -7307,6 +7519,7 @@ BALANCE.wald = {
 
 
 /* ===================== 30_gfx_core.js ===================== */
+__MOD = '30_gfx_core';
 // ---------------------------------------------------------------------------
 // RENDERING – KERN: Renderer, Grafikstufen, Himmel, Tag/Nacht, Licht,
 // Post-Processing (SSAO, Wolkenschatten, Höhen-/Volumennebel, Bloom, Tiefenunschärfe, Farbkorrektur, FXAA)
@@ -7753,6 +7966,7 @@ const GfxCore = (() => {
 
 
 /* ===================== 32_gfx_world.js ===================== */
+__MOD = '32_gfx_world';
 // ---------------------------------------------------------------------------
 // RENDERING – WELT: prozedurale Texturen (PBR: Farbe, Normalen, Rauheit, Verdeckung), Gelände, Bach, Gras, Blumen, Wald, Felsen
 // ---------------------------------------------------------------------------
@@ -8593,6 +8807,7 @@ const GfxWorld = (() => {
 
 
 /* ===================== 34_models.js ===================== */
+__MOD = '34_models';
 // ---------------------------------------------------------------------------
 // RENDERING – MODELLE: alle Gebäude, Figuren und Tiere werden per Code erzeugt
 // ---------------------------------------------------------------------------
@@ -9411,6 +9626,7 @@ const Models = (() => {
 
 
 /* ===================== 36_gfx.js ===================== */
+__MOD = '36_gfx';
 // ---------------------------------------------------------------------------
 // RENDERING – FASSADE: verbindet Spielzustand und Szene (Gebäude, Figuren, Tiere,
 // Partikel, Regen, Blitze, Kamera, Auswahl, Bauvorschau, Vorschaubilder)
@@ -9423,7 +9639,16 @@ const Gfx = (() => {
   let sel = null, hover = null;
   const v3 = new THREE.Vector3(), v3b = new THREE.Vector3();
   // Erweiterungspunkte: reset(S) nach Laden/Neustart, update(S, dt, night) je Bild, pick(ray, test, sphereT, big) für eigene anklickbare Dinge
-  const HOOKS = { reset: [], update: [], pick: [] };
+  const HOOKS = { reset: Guard.list(), update: Guard.list(), pick: Guard.list() };   // abgesichert: ein Fehler in einem Modul hält die übrigen nicht auf
+  // Szenenobjekt entfernen und seine Geometrien freigeben (scene.remove allein lässt die Puffer in der Grafikkarte liegen).
+  // Geometrien, die sich mehrere Objekte teilen, kennzeichnet ihr Besitzer mit share(geo) – sie bleiben erhalten. Materialien bleiben
+  // unberührt (sie werden durchweg geteilt).
+  const share = geo => { if (geo) geo.userData.shared = true; return geo; };
+  function drop(obj) {
+    if (!obj) return;
+    if (obj.parent) obj.parent.remove(obj);
+    obj.traverse(c => { const g = c.geometry; if (g && !g.userData.shared) g.dispose(); });
+  }
 
   // ------------------------------- Kamera ----------------------------------
   const Cam = {
@@ -9549,10 +9774,10 @@ const Gfx = (() => {
   }
   const setMarker = fn => { markerFn = typeof fn === 'function' ? fn : fn ? () => fn : null; };
   function setGhost(type, x, z, rot, ok) {
-    if (!type) { if (ghost) { scene.remove(ghost); ghost = null; ghostType = null; } return; }
+    if (!type) { if (ghost) { drop(ghost); ghost = null; ghostType = null; } return; }
     const key = BUILDINGS[type].open ? `${x}|${z}|${rot}` : type;
     if (ghostType !== type || key !== ghostKey) {
-      if (ghost) scene.remove(ghost);
+      if (ghost) drop(ghost);
       const fake = { type, x, z, rot }, y0 = baseY(fake);
       ghost = Models.ghost(type, (lx, lz) => { const w = Sim.localToWorld(fake, lx, lz); return Terrain.h(w[0], w[1]) - y0; });
       ghostType = type; ghostKey = key; scene.add(ghost);
@@ -9573,8 +9798,8 @@ const Gfx = (() => {
   // Teile daran und merken sich das Objekt o.
   function setModel(o) {
     const b = o.b, g = o.g;
-    for (const c of g.children.slice()) if (c.userData.mdl) { g.remove(c); if (c.geometry) c.geometry.dispose(); }
-    for (const w of o.wheels) g.remove(w); o.wheels = [];
+    for (const c of g.children.slice()) if (c.userData.mdl) drop(c);
+    for (const w of o.wheels) drop(w); o.wheels = [];
     const m = Models.building(b.type, o.hAt, { lvl: b.lvl || 0 });
     o.fix = []; o.reveal = !m.children.some(c => c.userData.fix) && (!!BUILDINGS[b.type].open || m.children.some(c => { c.geometry.computeBoundingBox(); return c.geometry.boundingBox.min.y < -0.7; }));
     for (const c of m.children.slice()) { c.userData.mdl = 1; if (c.userData.fix) o.fix.push(c); g.add(c); }
@@ -9585,7 +9810,7 @@ const Gfx = (() => {
   }
   // Einbauten (Gebäude mit b.host) als Anbauteile am Wirtsgebäude: fester Platz je Einbau, im Bau ein Gerüst
   function setAnnexes(o, skipId) {
-    const g = o.g; for (const a of o.annex || []) { g.remove(a); a.traverse(c => { if (c.geometry && c.userData.mdl) c.geometry.dispose(); }); }
+    const g = o.g; for (const a of o.annex || []) drop(a);
     o.annex = []; o.aw = [];
     const list = Sim.S ? Sim.S.buildings.filter(q => q.host === o.b.id && q.id !== skipId) : [];
     let sm = o.smoke0;
@@ -9616,14 +9841,14 @@ const Gfx = (() => {
   function addAgent(a) { const h = Models.human(a.look, a.id); h.root.position.set(a.x, Terrain.h(a.x, a.z), a.z); h.tr = 0; scene.add(h.root); aObj.set(a.id, h); }
   function addCow(c) { const q = Models.quadruped('cow', c.hue); scene.add(q.root); cObj.set(c.id, q); }
   function clearAll() {
-    for (const o of bObj.values()) scene.remove(o.g); bObj.clear();
-    for (const o of aObj.values()) scene.remove(o.root); aObj.clear();
-    for (const o of cObj.values()) scene.remove(o.root); cObj.clear();
+    for (const o of bObj.values()) drop(o.g); bObj.clear();
+    for (const o of aObj.values()) drop(o.root); aObj.clear();
+    for (const o of cObj.values()) drop(o.root); cObj.clear();
     for (const f of falling) scene.remove(f.m); falling.length = 0;
     removeTrader(); setGhost(null); setMarker(null); selRing.visible = hoverRing.visible = false; sel = hover = null;
     for (const d of P.data) d.life = 0;
   }
-  function removeTrader() { if (traderObj) { scene.remove(traderObj.root); scene.remove(muleObj.root); traderObj = muleObj = mule = null; } }
+  function removeTrader() { if (traderObj) { drop(traderObj.root); drop(muleObj.root); traderObj = muleObj = mule = null; } }
   function addTrader(t) { removeTrader(); traderObj = Models.human('haendler', 99); muleObj = Models.quadruped('mule'); mule = { x: t.x, z: t.z + 3, hd: t.hd }; scene.add(traderObj.root, muleObj.root); }
   function reset(S) {
     clearAll();
@@ -9632,7 +9857,7 @@ const Gfx = (() => {
     for (const a of S.agents) addAgent(a);
     for (const c of S.cows) addCow(c);
     if (S.trader) addTrader(S.trader);
-    for (const h of HOOKS.reset) h(S);
+    Guard.run(HOOKS.reset, 'Gfx.hooks.reset', S);
   }
   function place(obj, x, z, hd, dt, lean) {
     const y = Terrain.h(x, z);
@@ -9668,7 +9893,7 @@ const Gfx = (() => {
     }
     for (const a of S.agents) {
       let h = aObj.get(a.id); if (!h) { addAgent(a); h = aObj.get(a.id); }
-      if (h.look !== a.look) { scene.remove(h.root); aObj.delete(a.id); addAgent(a); h = aObj.get(a.id); }
+      if (h.look !== a.look) { drop(h.root); aObj.delete(a.id); addAgent(a); h = aObj.get(a.id); }
       h.root.visible = !a.asleep;   // wer schläft, ist im Haus
       if (!h.root.visible) continue;
       place(h.root, a.x, a.z, a.hd, dt);
@@ -9676,7 +9901,7 @@ const Gfx = (() => {
       if (a.anim === 'walk' || a.anim === 'carry') { h.tr -= dt; if (h.tr <= 0) { h.tr = 0.45; GfxWorld.trample(a.x, a.z); } }
       if (a.anim === 'chop' && (h.t * 1.05) % 1 > 0.7 && (h.t * 1.05) % 1 < 0.7 + dt * 1.2) { const st = a.plan[0]; if (st && st.fx !== undefined) chips(st.fx, Terrain.h(st.fx, st.fz) + 1, st.fz); }
     }
-    for (const [id, h] of aObj) if (!S.agents.some(a => a.id === id)) { scene.remove(h.root); aObj.delete(id); }
+    for (const [id, h] of aObj) if (!S.agents.some(a => a.id === id)) { drop(h.root); aObj.delete(id); }
     for (const c of S.cows) {
       let q = cObj.get(c.id); if (!q) { addCow(c); q = cObj.get(c.id); }
       q.root.visible = c.state !== 'inStall';
@@ -9684,7 +9909,7 @@ const Gfx = (() => {
       place(q.root, c.x, c.z, c.hd, dt, true);
       Models.animateQuad(q, c.state === 'graze' && !c.moving ? c.anim : c.anim, dt, 1);
     }
-    for (const [id, q] of cObj) if (!S.cows.some(c => c.id === id)) { scene.remove(q.root); cObj.delete(id); }
+    for (const [id, q] of cObj) if (!S.cows.some(c => c.id === id)) { drop(q.root); cObj.delete(id); }
     const t = S.trader;
     if (t && !traderObj) addTrader(t);
     if (!t && traderObj) removeTrader();
@@ -9737,7 +9962,7 @@ const Gfx = (() => {
     for (const c of S.cows) if (c.state !== 'inStall') test(sphereT(r, c.x, Terrain.h(c.x, c.z) + 1.0, c.z, 1.3 * big) - 3, 'cow', c);
     if (S.trader) { test(sphereT(r, S.trader.x, Terrain.h(S.trader.x, S.trader.z) + 1.1, S.trader.z, 1.2 * big) - 3, 'trader', S.trader); if (mule) test(sphereT(r, mule.x, Terrain.h(mule.x, mule.z) + 1.1, mule.z, 1.4 * big) - 3, 'trader', S.trader); }
     World.bushes.forEach((b, i) => test(sphereT(r, b.x, Terrain.h(b.x, b.z) + 1.7, b.z, 1.9), 'bush', i));
-    for (const h of HOOKS.pick) h(r, test, sphereT, big);
+    Guard.run(HOOKS.pick, 'Gfx.hooks.pick', r, test, sphereT, big);
     for (const b of S.buildings) {
       const rc = Sim.rectOf(b.type, b.x, b.z, b.rot), o = bObj.get(b.id); if (!o) continue;
       const lo = [rc.x0, o.y0 - 1, rc.z0], hi = [rc.x1, o.y0 + BUILDINGS[b.type].h, rc.z1], or = [r.origin.x, r.origin.y, r.origin.z], di = [r.direction.x, r.direction.y, r.direction.z];
@@ -9818,7 +10043,7 @@ const Gfx = (() => {
     Bus.on('season', s => { GfxWorld.WU.uSnow.value = SEASONS[s].snowLine; });
     Bus.on('building:add', b => { if (!bObj.has(b.id)) addBuilding(b); });
     Bus.on('building:done', b => { const h = b.host && bObj.get(b.host); if (h) { setAnnexes(h); dust(h.b.x, h.y0 + 1, h.b.z, 10, 5); } });
-    Bus.on('building:remove', b => { const h = b.host && bObj.get(b.host); if (h) setAnnexes(h, b.id); const o = bObj.get(b.id); if (o) { scene.remove(o.g); bObj.delete(b.id); dust(b.x, o.y0 + 1, b.z, 24, 6); } GfxWorld.rebuildMask(Sim.S.buildings); });
+    Bus.on('building:remove', b => { const h = b.host && bObj.get(b.host); if (h) setAnnexes(h, b.id); const o = bObj.get(b.id); if (o) { drop(o.g); bObj.delete(b.id); dust(b.x, o.y0 + 1, b.z, 24, 6); } GfxWorld.rebuildMask(Sim.S.buildings); });
     Bus.on('building:upgraded', b => { const o = bObj.get(b.id); if (o) { setModel(o); o.pop = 1; dust(b.x, o.y0 + 1, b.z, 18, 5); } });   // neues Modell der Ausbaustufe
     Bus.on('agent:add', a => { if (!aObj.has(a.id)) addAgent(a); });
     Bus.on('cow:add', c => { if (!cObj.has(c.id)) addCow(c); });
@@ -9839,13 +10064,13 @@ const Gfx = (() => {
     GfxCore.updateEnvironment(S.clock, S.weather, focus, Cam.dist, dt);
     GfxWorld.update(dt, focus, S.weather.rain, Cam.dist);
     updateEntities(S, dt, GfxCore.env.night);
-    for (const h of HOOKS.update) h(S, dt, GfxCore.env.night);
+    Guard.run(HOOKS.update, 'Gfx.hooks.update', S, dt, GfxCore.env.night);
     updateFx(dt); updateParticles(dt, S.weather.wind);
     ringOn(selRing, sel); ringOn(hoverRing, hover && (!sel || hover.ref !== sel.ref) ? hover : null);
     if (rainMat) { rainMat.uniforms.uRain.value = S.weather.rain; camera.getWorldDirection(v3b); rainMat.uniforms.uC.value.copy(camera.position).addScaledVector(v3b, 38); rainMesh.visible = S.weather.rain > 0.01; }
   }
   function render() { GfxCore.render(Cam.dist, clamp(smooth(75, 20, Cam.dist) * 0.9 + 0.12 + Cam.dofBoost, 0, 1.4), Cam.fade); }
-  return { init, update, render, Cam, pick, groundAt, toScreen, setGhost, setMarker, thumbnail, dust, smoke, emit, chips, place, hooks: HOOKS,
+  return { init, update, render, Cam, pick, groundAt, toScreen, setGhost, setMarker, thumbnail, dust, smoke, emit, chips, place, drop, share, hooks: HOOKS,
     get scene() { return scene; }, get camera() { return camera; }, buildingObj: id => bObj.get(id), agentObj: id => aObj.get(id), cowObj: id => cObj.get(id),
     // Prüfung für tools/probe-gfx.mjs: Teile des Gebäudes (samt Einbauten) ohne Bodenkontakt; raw = ohne Hangausgleich
     floaters(id, raw) { const o = bObj.get(id); return o ? Models.floaters(o.b.type, o.hAt, { lvl: o.b.lvl || 0, raw, annex: Sim.S.buildings.filter(q => q.host === id && q.prog >= 1).map(q => q.type) }) : null; },
@@ -9855,6 +10080,7 @@ const Gfx = (() => {
 
 
 /* ===================== 50_audio.js ===================== */
+__MOD = '50_audio';
 // ---------------------------------------------------------------------------
 // AUDIO: alles prozedural mit der Web Audio API – Wind, Bach, Regen, Vögel,
 // Kuhglocken, Donner, ferner Jodler, Ländler-Melodie und Oberflächentöne
@@ -10025,7 +10251,7 @@ const Sound = (() => {
   Bus.on('tree:hit', (x, z) => playAt('treefall', x, z, 130));
   Bus.on('lightning', (x, z) => { const d = Math.hypot(x - listener.x, z - listener.z); play('thunder', clamp(1.2 - d / 300, 0.35, 1), d / 340 * 1.2); });
   Bus.on('building:add', b => { if (Sim.S && Sim.S.t > 0.1) play('place'); });
-  Bus.on('building:done', b => { if (Sim.S && Sim.S.t > 0.5) playAt('produce', b.x, b.z, 200); });
+  Bus.on('building:done', b => { if (Sim.S && Sim.S.t > 0.5 && !BUILDINGS[b.type].wall) playAt('produce', b.x, b.z, 200); });   // Wandstücke werden reihenweise fertig: stumm
   Bus.on('sold', () => play('coin')); Bus.on('bought', () => play('coin'));
   // FX: eigene Klänge ergänzen (Sound.FX.name = (a, b) => { … } mit Sound.kit)
   return { init, play, playAt, update, setVolume, setMusic, get ready() { return !!ctx; }, FX, kit: { tone, noise, now, env, get ctx() { return ctx; }, get sfx() { return sfx; } } };
@@ -10033,6 +10259,7 @@ const Sound = (() => {
 
 
 /* ===================== 60_ui.js ===================== */
+__MOD = '60_ui';
 // ---------------------------------------------------------------------------
 // BENUTZEROBERFLÄCHE: Hauptmenü, Ressourcen- und Bauleiste, Infofenster, Dialoge,
 // Aufgaben, Handel, Einstellungen. Reines DOM – spricht nur über Bus/Sim mit dem Spiel.
@@ -10265,7 +10492,7 @@ const UI = (() => {
   function updateAlmCount() {
     const e = $('#buildbar .bb-alm'); if (!e) return;
     const l = Sim.almen && Sim.S.mode !== 'menu' ? Sim.almen.list().filter(a => a.founded) : [], flat = !buildCats();
-    const h = l.filter(a => !flat || a.main >= a.mainMax - 2).map(a => `<span class="${a.main >= a.mainMax ? 'bad' : ''}" title="Hauptgebäude dieser Alm – Kleinbauten, Weiden und Einbauten zählen nicht mit">${a.name} <b>${a.main} / ${a.mainMax}</b></span>`).join('');
+    const h = l.filter(a => !flat || a.main >= a.mainMax - 2).map(a => `<span class="${a.main >= a.mainMax ? 'bad' : ''}" title="Hauptgebäude dieser Alm – Kleinbauten, Weiden und Einbauten zählen nicht mit">${esc(a.name)} <b>${a.main} / ${a.mainMax}</b></span>`).join('');
     if (h !== almHTML) { almHTML = h; e.innerHTML = h; e.classList.toggle('hidden', !h); }
   }
   function setPlacing(type, why, note) {
@@ -10341,11 +10568,11 @@ const UI = (() => {
       const a = sel.ref; if (!S.agents.includes(a)) return null;
       const job = a.job && Sim.getB(a.job), role = a.base === 'vroni' ? 'Sennerin' : job ? BUILDINGS[job.type].worker || BUILDINGS[job.type].hand : a.base === 'sepp' ? 'Altknecht' : 'Knecht';
       const idle = !job && !a.duty && !a.arriving && a.base !== 'vroni';
-      return `<h3>${a.name}</h3><div class="sub">${role}${job ? ' · ' + BUILDINGS[job.type].name : idle ? ' · <span class="idle">ohne Arbeit</span>' : ''}</div>${idle ? '<div class="hint idle-hint">Hat gerade keine Stelle. Ein Betrieb mit freiem Arbeitsplatz gibt ihm zu tun.</div>' : ''}<div class="status">${a.status}</div>${EXT.agent.map(f => f(a, S) || '').join('')}${needsBlock(S, a)}${rationCtl(S)}<div class="hint">Satte, gut untergebrachte Leute arbeiten schneller.</div>`;
+      return `<h3>${esc(a.name)}</h3><div class="sub">${role}${job ? ' · ' + BUILDINGS[job.type].name : idle ? ' · <span class="idle">ohne Arbeit</span>' : ''}</div>${idle ? '<div class="hint idle-hint">Hat gerade keine Stelle. Ein Betrieb mit freiem Arbeitsplatz gibt ihm zu tun.</div>' : ''}<div class="status">${esc(a.status)}</div>${EXT.agent.map(f => f(a, S) || '').join('')}${needsBlock(S, a)}${rationCtl(S)}<div class="hint">Satte, gut untergebrachte Leute arbeiten schneller.</div>`;
     }
     if (sel.kind === 'cow') {
       const c = sel.ref; if (!S.cows.includes(c)) return null;
-      return `<h3>${c.name}</h3><div class="sub">Milchkuh${c.stall ? '' : ' · herrenlos'}</div><div class="status${c.stall ? '' : ' bad'}">${c.stall ? STATE_COW[c.state] || '' : 'Hat keinen Stall – ein Kuhstall mit freiem Platz nimmt sie auf.'}</div><div class="row"><span>${ic('milch')} Milch</span>${bar(c.milk / BALANCE.milkMax * 100)}</div>${EXT.cow.map(f => f(c, S) || '').join('')}<button class="btn gold wide" data-act="milk" ${Sim.milkBlock(c.id) ? 'disabled' : ''} title="${Sim.milkBlock(c.id)}">${ic('milch')} Selber melken</button><div class="hint">${Sim.milkBlock(c.id) || 'Eine Kanne ist bereit.'} Kühe geben nur auf der Weide Milch. Bei Gewitter gehören sie in den Stall.</div>`;
+      return `<h3>${esc(c.name)}</h3><div class="sub">Milchkuh${c.stall ? '' : ' · herrenlos'}</div><div class="status${c.stall ? '' : ' bad'}">${c.stall ? STATE_COW[c.state] || '' : 'Hat keinen Stall – ein Kuhstall mit freiem Platz nimmt sie auf.'}</div><div class="row"><span>${ic('milch')} Milch</span>${bar(c.milk / BALANCE.milkMax * 100)}</div>${EXT.cow.map(f => f(c, S) || '').join('')}<button class="btn gold wide" data-act="milk" ${Sim.milkBlock(c.id) ? 'disabled' : ''} title="${Sim.milkBlock(c.id)}">${ic('milch')} Selber melken</button><div class="hint">${Sim.milkBlock(c.id) || 'Eine Kanne ist bereit.'} Kühe geben nur auf der Weide Milch. Bei Gewitter gehören sie in den Stall.</div>`;
     }
     if (sel.kind === 'bush') { const b = S.bushes[sel.ref]; return `<h3>Holunderstrauch</h3><div class="sub">Wild gewachsen am Bach</div><div class="row"><span>${ic('holunder')} Reife Dolden</span>${bar(b.n / BALANCE.bushMax * 100)}</div><div class="hint">Eine Sudhütte in der Nähe erntet die Dolden und kocht Sirup daraus.</div>`; }
     if (sel.kind === 'trader') return `<h3>Händler Xaver</h3><div class="sub">Fahrender Händler aus dem Tal</div><div class="status">${sel.ref.state === 'waiting' ? 'Wartet am Almhaus auf Kundschaft' : sel.ref.state === 'coming' ? 'Steigt den Saumpfad herauf' : 'Zieht zurück ins Tal'}</div>${sel.ref.state === 'waiting' ? `<button class="btn gold wide" data-act="trade">${ic('taler')} Handeln</button>` : ''}`;
@@ -10361,7 +10588,7 @@ const UI = (() => {
     }
     if (d.worker) {
       const crew = Sim.crewOf(b), want = Sim.staffOf(b), max = Sim.maxStaff(b);
-      h += crew.map(w => `<div class="row"><span>${d.worker}</span><b>${w.name}</b></div><div class="status">${w.status}</div>`).join('');
+      h += crew.map(w => `<div class="row"><span>${d.worker}</span><b>${esc(w.name)}</b></div><div class="status">${esc(w.status)}</div>`).join('');
       if (max > 1 || want === 0) h += `<div class="row"><span>${ic('pop')} Personal</span><div class="seg"><button data-act="staff-" ${want > 0 ? '' : 'disabled'}>−</button><button class="on" disabled>${crew.length} / ${want}</button><button data-act="staff+" ${want < max ? '' : 'disabled'}>+</button></div></div>`;
       if (want === 0) h += `<div class="status">Der Betrieb ruht – niemand ist zugeteilt.</div>`;
       else if (crew.length < want) h += `<div class="status bad">${crew.length ? 'Es fehlen Leute' : 'Kein Arbeiter frei'} – baue oder erweitere eine Wohnhütte, dann zieht ein Knecht zu.</div>`;
@@ -10373,7 +10600,7 @@ const UI = (() => {
     if (b.type === 'kapelle') h += `<div class="row"><span>Glaube</span>${bar(S.needs.faith)}</div>`;
     if (b.type === 'stall') {
       const cows = S.cows.filter(c => c.stall === b.id), block = Sim.cowBlock(b.id);
-      h += `<div class="row"><span>Kühe</span><b>${cows.length} / ${d.cows}</b></div>` + cows.map(c => `<div class="row sm"><span>${c.name}</span>${bar(c.milk / BALANCE.milkMax * 100)}</div>`).join('');
+      h += `<div class="row"><span>Kühe</span><b>${cows.length} / ${d.cows}</b></div>` + cows.map(c => `<div class="row sm"><span>${esc(c.name)}</span>${bar(c.milk / BALANCE.milkMax * 100)}</div>`).join('');
       h += `<div class="row"><span>${ic('milch')} Milch im Stall</span><b>${Math.floor(b.milk || 0)}</b></div>`;
       h += `<button class="btn gold wide" data-act="buycow" ${block ? 'disabled' : ''}>Kuh holen (${ic('taler')} ${BALANCE.cowPrice})</button>`;
       if (block) h += `<div class="status bad">${block}</div>`;
@@ -10438,7 +10665,7 @@ const UI = (() => {
     lastToast = text; lastToastT = nowT;
     if (pop !== 'log' && kind === 'warn' && !dup) { unread++; updateBadge(); }
     if (dup) return;
-    const t = el('div', 'toast wood ' + (kind || ''), text); $('#toasts').appendChild(t);
+    const t = el('div', 'toast wood ' + (kind || '')); t.textContent = text; $('#toasts').appendChild(t);   // Meldungen sind reiner Text (Namen aus dem Spielstand)
     if (kind === 'warn') Sound.play('error');
     setTimeout(() => t.classList.add('out'), 5200); setTimeout(() => t.remove(), 5900);
     while ($('#toasts').children.length > (small() ? 2 : 3)) $('#toasts').firstChild.remove();
@@ -10446,7 +10673,7 @@ const UI = (() => {
   function updateBadge() { const b = $('#btn-log .badge'); b.textContent = unread > 9 ? '9+' : unread; b.classList.toggle('hidden', !unread); }
   const hhmm = c => `${String(Math.floor(c)).padStart(2, '0')}:${String(Math.floor((c % 1) * 6) * 10).padStart(2, '0')}`;
   function logHTML() {
-    return `<button class="close" title="Schließen">✕</button><h3>Meldungen</h3>` + (log.length ? log.map(m => `<div class="lrow ${m.kind}"><small>Tag ${m.day} · ${hhmm(m.clock)}${m.n > 1 ? ' · ' + m.n + '×' : ''}</small>${m.text}</div>`).join('') : '<div class="hint">Noch ist nichts vorgefallen.</div>');
+    return `<button class="close" title="Schließen">✕</button><h3>Meldungen</h3>` + (log.length ? log.map(m => `<div class="lrow ${m.kind}"><small>Tag ${m.day} · ${hhmm(m.clock)}${m.n > 1 ? ' · ' + m.n + '×' : ''}</small>${esc(m.text)}</div>`).join('') : '<div class="hint">Noch ist nichts vorgefallen.</div>');
   }
 
   // ------------------------------ Vorratsfenster ----------------------------
@@ -10575,6 +10802,11 @@ const UI = (() => {
     openModal('confirm', `<h2>${title}</h2><p style="text-align:center;line-height:1.45">${text}</p><button class="btn gold wide" data-c="yes">${yes}</button><button class="btn wide" data-c="no">Abbrechen</button>`);
     $('#modal-box').onclick = e => { const b = e.target.closest('[data-c]'); if (b) { click(); closeModal(); if (b.dataset.c === 'yes') onYes(); } };
   }
+  // Hinweis, der bleibt, bis er bestätigt ist (z. B. „Spielstand beiseitegelegt“ im Hauptmenü)
+  function notice(title, text, ok, onOk) {
+    openModal('confirm', `<h2>${esc(title)}</h2><p style="text-align:center;line-height:1.45">${esc(text)}</p><button class="btn gold wide" data-c="ok">${esc(ok || 'Verstanden')}</button>`);
+    $('#modal-box').onclick = e => { const b = e.target.closest('[data-c]'); if (b) { click(); closeModal(); if (onOk) onOk(); } };
+  }
   function cinematic(on) { document.body.classList.toggle('cine', on); }
 
   // ------------------------------ Aktualisieren ----------------------------
@@ -10615,11 +10847,12 @@ const UI = (() => {
   }
   function reset() { lastRes = {}; log = []; unread = 0; updateBadge(); lastToast = ''; hlAuto = ''; bbOpen = false; if (pop) togglePop(''); select(null); highlight(null); floaters.forEach(f => f.e.remove()); floaters = []; $('#toasts').innerHTML = ''; dlg = null; show('#dialog', false); setObjectives(null); closeModal(); }
   return { init, update, reset, showMenu, hideMenu, showHUD, setBuildList, setPlacing, dialog, dialogOpen, nextDialog, setObjectives, highlight, select, toast, floater,
-    openTrade, openSettings, openPause, openEndless, victory, defeat, confirm, cinematic, closeModal, openModal, ext: EXT, ic, bar, thumb, dock, togglePop, get log() { return log; }, refresh() { infoHTML = ''; refreshInfo(); }, get modal() { return modalKind; }, get selection() { return infoSel; } };
+    openTrade, openSettings, openPause, openEndless, victory, defeat, confirm, notice, cinematic, closeModal, openModal, ext: EXT, ic, bar, thumb, dock, togglePop, get log() { return log; }, refresh() { infoHTML = ''; refreshInfo(); }, get modal() { return modalKind; }, get selection() { return infoSel; } };
 })();
 
 
 /* ===================== 61_oberflaeche_daten.js ===================== */
+__MOD = '61_oberflaeche_daten';
 // ---------------------------------------------------------------------------
 // OBERFLÄCHE (Daten): Einteilung der Gebäude in Kategorien der Bauleiste und der Waren in Gruppen
 // des Vorratsfensters, dazu die Kurzbeschreibungen der Waren. Kein DOM – wird auch von
@@ -10713,6 +10946,7 @@ const Oberflaeche = (() => {
 
 
 /* ===================== 62_komfort_view.js ===================== */
+__MOD = '62_komfort_view';
 // ---------------------------------------------------------------------------
 // KOMFORT (Darstellung): Modelle für Wetterhahn und Dorfplatz, Flammen, Glut, Funken und Rauch,
 // warmes Feuerlicht, Klänge (Wetterglocke, Knistern), Infofenster (Kapelle, Stall, Wetterhahn, Feuerstelle).
@@ -10810,14 +11044,14 @@ const Oberflaeche = (() => {
     g.position.set(b.x, Terrain.h(b.x, b.z), b.z); g.visible = false; Gfx.scene.add(g);
     const o = { g, flames, on: 0, aF: 0, aS: 0, aR: 0, y: g.position.y }; fx.set(b.id, o); return o;
   }
-  function clearFires() { for (const o of fx.values()) Gfx.scene.remove(o.g); fx.clear(); }
+  function clearFires() { for (const o of fx.values()) Gfx.drop(o.g); fx.clear(); }
   Gfx.hooks.reset.push(() => {
     clearFires(); dirt = true;
     // feste Zahl an Punktlichtern (immer in der Szene, sonst unsichtbar dunkel) – so müssen die Materialien nie neu übersetzt werden
     while (lights.length < LIGHTS) { const l = new THREE.PointLight(0xff8a3c, 0, 30, 1.7); l.position.set(0, -50, 0); Gfx.scene.add(l); lights.push(l); }
   });
   Bus.on('building:add', b => { if (b.type === 'feuerstelle') dirt = true; });
-  Bus.on('building:remove', b => { const o = fx.get(b.id); if (o) { Gfx.scene.remove(o.g); fx.delete(b.id); } dirt = true; });
+  Bus.on('building:remove', b => { const o = fx.get(b.id); if (o) { Gfx.drop(o.g); fx.delete(b.id); } dirt = true; });
 
   Gfx.hooks.update.push((S, dt, night) => {
     const time = GfxCore.U.uTime.value, cam = Gfx.Cam, wind = S.weather.wind;
@@ -10922,6 +11156,7 @@ const Oberflaeche = (() => {
 
 
 /* ===================== 63_kampf_view.js ===================== */
+__MOD = '63_kampf_view';
 // ---------------------------------------------------------------------------
 // KAMPF (Darstellung und Bedienung): Wolf, Viehdiebe, Söldner, Waffen als Requisiten,
 // Waffenkammer und Wachturm, Lebensbalken, Auswahlringe, Zielmarken, Mündungsfeuer,
@@ -11146,7 +11381,7 @@ const KampfView = (() => {
 
   Gfx.hooks.reset.push(S => {
     if (!ready) { initScene(); ready = true; }
-    for (const o of fObj.values()) Gfx.scene.remove(o.root); fObj.clear();
+    for (const o of fObj.values()) Gfx.drop(o.root); fObj.clear();
     for (const p of pulses) { p.t = 0; p.m.visible = false; }
     for (const f of S.foes || []) addFoe(f);
     initDom(); hookInput();
@@ -11176,8 +11411,8 @@ const KampfView = (() => {
       if (o.dying >= 0) {
         o.dying += dt; o.root.rotation.z = Math.min(1, o.dying / 0.35) * 1.5;
         if (o.dying > 5) o.root.position.y -= dt * 0.35;
-        if (o.dying > 8) { Gfx.scene.remove(o.root); fObj.delete(id); }
-      } else if (o.seen !== frame) { Gfx.scene.remove(o.root); fObj.delete(id); }
+        if (o.dying > 8) { Gfx.drop(o.root); fObj.delete(id); }
+      } else if (o.seen !== frame) { Gfx.drop(o.root); fObj.delete(id); }
     }
     // Bewohner: Waffen, Turmwächter, Verwundete, Auswahlringe
     for (const a of S.agents) {
@@ -11282,8 +11517,8 @@ const KampfView = (() => {
     sel.ref.ids = list.map(a => a.id);
     if (!list.length) return null;
     let h;
-    if (list.length === 1) { const a = list[0]; h = `<h3>${a.name}</h3><div class="sub">Wehrmann · ${wName(a)}</div><div class="status">${a.status}</div><div class="row"><span>Gesundheit</span>${hpBar(kf.hpOf(a))}</div>`; }
-    else h = `<h3>${list.length} Wehrleute</h3><div class="sub">Aufgebot der Alm</div>` + list.slice(0, 9).map(a => `<div class="row sm"><span>${a.name} · ${K.weapons[d2(a)].name}</span>${hpBar(kf.hpOf(a))}</div>`).join('') + (list.length > 9 ? `<div class="row sm"><span>… und ${list.length - 9} weitere</span></div>` : '');
+    if (list.length === 1) { const a = list[0]; h = `<h3>${esc(a.name)}</h3><div class="sub">Wehrmann · ${wName(a)}</div><div class="status">${esc(a.status)}</div><div class="row"><span>Gesundheit</span>${hpBar(kf.hpOf(a))}</div>`; }
+    else h = `<h3>${list.length} Wehrleute</h3><div class="sub">Aufgebot der Alm</div>` + list.slice(0, 9).map(a => `<div class="row sm"><span>${esc(a.name)} · ${K.weapons[d2(a)].name}</span>${hpBar(kf.hpOf(a))}</div>`).join('') + (list.length > 9 ? `<div class="row sm"><span>… und ${list.length - 9} weitere</span></div>` : '');
     if (list.some(a => a.duty.arm === 'gewehr')) h += `<div class="row"><span>${UI.ic('munition')} Munition</span><b class="${S.res.munition < 1 ? 'bad' : ''}">${Math.floor(S.res.munition)}</b></div>`;
     return h + `<button class="btn wide" data-act="kHold">Stellung halten${IS_TOUCH ? '' : ' (H)'}</button><button class="btn gold wide" data-act="kDismissSel">Zurück an die Arbeit</button><div class="hint">${hintText()}</div>`;
   };
@@ -11345,7 +11580,7 @@ const KampfView = (() => {
   // Liste aller Wehrfähigen mit Zustand und Knopf je Person (full = als Dialog mit Alarmknopf)
   function rosterHTML(S, full) {
     const list = kf.roster(), on = kf.alarmed();
-    const rows = list.map(r => `<div class="kampf-ros"><span><b>${r.name}</b> <small>${ROS[r.state] || r.state}${r.state === 'wehr' || r.can ? ' · ' + ((K.weapons[r.weapon] || {}).name || '') : ''}</small></span>${r.state === 'wehr' ? `<button class="btn" data-kwho="${r.id}">Entlassen</button>` : `<button class="btn gold" data-kwho="${r.id}" ${r.can ? '' : 'disabled'}>Aufbieten</button>`}</div>`).join('');
+    const rows = list.map(r => `<div class="kampf-ros"><span><b>${esc(r.name)}</b> <small>${ROS[r.state] || r.state}${r.state === 'wehr' || r.can ? ' · ' + ((K.weapons[r.weapon] || {}).name || '') : ''}</small></span>${r.state === 'wehr' ? `<button class="btn" data-kwho="${r.id}">Entlassen</button>` : `<button class="btn gold" data-kwho="${r.id}" ${r.can ? '' : 'disabled'}>Aufbieten</button>`}</div>`).join('');
     if (!full) return `<h4>Wehrfähige</h4>${rows || '<div class="hint">Niemand da.</div>'}`;
     return `<button class="close">✕</button><h2>Wehr-Übersicht</h2>${rows || '<div class="hint">Es ist niemand auf der Alm, der zu den Waffen greifen könnte.</div>'}
       <button class="btn ${on ? '' : 'gold'} wide" data-k="alarm">🔔 ${on ? 'Entwarnung – alle entlassen' : 'Sturm läuten – alle wecken und aufbieten'}</button><button class="btn wide" data-k="close">Schließen</button>
@@ -11564,9 +11799,12 @@ const KampfView = (() => {
     });
     window.addEventListener('keydown', e => {
       if (e.key === 'Shift') shiftDown = true;
-      if (e.target.tagName === 'INPUT' || G.state !== 'game' || UI.modal || UI.dialogOpen() || G.placing || e.ctrlKey || e.metaKey) return;
+      // In der Wehr-Übersicht (Dialog 'kampf') gilt L ebenfalls – sie hat denselben Alarmknopf; andere Dialoge sperren die Tasten
+      const ros = UI.modal === 'kampf';
+      if (e.target.tagName === 'INPUT' || G.state !== 'game' || (UI.modal && !ros) || UI.dialogOpen() || G.placing || e.ctrlKey || e.metaKey || e.repeat) return;
       const k = e.key.toLowerCase();
-      if (k === 'l' && active(Sim.S)) toggleAlarm();
+      if (k === 'l' && active(Sim.S)) { toggleAlarm(); if (ros) document.getElementById('modal-box').innerHTML = rosterHTML(Sim.S, true); }
+      else if (ros) return;
       else if (k === 'g' && kf.wehr().length) selectAll();
       else if (k === 'h' && selIds().length) { kf.order(selIds(), { hold: true }); Sound.play('click'); }
     });
@@ -11579,6 +11817,7 @@ const KampfView = (() => {
 
 
 /* ===================== 64_ereignisse_view.js ===================== */
+__MOD = '64_ereignisse_view';
 // ---------------------------------------------------------------------------
 // EREIGNISSE (Darstellung): Flammen, Rauch und Glut, Eimer und Bündel als Traglast,
 // braunes Hochwasser, Staub- und Geröllwolke der Mure, beschädigte Gebäude,
@@ -11698,7 +11937,7 @@ const KampfView = (() => {
   // Zusätze in den Infofenstern
   const pct = v => Math.round(v * 100) + ' %';
   function cowRow(c, S) {
-    return `<div class="row sm"><span class="bad">${c.name}: ${c.sev && c.crisis >= E.cattle.crisisWarn ? 'schwer krank' : 'krank'}${c.iso ? ' · abgesondert' : ''}</span></div>
+    return `<div class="row sm"><span class="bad">${esc(c.name)}: ${c.sev && c.crisis >= E.cattle.crisisWarn ? 'schwer krank' : 'krank'}${c.iso ? ' · abgesondert' : ''}</span></div>
       <div class="ev-btns"><button class="btn" data-ev="iso:${c.id}">${c.iso ? 'Zur Herde lassen' : 'Absondern'}</button><button class="btn" data-ev="treat:${c.id}" ${S.res.medizin >= 1 ? '' : 'disabled'}>${UI.ic('medizin')} Medizin</button><button class="btn danger" data-ev="cull:${c.id}">Notschlachten</button></div>`;
   }
   function buildingInfo(b, S) {
@@ -11753,7 +11992,8 @@ const KampfView = (() => {
   let flames = [], floodMesh = null, floodU = null, floodLvl = 0, rocks = [], marks = [], snd = { cr: 0, al: 0, ru: 0, wa: 0 };
   function buildScene() {
     const scene = Gfx.scene;
-    for (const f of flames) scene.remove(f.g); for (const r of rocks) scene.remove(r); for (const m of marks) scene.remove(m); if (floodMesh) scene.remove(floodMesh);
+    if (buildScene.geo) for (const k of ['cone', 'disc', 'rock', 'mark']) Gfx.share(buildScene.geo[k]);   // gemeinsame Formen des Vorrats bleiben
+    for (const f of flames) Gfx.drop(f.g); for (const r of rocks) Gfx.drop(r); for (const m of marks) Gfx.drop(m); if (floodMesh) Gfx.drop(floodMesh);
     flames = []; rocks = []; marks = [];
     if (!buildScene.geo) {
       const c = Tex.mk(64), g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 2, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,.8)'); gr.addColorStop(0.35, 'rgba(255,255,255,.3)'); gr.addColorStop(0.7, 'rgba(255,255,255,.08)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
@@ -11951,6 +12191,7 @@ const KampfView = (() => {
 
 
 /* ===================== 65_nahrung_view.js ===================== */
+__MOD = '65_nahrung_view';
 // ---------------------------------------------------------------------------
 // NAHRUNG (Darstellung): Fischerhütte, Jagdhütte, Reh und Gämse, Angel und Gewehr,
 // springende Forellen, Symbole, Klänge und Infofenster. Logik: 24_nahrung.js
@@ -12100,7 +12341,7 @@ const KampfView = (() => {
   }
   const gObj = new Map();
   function addGameObj(g) { const q = deer(g.kind, g.id); q.root.position.set(g.x, Terrain.h(g.x, g.z), g.z); q.root.rotation.y = g.hd; Gfx.scene.add(q.root); gObj.set(g.id, q); return q; }
-  function clearGameObjs() { for (const q of gObj.values()) Gfx.scene.remove(q.root); gObj.clear(); }
+  function clearGameObjs() { for (const q of gObj.values()) Gfx.drop(q.root); gObj.clear(); }
 
   // ----------------------- Berufsausrüstung der Figuren --------------------
   function extras(h) {
@@ -12198,7 +12439,7 @@ const KampfView = (() => {
       q.root.rotation.z = q.dead * 1.45; if (dead) { q.root.rotation.x = 0; q.root.position.y += 0.22 * q.dead; }
       animateDeer(q, g.anim, dt);
     }
-    if (gObj.size !== S.game.length) for (const [id, q] of gObj) if (!S.game.some(g => g.id === id)) { Gfx.scene.remove(q.root); gObj.delete(id); }
+    if (gObj.size !== S.game.length) for (const [id, q] of gObj) if (!S.game.some(g => g.id === id)) { Gfx.drop(q.root); gObj.delete(id); }
     updateAgents(S, dt);
     updateWater(S, dt);
   });
@@ -12286,6 +12527,7 @@ const KampfView = (() => {
 
 
 /* ===================== 66_kadaver_view.js ===================== */
+__MOD = '66_kadaver_view';
 // ---------------------------------------------------------------------------
 // KADAVER (Darstellung und Bedienung): liegende Tote und Tierkadaver (vorhandene Modelle, gekippt und
 // abgedunkelt), Fliegen über Verwesendem, Trage/Bündel beim Tragen, Friedhof mit Grabkreuzen neben der
@@ -12378,9 +12620,9 @@ const KadaverView = (() => {
 
   Gfx.hooks.reset.push(S => {
     ready = true;
-    for (const o of cObj.values()) Gfx.scene.remove(o.root); cObj.clear();
-    for (const o of gObj.values()) Gfx.scene.remove(o.m); gObj.clear();
-    for (const q of mounds) Gfx.scene.remove(q.m); mounds.length = 0;
+    for (const o of cObj.values()) Gfx.drop(o.root); cObj.clear();
+    for (const o of gObj.values()) Gfx.drop(o.m); gObj.clear();
+    for (const q of mounds) Gfx.drop(q.m); mounds.length = 0;
     bundles = 0;
     for (const c of S.corpses || []) addCorpse(c);
     for (const g of S.graves || []) addGrave(g, S);
@@ -12388,7 +12630,7 @@ const KadaverView = (() => {
   Gfx.hooks.update.push((S, dt) => {
     if (!ready || !S.corpses) return;
     for (const q of mounds) { q.t -= dt; if (q.t < 30) q.m.scale.y = Math.max(0.05, q.t / 30); }
-    if (mounds.length && mounds[0].t <= 0) Gfx.scene.remove(mounds.shift().m);
+    if (mounds.length && mounds[0].t <= 0) Gfx.drop(mounds.shift().m);
     if (!S.corpses.length && !cObj.size && !bundles) return;
     flyT -= dt; const fly = flyT <= 0; if (fly) flyT = 0.09;
     for (const c of S.corpses) {
@@ -12404,7 +12646,7 @@ const KadaverView = (() => {
           { life: 0.45 + Math.random() * 0.5, vx: Math.cos(a) * 1.6, vy: (Math.random() - 0.5) * 1.4, vz: -Math.sin(a) * 1.6, s0: 0.075, s1: 0.06, a: 1, r: 0.02, g: 0.02, b: 0.02 });
       }
     }
-    if (cObj.size > S.corpses.length) for (const [id, o] of cObj) if (!S.corpses.includes(o.c)) { Gfx.scene.remove(o.root); cObj.delete(id); }
+    if (cObj.size > S.corpses.length) for (const [id, o] of cObj) if (!S.corpses.includes(o.c)) { Gfx.drop(o.root); cObj.delete(id); }
     // Traglasten
     let n = 0;
     for (const a of S.agents) {
@@ -12424,7 +12666,7 @@ const KadaverView = (() => {
   // ------------------------------- Ereignisse ------------------------------
   Bus.on('corpse:add', c => { if (ready && !cObj.has(c.id)) addCorpse(c, c.cause === 'kampf' && c.kind !== 'mensch' && c.age < 0.05 ? 5 : 0); });   // gefallene Feinde: erst das Umfallen des Kampfmoduls abwarten
   Bus.on('corpse:cleared', (c, how) => {
-    const o = cObj.get(c.id); if (o) { Gfx.scene.remove(o.root); cObj.delete(c.id); }
+    const o = cObj.get(c.id); if (o) { Gfx.drop(o.root); cObj.delete(c.id); }
     if (!ready) return;
     const sel = UI.selection; if (sel && sel.kind === 'kadaver' && sel.ref === c) UI.select(null);
     Gfx.setHover(null);
@@ -12440,7 +12682,7 @@ const KadaverView = (() => {
   Bus.on('loot', (c, got) => { if (ready && got.some(l => l.res === 'taler')) Sound.play('coin'); });
   Bus.on('newday', () => {   // frische Erde wächst nach ein paar Tagen zu
     const S = Sim.S; if (!ready || !S.graves) return;
-    for (const g of S.graves) { const o = gObj.get(g.id); if (o && o.fresh && S.day - (g.at || g.day) >= 3) { Gfx.scene.remove(o.m); gObj.delete(g.id); addGrave(g, S); } }
+    for (const g of S.graves) { const o = gObj.get(g.id); if (o && o.fresh && S.day - (g.at || g.day) >= 3) { Gfx.drop(o.m); gObj.delete(g.id); addGrave(g, S); } }
   });
 
   // ------------------------------ Oberfläche -------------------------------
@@ -12452,7 +12694,7 @@ const KadaverView = (() => {
     const sub = c.kind === 'mensch' ? `${c.title} · † Tag ${c.day}` : c.kind === 'kuh' ? 'Milchkuh' : c.kind === 'wolf' ? 'Erlegter Räuber aus dem Bergwald' : 'Liegt erschlagen auf der Alm';
     const cause = c.kind === 'mensch' && c.cause === 'plague' ? 'am Fieber gestorben' : c.kind === 'mensch' && c.cause === 'wolf' ? 'von Wölfen getötet' : c.kind === 'kuh' && c.cause === 'plague' ? 'an der Seuche verendet' : CAUSE[c.cause] || '';
     const state = c.rot ? 'Verwest – Seuchengefahr!' : c.age >= K.warnAt ? 'Beginnt bald zu verwesen' : 'Frisch';
-    const who = a ? `${a.name}${c.carried ? ' (trägt ihn)' : a.plan.some(st => st.kad === c.id) ? ' (unterwegs)' : ' (nach seinem Arbeitsgang)'}` : why === 'nacht' ? 'niemand – Nachtruhe' : why === 'gefahr' ? 'niemand – erst wenn die Gefahr vorbei ist' : 'noch niemand frei';
+    const who = a ? `${esc(a.name)}${c.carried ? ' (trägt ihn)' : a.plan.some(st => st.kad === c.id) ? ' (unterwegs)' : ' (nach seinem Arbeitsgang)'}` : why === 'nacht' ? 'niemand – Nachtruhe' : why === 'gefahr' ? 'niemand – erst wenn die Gefahr vorbei ist' : 'noch niemand frei';
     let hint;
     if (c.kind === 'mensch') hint = `Ein Bewohner trägt den Leichnam zur Kapelle und begräbt ihn dort. Bis dahin trauern die Leute (Zufriedenheit −${K.sat.mensch} %).`;
     else if (c.kind === 'kuh') hint = c.cause === 'cull' ? 'Das Fleisch ist schon verwertet – der Rest wird am Waldrand verscharrt.' : c.tainted ? 'Verseucht – zu retten ist da nichts mehr. Verscharren, bevor sich andere anstecken.' : !c.rot && c.age <= K.meatHours ? `Rasch geborgen, lässt sich noch Fleisch retten (noch etwa ${Math.max(1, Math.ceil(K.meatHours - c.age))} Std.).` : 'Für Fleisch ist es zu spät – er wird am Waldrand verscharrt.';
@@ -12469,14 +12711,14 @@ const KadaverView = (() => {
   UI.ext.sel.grab = (sel, S) => {
     const g = sel.ref; if (!S.graves || !S.graves.includes(g)) return null;
     const kap = S.buildings.some(b => b.type === 'kapelle');
-    return `<h3>Grab von ${g.name}</h3><div class="sub">${kap ? 'Friedhof an der Bergkapelle' : 'Einsames Grab am Waldrand'}</div><div class="desc">„${g.text}“</div><div class="hint">Gräber bleiben – die Alm vergisst ihre Toten nicht.</div>`;
+    return `<h3>Grab von ${esc(g.name)}</h3><div class="sub">${kap ? 'Friedhof an der Bergkapelle' : 'Einsames Grab am Waldrand'}</div><div class="desc">„${g.text}“</div><div class="hint">Gräber bleiben – die Alm vergisst ihre Toten nicht.</div>`;
   };
   const prevKap = UI.ext.info.kapelle;
   UI.ext.info.kapelle = (b, S) => {
     const n = (S.graves || []).length, open = (S.corpses || []).filter(c => c.kind === 'mensch').length;
     return (prevKap ? prevKap(b, S) || '' : '') + (n || open ? `<div class="row"><span>Friedhof</span><b>${n} ${n === 1 ? 'Grab' : 'Gräber'}</b></div>` : '') +
       (open ? `<div class="status bad">${open === 1 ? 'Ein Toter wartet' : open + ' Tote warten'} noch auf das Begräbnis.</div>` : '') +
-      (n ? `<div class="list">${S.graves.slice(-6).map(g => `${g.name} († Tag ${g.day})`).join(', ')}${n > 6 ? ' …' : ''}</div>` : '');
+      (n ? `<div class="list">${S.graves.slice(-6).map(g => `${esc(g.name)} († Tag ${g.day})`).join(', ')}${n > 6 ? ' …' : ''}</div>` : '');
   };
   UI.ext.agent.push((a, S) => {
     const m = kd.malus(); if (!(m >= 0.5)) return '';
@@ -12489,6 +12731,7 @@ const KadaverView = (() => {
 
 
 /* ===================== 67_almen_view.js ===================== */
+__MOD = '67_almen_view';
 // ---------------------------------------------------------------------------
 // ALMEN – DARSTELLUNG: Modelle für Brücke und Almhütte, Einzugskreise in der Bauvorschau,
 // Infofenster-Zusätze für Almhaus/Almhütte/Brücke, Leute und Vieh auf dem Brückenbelag.
@@ -12634,6 +12877,7 @@ const KadaverView = (() => {
 
 
 /* ===================== 68_gaeste_view.js ===================== */
+__MOD = '68_gaeste_view';
 // ---------------------------------------------------------------------------
 // GÄSTE – DARSTELLUNG: Berggasthaus mit Terrasse, Matratzenlager, Wanderer als Figuren,
 // Infofenster (Gäste, Betten, Ruf, Einnahmen, Ausschank-Schalter), „+ Taler“-Einblendung.
@@ -12741,7 +12985,7 @@ const KadaverView = (() => {
     const a = b.rot * Math.PI / 2, c = Math.cos(a), s = Math.sin(a), dx = x - b.x, dz = z - b.z, lx = dx * c - dz * s, lz = dx * s + dz * c;
     return Math.abs(lx) < 5.5 && lz > -0.8 && lz < 4.6 ? o.y0 + TY : Math.abs(lx) < 1.4 && lz >= 4.6 && lz < 5.3 ? o.y0 + TY * 0.5 : -1e9;
   }
-  Gfx.hooks.reset.push(() => { for (const o of objs.values()) Gfx.scene.remove(o.h.root); objs.clear(); });
+  Gfx.hooks.reset.push(() => { for (const o of objs.values()) Gfx.drop(o.h.root); objs.clear(); });
   Gfx.hooks.update.push((S, dt) => {
     const list = S.guests || [];
     for (const g of list) {
@@ -12760,7 +13004,7 @@ const KadaverView = (() => {
       if (sit) { h.legL.rotation.x = h.legR.rotation.x = -1.5; h.body.rotation.x = 0.04; }
       if (g.anim === 'eat' && !walking) { const s = Math.sin(h.t * 2.4 + g.id); h.armR.rotation.x = s > 0.2 ? -1.9 : -0.9; h.armL.rotation.x = -0.7; h.head.rotation.y = 0; h.head.rotation.x = s > 0.2 ? -0.1 : 0.2; }
     }
-    if (objs.size > list.length) for (const [id, o] of objs) if (!list.some(g => g.id === id)) { Gfx.scene.remove(o.h.root); objs.delete(id); }
+    if (objs.size > list.length) for (const [id, o] of objs) if (!list.some(g => g.id === id)) { Gfx.drop(o.h.root); objs.delete(id); }
     // der Wirt steht auf der Terrasse, nicht im Sockel
     for (const b of S.buildings) {
       if (b.type !== 'wirtshaus' || !b.worker) continue;
@@ -12806,7 +13050,7 @@ const KadaverView = (() => {
   UI.ext.sel.guest = (sel, S) => {
     const g = sel.ref; if (!S.guests || !S.guests.includes(g) || g.state === 'away') return null;
     const plain = g.cos || g.goal === 'durch';
-    return `<h3>${g.name}</h3><div class="sub">${plain ? 'Wanderer' : 'Gast'} aus ${g.from}</div><div class="status">${g.status || 'Ist unterwegs'}</div>
+    return `<h3>${esc(g.name)}</h3><div class="sub">${plain ? 'Wanderer' : 'Gast'} aus ${g.from}</div><div class="status">${g.status || 'Ist unterwegs'}</div>
       <div class="row"><span>Vorhaben</span><b style="text-align:right">${Sim.gaeste.goalText(g)}</b></div>
       ${plain ? '' : `<div class="row"><span>Stimmung</span>${UI.bar(g.mood, g.mood < 40 ? 'low' : '')}</div><div class="row"><span>${UI.ic('taler')} Dagelassen</span><b>${g.paid}</b></div>`}
       <div class="hint">${plain ? 'Durchwanderer bringen nichts ein. Ein Berggasthaus lädt sie zur Einkehr.' : 'Gut bewirtete Gäste erzählen im Tal von der Alm – enttäuschte auch.'}</div>`;
@@ -12816,6 +13060,7 @@ const KadaverView = (() => {
 
 
 /* ===================== 69_hof_view.js ===================== */
+__MOD = '69_hof_view';
 // ---------------------------------------------------------------------------
 // HOF – DARSTELLUNG: Modelle für Hühnerstall und Almküche, Hühner (eine gemeinsame
 // Geometrie, ein Zeichenaufruf für alle), Adler, Symbole, Klänge und Infofenster.
@@ -13096,6 +13341,7 @@ const KadaverView = (() => {
 
 
 /* ===================== 6a_jahr_view.js ===================== */
+__MOD = '6a_jahr_view';
 // ---------------------------------------------------------------------------
 // JAHR (Darstellung): Heuschober, Mahder mit Sense und Heubündel, Heuhaufen am Stadel (wächst mit dem Vorrat),
 // geschmückte Kühe beim Almabtrieb, magere Kühe im Hungerwinter, Symbol und Klänge, Infofenster
@@ -13149,7 +13395,7 @@ const KadaverView = (() => {
     Gfx.scene.add(g, pole);
     o = { g, pole, s: 0 }; piles.set(b.id, o); return o;
   }
-  function dropPile(id) { const o = piles.get(id); if (o) { Gfx.scene.remove(o.g, o.pole); piles.delete(id); } }
+  function dropPile(id) { const o = piles.get(id); if (o) { Gfx.drop(o.g); Gfx.drop(o.pole); piles.delete(id); } }
   // Kopfschmuck für den Almabtrieb: Tannenbuschen mit Blumenkranz und Bändern
   const FLOWERS = [0xd12a2a, 0xf2c230, 0xf4f1e6, 0x3f6fc4, 0xe46a9c];
   function crown() {
@@ -13244,7 +13490,7 @@ const KadaverView = (() => {
     const h = Y.hay(), w = b.worker && Sim.getA(b.worker), mow = b.mow !== false, win = S.season === 'winter';
     let s = `<div class="row"><span>${ic('heu')} Heu</span><b>${Math.floor(h.n)} / ${h.cap}</b></div><div class="row">${UI.bar(h.cap ? h.n / h.cap * 100 : 0, h.cows && h.n < h.winterNeed ? 'low' : '')}</div>`;
     s += `<div class="row"><span>Mahd</span><div class="seg"><button class="${mow ? 'on' : ''}" data-act="jahrmow1">An</button><button class="${mow ? '' : 'on'}" data-act="jahrmow0">Aus</button></div></div>`;
-    s += w ? `<div class="row"><span>${BUILDINGS[b.type].hand}</span><b>${w.name}</b></div><div class="status">${w.status}</div>`
+    s += w ? `<div class="row"><span>${BUILDINGS[b.type].hand}</span><b>${esc(w.name)}</b></div><div class="status">${esc(w.status)}</div>`
       : `<div class="status">${!mow ? 'Die Mahd ruht – hier wird kein Knecht gebraucht.' : win ? 'Im Winter ruht die Mahd.' : 'Kein Knecht frei – gemäht wird erst, wenn alle anderen Stellen besetzt sind.'}</div>`;
     if (h.cows) s += `<div class="row"><span>Winterbedarf (${h.cows} ${h.cows === 1 ? 'Kuh' : 'Kühe'})</span><b class="${h.n < h.winterNeed ? 'bad' : ''}">${Math.ceil(h.winterNeed)} Heu</b></div>`;
     if (h.cows && win) s += `<div class="status${h.days < 1 ? ' bad' : ''}">${h.n >= 1 ? `Das Heu reicht noch ${days(h.days)}.` : 'Kein Heu mehr – die Kühe hungern!'}</div>`;
@@ -13261,7 +13507,7 @@ const KadaverView = (() => {
       const hungry = mine.filter(c => c.hunger > 0);
       s += `<div class="status${h.n < 1 ? ' bad' : ''}">Winter: Die Kühe stehen im Stall und fressen Heu. ${h.n >= 1 ? `${ic('heu')} ${Math.floor(h.n)} – reicht noch ${days(h.days)}.` : 'Der Stadel ist leer!'}</div>`;
       if (hungry.length) s += `<div class="status bad">${hungry.length === 1 ? hungry[0].name + ' hungert' : hungry.length + ' Kühe hungern'}${hungry.some(c => c.hunger >= 0.5) ? ' und magert ab – ohne Heu verendet das Vieh bald!' : ' und geben keine Milch.'}</div>` +
-        hungry.map(c => `<div class="row sm"><span>${c.name}: Hunger</span>${UI.bar(c.hunger * 100, 'low')}</div>`).join('');
+        hungry.map(c => `<div class="row sm"><span>${esc(c.name)}: Hunger</span>${UI.bar(c.hunger * 100, 'low')}</div>`).join('');
     }
     if (trek) s += `<div class="status">Almabtrieb: ${trek} ${trek === 1 ? 'Kuh ist' : 'Kühe sind'} unterwegs ins Tal.</div>`;
     if (tal.length) s += `<div class="row"><span>Im Tal über den Winter</span><b>${tal.length} ${tal.length === 1 ? 'Kuh' : 'Kühe'}</b></div>` +
@@ -13306,6 +13552,7 @@ const KadaverView = (() => {
 
 
 /* ===================== 6b_zombie_view.js ===================== */
+__MOD = '6b_zombie_view';
 // ---------------------------------------------------------------------------
 // UNHEIMLICHE NÄCHTE (Darstellung, Klang, Bedienung) – zur Logik in 2b_zombie.js.
 // Untote Figuren (fahle Haut, zerrissene Tracht, glimmende Augen, schlurfender Gang), grünlicher Bodennebel,
@@ -13402,7 +13649,7 @@ const ZombieView = (() => {
     const want = new Map(), own = !Sim.kadaver;   // mit Kadaver-Modul zeigt dieses die Toten
     if (own && zs.enabled()) for (const f of S.zombie.fallen) want.set('f' + f.aid, f);
     (S.zombie.graves || []).forEach((g, i) => want.set(`g${i}:${Math.round(g.x)}:${Math.round(g.z)}`, g));
-    for (const [k, m] of marks) if (!want.has(k)) { Gfx.scene.remove(m); marks.delete(k); }
+    for (const [k, m] of marks) if (!want.has(k)) { Gfx.drop(m); marks.delete(k); }
     for (const [k, e] of want) if (!marks.has(k)) {
       const m = markObj(k[0]); m.position.set(e.x, Terrain.h(e.x, e.z), e.z); m.rotation.y = (e.x * 7.3 + e.z * 3.1) % TAU;
       Gfx.scene.add(m); marks.set(k, m);
@@ -13435,7 +13682,7 @@ const ZombieView = (() => {
   UI.ext.sel.gefallen = (sel, S) => {
     const f = sel.ref; if (!S.zombie.fallen.includes(f)) return null;
     const c = Z.buryCost, can = Object.keys(c).every(k => S.res[k] >= c[k]);
-    return `<h3>${f.name}</h3><div class="sub">Gefallen in ${f.night ? 'Nacht ' + f.night : 'den ersten Tagen'}</div><div class="status bad">Liegt unbestattet da</div>
+    return `<h3>${esc(f.name)}</h3><div class="sub">Gefallen in ${f.night ? 'Nacht ' + f.night : 'den ersten Tagen'}</div><div class="status bad">Liegt unbestattet da</div>
       <button class="btn gold wide" data-act="zBury" ${can ? '' : 'disabled'}>Bestatten (${Object.keys(c).map(k => `${UI.ic(k)} ${c[k]}`).join(' ')})</button>
       <div class="hint">Wer bis zur nächsten Nacht kein Grab hat, steht als Untoter wieder auf.</div>`;
   };
@@ -13479,8 +13726,8 @@ const ZombieView = (() => {
       eyeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.1, 3.2, 0.9) }); eyeMatRed = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.4, 1.0, 0.4) });
       ready = true;
     }
-    for (const o of zObj.values()) Gfx.scene.remove(o.root); zObj.clear();
-    for (const m of marks.values()) Gfx.scene.remove(m); marks.clear();
+    for (const o of zObj.values()) Gfx.drop(o.root); zObj.clear();
+    for (const m of marks.values()) Gfx.drop(m); marks.clear();
     for (const u of S.zombies || []) figure(u);
     initDom(); lastTxt = null; endShown = false; syncT = 0; moanT = 5;
     if (zs.enabled() && S.zombie.night === 0 && S.t < 2) setTimeout(() => { if (Sim.S === S) UI.toast('☾ Unheimliche Nächte: Tagsüber gehört die Alm dir. Nachts hält ein Feuer am Dorfplatz fern, was aus dem Wald kommt – und wer fällt, will begraben sein.', 'warn'); }, 4500);
@@ -13525,8 +13772,8 @@ const ZombieView = (() => {
       if (o.dying >= 0) {
         o.dying += dt; o.root.rotation.z = Math.min(1, o.dying / 0.4) * 1.5;
         if (o.dying > 3) o.root.position.y -= dt * 0.4;
-        if (o.dying > 6) { Gfx.scene.remove(o.root); zObj.delete(id); }
-      } else if (o.seen !== frame) { Gfx.scene.remove(o.root); zObj.delete(id); }
+        if (o.dying > 6) { Gfx.drop(o.root); zObj.delete(id); }
+      } else if (o.seen !== frame) { Gfx.drop(o.root); zObj.delete(id); }
     }
     for (let i = barN; i < bars.length; i++) bars[i].bg.visible = bars[i].fg.visible = false;
     if (S.zombies.length) { moanT -= dt; if (moanT <= 0) { moanT = 3.5 + Math.random() * 6; const u = pick(S.zombies); Sound.playAt('moan', u.x, u.z, 260); } }
@@ -13564,6 +13811,7 @@ const ZombieView = (() => {
 
 
 /* ===================== 6c_missionen.js ===================== */
+__MOD = '6c_missionen';
 // ---------------------------------------------------------------------------
 // MISSIONEN der Kampagne I „Käse und Holunder“ (2–5). Das Tutorial steht in 10_data.js, die Steuerung in 70_tutorial.js.
 //
@@ -14067,6 +14315,7 @@ Sim.hooks.migrate.push(S => {
 
 
 /* ===================== 6d_almanach.js ===================== */
+__MOD = '6d_almanach';
 // ---------------------------------------------------------------------------
 // ALMANACH: das Nachschlagewerk im Spiel. Eine Seite je Thema, dazu selbst erzeugte Einträge
 // für jedes Gebäude und jede Ware. Alle Zahlen im Text kommen aus den Spieldaten (BALANCE,
@@ -14305,6 +14554,7 @@ const Almanach = (() => {
 
 
 /* ===================== 6d_schwierigkeit_view.js ===================== */
+__MOD = '6d_schwierigkeit_view';
 // ---------------------------------------------------------------------------
 // SCHWIERIGKEITSGRAD (Oberfläche im laufenden Spiel): Das Almhaus-Infofenster zeigt im Endlosspiel den Grad und lässt ihn ändern –
 // leichter sofort, schwerer nach Rückfrage. Die Wahl vor Spielbeginn steht in 60_ui.js (openEndless), Daten und Logik in 2c_schwierigkeit.js.
@@ -14329,6 +14579,7 @@ const Almanach = (() => {
 
 
 /* ===================== 6e_wald_view.js ===================== */
+__MOD = '6e_wald_view';
 // ---------------------------------------------------------------------------
 // WALD UND RODUNG – DARSTELLUNG: Arbeitsgebiet der Holzfällerhütte (Infofenster, Zuweisen per Klick auf die Karte, Ring am
 // Boden), Kennzeichnung der zum Roden markierten Bäume, Almanach-Seite. Logik: 2d_wald.js (Sim.wald), Waldraster: 20_sim.js.
@@ -14474,6 +14725,7 @@ const WaldView = (() => {
 
 
 /* ===================== 70_tutorial.js ===================== */
+__MOD = '70_tutorial';
 // ---------------------------------------------------------------------------
 // MISSIONSSTEUERUNG: arbeitet die datengetriebenen Schritte einer Mission ab
 // (Dialoge, Ziele, Freischaltungen, Hervorhebungen, Aktionen, Zeitgeber, Stichtag).
@@ -14568,7 +14820,12 @@ const Tutorial = (() => {
     return () => { const b = Sim.S.buildings.find(b => b.type === type && !b.host) || Sim.S.buildings.find(b => b.type === type); return b && { x: b.x, z: b.z, h: BUILDINGS[type].h + 3 }; };
   }
   const tut = () => { const t = Sim.S.tut; if (!t.fired) t.fired = {}; if (t.t0 === undefined) t.t0 = Sim.S.t; return t; };
-  function start(mission) { M = mission; waiting = false; token++; tipped = {}; lastDone = -1; total = Math.max(...M.steps.map(s => s.chapter)); enter(); }
+  function start(mission) {
+    M = mission; waiting = false; token++; tipped = {}; lastDone = -1; total = Math.max(...M.steps.map(s => s.chapter));
+    // Eine verlorene Mission bleibt verloren: Der Stand merkt sich die Niederlage (S.tut.lost) und zeigt sie nach dem Laden wieder
+    const lost = Sim.S.tut && Sim.S.tut.lost; if (lost) { const m = M; stop(); Bus.emit('tutorial:lost', lost, m); return; }
+    enter();
+  }
   function stop() { M = null; token++; UI.setObjectives(null); UI.highlight(null); Gfx.setMarker(null); }
   function enter() {
     const S = Sim.S, T = tut(), st = M.steps[T.step];
@@ -14594,8 +14851,8 @@ const Tutorial = (() => {
     const S = Sim.S; if (S.mode !== 'tutorial') return;
     const T = tut(), st = M.steps[T.step]; if (!st) return;
     // Niederlage: Stichtag, Bedingungen der Mission und des laufenden Schritts ({ test: S => bool, text })
-    if (deadlineOver(S)) { const m = M, f = { text: M.deadline.text }; stop(); Bus.emit('tutorial:lost', f, m); return; }
-    for (const f of (M.fail || []).concat(st.fail || [])) if (f.test(S)) { const m = M; stop(); Bus.emit('tutorial:lost', f, m); return; }
+    if (deadlineOver(S)) { const m = M, f = { text: M.deadline.text }; T.lost = { text: f.text }; stop(); Bus.emit('tutorial:lost', f, m); return; }
+    for (const f of (M.fail || []).concat(st.fail || [])) if (f.test(S)) { const m = M; T.lost = { text: f.text || '' }; stop(); Bus.emit('tutorial:lost', f, m); return; }
     if (st.tick) st.tick(S);   // läuft in jedem Bild der Zielphase (z. B. Schonung im Tutorial)
     // Zeitgeber des Schritts
     const tm = S.t - T.t0;
@@ -14645,6 +14902,7 @@ const Tutorial = (() => {
 
 
 /* ===================== 80_main.js ===================== */
+__MOD = '80_main';
 // ---------------------------------------------------------------------------
 // SPIELABLAUF: Start, Hauptmenü, Eingabe (Maus, Tastatur, Touch), Bauen,
 // Speichern/Laden, Spielgeschwindigkeit, Abschluss-Sequenz, Hauptschleife
@@ -14654,6 +14912,8 @@ const Game = (() => {
   const canvas = document.getElementById('view'), Cam = Gfx.Cam;
   let state = 'boot', speed = 1, lastSpeed = 1, placing = null, saveT = 30, clockTween = null, audioStarted = false;
   let settings = { quality: 'high', master: 0.8, music: 0.6, sfx: 0.8, auto: true }, progress = { tutorialDone: false, done: {} };
+  // Absicherung: simBad = Sim.update hat geworfen (kein automatisches Speichern mehr über den guten Stand), simErr = Würfe in Folge, simHalt = angehalten
+  let simBad = false, simErr = 0, simHalt = false, guardTold = 0;
   const ALL = new URLSearchParams(location.search).has('alle');   // ?alle schaltet zum Testen alle vorhandenen Missionen frei
   const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }, del(k) { try { localStorage.removeItem(k); } catch (e) { /* egal */ } } };
   const hasSave = () => { try { return !!localStorage.getItem(LS.save); } catch (e) { return false; } };
@@ -14679,17 +14939,18 @@ const Game = (() => {
     const b = document.getElementById('boot'); b.style.opacity = 0; setTimeout(() => b.remove(), 950);
   }
   function startAudio() { if (audioStarted) { Sound.init(); return; } audioStarted = true; Sound.init(); Sound.setVolume(settings); Sound.setMusic(true); }
-  function startMenu(first) {
+  function startMenu(first, after) {
     const go = () => {
-      Tutorial.stop(); UI.reset(); cancelPlacing(); UI.cinematic(false);
+      Tutorial.stop(); UI.reset(); cancelPlacing(); UI.cinematic(false); simBad = simHalt = false; simErr = 0; guardTold = 0;
       Sim.newGame(MISSIONS.menu);
       Cam.cine = null; Cam.orbit = { speed: 0.035, pitch: 0.2 }; Cam.set({ x: 6, z: -8, dist: 78, az: 0.9, tilt: 0 }, true); Cam.lift = Cam.tlift = 15;
       UI.showMenu(hasSave(), progress, ALL); state = 'menu'; speed = 1; Cam.tfade = 1;
+      if (after) after();
     };
     if (first) { Cam.fade = 0; go(); } else transition(go);
   }
   function transition(fn) { Cam.tfade = 0; setTimeout(() => { fn(); Cam.tfade = 1; }, 650); }
-  function enterGame() { Cam.orbit = null; Cam.cine = null; Cam.lift = Cam.tlift = 0; UI.hideMenu(); UI.showHUD(true); state = 'game'; speed = 1; saveT = 30; UI.setBuildList(Sim.S.unlocked); }
+  function enterGame() { simBad = simHalt = false; simErr = 0; guardTold = 0; Cam.orbit = null; Cam.cine = null; Cam.lift = Cam.tlift = 0; UI.hideMenu(); UI.showHUD(true); state = 'game'; speed = 1; saveT = 30; UI.setBuildList(Sim.S.unlocked); }
   const startTutorial = () => startMission('tutorial');
   function startMission(id, opt) {
     let m = MISSIONS[id]; if (!m || id === 'menu') return;
@@ -14709,8 +14970,9 @@ const Game = (() => {
       UI.reset();
       try { Sim.load(d.sim); } catch (e) {
         // Nicht übernehmbarer Stand: beiseitelegen statt bei jedem Start erneut daran zu scheitern
-        store.set(LS.backup, d); store.del(LS.save); startMenu();
-        UI.toast(`Der alte Spielstand passt nicht zu dieser Version (${e.message}). Er wurde beiseitegelegt – bitte beginne ein neues Spiel.`, 'warn');
+        // (als Dialog im Hauptmenü, der bleibt, bis er bestätigt ist – eine Meldung ginge beim Wechsel ins Menü sofort wieder verloren)
+        store.set(LS.backup, d); store.del(LS.save);
+        startMenu(false, () => UI.notice('Spielstand nicht ladbar', `Der gespeicherte Spielstand passt nicht zu dieser Version (${e.message}). Er wurde beiseitegelegt und nicht gelöscht – bitte beginne ein neues Spiel.`));
         return;
       }
       Cam.orbit = null; Cam.set(Object.assign({ tilt: 0 }, d.cam), true); enterGame();
@@ -14720,6 +14982,8 @@ const Game = (() => {
   }
   function save(manual) {
     if (state !== 'game' || !Sim.S || Sim.S.mode === 'menu') return;
+    // Nach einem Fehler in der Simulation bleibt der Stand von vor dem Fehler erhalten: gespeichert wird dann nur noch auf ausdrücklichen Wunsch
+    if (simBad && !manual) return;
     const ok = store.set(LS.save, { v: Sim.SAVE_VERSION, at: Date.now(), sim: Sim.S, cam: { x: Cam.tx, z: Cam.tz, dist: Cam.tdist, az: Cam.taz } });
     if (manual) UI.toast(ok ? 'Spiel gespeichert.' : 'Speichern nicht möglich (Browserspeicher gesperrt).', ok ? 'good' : 'warn');
   }
@@ -14862,7 +15126,7 @@ const Game = (() => {
       if (k === ' ') { e.preventDefault(); if (UI.dialogOpen()) UI.nextDialog(); else if (state === 'game' && !UI.modal) setSpeed(speed ? 0 : (lastSpeed || 1)); }
       if (k === 'enter' && UI.dialogOpen()) UI.nextDialog();
       if (state !== 'game') return;
-      if (k === 'escape') { if (UI.modal) { UI.closeModal(); } else if (placing) cancelPlacing(); else if (UI.selection) UI.select(null); else UI.openPause(); }
+      if (k === 'escape') { if (UI.modal) { if (!(UI.modal === 'victory' || (UI.modal === 'defeat' && Sim.S.tut && Sim.S.tut.lost))) UI.closeModal(); }   /* Sieg und Niederlage verlangen eine Entscheidung */ else if (placing) cancelPlacing(); else if (UI.selection) UI.select(null); else UI.openPause(); }
       if (UI.modal) return;
       if (k === '1' || k === '2' || k === '3') setSpeed(+k);
       if (k === 'r' && placing) { placing.rot = (placing.rot + 1) % 4; updateGhost(); Sound.play('click'); }
@@ -14909,6 +15173,7 @@ const Game = (() => {
     Bus.on('tutorial:lost', (f, m) => { cancelPlacing(); UI.select(null); Sound.play('error'); UI.defeat('Mission gescheitert', f.text || 'Die Alm ist verloren.'); });
     Bus.on('ui:defeat', c => { const id = Sim.S.mission; store.del(LS.save); if (c === 'retry') startMission(id); else startMenu(); });
     Bus.on('autosave', () => save());
+    Bus.on('guard', onGuard);
     Bus.on('agent:arrived', a => UI.toast(`Knecht ${a.name} ist eingezogen.`, 'good'));
     Bus.on('agent:job', (a, b) => { if (Sim.S.mode !== 'menu' && Sim.S.t > 1) UI.toast(`${a.name} arbeitet jetzt: ${BUILDINGS[b.type].worker} (${BUILDINGS[b.type].name}).`); });
     Bus.on('trader:arrived', () => { if (Sim.S.mode !== 'menu') { UI.toast('Händler Xaver ist am Almhaus angekommen!', 'good'); Sound.play('bell', 0.8, 700); } });
@@ -14919,33 +15184,53 @@ const Game = (() => {
     UI.openSettings(settings, k => { if (k === 'quality') { settings.auto = false; Gfx.setQuality(settings.quality); } else Sound.setVolume(settings); store.set(LS.settings, settings); Bus.emit('settings', k, settings[k]); }, back);
   }
 
+  // Ein Modul (oder die Simulation) hat geworfen: Der Spieler erfährt es einmal je Stelle, die Konsole behält den Stack (Guard in 00_core.js)
+  function onGuard(g) {
+    if (state !== 'game' && state !== 'cine') return;
+    if (g.where === 'Sim.update') { if (g.n === 1) UI.toast(`Fehler in der Simulation (${g.msg}). Der Spielstand von vor dem Fehler bleibt erhalten – es wird nicht mehr automatisch gespeichert.`, 'warn'); return; }
+    if (guardTold >= 4 && !g.off) return; guardTold++;
+    const wer = g.mod ? `im Modul „${g.mod}“` : `in ${g.where}`;
+    UI.toast(g.off ? `Wiederholter Fehler ${wer}: Dieser Teil wurde abgeschaltet, das Spiel läuft ohne ihn weiter (${g.msg}).` : `Fehler ${wer} (${g.msg}) – das Spiel läuft weiter.`, 'warn');
+  }
+  function simFail(e) {
+    simBad = true; simErr++;
+    Guard.fail('Sim.update', Sim.update, e, false);
+    if (simErr >= 3 && !simHalt) {
+      simHalt = true;
+      UI.notice('Simulation angehalten', `Die Simulation ist wiederholt auf einen Fehler gelaufen (${(e && e.message) || e}) und wurde angehalten. Der Spielstand von vor dem Fehler bleibt erhalten: Über Pause → Hauptmenü → „Fortsetzen“ lädst du ihn neu.`);
+    }
+  }
   // ----------------------------- Hauptschleife -----------------------------
-  let last = performance.now(), fpsT = 0, fpsN = 0, fpsWarm = 4;
+  let last = performance.now(), fpsT = 0, fpsN = 0, fpsWarm = 4, hamT = 0;
   function frame(now) {
     requestAnimationFrame(frame);
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
     const S = Sim.S; if (!S) return;
     const paused = state === 'game' && (UI.modal === 'pause' || UI.modal === 'settings' || UI.modal === 'trade' || UI.modal === 'defeat' || UI.modal === 'almanach');
     const sp = state === 'game' ? (paused ? 0 : speed) : 1;
-    if (sp > 0) { const simDt = dt * sp, n = Math.ceil(simDt / (1 / 30)); for (let i = 0; i < n; i++) Sim.update(simDt / n); }
+    if (sp > 0 && !simHalt) { const simDt = dt * sp, n = Math.ceil(simDt / (1 / 30)); try { for (let i = 0; i < n; i++) Sim.update(simDt / n); simErr = 0; } catch (e) { simFail(e); } }
     keyControls(dt);
     if (state === 'game') {
-      Tutorial.update(dt, !!placing);
+      Guard.call('Tutorial.update', Tutorial.update, dt, !!placing);
       if (placing && Math.random() < dt * 4) updateGhost();
       saveT -= dt; if (saveT <= 0) { saveT = 30; save(); }
     }
     if (clockTween) { const d = ((clockTween.to - S.clock) * clockTween.dir % 24 + 24) % 24; if (d < 0.08 || d > 23.9) { S.clock = clockTween.to; clockTween = null; } else S.clock = ((S.clock + clockTween.dir * Math.min(d, dt * 2.6)) % 24 + 24) % 24; }
-    for (const b of S.buildings) if (b.prog < 1 && Math.random() < dt * 3.2 * Math.max(sp, 0)) Sound.playAt('hammer', b.x, b.z, 130);
-    Gfx.update(dt, S); Sound.update(dt, S, Cam); UI.update(dt, S, speed); Gfx.render();
+    // Hammerschläge: je Baustelle wie bisher, zusammen aber höchstens etwa acht je Sekunde – eine Palisadenlinie hat Dutzende Baustellen zugleich
+    hamT -= dt;
+    if (hamT <= 0) { let site = null, ns = 0; for (const b of S.buildings) if (b.prog < 1 && Math.random() < 1 / ++ns) site = b; if (site && Math.random() < dt * 3.2 * Math.max(sp, 0) * ns) { hamT = 0.12; Sound.playAt('hammer', site.x, site.z, 130); } }
+    // jeder Teil für sich abgesichert: Ein Fehler in Darstellung, Klang oder Oberfläche friert das Bild nicht ein
+    Guard.call('Gfx.update', Gfx.update, dt, S); Guard.call('Sound.update', Sound.update, dt, S, Cam); Guard.call('UI.update', UI.update, dt, S, speed); Guard.call('Gfx.render', Gfx.render);
     // Grafikstufe bei schwacher Leistung einmalig automatisch senken
     if (fpsWarm > 0) fpsWarm -= dt; else { fpsT += dt; fpsN++; if (fpsT > 4) { const fps = fpsN / fpsT; fpsT = fpsN = 0;
       if (settings.auto && fps < 27 && !document.hidden) { const order = Object.keys(QUALITY), i = order.indexOf(settings.quality); if (i > 0) { settings.quality = order[i - 1]; Gfx.setQuality(settings.quality); store.set(LS.settings, settings); fpsWarm = 3; if (state === 'game') UI.toast(`Grafikstufe automatisch auf „${QUALITY[settings.quality].name}“ gesenkt.`); } } } }
   }
   boot();
-  return { startMission, hooks: HOOKS, canvas, get speed() { return speed; }, get state() { return state; }, startTutorial, startMenu, save, setSpeed, startPlacing, confirmPlacing, outro, get placing() { return placing; } };
+  return { startMission, hooks: HOOKS, canvas, get speed() { return speed; }, get state() { return state; }, startTutorial, startMenu, save, setSpeed, get simBad() { return simBad; }, get simHalt() { return simHalt; }, startPlacing, confirmPlacing, outro, get placing() { return placing; } };
 })();
 window.ALM = { Game, Sim, Gfx, UI, Tutorial, Sound, Terrain, World, MISSIONS, BUILDINGS, BALANCE, Bus, Almanach, WaldView };
 
+__MOD = '';
 })();
 </script>
 </body>

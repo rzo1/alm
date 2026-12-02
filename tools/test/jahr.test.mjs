@@ -92,3 +92,12 @@ test('Endlosspiel lässt sich ohne Tutorial direkt beginnen', () => {
   let came = false; g.Bus.on('trader:arrived', () => { came = true; });
   assert.ok(g.run(3000, () => came) >= 0, 'der erste Markttag kommt von selbst');
 });
+
+test('Winter: ohne Holzfäller bleiben die Bretter für eine neue Hütte beim Heizen liegen', () => {
+  const g = endless({ res: { bretter: 4, proviant: 5000 }, buildings: ALM.buildings.filter(b => b.type !== 'holzfaeller') });
+  g.S().season = 'winter';
+  g.run(g.BALANCE.heatInterval * 3 + 5);
+  assert.ok(g.S().res.bretter >= 4, 'die vier Bretter für die Holzfällerhütte sind noch da: ' + g.S().res.bretter);
+  assert.ok(g.S().warm < 1, 'dafür wird gefroren');
+  assert.ok(g.Sim.canAfford('holzfaeller'));
+});

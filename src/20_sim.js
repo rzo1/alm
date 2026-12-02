@@ -934,7 +934,9 @@ const Sim = (() => {
       if (S.heatT <= 0) {
         S.heatT = BALANCE.heatInterval / Math.max(0.1, diff('heat'));   // milder Winter: seltener nachlegen
         const homes = S.buildings.filter(b => b.prog >= 1 && prop(b, 'housing') && S.agents.some(a => a.home === b.id && !a.arriving)).length;
-        const want = Math.ceil(homes * heat), take = Math.min(want, Math.floor(S.res.bretter));
+        // Ohne besetzte Holzfällerhütte bleiben die Bretter für eine neue Hütte unangetastet – lieber frieren als nie wieder Holz haben
+        const cutter = S.buildings.some(b => b.type === 'holzfaeller' && usable(b) && b.worker), keep = cutter ? 0 : ((BUILDINGS.holzfaeller.cost || {}).bretter || 0);
+        const want = Math.ceil(homes * heat), take = Math.min(want, Math.max(0, Math.floor(S.res.bretter) - keep));
         S.res.bretter -= take; if (take) addStat('burned.bretter', take);
         const was = S.warm; S.warm = want ? take / want : 1;
         if (S.warm < 1 && was >= 1) Bus.emit('toast', 'Das Brennholz ist aus – deine Leute frieren! Schlag Holz oder kauf Bretter.', 'warn');
