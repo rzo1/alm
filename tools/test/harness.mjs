@@ -24,12 +24,29 @@ export const ALM = {
   knechte: 4, cows: 5, ration: 1,
 };
 
-export function boot(start, seed = 1) {
+// Für Missionstests: Missionsdaten und Missionssteuerung laufen ohne Browser mit, Oberfläche/Grafik/Klang sind Attrappen.
+// Gespräche schließen sich sofort, Meldungen und die Aufgabenliste landen in g.ui.
+const MISSION_SRC = `
+const __ui = { dialogs: [], toasts: [], view: null, step: null, won: false, lost: null };
+const UI = { dialog(lines, cb) { if (lines) __ui.dialogs.push(lines); if (cb) cb(); }, dialogOpen: () => false, toast(t) { __ui.toasts.push(t); },
+  setObjectives(st, total, view) { __ui.step = st; __ui.view = view; }, highlight() {}, setBuildList() {}, select() {} };
+const Gfx = { Cam: { set() {}, tfade: 1 }, setMarker() {} };
+const Sound = { play() {} };
+` + ['6c_missionen.js', '70_tutorial.js'].map(f => readFileSync(new URL(`../../src/${f}`, import.meta.url), 'utf8')).join('\n') + `
+Tutorial.delay = fn => fn();
+Bus.on('tutorial:won', () => { __ui.won = true; }); Bus.on('tutorial:lost', f => { __ui.lost = f; });
+`;
+
+// start: Startaufstellung (Objekt) | Missions-Id (Text, braucht opt.missions) | nichts = Tutorial
+// opt.missions: lädt zusätzlich 6c_missionen.js und 70_tutorial.js (g.Tutorial, g.CAMPAIGNS, g.ui); die Mission läuft mit g.tick weiter
+export function boot(start, seed = 1, opt = {}) {
   Math.random = seeded(seed);
-  const g = new Function('window', 'navigator', src + '\nreturn {Sim,Bus,World,Terrain,MISSIONS,BUILDINGS,BUILD_ORDER,BALANCE,NAMES,RES,RES_ORDER,FOOD,WEATHER,SEASONS,SEASON_ORDER};')({}, { maxTouchPoints: 0 });
+  const names = 'Sim,Bus,World,Terrain,MISSIONS,BUILDINGS,BUILD_ORDER,BALANCE,NAMES,RES,RES_ORDER,FOOD,WEATHER,SEASONS,SEASON_ORDER,CAMPAIGNS,PORTRAITS' + (opt.missions ? ',Tutorial,ui:__ui' : '');
+  const g = new Function('window', 'navigator', src + (opt.missions ? MISSION_SRC : '') + `\nreturn {${names}};`)({}, { maxTouchPoints: 0 });
   const toasts = []; g.Bus.on('toast', t => toasts.push(t));
-  const mission = start ? { id: 'test', season: 'sommer', mode: start.mode, seasons: start.seasons, start: Object.assign({ buildings: [], res: {} }, start), steps: [] } : g.MISSIONS.tutorial;
+  const mission = typeof start === 'string' ? g.MISSIONS[start] : start ? { id: 'test', season: 'sommer', mode: start.mode, seasons: start.seasons, start: Object.assign({ buildings: [], res: {} }, start), steps: [] } : g.MISSIONS.tutorial;
   g.Sim.newGame(mission);
+  if (opt.missions && mission.steps.length) g.Tutorial.start(mission);
   const S = () => g.Sim.S;
   // Spielzeit vorspulen; mit Bedingung: liefert die verstrichenen Sekunden oder -1 bei Zeitüberschreitung
   const run = (sec, until) => { for (let t = 0; t < sec; t += 1 / 30) { g.Sim.update(1 / 30); if (until && until()) return t; } return until ? -1 : sec; };
@@ -42,5 +59,7 @@ export function boot(start, seed = 1) {
   };
   // Gebäude sofort fertig hinstellen (kostenlos)
   const put = (type, cx, cz) => { const p = findSpot(type, cx, cz); return g.Sim.place(type, p[0], p[1], 0, { free: true, instant: true }); };
-  return Object.assign(g, { S, run, put, findSpot, toasts, restoreRandom: () => { Math.random = realRandom; } });
+  // Mission weiterspielen: Simulation und Missionssteuerung im Gleichschritt (wie die Hauptschleife im Browser)
+  const tick = (sec, until) => { for (let t = 0; t < sec; t += 1 / 30) { g.Sim.update(1 / 30); if (g.Tutorial) g.Tutorial.update(1 / 30, false); if (until && until()) return t; } return until ? -1 : sec; };
+  return Object.assign(g, { S, run, tick, put, findSpot, toasts, restoreRandom: () => { Math.random = realRandom; } });
 }

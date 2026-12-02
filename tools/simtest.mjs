@@ -41,6 +41,14 @@ Sim.setWeather('brewing', 20, 'storm', 30); Sim.setShelter(stall.id, true);
 lap('Kühe im Stall', run(120, () => Sim.cowsSheltered()));
 lap('Gewitter vorbei', run(300, () => S.weather.type === 'clear'));
 Sim.setShelter(stall.id, false); lap('Kühe grasen', run(120, () => Sim.cowsGrazing()));
+// Feierabend am Feuer und der Wolf (wie im Tutorial: die Uhr wird gestellt, statt zu warten)
+build('feuerstelle', -4, -18); run(8); S.clock = 20.7;
+lap('Feierabend: Leute am Feuer', run(150, () => Sim.komfort.fireLit() && Sim.komfort.gathering() > 0));
+S.clock = 19; Sim.komfort.ringAll(true); lap('Wetterglocke: Kühe im Stall', run(120, () => Sim.cowsSheltered()));
+const wolf = Sim.kampf.spawn('wolf', 1, { x: stall.x + 20, z: stall.z - 16, quiet: true })[0], sepp = S.agents.find(a => a.base === 'sepp');
+console.log('aufgeboten', Sim.kampf.muster(sepp.id), 'Waffe', Sim.kampf.weaponOf(sepp)); Sim.kampf.order([sepp.id], { attack: wolf.id });
+lap('Wolf vertrieben', run(240, () => !S.foes.length));
+Sim.kampf.dismiss('all'); Sim.komfort.ringAll(false); S.clock = 8; lap('Kühe grasen wieder', run(120, () => Sim.cowsGrazing()));
 Sim.spawnTrader(); lap('Händler da', run(200, () => S.flags.traderArrived));
 lap('10 Bergkäse + 5 Sirup', run(1500, () => { Sim.sell('bergkaese', 99); Sim.sell('sirup', 99); return Sim.stat('sold.bergkaese') >= 10 && Sim.stat('sold.sirup') >= 5; }));
 console.log('res', JSON.stringify(S.res), 'pop', S.agents.length, 'Tag', S.day, 'Uhr', S.clock.toFixed(1));

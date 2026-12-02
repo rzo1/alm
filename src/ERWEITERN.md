@@ -58,10 +58,14 @@ BUILD_ORDER.push('fischer');                                        // erscheint
 - Klänge: `Sound.FX.name = (a, b) => { … }` mit `Sound.kit` (`tone`, `noise`, `now`), abspielen mit `Sound.play/playAt`.
 - Eingabe: `Game.hooks.click.push((sx, sy, hit, touch) => true|false)`; `Game.hooks.rclick.push((sx, sy) => true|false)` (Rechtsklick ohne Ziehen, `true` = war ein Befehl);
   `Game.hooks.drag.push(pointerdownEreignis => null | { move(x, y), end(x, y), cancel() })` (ein Modul übernimmt das Ziehen, z. B. Auswahlrahmen – sonst Karte verschieben/drehen wie gewohnt).
-- Missionen: `Tutorial.CHECK.art = (g, S) => [erfüllt, 'Fortschritt']`, `Tutorial.ACT.name = a => …`.
+- Missionen: `Tutorial.CHECK.art = (g, S) => [erfüllt, 'Fortschritt']`, `Tutorial.ACT.name = a => …`. Vorhandene Zielarten: `flag`, `built`, `lvl`, `stat`, `res`,
+  `cows`, `pop`, `sat`, `ration`, `sheltered` (`manual`), `grazing`, `weather`, `day`, `time`, `wehr`, `noFoes`, `repaired`, `almen`, `evDone`, `fireGone`, `allWell`, `fn`;
+  Aktionen: `weather`, `trader`, `traderGo`, `focus`, `give`, `toast`, `dialog`, `unlock`, `flag`, `clock`, `season`, `spawn`, `event`, `cowsOut`, `call`.
+  Aufbau der Missionsdaten (Schritte, Zeitgeber, Stichtag, `setup`): Kopf von `70_tutorial.js`; Beispiele in `6c_missionen.js`.
 
 ## Tests
 
 `tools/test/<modul>.test.mjs` mit `boot()` aus `tools/test/harness.mjs` (lädt alle `src/[0-2]x_*.js`, fester Zufalls-Seed).
 `node --test "tools/test/*.test.mjs"` muss grün sein, ebenso `node tools/simtest.mjs` und – nach `node build.mjs` –
-`node tools/play.mjs <ordner> low` (Tutorial im Browser).
+`node tools/play.mjs <ordner> low` (Tutorial im Browser). Missionstests: `boot('missionsId', seed, { missions: true })` lädt zusätzlich
+`6c_missionen.js` und `70_tutorial.js` mit Attrappen für Oberfläche und Grafik; `g.tick(sek)` spielt Simulation und Missionssteuerung weiter.
