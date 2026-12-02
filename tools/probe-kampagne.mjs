@@ -213,9 +213,10 @@ await ev(() => localStorage.removeItem('almsim.progress.v1'));
   await ev(() => { ALM.UI.nextDialog(); ALM.UI.nextDialog(); });
 
   await start('trieb');
-  check('trieb: Viehmarkt als Stichtag in der Aufgabenliste, Herbst', await ev(() => /Viehmarkt am Joch: Tag 3, 12 Uhr/.test(document.querySelector('#objectives').textContent) && ALM.Sim.S.season === 'herbst'));
+  check('trieb: Viehmarkt als Stichtag in der Aufgabenliste, Herbst', await ev(() => /Viehmarkt am Joch: Tag 3, 18 Uhr/.test(document.querySelector('#objectives').textContent) && ALM.Sim.S.season === 'herbst'));
   await ev(() => { ALM.Sim.S.unlocked.push('unterstand'); ALM.UI.setBuildList(ALM.Sim.S.unlocked); });
-  check('trieb: Unterstand steht in der Bauleiste', await ev(() => !!document.querySelector('[data-build="unterstand"]')));
+  if (await page.locator('.bb-tab[data-cat="vieh"]').count()) await click('.bb-tab[data-cat="vieh"]');
+  check('trieb: Unterstand steht in der Bauleiste (Vieh)', await visible('[data-build="unterstand"]'));
   await ev(() => ALM.Sim.place('unterstand', 22, -54, 0, { free: true, instant: true }));
   await sel('schaeferei'); await has('Schäferei', '[data-act="sfH2"]'); await has('Schäferei', '[data-act="sfT_pass_verkauf"]');
   await click('[data-act="sfH2"]'); await sel('schaeferei'); await click('[data-act="sfT_pass_verkauf"]');

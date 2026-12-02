@@ -559,7 +559,7 @@ Sim.hooks.endless.push(S => {
   const SEGS5 = { vorfeld: { stangen: 1 }, zunge: { steg: 1 }, bruch: { stangen: 0.6 }, firn: { verbau: 0.9 }, joch: { seil: 1 } };
   MISSIONS.trieb = {
     id: 'trieb', campaign: 'schafe', title: 'Der lange Trieb', season: 'herbst', diff: 'normal', map: MAP, tradeGoals: {},
-    deadline: { day: 3, clock: 12, label: 'Viehmarkt am Joch', text: 'Der dritte Mittag ist vorbei, und die Händler von drüben haben ihre Pferche abgebaut. Der Viehmarkt am Schafjoch ist vorüber – die Herde bleibt den Winter über auf der Jochalm, und das Heu reicht nicht für alle.' },
+    deadline: { day: 3, clock: 18, label: 'Viehmarkt am Joch', text: 'Der dritte Abend ist da, und die Händler von drüben haben ihre Pferche abgebaut. Der Viehmarkt am Schafjoch ist vorüber – die Herde bleibt den Winter über auf der Jochalm, und das Heu reicht nicht für alle.' },
     start: {
       clock: 7, weather: 'clear', ration: 1, camera: CAM,
       res: { taler: 60, bretter: 30, eisen: 0, proviant: 190, bergkaese: 4, wolle: 4, loden: 2 },
@@ -573,7 +573,7 @@ Sim.hooks.endless.push(S => {
       { id: 'schur', chapter: 1, title: 'Herbstschur',
         onStart: [{ do: 'trader' }],
         intro: [
-          { who: 'sepp', text: 'Hirgst is, Vroni, und as Hei reicht ned für dreißg Schaf. Übermorg\'n z\'Mittag is drent am Joch da groß\'e Viehmarkt aus – dreizehn Taler as Stück zahl\'n s\' da, im Tal ned amoi zehne.' },
+          { who: 'sepp', text: 'Hirgst is, Vroni, und as Hei reicht ned für dreißg Schaf. Übermorg\'n auf d\'Nacht is drent am Joch da große Viehmarkt aus – dreizehn Taler as Stück zahl\'n s\' da, im Tal ned amoi zehne.' },
           { who: 'sepp', text: 'Aber bevor a Schaf übers Joch geht, kimmt d\'Woll oba. De g\'hört uns, ned de Bauern drent – und g\'schor\'n geht a Schaf leichter übers Eis.' },
           { who: 'xaver', text: 'D\'Woll nimm i, an Lod\'n no liaba. Und Brettl hab i dabei: Im Hirgst werd da herob\'n jed\'n Tag g\'hoazt, und a Dach am Steig baut si aa ned aus Luft.' },
         ],
