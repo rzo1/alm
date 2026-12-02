@@ -109,7 +109,12 @@ const Game = (() => {
   }
   // Die auf id folgende, bereits vorhandene Mission derselben Kampagne
   function nextMission(id) {
-    for (const c of CAMPAIGNS) { const i = c.missions.findIndex(m => m.id === id); if (i >= 0) { const n = c.missions[i + 1]; return n && n.id && MISSIONS[n.id] ? n : null; } }
+    for (let k = 0; k < CAMPAIGNS.length; k++) {
+      const c = CAMPAIGNS[k], i = c.missions.findIndex(m => m.id === id); if (i < 0) continue;
+      // nach der letzten Mission geht es mit der ersten der nächsten Kampagne weiter, sofern es sie schon gibt
+      const n = c.missions[i + 1] || (CAMPAIGNS[k + 1] && CAMPAIGNS[k + 1].missions[0]);
+      return n && n.id && MISSIONS[n.id] ? n : null;
+    }
     return null;
   }
   // Im Endlosspiel steht alles Baubare zur Verfügung

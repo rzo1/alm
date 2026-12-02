@@ -911,7 +911,7 @@ const CAMPAIGNS = [
     missions: [{ id: 'tutorial', title: 'Die verlassene Alm' }, { id: 'sommer', title: 'Der erste Almsommer' }, { id: 'bluete', title: 'Holunderblüte' }, { id: 'schulden', title: 'Schnaps und Schulden' }, { id: 'markttag', title: 'Der große Markttag' }] },
   { id: 'speck', title: 'Speck und Gaudi', color: '#c0563a',
     desc: 'Schweinehaltung, Räucherkammern und Speck. Wirtshaus, Musikanten und Almfeste steigern Ruf und Tourismus – doch zu viel Gaudi senkt die Arbeitsmoral.',
-    missions: [{ title: 'Sauwetter' }, { title: 'Rauch überm Dach' }, { title: 'Der Wirt von der Hochalm' }, { title: 'Musikantenstadl' }, { title: 'Das größte Almfest' }] },
+    missions: [{ id: 'sauwetter', title: 'Sauwetter' }, { id: 'rauch', title: 'Rauch überm Dach' }, { id: 'wirt', title: 'Der Wirt von der Hochalm' }, { id: 'musikanten', title: 'Musikantenstadl' }, { id: 'almfest', title: 'Das größte Almfest' }] },
   { id: 'schafe', title: 'Schafe und Gletscher', color: '#7fb4c9',
     desc: 'Hochgebirge: Schafherden über Gletscherpässe treiben, Wolle verarbeiten, Spalten, Steinschlag und Wetterstürzen trotzen. Neu: Bergführer und Hirtenhunde.',
     missions: [{ title: 'Über den Pass' }, { title: 'Wolle und Wetter' }, { title: 'Der Hirtenhund' }, { title: 'Steinschlag' }, { title: 'Der lange Trieb' }, { title: 'Im ewigen Eis' }] },
@@ -10438,9 +10438,12 @@ const UI = (() => {
   // -------------------------------- Menü -----------------------------------
   function showMenu(hasSave, progress, all) {
     const done = progress.done || {};
-    const missionList = c => c.missions.map((ms, k) => {
-      const exists = !!(ms.id && MISSIONS[ms.id]), open = exists && (k === 0 || all || done[c.missions[k - 1].id]);
-      return `<button class="mis ${done[ms.id] ? 'done' : ''}" data-m="mission:${ms.id || ''}" ${open ? '' : 'disabled'} title="${!exists ? 'Demnächst' : open ? 'Mission starten' : 'Erst die vorige Mission meistern'}"><i>${done[ms.id] ? '✔' : k + 1}</i>${ms.title}</button>`;
+    // Eine Kampagne ist spielbar, sobald es ihre erste Mission gibt, und offen, wenn die vorige Kampagne gemeistert ist
+    const playable = c => c.missions.some(ms => ms.id && MISSIONS[ms.id]);
+    const campOpen = i => i === 0 || all || CAMPAIGNS[i - 1].missions.filter(ms => ms.id && MISSIONS[ms.id]).every(ms => done[ms.id]);
+    const missionList = (c, ci) => c.missions.map((ms, k) => {
+      const exists = !!(ms.id && MISSIONS[ms.id]), open = exists && campOpen(ci) && (k === 0 || all || done[c.missions[k - 1].id]);
+      return `<button class="mis ${done[ms.id] ? 'done' : ''}" data-m="mission:${ms.id || ''}" ${open ? '' : 'disabled'} title="${!exists ? 'Demnächst' : open ? 'Mission starten' : k === 0 ? 'Erst die vorige Kampagne meistern' : 'Erst die vorige Mission meistern'}"><i>${done[ms.id] ? '✔' : k + 1}</i>${ms.title}</button>`;
     }).join('');
     const m = $('#menu');
     m.innerHTML = `
@@ -10452,10 +10455,10 @@ const UI = (() => {
         <button class="btn big" data-m="settings">Einstellungen</button>
       </div>
       <div id="campaigns">${CAMPAIGNS.map((c, i) => `
-        <div class="camp wood ${i ? 'locked' : ''}" style="--cc:${c.color}">
+        <div class="camp wood ${playable(c) ? '' : 'locked'}" style="--cc:${c.color}">
           <div class="camp-n">Kampagne ${['I', 'II', 'III', 'IV', 'V'][i]}</div><h3>${c.title}</h3><p>${c.desc}</p>
-          ${i ? '' : `<div class="mis-list">${missionList(c)}</div>`}
-          <div class="camp-f">${i ? `${ic('lock')}<span>Demnächst</span>` : `<span>${c.missions.filter(ms => done[ms.id]).length} von ${c.missions.length} gemeistert</span>`}<small>${c.missions.length} Missionen</small></div>
+          ${playable(c) ? `<div class="mis-list">${missionList(c, i)}</div>` : ''}
+          <div class="camp-f">${!playable(c) ? `${ic('lock')}<span>Demnächst</span>` : `<span>${c.missions.filter(ms => done[ms.id]).length} von ${c.missions.length} gemeistert</span>`}<small>${c.missions.length} Missionen</small></div>
         </div>`).join('')}</div>
       <div id="menu-foot">Alles in diesem Spiel – Landschaft, Figuren, Klänge und Musik – entsteht prozedural im Browser.</div>`;
     m.onclick = e => { const b = e.target.closest('[data-m]'); if (b && !b.disabled) { click(); Bus.emit('ui:menu', b.dataset.m); } };
@@ -15014,7 +15017,12 @@ const Game = (() => {
   }
   // Die auf id folgende, bereits vorhandene Mission derselben Kampagne
   function nextMission(id) {
-    for (const c of CAMPAIGNS) { const i = c.missions.findIndex(m => m.id === id); if (i >= 0) { const n = c.missions[i + 1]; return n && n.id && MISSIONS[n.id] ? n : null; } }
+    for (let k = 0; k < CAMPAIGNS.length; k++) {
+      const c = CAMPAIGNS[k], i = c.missions.findIndex(m => m.id === id); if (i < 0) continue;
+      // nach der letzten Mission geht es mit der ersten der nächsten Kampagne weiter, sofern es sie schon gibt
+      const n = c.missions[i + 1] || (CAMPAIGNS[k + 1] && CAMPAIGNS[k + 1].missions[0]);
+      return n && n.id && MISSIONS[n.id] ? n : null;
+    }
     return null;
   }
   // Im Endlosspiel steht alles Baubare zur Verfügung

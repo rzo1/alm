@@ -176,9 +176,12 @@ const UI = (() => {
   // -------------------------------- Menü -----------------------------------
   function showMenu(hasSave, progress, all) {
     const done = progress.done || {};
-    const missionList = c => c.missions.map((ms, k) => {
-      const exists = !!(ms.id && MISSIONS[ms.id]), open = exists && (k === 0 || all || done[c.missions[k - 1].id]);
-      return `<button class="mis ${done[ms.id] ? 'done' : ''}" data-m="mission:${ms.id || ''}" ${open ? '' : 'disabled'} title="${!exists ? 'Demnächst' : open ? 'Mission starten' : 'Erst die vorige Mission meistern'}"><i>${done[ms.id] ? '✔' : k + 1}</i>${ms.title}</button>`;
+    // Eine Kampagne ist spielbar, sobald es ihre erste Mission gibt, und offen, wenn die vorige Kampagne gemeistert ist
+    const playable = c => c.missions.some(ms => ms.id && MISSIONS[ms.id]);
+    const campOpen = i => i === 0 || all || CAMPAIGNS[i - 1].missions.filter(ms => ms.id && MISSIONS[ms.id]).every(ms => done[ms.id]);
+    const missionList = (c, ci) => c.missions.map((ms, k) => {
+      const exists = !!(ms.id && MISSIONS[ms.id]), open = exists && campOpen(ci) && (k === 0 || all || done[c.missions[k - 1].id]);
+      return `<button class="mis ${done[ms.id] ? 'done' : ''}" data-m="mission:${ms.id || ''}" ${open ? '' : 'disabled'} title="${!exists ? 'Demnächst' : open ? 'Mission starten' : k === 0 ? 'Erst die vorige Kampagne meistern' : 'Erst die vorige Mission meistern'}"><i>${done[ms.id] ? '✔' : k + 1}</i>${ms.title}</button>`;
     }).join('');
     const m = $('#menu');
     m.innerHTML = `
@@ -190,10 +193,10 @@ const UI = (() => {
         <button class="btn big" data-m="settings">Einstellungen</button>
       </div>
       <div id="campaigns">${CAMPAIGNS.map((c, i) => `
-        <div class="camp wood ${i ? 'locked' : ''}" style="--cc:${c.color}">
+        <div class="camp wood ${playable(c) ? '' : 'locked'}" style="--cc:${c.color}">
           <div class="camp-n">Kampagne ${['I', 'II', 'III', 'IV', 'V'][i]}</div><h3>${c.title}</h3><p>${c.desc}</p>
-          ${i ? '' : `<div class="mis-list">${missionList(c)}</div>`}
-          <div class="camp-f">${i ? `${ic('lock')}<span>Demnächst</span>` : `<span>${c.missions.filter(ms => done[ms.id]).length} von ${c.missions.length} gemeistert</span>`}<small>${c.missions.length} Missionen</small></div>
+          ${playable(c) ? `<div class="mis-list">${missionList(c, i)}</div>` : ''}
+          <div class="camp-f">${!playable(c) ? `${ic('lock')}<span>Demnächst</span>` : `<span>${c.missions.filter(ms => done[ms.id]).length} von ${c.missions.length} gemeistert</span>`}<small>${c.missions.length} Missionen</small></div>
         </div>`).join('')}</div>
       <div id="menu-foot">Alles in diesem Spiel – Landschaft, Figuren, Klänge und Musik – entsteht prozedural im Browser.</div>`;
     m.onclick = e => { const b = e.target.closest('[data-m]'); if (b && !b.disabled) { click(); Bus.emit('ui:menu', b.dataset.m); } };

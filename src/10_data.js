@@ -329,7 +329,7 @@ const CAMPAIGNS = [
     missions: [{ id: 'tutorial', title: 'Die verlassene Alm' }, { id: 'sommer', title: 'Der erste Almsommer' }, { id: 'bluete', title: 'Holunderblüte' }, { id: 'schulden', title: 'Schnaps und Schulden' }, { id: 'markttag', title: 'Der große Markttag' }] },
   { id: 'speck', title: 'Speck und Gaudi', color: '#c0563a',
     desc: 'Schweinehaltung, Räucherkammern und Speck. Wirtshaus, Musikanten und Almfeste steigern Ruf und Tourismus – doch zu viel Gaudi senkt die Arbeitsmoral.',
-    missions: [{ title: 'Sauwetter' }, { title: 'Rauch überm Dach' }, { title: 'Der Wirt von der Hochalm' }, { title: 'Musikantenstadl' }, { title: 'Das größte Almfest' }] },
+    missions: [{ id: 'sauwetter', title: 'Sauwetter' }, { id: 'rauch', title: 'Rauch überm Dach' }, { id: 'wirt', title: 'Der Wirt von der Hochalm' }, { id: 'musikanten', title: 'Musikantenstadl' }, { id: 'almfest', title: 'Das größte Almfest' }] },
   { id: 'schafe', title: 'Schafe und Gletscher', color: '#7fb4c9',
     desc: 'Hochgebirge: Schafherden über Gletscherpässe treiben, Wolle verarbeiten, Spalten, Steinschlag und Wetterstürzen trotzen. Neu: Bergführer und Hirtenhunde.',
     missions: [{ title: 'Über den Pass' }, { title: 'Wolle und Wetter' }, { title: 'Der Hirtenhund' }, { title: 'Steinschlag' }, { title: 'Der lange Trieb' }, { title: 'Im ewigen Eis' }] },
