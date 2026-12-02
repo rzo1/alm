@@ -29,6 +29,18 @@ Kampagne II „Speck und Gaudi“ (wird frei, sobald Kampagne I gemeistert ist):
 | 4 **Musikantenstadl** | Tanzboden, Brennerei und Schnaps, Feierabendmusik, Tanzabend, Kater | ein gelungenes Fest feiern und trotzdem 18 Flaschen Schnaps und 14 Seiten Speck liefern | die Kapelle sagt ab, Gewitter am Festabend, Katzenjammer am Liefertag |
 | 5 **Das größte Almfest** | alles zusammen: die Almkirchweih | ein rauschendes Fest (Wertung 80) mit großer Kapelle und 16 Talgästen, Ruf „Weitum berühmt“ | Wölfe am Saustall, Fieber, Diebe |
 
+Kampagne V „Unsichere Zeiten“ – das Finale (`src/6p_missionen5.js`; Entscheidungen werden über die Missionen hinweg gemerkt, Speicher `almsim.krise.v1`):
+
+| Mission | Neu | Ziel | Würze |
+|---|---|---|---|
+| 1 **Das schlechte Jahr** | Jahrgang und Vorzeichen, Vorratsspeicher, Notreserve, Dörren, Winterbericht | den Winterbericht auf Grün bringen und den Winter ohne Hunger überstehen | teurer Händler, Mäuse, die ersten Bettler (geben, arbeiten lassen, wegschicken) |
+| 2 **Die Seuche** | Fieber, Medizin aus dem Speicher, Wegsperre und Entsendung, Viehseuche, Friedhof | die Seuche mit höchstens drei Gräbern überstehen | zu wenig Medizin für Mensch und Vieh – und der Bub vom Schwaighof bittet um beides |
+| 3 **Soldaten im Tal** | Abgabe, Einquartierung, Aushebung: liefern, verhandeln, verstecken, widersetzen | drei Forderungen überstehen, ohne dass die Alm ausblutet | Schutzbrief gegen Versprengte, ein eingezogener Knecht, die Versuchung zum Widerstand |
+| 4 **Palisaden** | Ring mit Tor, Wachturm und Ausbau, Sturmläuten, Streife, Alarmplan | die Alm befestigen und einen Marodeurzug aussitzen oder vertreiben | knappes Holz, fehlende Hände – und je nach Vorgeschichte eine Forderung oder ein Strafkommando |
+| 5 **Der Nachbar** | Boten, Tausch, Hilfe, Streit um die Weidegrenze, Bündnis, Beistand, Flüchtlinge | ein Bündnis schließen oder bewusst allein bleiben und den Überfall der Landsknechte bestehen | die Not der Schwaiger, der geizige Moarbauer, ein Hof geht unter |
+| 6 **Der harte Winter** | Schneelast, Wege räumen, Brennholz, Heu, hungrige Wölfe, kein Händler | mit den Leuten und dem Kern der Herde das Frühjahr erreichen | Vorräte, Leute und Nachbarn zu Beginn folgen aus den Missionen 1–5 |
+| 7 **Was bleibt** | ein letztes Frühjahr: Huldigungssteuer, Talschaftsbrief, Bleiben oder Gehen | drei letzte Entscheidungen – danach eines von sieben Enden (`Sim.krise.ende()`) mit Rückblick | die Gräber hinter der Kapelle, die Geretteten, was man gab und was man nahm |
+
 Eine Mission wird frei, sobald die vorige gemeistert ist (`?alle` an der Adresse schaltet zum Testen alle frei). Nach jedem Sieg lässt sich
 auf derselben Alm im Endlosspiel weiterspielen. Die Kampagnen „Schafe und Gletscher“, „Schmugglerwaren“ und
 „Unsichere Zeiten“ sind im Hauptmenü als „Demnächst“ sichtbar.

@@ -6,7 +6,7 @@
 import { chromium } from 'playwright-core';
 import { fileURLToPath } from 'node:url';
 import { makeApi, BOTS } from './missionbot.mjs';
-const [id = 'sommer', out = '/tmp', q = 'low'] = process.argv.slice(2);
+const [id = 'sommer', out = '/tmp', q = 'low', profil = ''] = process.argv.slice(2);   // profil: Entscheidungsprofil der Kampagne V (tools/missionbot5.mjs)
 if (!BOTS[id]) { console.log('Unbekannte Mission:', id); process.exit(1); }
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 810 } });
@@ -20,6 +20,7 @@ const ev = (fn, arg) => page.evaluate(fn, arg);
 const shot = async n => { await page.waitForTimeout(500); await page.screenshot({ path: `${out}/${id}-${n}.png` }); };
 // Drehbuch in die Seite geben
 await page.evaluate(`window.__bot = (() => { const makeApi = ${makeApi.toString()}; const A = makeApi(window.ALM, true); const bots = { ${BOTS[id].toString()} }; return () => bots[${JSON.stringify(id)}](A); })();`);
+if (profil) await page.evaluate(p => { window.ALM.profil = p; }, profil);
 await shot('00-menue');
 await page.click(id === 'tutorial' ? '[data-m="start"]' : `[data-m="mission:${id}"]`);
 await page.waitForFunction(() => ALM.Game.state === 'game' && ALM.Sim.S.mode === 'tutorial', null, { timeout: 15000 });

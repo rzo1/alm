@@ -43,6 +43,9 @@ const Portraits = (() => {
       // Kampagne II: Kapellmeister der Talmusik (roter Musikantenjanker, Schnauzbart) und der Reiseschriftsteller aus der Stadt (Strohhut, Zwicker)
       alois: { skin: '#e0ab86', hair: '#7a5a3a', hat: '#2f3f2c', coat: '#8c2f25', shirt: '#f1ece0', brow: '#6a4a2c', moustache: '#7a5a3a' },
       federl: { skin: '#eccdb4', hair: '#55504a', hat: '#d9c79a', coat: '#6d7480', shirt: '#fbfaf5', brow: '#55504a', glasses: true },
+      // Kampagne V: der Hauptmann der Obrigkeit (blauer Rock, hoher schwarzer Hut, grauer Schnauzbart) und die Witwe vom Sonnberg (graues Haar, schwarzes Tuch)
+      hauptmann: { skin: '#d8a988', hair: '#8a8a84', hat: '#1d1d22', coat: '#2f4a7a', shirt: '#e6e0d0', brow: '#6a6a66', moustache: '#8a8a84', tall: true },
+      notburga: { skin: '#e6c0a4', hair: '#b9b6ae', coat: '#2b2a2e', shirt: '#e9e6de', female: true, brow: '#8a8780' },
     }[who];
     // Hintergrund: Himmel und Berge
     const sky = g.createLinearGradient(0, 0, 0, 200); sky.addColorStop(0, '#6f9fd1'); sky.addColorStop(0.7, '#d7e6ee'); g.fillStyle = sky; g.fillRect(0, 0, 200, 200);
