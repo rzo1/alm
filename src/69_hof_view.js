@@ -273,5 +273,5 @@
     }
     return h + `<div class="hint">Die Köchin kocht reihum, wofür alle Zutaten da sind – sind Gäste im Berggasthaus, zuerst das, wonach dort gefragt wird. Auf Halde kocht sie nicht (höchstens ${BALANCE.hof.dishStock} je Gericht) – Gekochtes verdirbt. ${ic('mehl')} Mehl bringt der Händler mit. Gerichte sättigen viel besser als ihre Zutaten und heben die Stimmung.</div>`;
   };
-  for (const r of Sim.hof.recipes()) UI.ext.act['rec_' + r.id] = sel => Sim.hof.setRecipe(sel.ref.id, r.id, !Sim.hof.recipeOn(sel.ref, r.id));
+  for (const r of Sim.hof.RECIPES) UI.ext.act['rec_' + r.id] = sel => Sim.hof.setRecipe(sel.ref.id, r.id, !Sim.hof.recipeOn(sel.ref, r.id));
 })();

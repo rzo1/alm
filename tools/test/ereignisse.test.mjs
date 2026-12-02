@@ -576,7 +576,7 @@ test('Händler bleibt aus: ein entsandter Knecht macht den Weg frei, sonst dauer
   const k = boot(alm()); k.Sim.load(s.Sim.serialize()); friedlich(k);
   assert.ok(k.Sim.events.blockade().sent); assert.ok(k.run(720 * 3, () => !k.Sim.events.blockade()) >= 0, 'nach dem Laden geht die Entsendung weiter');
   // von selbst: nur im Endlosspiel und nicht gleich am ersten Markttag
-  const z = start(); z.S().ev.off = false; for (const c in z.BALANCE.events.chance) z.BALANCE.events.chance[c] = c === 'blockade' ? 1 : 0;
+  const z = start(); z.S().ev.off = false; for (const c in z.BALANCE.events.chance) z.BALANCE.events.chance[c] = c === 'blockade' ? 2 : 0;   // × Schwierigkeitsfaktor (Normal 0,7) → sicher, unabhängig von der Zufallsfolge
   bisTag(z, 5); assert.equal(z.Sim.stat('ev.blockade'), 0, 'die ersten Markttage sind sicher');
   bisTag(z, 8); assert.equal(z.Sim.stat('ev.blockade'), 1, 'später kann der Händler ausbleiben');
 });

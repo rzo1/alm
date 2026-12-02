@@ -443,7 +443,7 @@ const UI = (() => {
     return `<button class="close" title="Schließen">✕</button><h3>Vorrat</h3>
       <div class="row"><span>Das Essen reicht für</span><b class="${meals < 8 ? 'bad' : ''}">${meals} Mahlzeiten</b></div>
       <div class="hint">${heads} ${heads === 1 ? 'Esser' : 'Esser'}, Rationen „${BALANCE.rationNames[S.ration]}“ – gegessen wird ${Math.round(BALANCE.dayLength / BALANCE.eatInterval)}-mal am Tag, das Billigste zuerst.</div>` +
-      Oberflaeche.resGroups().map(g => `<h4>${g.group.name}</h4>` + g.list.map(row).join('')).join('');
+      Oberflaeche.resGroups().map(g => `<h4>${g.group.name}</h4>` + g.list.filter(k => !RES[k].when || RES[k].when(S)).map(row).join('')).join('');   // RES.x.when(S): Ware erscheint erst, wenn es sie gibt (z. B. Molke)
   }
   function togglePop(which) {
     pop = pop === which ? '' : which; popHTML = '';
@@ -486,7 +486,7 @@ const UI = (() => {
     const brow = k => `<div class="trow">${ic(k, 'lg')}<div class="tn"><b>${RES[k].name}</b></div><div class="ts">Vorrat <b>${Math.floor(S.res[k])}</b></div><div class="tp">${ic('taler')} ${Sim.buyPrice(k)}</div>
       <div class="tb">${[1, 5, 20].map(n => `<button class="btn" data-buy="${k}:${n}" ${S.res.taler >= Sim.buyPrice(k) ? '' : 'disabled'}>${n}</button>`).join('')}</div></div>`;
     return `<button class="close">✕</button><div class="t-head"><img src="${Portraits('xaver')}"><div><h2>Händler Xaver</h2><p>„Griaß di! Was host heit Guats für mi?“</p></div><div class="t-gold">${ic('taler', 'lg')}<b>${Math.floor(S.res.taler)}</b></div></div>
-      <h4>Verkaufen</h4>${row('bergkaese', goal('bergkaese'))}${row('sirup', goal('sirup'))}${RES_ORDER.filter(k => t.prices[k] > 0 && k !== 'bergkaese' && k !== 'sirup').map(k => row(k, goal(k))).join('')}
+      <h4>Verkaufen</h4>${row('bergkaese', goal('bergkaese'))}${row('sirup', goal('sirup'))}${RES_ORDER.filter(k => t.prices[k] > 0 && k !== 'bergkaese' && k !== 'sirup' && (!RES[k].when || RES[k].when(S))).map(k => row(k, goal(k))).join('')}
       <h4>Kaufen</h4>${RES_ORDER.filter(k => BALANCE.buy[k] > 0).map(brow).join('')}`;
   }
   function openTrade() {

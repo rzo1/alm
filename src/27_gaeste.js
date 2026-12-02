@@ -80,6 +80,8 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
   }
   const isDish = k => !!RES[k] && !!RES[k].dish;
   const price = k => G.prices[k] || Math.max(2, Math.round((BALANCE.prices[k] || 5) * (isDish(k) ? G.dishMarkup : G.markup)));
+  // RES.x.when(S): die Ware gibt es auf dieser Alm (noch) nicht – dann steht sie nicht auf der Karte und niemand fragt danach
+  const avail = k => !RES[k] || !RES[k].when || !!RES[k].when(st());
   const serves = k => st().inn.serve[k] !== false;
   const offered = k => !!RES[k] && serves(k) && st().res[k] >= 1;
   const isInn = b => !!b && b.type === 'wirtshaus';
@@ -95,7 +97,7 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     if (!DISHES.length || !S.buildings.some(open)) return [];
     const hungry = S.guests.filter(g => !g.cos && g.goal !== 'durch' && g.inn && !g.meals && (g.state === 'walk' || g.state === 'eat')).length;
     if (!hungry) return [];
-    return DISHES.filter(k => serves(k) && (S.res[k] || 0) < Math.max(1, Math.ceil(hungry / DISHES.length)))
+    return DISHES.filter(k => serves(k) && avail(k) && (S.res[k] || 0) < Math.max(1, Math.ceil(hungry / DISHES.length)))
       .sort((p, q) => (S.res[p] || 0) - (S.res[q] || 0));
   }
 
@@ -458,7 +460,7 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     enable(on) { st().inn.on = on === null || on === undefined ? null : !!on; },
     enabled: () => active(st()),
     rate: () => factor() * (G.to - G.from) / 24 * BALANCE.dayLength / G.interval,
-    menu: () => syncMenu().filter(k => RES[k]).map(k => ({ res: k, price: price(k), on: serves(k), stock: Math.floor(st().res[k] || 0), dish: isDish(k) })),
+    menu: () => syncMenu().filter(k => RES[k] && avail(k)).map(k => ({ res: k, price: price(k), on: serves(k), stock: Math.floor(st().res[k] || 0), dish: isDish(k) })),
     dishes: () => { syncMenu(); return DISHES.slice(); }, demand,
     price, serves,
     setServe(res, on) { st().inn.serve[res] = !!on; },

@@ -26,6 +26,7 @@ auf derselben Alm im Endlosspiel weiterspielen. Die Kampagnen „Speck und Gaudi
 - **Endlosspiel** direkt aus dem Menü, mit Wahl von Jahreszeit, Kartengröße (Klein, Mittel, Groß mit bis zu fünf Almen) und Schwierigkeit (Friedlich, Normal, Hart).
 - **Almen:** höchstens 8 Hauptgebäude und 2 Weiden je Alm; Wohnhäuser, Almhaus und Almhütte lassen sich ausbauen, Betriebe wie Sennerei, Käsekeller, Küche oder Waffenkammer ins Haus einbauen. Weitere Almen gründet man jenseits einer Brücke.
 - **Wirtschaft:** Milch, Käse, Bergkäse, Holunder und Sirup, Fischen, Jagd, Hühner und Eier, Küche mit Kaiserschmarrn, Kuchen und Kasnocken, Berggasthaus für Wanderer; Betrieben lässt sich mehr Personal zuteilen.
+- **Schweine und Speck:** Saustall mit einzeln simulierten Schweinen (Ferkel → Mastsau, Muttersau mit Würfen), gefüttert mit Molke aus der Sennerei, Küchenabfällen, Verdorbenem und im Herbst vom Wald; Schlachten von Hand oder per Automatik, Räucherkammer (auch als Einbau) macht aus Frischfleisch und Holz haltbaren Speck – Brettljause im Gasthaus, Speckknödel und Schweinsbraten in der Küche.
 - **Jahr:** Tag und Nacht mit Feierabend, vier Jahreszeiten mit eigener Tageslänge, Markttag alle drei Tage (im Winter keiner), Brennholz, Heu und Winterfütterung, Almabtrieb, Verderb frischer Waren.
 - **Wald:** Arbeitsgebiete für Holzknechte, Rodung vor dem Bauen im Wald, dichter Wald bremst, Schutzwald gegen Muren.
 - **Gefahren:** Gewitter, Hochwasser, Mure und Lawine, Steinschlag, Feuer mit Löschtrupp, Krankheit und Viehseuche, Hunger, ausbleibender Händler (ein Knecht kann den Weg freiräumen), Adler.
@@ -80,6 +81,8 @@ node tools/play-mission.mjs sommer /tmp/shots   # eine Mission im Browser durchs
 node tools/probe-gfx.mjs /tmp/gfx   # Grafik: feste Kamerapositionen, Tageszeiten, Wetter, Jahreszeiten, alle Stufen + Messung
 node tools/probe-karte.mjs /tmp/karte high [perf]   # Kartengrößen: Übersicht, Ränder, Almen auf „Groß“, Kartenwechsel, Laden (+ Bildrate)
 node tools/probe-wald.mjs /tmp/wald high           # Wald: Arbeitsgebiet per Klick/Touch, Bauplatz im Wald, Markierungen, Ring
+node tools/probe-sau.mjs /tmp/sau high             # Schweine: Saustall, Räucherkammer (auch Einbau), Infofenster, Funkenflug, Waldmast (+ Bildrate)
+node tools/balance-sau.mjs [tage] [kühe] [jahr]    # Messung: Ertrag von Saustall + Räucherkammer gegen die Käsekette
 ```
 
 Eine neue Mission ist ein weiterer Eintrag in `MISSIONS` (Startaufstellung, Schritte mit Dialogen, Zielen, Freischaltungen, Aktionen und Zeitgebern, dazu Stichtag und Niederlage-Bedingungen) plus ein Verweis in `CAMPAIGNS` – und ein Drehbuch in `tools/missionbot.mjs`, mit dem Tests und Browser-Skript sie bis zum Sieg durchspielen.

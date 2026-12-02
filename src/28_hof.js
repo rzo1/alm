@@ -302,7 +302,9 @@ const RECIPES = [
   }
 
   // ------------------------------- Almküche --------------------------------
-  const recipeOn = (b, id) => !b.rec || b.rec[id] !== false;
+  // Rezepte, deren Gericht es auf dieser Alm noch nicht gibt (RES.x.when – z. B. Speckknödel ohne Räucherkammer), gelten als unbekannt
+  const known = id => !RES[id] || !RES[id].when || !!RES[id].when(S());
+  const recipeOn = (b, id) => (!b.rec || b.rec[id] !== false) && known(id);
   const missing = r => Object.keys(r.in).filter(k => (S().res[k] || 0) < r.in[k]);
   function setRecipe(buildingId, id, on) {
     const b = Sim.getB(buildingId); if (!b || b.type !== 'kueche' || !RECIPES.some(r => r.id === id)) return false;
@@ -420,5 +422,5 @@ const RECIPES = [
   // Wölfe: frei laufende Hennen sind Ausweichbeute, wenn kein Vieh zu holen ist (Öffnung Sim.kampf.lures)
   if (Sim.kampf && Sim.kampf.lures) Sim.kampf.lures.push(s => (s.hens || []).filter(h => h.st === 'out' && !guardOf(h)).map(h => ({ x: h.x, z: h.z, kind: 'huhn',
     take: f => { if (!s.hens.includes(h) || h.st === 'in') return false; removeHen(h, 'wolf'); Sim.addStat('hof.wolfHens', 1); Bus.emit('hen:wolf', h, f); return true; } })));
-  Sim.hof = { hens: () => S().hens, buyHen, henBlock, addHen, setShut, eagle, eagleState, hurtEagle, scareEagle, recipes: () => RECIPES, setRecipe, recipeOn, missing, wanted: nextRecipe, RECIPES };
+  Sim.hof = { hens: () => S().hens, buyHen, henBlock, addHen, setShut, eagle, eagleState, hurtEagle, scareEagle, recipes: () => RECIPES.filter(r => known(r.id)), setRecipe, recipeOn, missing, wanted: nextRecipe, RECIPES };
 })();
