@@ -27,6 +27,7 @@
 //   eagle       Häufigkeit des Adlers über dem Hühnerhof                                        28_hof.js
 //   sauFeed     Futterbedarf der Schweine (Rotlauf folgt „plague“, Funkenflug der Räucherkammer „events“)   2e_sau.js
 //   schafe      Verluste der Schafherde (Streuner, Spalten/Steinschlag/Wettersturz beim Trieb), verstiegene Wanderer   2h_schafe.js
+//   zoll        Schärfe der Zollwache: Verdachtszuwachs, Razzien, Stärke von Streifen und Soldaten  2i_schmuggel.js
 // Der Zombie-Modus (2b_zombie.js) bremst Überfälle und Katastrophen, indem er deren laufende Zähler streckt – das verträgt sich
 // mit den Faktoren hier, weil diese nur beim Auswürfeln (Chance) bzw. beim Neusetzen eines Zählers (Abstand) wirken.
 //
@@ -51,6 +52,8 @@ BALANCE.diff = {
 };
 // Tutorial und Titelbild: dort passiert ohnehin nichts von selbst; mild wie „Friedlich“
 BALANCE.diff.sanft = Object.assign({}, BALANCE.diff.friedlich, { name: 'Sanft', desc: 'Lernspiel: Es passiert nur, was die Aufgabe verlangt.', hidden: true });
+// Modul schmuggel (2i_schmuggel.js): zoll = Schärfe der Zollwache (Verdachtszuwachs, Razzien, Stärke von Streifen und Soldatentrupps)
+Object.assign(BALANCE.diff.friedlich, { zoll: 0.6 }); Object.assign(BALANCE.diff.normal, { zoll: 1 }); Object.assign(BALANCE.diff.hart, { zoll: 1.3 }); BALANCE.diff.sanft.zoll = 0.6;
 
 Sim.schwierigkeit = (() => {
   const D = BALANCE.diff, ORDER = BALANCE.diffOrder;

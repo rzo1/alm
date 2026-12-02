@@ -211,7 +211,25 @@ const FORCED = [
   [8, 10, () => Sim.schafe && fold() && (Sim.schafe.scatter(fold().id, 3, true), Sim.schafe.wettersturz(60), true)],             // Schafe: Wettersturz versprengt die Herde
   [14, 11, () => Sim.schafe && Sim.kampf && fold() && Sim.kampf.spawn('wolf', 2, { x: fold().fl.x + 22, z: fold().fl.z, quiet: true }).length],   // Rudel bei der Schafherde
   [18, 11, () => Sim.schafe && Sim.gaeste && Sim.gaeste.spawn(2, { goal: 'gipfel', arrived: true }).length],                    // Wanderer für den Bergführer
+  // Modul schmuggel: ab Tag 4 liegt die Alm im Grenzgebiet (der „Spieler“ schickt nachts Träger, siehe schmuggler()); dazu Razzia, Gefecht mit einer Streife (→ Soldaten), Sturm auf den Posten
+  [4, 8, () => { const M = Sim.schmuggel; if (!M || !M.enable(true)) return false; put('kraxenkammer', -20, 6); const st = S.buildings.find(b => b.type === 'heustadel'); S.res.bretter += 10; if (st) M.buildStash('versteck_boden', st.id); return M.reveal('alle') > 0; }],
+  [9, 11, () => Sim.schmuggel && Sim.schmuggel.active() && !!Sim.schmuggel.raid({ warn: 40 })],
+  [14, 10, () => { const M = Sim.schmuggel; if (!M || !M.active() || !M.trigger('streife')) return false; return M.attack(S.zoll[S.zoll.length - 1].id).length > 0; }],
+  [24, 9, () => Sim.schmuggel && Sim.schmuggel.active() && Sim.schmuggel.stormPost().length > 0],
 ];
+// Modul schmuggel: der „Spieler“ schickt jede Nacht eine Partie, versteckt die Ware, verkauft beim Hehler und zahlt Sühnegeld, wenn Blut geflossen ist
+let schmNacht = 0;
+function schmuggler() {
+  const M = Sim.schmuggel; if (!M || !M.active()) return;
+  for (const z of S.zoll) if (!Number.isFinite(z.x) || !Number.isFinite(z.z)) fail('zoll-nan', 'Zöllner mit ungültigen Zahlen', z);
+  for (const r of M.runs()) for (const m of r.m) if (m.a && (m.st === 'ok' || m.st === 'frei')) { const a = Sim.getA(m.a); if (a && a.duty && a.duty.k === 'schwarz' && a.duty.run !== r.id) fail('gang-fremd', `${a.name} steht in Gang ${r.id}, sein Auftrag gehört zu Gang ${a.duty.run}`); }
+  if (!M.suspicion || !(M.suspicion() >= 0 && M.suspicion() <= 100)) fail('verdacht', 'Verdacht außerhalb 0…100: ' + M.suspicion());
+  if (Math.floor(S.t) % 5) return;
+  if (!M.hub() && S.day > 4) put('kraxenkammer', -20, 6);
+  if (S.clock >= 22 && schmNacht !== S.day && !M.runs().length && S.res.taler > 120) { schmNacht = S.day; const st = M.stashes().find(q => q.fertig && !q.fern); M.send({ pfad: S.day % 2 ? 'w' : 'o', traeger: 2, ware: { kaffee: 5, tabak: 4, saccharin: 4 }, ziel: st ? st.id : 0 }); }
+  if (M.fence().da) for (const k of M.WAREN) M.sellFence(k, 6);
+  if (M.blood() > 0 && S.res.taler > 300) M.atone(100);
+}
 const forcedDone = new Set();
 function forced() {
   FORCED.forEach(([day, clock, fn], i) => {
@@ -228,7 +246,7 @@ const HEN_STATES = ['in', 'out', 'home'];
 const SHEEP_STATES = ['g', 's', 'd'];
 const GUEST_STATES = ['walk', 'eat', 'rest', 'away', 'sleep'];
 // Höchstdauer eines Sonderauftrags in Spielsekunden (ein Spieltag = 720 s Tag + kurze Nacht)
-const DUTY_MAX = { eier: 500, kadaver: 1200, feuer: 900, loeschen: 1200, krank: 4 * 720, leave: 600, wegbau: 2200, down: 300, wehr: 1e9, turm: 1e9, mahd: 1e9, fest: 700, kater: 200, fuehrer: 1e9, trieb: 3600 };
+const DUTY_MAX = { eier: 500, kadaver: 1200, feuer: 900, loeschen: 1200, krank: 4 * 720, leave: 600, wegbau: 2200, down: 300, wehr: 1e9, turm: 1e9, mahd: 1e9, fest: 700, kater: 200, fuehrer: 1e9, trieb: 3600, schwarz: 6 * 720 };
 const fin = v => typeof v === 'number' && Number.isFinite(v);
 const STATUS = flag('status'), statusT = new Map();
 const track = new Map();      // Bewohner-Id → { duty, dutyT, step, stepT, empty, pos, posT }
@@ -410,7 +428,7 @@ while (S.day <= days) {
   steps++; acc += DT;
   if (acc >= 1) {
     acc = 0;
-    try { player(); if (FORCE) forced(); } catch (e) { fail('absturz-spieler', 'Spieleraktion wirft: ' + e.message, e.stack); }
+    try { player(); schmuggler(); if (FORCE) forced(); } catch (e) { fail('absturz-spieler', 'Spieleraktion wirft: ' + e.message, e.stack); }
     check();
   }
   if (S.day !== lastDay) {
