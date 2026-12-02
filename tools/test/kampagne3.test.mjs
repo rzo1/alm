@@ -14,6 +14,14 @@ function playTo(g, id, stepId, max = 5000) {
   for (let t = 0; t < max; t += 2) { if (A.stepId() === stepId) return A; BOTS[id](A); g.tick(2); assert.ok(!g.ui.lost, 'unerwartete Niederlage: ' + (g.ui.lost && g.ui.lost.text)); }
   assert.fail(`Schritt ${stepId} nicht erreicht (steht bei ${A.stepId()})`);
 }
+// Bot und Spiel im Zwei-Sekunden-Takt wie playHeadless (nie in jedem Bild: Wer den Angriffsbefehl dreißigmal in der Sekunde wiederholt, setzt die
+// Schlagpause der Wehrleute jedes Mal neu – dann schlägt niemand zu, und das Rudel reißt einen nach dem anderen). Liefert Sekunden oder -1.
+function botRun(g, id, A, max, until) {
+  for (let t = 0; t < max; t += 2) { if (until()) return t; BOTS[id](A); if (g.tick(2, until) >= 0) return t; }
+  return until() ? max : -1;
+}
+// Tote zählen über die Statistik, nicht über S.agents.length – freie Betten füllt der Kern mit Zuzüglern wieder auf
+const dead = g => g.Sim.stat('kampf.gefallen') + g.Sim.stat('berg.tote') + g.Sim.stat('ev.deaths');
 const fold = g => g.Sim.builtOf('schaeferei')[0];
 const seg = (g, id) => g.Sim.berg.segments().find(s => s.id === id);
 
@@ -181,7 +189,7 @@ test('Über den Pass: Die Herde wartet jenseits des Jochs, Korbinian zieht in di
   // der Spieler tut nichts: Die Herde bleibt draußen, einige Tiere verlaufen sich – aber es geht weiter, und Xaver verkauft Ersatz
   const dt = g.tick(400, () => !g.Sim.berg.storm() && g.Sim.stat('berg.wetterstuerze') > 0); assert.ok(dt >= 0);
   assert.ok(!g.ui.lost);
-  const dt2 = g.tick(2500, () => { BOTS.pass(A); return g.ui.won; });
+  const dt2 = botRun(g, 'pass', A, 2500, () => g.ui.won);
   assert.ok(dt2 >= 0 && g.ui.won, 'auch nach dem verschlafenen Wettersturz lässt sich die Mission gewinnen: ' + JSON.stringify(S.tut.done));
   assert.ok(S.sheep.length >= 12);
   g.restoreRandom();
@@ -218,7 +226,8 @@ test('Der Hirtenhund: Hund holt Streuner, schlägt an; die Streife lockt das Rud
   playTo(g, 'hirtenhund', 'wolfszeit'); assert.ok(S.sheep.length >= n - 2, 'der Hund bringt fast alle zurück'); assert.equal(S.season, 'herbst');
   // Wolfszeit ohne Zutun: Hund und Pferch halten das Ärgste ab – eine Niederlage ist das nicht, und wer niemanden aufgeboten hat, hängt danach nicht fest
   g.tick(400); assert.ok(!g.ui.lost, 'eine Nacht ohne Wehr ist keine Niederlage'); assert.ok(g.Sim.stat('kampf.ueberfaelle') >= 3);
-  const dt2 = g.tick(3000, () => { BOTS.hirtenhund(A); return g.ui.won; }); assert.ok(dt2 >= 0 && g.ui.won, 'danach lässt sich die Mission noch gewinnen');
+  const dt2 = botRun(g, 'hirtenhund', A, 3000, () => g.ui.won); assert.ok(dt2 >= 0 && g.ui.won, 'danach lässt sich die Mission noch gewinnen');
+  assert.equal(dead(g), 0, 'auch ohne Wehr in der ersten Wolfsnacht stirbt niemand'); assert.equal(g.Sim.stat('berg.stuerze'), 0, 'niemand jagt dem Rudel aufs Eis nach');
   g.restoreRandom();
 });
 
@@ -227,7 +236,7 @@ test('Steinschlag: Der Steinschlag trifft das neue Drahtseil; der Einzelgänger 
   assert.equal(g.Sim.schafe.guide(), null, 'noch führt niemand'); assert.ok(g.Sim.berg.segments().every(s => s.sicher === 0), 'der Steig ist ungesichert');
   const A = playTo(g, 'steinschlag', 'rinne'); assert.equal(g.Sim.schafe.guide().name, 'Korbinian');
   assert.ok(seg(g, 'zunge').arten.steg >= 0.99 && seg(g, 'bruch').arten.steg >= 0.99);
-  const dt = g.tick(900, () => { BOTS.steinschlag(A); return g.Sim.stat('ev.rockfall') > 0 && !g.Sim.events.active('rockfall').length; }); assert.ok(dt >= 0, 'der Steinschlag kommt, sobald das Seil hängt');
+  const dt = botRun(g, 'steinschlag', A, 900, () => g.Sim.stat('ev.rockfall') > 0 && !g.Sim.events.active('rockfall').length); assert.ok(dt >= 0, 'der Steinschlag kommt, sobald das Seil hängt');
   assert.ok(seg(g, 'joch').arten.seil < 0.9, `das Drahtseil hat gelitten (${seg(g, 'joch').arten.seil})`);
   playTo(g, 'steinschlag', 'gaeste'); assert.ok(seg(g, 'joch').arten.seil >= 0.99 && seg(g, 'firn').arten.verbau >= 0.99);
   assert.ok(['vorfeld', 'zunge', 'bruch', 'firn', 'joch'].every(id => seg(g, id).sicher >= 0.3));
@@ -236,7 +245,7 @@ test('Steinschlag: Der Steinschlag trifft das neue Drahtseil; der Einzelgänger 
   g.Sim.schafe.setGuide(null);
   g.tick(700, () => S.day > S.flags.k3gruppe); assert.equal(g.Sim.stat('schafe.gefuehrt'), 0);
   g.Sim.schafe.setGuide(S.agents.find(a => a.name === 'Korbinian').id);
-  const dt2 = g.tick(4000, () => { BOTS.steinschlag(A); return g.ui.won || !!g.ui.lost; });
+  const dt2 = botRun(g, 'steinschlag', A, 4000, () => g.ui.won || !!g.ui.lost);
   assert.ok(dt2 >= 0 && g.ui.won, 'mit Führer klappt es am zweiten Tag: ' + JSON.stringify(S.tut.done) + (g.ui.lost ? g.ui.lost.text : ''));
   assert.ok(g.Sim.stat('schafe.gefuehrt') >= 3); assert.ok(g.Sim.stat('schafe.gerettet') >= 1 || S.flags.k3weg); assert.equal(g.Sim.stat('berg.tote'), 0);
   g.restoreRandom();
@@ -252,12 +261,12 @@ test('Der lange Trieb: Der Wettersturz trifft den Trieb in Reichweite des Unters
     assert.equal(T.status().decision.shelter, true, 'der Unterstand ist in Reichweite');
     const n = T.status().n; T.decide(choice);
     g.tick(400, () => !g.Sim.berg.storm()); const lost = n - (T.status() ? T.status().n : 0);
-    const dt2 = g.tick(4000, () => { BOTS.trieb(A); return g.ui.won || !!g.ui.lost; });
-    const r = { lost, won: g.ui.won, text: g.ui.lost && g.ui.lost.text, sold: g.Sim.stat('sold.schafe'), people: S.agents.length };
+    const dt2 = botRun(g, 'trieb', A, 4000, () => g.ui.won || !!g.ui.lost);
+    const r = { lost, won: g.ui.won, text: g.ui.lost && g.ui.lost.text, sold: g.Sim.stat('sold.schafe'), dead: dead(g), falls: g.Sim.stat('berg.stuerze') };
     assert.ok(dt2 >= 0); g.restoreRandom(); return r;
   };
-  const a = run('warten'); assert.equal(a.lost, 0, 'unter dem Unterstand geht im Wettersturz kein Tier verloren'); assert.ok(a.won); assert.ok(a.sold >= 24);
-  const b = run('weiter'); assert.ok(b.lost >= 2, `wer weiterzieht, verliert Tiere (${b.lost})`); assert.equal(b.people, 14, 'aber niemand bleibt am Berg');
+  const a = run('warten'); assert.equal(a.lost, 0, 'unter dem Unterstand geht im Wettersturz kein Tier verloren'); assert.ok(a.won); assert.ok(a.sold >= 24); assert.equal(a.dead, 0, 'niemand stirbt'); assert.equal(a.falls, 0);
+  const b = run('weiter'); assert.ok(b.lost >= 2, `wer weiterzieht, verliert Tiere (${b.lost})`); assert.equal(b.dead, 0, 'aber niemand bleibt am Berg, und die Wölfe am Rückweg kosten keinen Mann');
   assert.ok(b.won, 'und mit Nachkauf und einem zweiten Trieb ist der Viehmarkt noch zu schaffen: ' + b.text);
 });
 
@@ -271,7 +280,7 @@ test('Im ewigen Eis: Balken, Wettersturz und Lawine, Blitz ins halbfertige Kreuz
   const dt = g.tick(600, () => !!S.flags.k3blitz); assert.ok(dt >= 0, 'das Gewitter kommt mitten ins Aufrichten');
   assert.ok(B.kreuz().progress < 0.84 && B.kreuz().st === 3, 'der Blitz hat die Arbeit zurückgeworfen');
   assert.ok(g.toasts.some(t => /halb aufgerichtete Gipfelkreuz/.test(t)));
-  const d = S.day, dt2 = g.tick(900, () => { BOTS.eis(A); return g.ui.won; });   // die Weihe hält sich am nächsten Morgen von selbst – der Schritt dauert nur einen Augenblick
+  const d = S.day, dt2 = botRun(g, 'eis', A, 900, () => g.ui.won);   // die Weihe hält sich am nächsten Morgen von selbst – der Schritt dauert nur einen Augenblick
   assert.ok(dt2 >= 0 && g.ui.won, 'am nächsten Morgen wird geweiht'); assert.equal(S.day, d + 1); assert.ok(S.clock >= 9 && S.clock < 10); assert.equal(B.kreuz().st, 5); assert.equal(g.Sim.stat('berg.kreuz'), 1);
   assert.ok(S.res.proviant >= 220 && S.res.bretter >= 150, 'die Weihegaben liegen im Lager');
   // kreuzHit außerhalb des Aufrichtens bleibt, was es war
@@ -346,6 +355,7 @@ test('Übergang ins Endlosspiel: Der Xaver richtet der Jochalm ein Lager ein –
 test('Logik-Durchlauf: jede Mission lässt sich bis zum Sieg spielen – in vernünftiger Zeit und mit Luft bis zum Stichtag', () => {
   for (const id of IDS) for (const seed of [1, 5]) {
     const g = mboot(id, seed), m = g.MISSIONS[id], S = g.Sim.S, n0 = S.agents.length;
+    let deaths = 0; g.Bus.on('agent:dead', () => deaths++); g.Bus.on('berg:tot', () => deaths++);
     const r = playHeadless(g, id, 6000);
     assert.ok(r.won, `${id} (Saat ${seed}): ${r.lost ? 'verloren – ' + r.lost.text : 'nicht fertig, hängt in ' + r.steps[r.steps.length - 1][0]}`);
     assert.equal(S.tut.step, m.steps.length, `${id}: nicht alle Schritte durchlaufen`);
@@ -360,8 +370,11 @@ test('Logik-Durchlauf: jede Mission lässt sich bis zum Sieg spielen – in vern
     assert.equal(stats.length, 4);
     for (const s of stats) { assert.equal(s.length, 3); assert.ok(Number.isFinite(s[1]) && s[1] >= 0, `${id}: Sieg-Zahl ${s[2]} = ${s[1]}`); }
     assert.ok(S.agents.length >= n0, `${id}: Leute verloren (${S.agents.length} von ${n0})`);
-    assert.equal(g.Sim.stat('berg.tote'), 0, `${id}: jemand ist am Berg geblieben`);
-    assert.equal(g.Sim.stat('ev.deaths'), 0, `${id}: Tote`);
+    assert.equal(deaths, 0, `${id} (Saat ${seed}): ${deaths} Tote (Bus agent:dead)`);
+    assert.equal(dead(g), 0, `${id} (Saat ${seed}): Tote laut Statistik – gefallen ${g.Sim.stat('kampf.gefallen')}, am Berg ${g.Sim.stat('berg.tote')}, Ereignisse ${g.Sim.stat('ev.deaths')}`);
+    // Stürze am Berg gehören nur in „Im ewigen Eis“ zum Spiel (Träger im Neuschnee, sie werden geborgen) – nirgends sonst schickt das Drehbuch jemanden ungesichert aufs Eis
+    if (id !== 'eis') assert.equal(g.Sim.stat('berg.stuerze'), 0, `${id} (Saat ${seed}): jemand ist in eine Spalte gestürzt`);
+    else assert.equal(g.Sim.stat('berg.stuerze'), g.Sim.stat('berg.gerettet'), `${id} (Saat ${seed}): wer stürzt, wird geborgen`);
     assert.ok(S.fed >= 1, `${id}: am Ende wird gehungert`);
     if (id === 'pass') assert.ok(S.sheep.length >= 12 && S.agents.some(a => a.name === 'Korbinian'));
     if (id === 'wolle') assert.ok(S.agents.every(a => a.loden) && S.sheep.length >= 16 && g.Sim.stat('berg.wetterstuerze') === 2);

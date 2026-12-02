@@ -119,6 +119,11 @@ Sim.hooks.endless.push(S => {
     { id: 'auf', type: 'fn', test: () => !!Sim.kampf && (Sim.kampf.wehr().length >= n || raidOver(raid)), text: `Biete mindestens ${n === 2 ? 'zwei' : 'drei'} Leute auf (Bewohner anwählen → „Aufbieten“)`, hl: '[data-act="kMuster"]', mark: 'agent:sepp' },
     { id: 'weg', type: 'noFoes', n: raid, text, mark: 'foe', after: 'auf' },
     { id: 'heim', type: 'wehr', max: 0, text: 'Schick die Leute zurück an die Arbeit („Alle Wehrleute“ → „Zurück an die Arbeit“)', hl: '#kampf-all', after: 'weg' }];
+  // Wölfe kommen in dieser Kampagne von festen Stellen abseits des Eises (West: vom Bergsee her, Ost: übers Bachufer, Süd: vom Krummholz herauf).
+  // Ohne Ortsangabe wählt der Kern einen beliebigen Punkt am Kartenrand – auch das Schafjoch: Dann jagten die Wehrleute dem Rudel über den
+  // ungesicherten Gletscher nach und brächen in die Spalten ein.
+  const WOLF = { west: { x: -70, z: -40 }, ost: { x: 110, z: 20 }, sued: { x: -60, z: 60 } };
+  const wolves = (n, von, warn) => ({ do: 'spawn', kind: 'wolf', n, opt: Object.assign({ warn }, WOLF[von]) });
   const lostFlock = n => ({ test: S => !!S.flags.k3herde && S.sheep.length < n, text: 'Von der Herde ist kaum etwas übrig. Ohne Schafe hat die Jochalm keinen Sinn – Vroni steigt mit leeren Händen ins Tal ab.' });
   const lostPeople = { test: S => S.agents.length < 4, text: 'Der Berg hat zu viele geholt. Mit den paar Leuten, die noch da sind, lässt sich die Jochalm nicht halten.' };
   const lostKori = { test: S => !kori(S), text: 'Korbinian ist am Berg geblieben. Ohne den Mann, der das Joch kennt wie kein anderer, wagt sich auf der Jochalm niemand mehr aufs Eis.' };
@@ -376,7 +381,7 @@ Sim.hooks.endless.push(S => {
           { who: 'sepp', text: 'Wölf! Hörst, wia da Hund oschlagt? Der hat s\' in da Nas\'n, lang bevor mia s\' seh\'n – und d\'Schaf dränga von selber zum Pferch.' },
           { who: 'sepp', text: 'Aber alloa g\'winnt er ned geg\'n zwoa. Biet d\'Leut auf und stell s\' zur Schäferei. A Hund, der an Wolf stellt, und zwoa Mannsbilder dahinter – des mog koa Wolf.' },
         ],
-        timers: [{ id: 'wolf', at: 4, do: [{ do: 'spawn', kind: 'wolf', n: 2, opt: { warn: 35 } }] }],
+        timers: [{ id: 'wolf', at: 4, do: [wolves(2, 'west', 35)] }],
         goals: wehrSteps(2, 'Vertreibe die Wölfe – der Hund stellt sie, die Wehrleute helfen ihm', 1),
         outro: [{ who: 'vroni', text: 'Sie sind fort. Und er hat sich hingestellt, Sepp, vor die ganze Herde. Dem koch ich heute was.' }],
       },
@@ -386,7 +391,7 @@ Sim.hooks.endless.push(S => {
           { who: 'korbinian', text: 'De kemman wieder. A Rudel, des a Herd g\'fund\'n hat, bleibt dro.' },
           { who: 'sepp', text: 'Dann geh\'n ma eahna entgeg\'n. Biet zwoa Leut auf und schick s\' auf Streif\' um d\'Alm: Wer draußt umanandgeht, siehgt an Wolf, lang bevor er bei de Schaf is.' },
         ],
-        timers: [{ id: 'rudel', when: () => Sim.stat('kampf.streifen') > 0, do: [{ do: 'spawn', kind: 'wolf', n: 3, opt: { warn: 45 } }] }],
+        timers: [{ id: 'rudel', when: () => Sim.stat('kampf.streifen') > 0, do: [wolves(3, 'sued', 45)] }],
         goals: [
           { id: 'auf', type: 'fn', test: () => Sim.kampf.wehr().length >= 2 || Sim.stat('kampf.streifen') > 0, text: 'Biete mindestens zwei Leute auf (Bewohner anwählen → „Aufbieten“)', hl: '[data-act="kMuster"]', mark: 'agent:sepp' },
           { id: 'st', type: 'stat', key: 'kampf.streifen', n: 1, text: 'Schick sie auf Streife (Wehrmann anwählen → „Um die Alm“ oder „Streife festlegen“)', hl: '[data-act="kPre_alm"],[data-act="kPatrol"]', after: 'auf' },
@@ -417,9 +422,9 @@ Sim.hooks.endless.push(S => {
           { who: 'sepp', text: 'Halt d\'Schaf im Pferch, biet d\'Leut auf und lass an Hund bei da Herd. Und wenn da erste Schwung furt is: ned glei hoamschick\'n. De kemman öfter ois oamoi.' },
         ],
         timers: [
-          { id: 'w1', at: 5, do: [{ do: 'spawn', kind: 'wolf', n: 3, opt: { warn: 40 } }] },
-          { id: 'w2', when: () => raidOver(3), do: [{ do: 'spawn', kind: 'wolf', n: 3, opt: { warn: 40 } }, { do: 'toast', text: 'Der Hund knurrt wieder: Das Rudel ist nicht weit gelaufen.', kind: 'warn' }] },
-          { id: 'w3', when: () => raidOver(4), do: [{ do: 'spawn', kind: 'wolf', n: 4, opt: { warn: 40 } }, { do: 'toast', text: 'Noch einmal! Diesmal kommt das Rudel mit Verstärkung.', kind: 'warn' }] },
+          { id: 'w1', at: 5, do: [wolves(3, 'west', 40)] },
+          { id: 'w2', when: () => raidOver(3), do: [wolves(3, 'ost', 40), { do: 'toast', text: 'Der Hund knurrt wieder: Das Rudel ist nicht weit gelaufen.', kind: 'warn' }] },
+          { id: 'w3', when: () => raidOver(4), do: [wolves(4, 'west', 40), { do: 'toast', text: 'Noch einmal! Diesmal kommt das Rudel mit Verstärkung.', kind: 'warn' }] },
           // nach der Wolfszeit steigt der Xaver herauf: Wer Schafe verloren hat, kann Wolle, Loden und Felle zu Geld machen und nachkaufen
           { id: 'xaver', when: () => raidOver(5), do: [{ do: 'clock', to: 7.5, when: [20, 7.5], nextDay: true, fade: true, text: 'Am Morgen danach …' }, { do: 'trader' }] },
         ],
@@ -636,10 +641,10 @@ Sim.hooks.endless.push(S => {
       { id: 'woelfe', chapter: 6, title: 'Wölfe am Rückweg',
         onStart: [{ do: 'flag', key: 'wehr' }],
         intro: [
-          { who: 'sepp', text: 'Vroni! Wölf, drunt am Vorfeld – genau da, wo d\'Hirt\'n vom Eis oba kemman. Miad san s\', und a voller Geldbeutl hilft geg\'n koan Wolf.' },
-          { who: 'sepp', text: 'Biet auf, wer no dahoam is, und stell s\' zur Schäferei. D\'Lampl bleib\'n im Pferch.' },
+          { who: 'sepp', text: 'Vroni! Wölf, drent überm Bach – und d\'Hirt\'n kemman grad vom Eis oba. Miad san s\', und a voller Geldbeutl hilft geg\'n koan Wolf.' },
+          { who: 'sepp', text: 'Biet auf, wer no dahoam is, und stell s\' z\'samm zur Schäferei – oaner alloa richt\' geg\'n a Rudel nix aus. D\'Lampl bleib\'n im Pferch.' },
         ],
-        timers: [{ id: 'rudel', at: 3, do: [{ do: 'spawn', kind: 'wolf', n: 3, opt: { warn: 30 } }] }],
+        timers: [{ id: 'rudel', at: 3, do: [wolves(3, 'ost', 30)] }],
         goals: wehrSteps(2, 'Vertreibe das Rudel, bevor die Hirten vom Gletscher kommen'),
         outro: [{ who: 'vroni', text: 'Sie sind fort. Und da oben, am Rand vom Eis – das sind sie! Ich seh den Hund vorauslaufen.' }],
       },
