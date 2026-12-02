@@ -71,7 +71,7 @@ const found = await ev(() => {
   const { Sim, Terrain: T } = ALM, S = Sim.S, log = [];
   S.res.bretter = 900; S.res.taler = 500; S.res.proviant = 2000;
   const near = (type, cx, cz, rots = [0]) => { for (let r = 0; r < 40; r += 1) for (let a = 0; a < 6.28; a += 0.3) for (const rot of rots) { const x = Math.round(cx + Math.cos(a) * r), z = Math.round(cz + Math.sin(a) * r), c = Sim.canPlace(type, x, z, rot); if (c.ok) return Sim.place(type, x, z, rot); } return null; };
-  const finish = () => { for (let i = 0; i < 30 * 40; i++) Sim.update(1 / 30); };
+  const finish = () => { for (let i = 0; i < 30 * 40; i++) Sim.update(1 / 30); for (let i = 0; i < 30 * 4000 && S.buildings.some(b => b.prog < 1); i++) Sim.update(1 / 30); };   // Bauplätze im Wald werden erst gerodet
   const bridge = (st, z) => { const b = near('bruecke', st.x(z), z, [0, 1]); log.push(`Brücke ${st.id}: ${b ? `${b.x},${b.z}` : 'KEIN PLATZ'}`); return b; };
   const hut = (k, s) => { const why = Sim.canPlace('almhuette', s[0], s[1], 0).why, b = near('almhuette', s[0], s[1]); log.push(`Almhütte ${k} bei ${s[0]},${s[1]}: ${b ? 'gebaut' : 'ABGELEHNT (' + why + ')'}`); return b; };
   log.push('vor der Brücke: ' + Sim.canPlace('almhuette', T.spots.ost[0][0], T.spots.ost[0][1], 0).why);

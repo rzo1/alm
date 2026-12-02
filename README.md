@@ -65,6 +65,7 @@ node tools/play.mjs /tmp/shots      # Tutorial im Browser automatisch durchspiel
 node tools/play-mission.mjs sommer /tmp/shots   # eine Mission im Browser durchspielen (sommer, bluete, schulden, markttag)
 node tools/probe-gfx.mjs /tmp/gfx   # Grafik: feste Kamerapositionen, Tageszeiten, Wetter, Jahreszeiten, alle Stufen + Messung
 node tools/probe-karte.mjs /tmp/karte high [perf]   # Kartengrößen: Übersicht, Ränder, Almen auf „Groß“, Kartenwechsel, Laden (+ Bildrate)
+node tools/probe-wald.mjs /tmp/wald high           # Wald: Arbeitsgebiet per Klick/Touch, Bauplatz im Wald, Markierungen, Ring
 ```
 
 Eine neue Mission ist ein weiterer Eintrag in `MISSIONS` (Startaufstellung, Schritte mit Dialogen, Zielen, Freischaltungen, Aktionen und Zeitgebern, dazu Stichtag und Niederlage-Bedingungen) plus ein Verweis in `CAMPAIGNS` – und ein Drehbuch in `tools/missionbot.mjs`, mit dem Tests und Browser-Skript sie bis zum Sieg durchspielen.

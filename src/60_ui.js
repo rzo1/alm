@@ -233,9 +233,9 @@ const UI = (() => {
     const h = l.filter(a => !flat || a.main >= a.mainMax - 2).map(a => `<span class="${a.main >= a.mainMax ? 'bad' : ''}" title="Hauptgebäude dieser Alm – Kleinbauten, Weiden und Einbauten zählen nicht mit">${a.name} <b>${a.main} / ${a.mainMax}</b></span>`).join('');
     if (h !== almHTML) { almHTML = h; e.innerHTML = h; e.classList.toggle('hidden', !h); }
   }
-  function setPlacing(type, why) {
+  function setPlacing(type, why, note) {
     show('#placebar', !!type); show('#buildbar', !type && bbUnlocked.length > 0);
-    if (type) $('#place-hint').innerHTML = `<b>${BUILDINGS[type].name}</b> ${why ? `<span class="bad">– ${why}</span>` : IS_TOUCH ? '– Tippe auf die Wiese, dann „Bauen“' : '– Klicken zum Bauen, Rechtsklick bricht ab'}`;
+    if (type) $('#place-hint').innerHTML = `<b>${BUILDINGS[type].name}</b> ${why ? `<span class="bad">– ${why}</span>` : note ? `<span class="note">– ${note}</span>` : IS_TOUCH ? '– Tippe auf die Wiese, dann „Bauen“' : '– Klicken zum Bauen, Rechtsklick bricht ab'}`;
     document.querySelectorAll('.bbtn').forEach(b => b.classList.toggle('active', b.dataset.build === type));
   }
 
@@ -317,6 +317,7 @@ const UI = (() => {
     if (EXT.sel[sel.kind]) return EXT.sel[sel.kind](sel, S);
     const b = sel.ref; if (!S.buildings.includes(b)) return null;
     const d = BUILDINGS[b.type], host = b.host && Sim.getB(b.host); let h = `<h3>${Sim.prop(b, 'name')}</h3>${host ? `<div class="sub">Eingebaut: <a data-act="goto:${host.id}">${Sim.prop(host, 'name')}</a></div>` : ''}<div class="desc">${d.desc}</div>`;
+    if (b.prog < 1 && b.rod && b.rod.left.length) return h + `<div class="row"><span>Bauplatz wird gerodet …</span><b>${b.rod.n - b.rod.left.length} von ${b.rod.n} Bäumen</b></div>${bar((b.rod.n - b.rod.left.length) / b.rod.n * 100)}<div class="hint">Der Bau beginnt, sobald die Bäume gefällt sind. Holzknechte in der Nähe roden zuerst hier – sonst greifen die Bauleute selbst zur Axt (langsam, ohne Bretter).</div>`;
     if (b.prog < 1) return h + `<div class="row"><span>Im Bau …</span>${bar(b.prog * 100)}</div>`;
     if (Sim.hpOf(b) < 1) {
       const rc = Sim.repairCost(b), can = Object.keys(rc).every(k => S.res[k] >= rc[k]);

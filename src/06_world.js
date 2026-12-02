@@ -39,7 +39,12 @@ const World = (() => {
       if (small) return lerp(0.42, -0.5, smooth(34, 104, r)) + (z > 20 && z < 95 && Math.abs(x) < 34 ? 0.5 : 0);
       let thr = lerp(0.42, 0.03, smooth(34, 100, r));
       thr = lerp(thr, -0.5, smooth(R - 50, R + 2, r));
-      if (Terrain.region(x, z) === 'wald') thr = Math.min(thr, -0.22);
+      // Wald, der etwas bedeutet: dichter Forst jenseits des Waldbachs, ein Uferwald am Ostufer (wie auf „klein“) und der Bannwald an
+      // der Geländestufe zum Hochleger – wer dort eine Alm gründen will, schlägt zuerst eine Schneise oder geht langsam durchs Holz.
+      const reg = Terrain.region(x, z), ter = Terrain.terrace;
+      if (reg === 'wald') thr = Math.min(thr, -0.4);
+      else if (reg === 'ost' && x - Terrain.streamX(z) < 46) thr = Math.min(thr, -0.5);
+      if (ter !== null && reg !== 'ost' && Math.abs(z - ter) < 15) thr = Math.min(thr, -0.5);
       for (const c of meadows) thr += 0.75 * (1 - smooth(c[2] * 0.6, c[2] * 1.2, dist2(x, z, c[0], c[1])));
       if (z > 20 && z < R - 7 && Math.abs(x) < 34) thr += 0.5;
       return thr;

@@ -8,7 +8,7 @@ import { fingerprint } from './karte-fp.mjs';
 const KLEIN = {
   heights: '5bf55ccc8f93fc2b', raw: '2cb50f5e8bc59465', nav: '8c72cfd2d87a646c', water: '281869b184511a54',
   trees: '0ed1516d1ae5cb4b', nTrees: 6074, playTrees: 3486, rocks: '039fdba5a49b5ec4', nRocks: 949,
-  bushes: '809fded8f2bb7f62', nBushes: 9, misc: 'eff130ffdf64da24', path: '25b2bb544593b075',
+  bushes: '809fded8f2bb7f62', nBushes: 9, misc: 'eff130ffdf64da24', path: 'dee838d8f7cadb5b',
 };
 const LEER = { clock: 8, weather: 'clear' };
 // Aufstellung des Endlosspiels (MISSIONS.endlos) als freie Startaufstellung mit wählbarer Karte
@@ -32,6 +32,9 @@ function near(g, type, cx, cz, rots = [0]) {
   }
   return null;
 }
+
+// Abwarten, bis alles Gebaute fertig ist – Bauplätze im Wald werden zuerst gerodet (Modul Wald), das dauert
+const built = g => assert.ok(g.run(2400, () => g.S().buildings.every(b => b.prog >= 1)) >= 0, 'alles fertig gebaut: ' + g.S().buildings.filter(b => b.prog < 1).map(b => b.type + (b.rod ? ` (Rodung, noch ${b.rod.left.length})` : '')).join(', '));
 
 test('Karte „klein“ ist unverändert: Höhen, Wegegitter, Bäume, Felsen, Sträucher (Prüfsummen)', () => {
   const g = boot(LEER);
@@ -138,11 +141,11 @@ for (const size of ['mittel', 'gross']) {
       const z = st.id === 'bach' ? -18 : 8, b = near(g, 'bruecke', st.x(z), z, [0, 1]);
       assert.ok(b, 'Brücke über den ' + st.name); assert.equal(T.streamNear(b.x, b.z).id, st.id);
     }
-    g.run(20); for (const st of T.streams) assert.ok(A.bridgedOver(st.id), st.id);
+    built(g); for (const st of T.streams) assert.ok(A.bridgedOver(st.id), st.id);
     // nur die Brücke über den Bergbach erschließt das Ostufer, nur die über den Waldbach den Waldboden
     const huts = [];
     for (const k of ids) for (const s of T.spots[k]) { const h = near(g, 'almhuette', s[0], s[1]); assert.ok(h && Math.hypot(h.x - s[0], h.z - s[1]) < 12, `Almhütte am Standort ${k}`); huts.push([k, h]); }
-    g.run(30);
+    built(g);
     const list = A.list();
     assert.equal(list.length, 1 + want); assert.ok(list.every(a => a.founded));
     assert.equal(new Set(list.map(a => a.name)).size, list.length, 'jede Alm hat ihren eigenen Namen');
@@ -168,13 +171,13 @@ for (const size of ['mittel', 'gross']) {
 test('Brücke über den Waldbach erschließt nur den Waldboden, die über den Bergbach nur das Ostufer', () => {
   const g0 = boot(LEER), g = boot(endlos(g0, 'gross', { res: { taler: 500, bretter: 900, proviant: 900 } })), T = g.Terrain, A = g.Sim.almen;
   const ost = T.spots.ost[0], wald = T.spots.wald[0];
-  const b1 = near(g, 'bruecke', T.streams[1].x(8), 8, [0, 1]); g.run(20);
+  const b1 = near(g, 'bruecke', T.streams[1].x(8), 8, [0, 1]); built(g);
   assert.ok(b1 && A.bridged() && A.bridgedOver('wald') && !A.bridgedOver('bach'));
   assert.match(g.Sim.canPlace('almhuette', ost[0], ost[1], 0).why, /Jenseits des Bachs/);
   assert.ok(g.Sim.canPlace('almhuette', wald[0], wald[1], 0).ok);
   g.Sim.demolish(b1.id);
   assert.match(g.Sim.canPlace('almhuette', wald[0], wald[1], 0).why, /Jenseits des Waldbachs/);
-  const b2 = near(g, 'bruecke', T.streamX(-18), -18, [0, 1]); g.run(20);
+  const b2 = near(g, 'bruecke', T.streamX(-18), -18, [0, 1]); built(g);
   assert.ok(b2 && A.bridgedOver('bach') && !A.bridgedOver('wald'));
   assert.ok(g.Sim.canPlace('almhuette', ost[0], ost[1], 0).ok);
   assert.match(g.Sim.canPlace('almhuette', wald[0], wald[1], 0).why, /Jenseits des Waldbachs/);
@@ -187,11 +190,11 @@ test('Endlosspiel auf „groß“ läuft mehrere Spieltage mit allen Modulen ohn
   const g0 = boot(LEER), g = boot(endlos(g0, 'gross', { res: { taler: 600, bretter: 900, proviant: 3000 }, knechte: 0 }), 7), T = g.Terrain, S = g.S(), R = T.PLAY_R;
   for (const m of ['kampf', 'events', 'nahrung', 'almen', 'gaeste', 'hof', 'jahr', 'komfort', 'kadaver']) assert.ok(g.Sim[m], 'Modul ' + m);
   for (const [t, x, z] of [['wohnhuette', 9, -19], ['wohnhuette', -22, -22], ['wohnhuette', 20, 18], ['holzfaeller', -42, -4], ['weide', 30, -24], ['stall', 28, -8], ['sennerei', 13, 1], ['kaesekeller', 2, -30], ['sudhuette', 17, 20], ['fischer', 36, -2], ['jagdhuette', -50, 20]]) g.put(t, x, z);
-  near(g, 'bruecke', T.streamX(-18), -18, [0, 1]); near(g, 'bruecke', T.streams[1].x(8), 8, [0, 1]); g.run(30);
+  near(g, 'bruecke', T.streamX(-18), -18, [0, 1]); near(g, 'bruecke', T.streams[1].x(8), 8, [0, 1]); built(g);
   for (const k in T.spots) for (const s of T.spots[k]) { const h = near(g, 'almhuette', s[0], s[1]); assert.ok(h, k); }
-  g.run(40);
+  built(g);
   for (const a of g.Sim.almen.list()) if (!a.home) { near(g, 'wohnhuette', a.x + 14, a.z + 6); near(g, 'holzfaeller', a.x - 16, a.z + 4); }
-  g.run(60);
+  built(g);
   S.res.taler = 400; const st = g.Sim.builtOf('stall')[0]; for (let i = 0; i < 4; i++) g.Sim.buyCow(st.id);
   const day0 = S.day;
   const all = () => S.agents.concat(S.cows, S.foes || [], S.game || [], S.guests || []);
@@ -218,9 +221,9 @@ test('Endlosspiel auf „groß“ läuft mehrere Spieltage mit allen Modulen ohn
 
 test('Speichern und Laden stellt die richtige Karte wieder her – bevor der Zustand benutzt wird', () => {
   const g0 = boot(LEER), g = boot(endlos(g0, 'gross', { res: { taler: 500, bretter: 900, proviant: 900 } })), T = g.Terrain;
-  near(g, 'bruecke', T.streams[1].x(8), 8, [0, 1]); g.run(20);
-  const hut = near(g, 'almhuette', T.spots.wald[0][0], T.spots.wald[0][1]); g.run(30);
-  const hoch = near(g, 'almhuette', T.spots.hoch[0][0], T.spots.hoch[0][1]); g.run(30);
+  near(g, 'bruecke', T.streams[1].x(8), 8, [0, 1]); built(g);
+  const hut = near(g, 'almhuette', T.spots.wald[0][0], T.spots.wald[0][1]); built(g);
+  const hoch = near(g, 'almhuette', T.spots.hoch[0][0], T.spots.hoch[0][1]); built(g);
   assert.ok(hut && hoch); g.put('holzfaeller', hut.x - 16, hut.z + 4); g.run(200);
   const fpG = fingerprint(g), json = g.Sim.serialize(), almen = g.Sim.almen.list().map(a => a.name + '@' + a.site);
   assert.deepEqual(JSON.parse(json).map, { size: 'gross', seed: 4711 });

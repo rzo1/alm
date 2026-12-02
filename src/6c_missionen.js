@@ -203,7 +203,8 @@ Sim.hooks.migrate.push(S => {
       res: { taler: 70, bretter: 34, proviant: 90, bergkaese: 4, mehl: 8, forelle: 4 },
       buildings: SUMMER.concat([FISCHER]), agents: PEOPLE, cows: 10, unlocked: SUMMER_UNLOCK,
     },
-    setup: S => prep(S, { lvl: { wohnhuette: 1, almhaus: 1 }, annex: [['almhaus', 'kueche']], knechte: 6, stall2: 4, hens: 4 }),
+    // Am Ostufer liegt eine alte Lichtung (das Ufer ist sonst dicht bewaldet, Bauplätze im Wald werden erst gerodet – Modul Wald)
+    setup: S => { prep(S, { lvl: { wohnhuette: 1, almhaus: 1 }, annex: [['almhaus', 'kueche']], knechte: 6, stall2: 4, hens: 4 }); if (Sim.wald) Sim.wald.clearing(72, 34, 24); },
     steps: [
       { id: 'auftrag', chapter: 1, title: 'Der Großauftrag',
         unlock: ['bruecke'],
@@ -228,6 +229,7 @@ Sim.hooks.migrate.push(S => {
         intro: [
           { who: 'sepp', text: 'Drent is no koa Alm, da derfst nix bau\'n. Stell a Almhütt\'n hi – dann g\'hört da Grund rundum dazua: wieder acht Gebäude und zwoa Weid\'n.' },
           { who: 'sepp', text: 'Und glei daneb\'n a zwoate Sudhütt\'n. Über d\'Bruck\'n san\'s von da aus bloß a paar Schritt zu de Hollerstaud\'n.' },
+          { who: 'sepp', text: 'Drent liegt a alte Lichtung, da geht\'s glei. Baust weiter in\'n Wald eini, muaß z\'erst g\'rodet wer\'n: Holzknecht aus da Näh schlag\'n an Bauplatz frei – sunst greif\'n d\'Bauleut selber zur Axt, und des dauert.' },
         ],
         goals: [
           { id: 'a', type: 'almen', n: 2, text: 'Gründe am Ostufer eine zweite Alm: Baue dort eine Almhütte', hl: '[data-build="almhuette"]', mark: [72, 34] },

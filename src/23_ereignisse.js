@@ -185,8 +185,8 @@ BALANCE.events = {
   }
   function hazard(id) {
     const b = Sim.getB(id); if (!b) return null;
-    const h = slopePath(b.x, b.z), trees = h.risk > 0 ? forestOn(h.path).length : 0;
-    return { risk: h.risk, trees, forest: h.risk > 0 ? shelter(trees, h.path) : 0 };
+    const h = slopePath(b.x, b.z), idx = h.risk > 0 ? forestOn(h.path) : [], trees = idx.length;   // idx: die Schutzwald-Bäume selbst (Modul Wald warnt beim Roden)
+    return { risk: h.risk, trees, forest: h.risk > 0 ? shelter(trees, h.path) : 0, idx };
   }
   // Schutzwirkung 0…1: dichter Wald = E.avalanche.forest Bäume je 10 m Sturzbahn
   const shelter = (trees, path) => clamp(trees / Math.max(1, (path.length - 1) * 0.3 * E.avalanche.forest), 0, 1);
