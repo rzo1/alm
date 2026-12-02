@@ -137,7 +137,7 @@ const Gfx = (() => {
   const setMarker = fn => { markerFn = typeof fn === 'function' ? fn : fn ? () => fn : null; };
   function setGhost(type, x, z, rot, ok) {
     if (!type) { if (ghost) { scene.remove(ghost); ghost = null; ghostType = null; } return; }
-    const key = type === 'weide' ? `${x}|${z}|${rot}` : type;
+    const key = BUILDINGS[type].open ? `${x}|${z}|${rot}` : type;
     if (ghostType !== type || key !== ghostKey) {
       if (ghost) scene.remove(ghost);
       const fake = { type, x, z, rot }, y0 = baseY(fake);
@@ -157,10 +157,11 @@ const Gfx = (() => {
     return Math.max(Terrain.h(r.x0, r.z0), Terrain.h(r.x1, r.z0), Terrain.h(r.x0, r.z1), Terrain.h(r.x1, r.z1), Terrain.h(b.x, b.z)) - 0.1;
   }
   function addBuilding(b) {
+    if (b.host) return;   // Einbauten haben kein eigenes Modell
     const y0 = baseY(b);
     const g = Models.building(b.type, (lx, lz) => { const w = Sim.localToWorld(b, lx, lz); return Terrain.h(w[0], w[1]) - y0; });
     g.position.set(b.x, y0, b.z); g.rotation.y = b.rot * Math.PI / 2;
-    const o = { g, b, y0, done: b.prog >= 1, pop: 0, smokeT: Math.random(), wheels: [] };
+    const o = { g, b, y0, done: b.prog >= 1, pop: 0, smokeT: Math.random(), wheels: [], sy: 1 + 0.16 * (b.lvl || 0) };   // jede Ausbaustufe macht das Haus etwas höher
     if (g.userData.cheese) for (const p of g.userData.cheese) { const w = Models.cheeseWheel(); w.position.fromArray(p); w.visible = false; g.add(w); o.wheels.push(w); }
     g.scale.y = o.done ? 1 : 0.03;
     scene.add(g); bObj.set(b.id, o); GfxWorld.stampBuilding(b);
@@ -201,7 +202,7 @@ const Gfx = (() => {
         if (Math.random() < dt * 9) { const r = Sim.rectOf(b.type, b.x, b.z, b.rot); dust(lerp(r.x0, r.x1, Math.random()), o.y0 + 0.2, lerp(r.z0, r.z1, Math.random()), 1, 0.5); }
       } else {
         if (!o.done) { o.done = true; o.pop = 1; const r = Sim.rectOf(b.type, b.x, b.z, b.rot); for (let i = 0; i < 14; i++) dust(lerp(r.x0, r.x1, Math.random()), o.y0 + 0.3, lerp(r.z0, r.z1, Math.random()), 1, 0.6); }
-        o.pop = Math.max(0, o.pop - dt * 2.5); o.g.scale.y = 1 + Math.sin(o.pop * Math.PI) * 0.06;
+        o.pop = Math.max(0, o.pop - dt * 2.5); o.g.scale.y = (1 + Math.sin(o.pop * Math.PI) * 0.06) * (o.sy || 1);
         const sm = o.g.userData.smoke;
         if (sm.length) {
           const busy = b.busyT > 0, evening = night > 0.2 || S.clock < 8 || S.clock > 18;
@@ -333,8 +334,10 @@ const Gfx = (() => {
     Bus.on('quality', buildRain);
     Bus.on('state:new', reset);
     Bus.on('state:new', S => { GfxWorld.WU.uSnow.value = SEASONS[S.season].snowLine; });
+    Bus.on('season', s => { GfxWorld.WU.uSnow.value = SEASONS[s].snowLine; });
     Bus.on('building:add', b => { if (!bObj.has(b.id)) addBuilding(b); });
     Bus.on('building:remove', b => { const o = bObj.get(b.id); if (o) { scene.remove(o.g); bObj.delete(b.id); dust(b.x, o.y0 + 1, b.z, 24, 6); } GfxWorld.rebuildMask(Sim.S.buildings); });
+    Bus.on('building:upgraded', b => { const o = bObj.get(b.id); if (o) { o.sy = 1 + 0.16 * (b.lvl || 0); o.pop = 1; dust(b.x, o.y0 + 1, b.z, 18, 5); } });
     Bus.on('agent:add', a => { if (!aObj.has(a.id)) addAgent(a); });
     Bus.on('cow:add', c => { if (!cObj.has(c.id)) addCow(c); });
     Bus.on('trader:spawn', addTrader);
@@ -361,7 +364,7 @@ const Gfx = (() => {
   }
   function render() { GfxCore.render(Cam.dist, clamp(smooth(75, 20, Cam.dist) * 0.9 + 0.12 + Cam.dofBoost, 0, 1.4), Cam.fade); }
   return { init, update, render, Cam, pick, groundAt, toScreen, setGhost, setMarker, thumbnail, dust, smoke, emit, chips, place, hooks: HOOKS,
-    get scene() { return scene; }, get camera() { return camera; }, buildingObj: id => bObj.get(id), agentObj: id => aObj.get(id),
+    get scene() { return scene; }, get camera() { return camera; }, buildingObj: id => bObj.get(id), agentObj: id => aObj.get(id), cowObj: id => cObj.get(id),
     info() { const i = renderer.info; return { calls: i.render.calls, tris: i.render.triangles }; }, setSelection(s) { sel = s; }, setHover(h) { hover = h; }, get selection() { return sel; },
     resize: (w, h) => GfxCore.resize(w, h), setQuality: n => GfxCore.setQuality(n) };
 })();

@@ -5,7 +5,7 @@
 const Sim = (() => {
   let S = null;
   // Erweiterungspunkte für Module in eigenen Dateien (siehe src/ERWEITERN.md)
-  const HOOKS = { newGame: [], migrate: [], update: [], demolish: [] };
+  const HOOKS = { newGame: [], migrate: [], update: [], demolish: [], canPlace: [] };
   const DUTIES = {};   // Sonderaufträge: a.duty = { k, … } → DUTIES[k](a) liefert den Plan, geht Arbeit und Nachtruhe vor
   const CELL = 2, NH = 112, NN = NH;           // Wegegitter: 112×112 Zellen à 2 m
   const navStatic = new Uint8Array(NN * NN), navWater = new Uint8Array(NN * NN);
@@ -45,7 +45,7 @@ const Sim = (() => {
     for (let i = 1; i < n; i++) {
       const t = i / n, x = lerp(ax, bx, t), z = lerp(az, bz, t);
       if (d * t < 1.6 || d * (1 - t) < 1.6) continue;
-      const c = cellOf(x, z); if (c < 0 || nav[c]) return false;
+      const c = cellOf(x, z); if (c < 0 || nav[c] || navWater[c] > 1) return false;   // Waten mit erhöhtem Aufpreis (es gibt eine Brücke): nicht quer durchs Wasser abkürzen
     }
     return true;
   }
@@ -124,8 +124,15 @@ const Sim = (() => {
     const a = b.rot * Math.PI / 2, c = Math.cos(a), s = Math.sin(a);
     return [b.x + lx * c + lz * s, b.z - lx * s + lz * c];
   }
-  const doorOf = b => localToWorld(b, 0, BUILDINGS[b.type].size[1] / 2 + 1.5);
   const getB = id => S.buildings.find(b => b.id === id);
+  // Eingebaute Betriebe (b.host) haben keinen eigenen Grundriss: ihr Eingang ist der des Wirtsgebäudes
+  const doorOf = b => { const h = (b.host && getB(b.host)) || b; return localToWorld(h, 0, BUILDINGS[h.type].size[1] / 2 + 1.5); };
+  // Eigenschaft eines Gebäudes unter Berücksichtigung seiner Ausbaustufe (b.lvl)
+  function prop(b, key) {
+    const d = BUILDINGS[b.type];
+    for (let l = Math.min(b.lvl || 0, (d.levels || []).length); l > 0; l--) if (d.levels[l - 1][key] !== undefined) return d.levels[l - 1][key];
+    return d[key];
+  }
   const getA = id => S.agents.find(a => a.id === id);
   const done = b => b && b.prog >= 1;
   const builtOf = type => S.buildings.filter(b => b.type === type && b.prog >= 1);
@@ -137,7 +144,7 @@ const Sim = (() => {
   function rebuildNav() {
     nav.set(navStatic);
     for (const b of S.buildings) {
-      if (BUILDINGS[b.type].open) continue;
+      if (BUILDINGS[b.type].open || b.host) continue;
       const r = rectOf(b.type, b.x, b.z, b.rot);
       for (let z = r.z0 - 0.6; z <= r.z1 + 0.6; z += 1) for (let x = r.x0 - 0.6; x <= r.x1 + 0.6; x += 1) {
         const c = cellOf(x, z); if (c < 0) continue;
@@ -151,8 +158,10 @@ const Sim = (() => {
     const c = BUILDINGS[type].cost || {};
     return Object.keys(c).every(k => (S.res[k] || 0) >= c[k]);
   }
-  function canPlace(type, x, z, rot) {
+  function canPlace(type, x, z, rot, opt) {
     const def = BUILDINGS[type], r = rectOf(type, x, z, rot);
+    // Module können die Platzierung entscheiden: { ok, why } = endgültig (auch Erlaubnis, z. B. Brücke im Bach), nichts = Standardprüfung
+    for (const h of HOOKS.canPlace) { const v = h(type, x, z, rot, r, opt); if (v) return typeof v === 'string' ? { ok: false, why: v } : v; }
     let hmin = 1e9, hmax = -1e9;
     for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) {
       const px = lerp(r.x0, r.x1, i / 4), pz = lerp(r.z0, r.z1, j / 4);
@@ -163,6 +172,7 @@ const Sim = (() => {
     if (hmax - hmin > (def.open ? 5 : 2.6)) return { ok: false, why: 'Gelände zu steil' };
     const fake = { type, x, z, rot }, myDoor = doorOf(fake);
     for (const b of S.buildings) {
+      if (b.host) continue;
       const o = rectOf(b.type, b.x, b.z, b.rot), m = 1.2;
       if (r.x0 < o.x1 + m && r.x1 > o.x0 - m && r.z0 < o.z1 + m && r.z1 > o.z0 - m) return { ok: false, why: 'Zu nah an einem Gebäude' };
       const d = doorOf(b);
@@ -191,6 +201,38 @@ const Sim = (() => {
     rebuildNav();
     Bus.emit('building:add', b);
     if (b.prog >= 1) Bus.emit('building:done', b);
+    return b;
+  }
+  // ---- Ausbau: Stufen (mehr Betten statt mehr Häuser) und Einbauten (Betrieb im Haus statt eigenes Gebäude) ----
+  const nextLevel = b => (BUILDINGS[b.type].levels || [])[b.lvl || 0] || null;
+  const affordable = c => Object.keys(c || {}).every(k => (S.res[k] || 0) >= c[k]);
+  function upgrade(id) {
+    const b = getB(id), n = b && nextLevel(b);
+    if (!n || b.prog < 1 || b.up || !affordable(n.cost)) return false;
+    for (const k in n.cost) S.res[k] -= n.cost[k];
+    b.up = n.time || 10;   // während des Umbaus bleibt das Haus bewohnbar
+    Bus.emit('building:upgrading', b);
+    return true;
+  }
+  const annexesOf = b => S.buildings.filter(q => q.host === b.id);
+  // Welche Betriebe sich in b einbauen lassen: [{ type, ok, why }]
+  function annexOptions(b) {
+    const free = (prop(b, 'annexSlots') || 0) - annexesOf(b).length, out = [];
+    if (b.prog < 1 || !prop(b, 'annexSlots')) return out;
+    for (const t of BUILD_ORDER) {
+      const d = BUILDINGS[t]; if (!d || !d.annexOf || !d.annexOf.includes(b.type) || !S.unlocked.includes(t)) continue;
+      out.push({ type: t, ok: free > 0 && canAfford(t), why: free <= 0 ? 'Kein Platz mehr im Haus – erst ausbauen' : canAfford(t) ? '' : 'Zu wenig Baumaterial' });
+    }
+    return out;
+  }
+  function addAnnex(hostId, type) {
+    const h = getB(hostId), o = h && annexOptions(h).find(q => q.type === type);
+    if (!o || !o.ok) return null;
+    const def = BUILDINGS[type];
+    for (const k in def.cost) S.res[k] -= def.cost[k];
+    const b = { id: S.nextId++, type, x: h.x, z: h.z, rot: h.rot, prog: 0, worker: null, host: h.id };
+    if (def.slots) b.slots = [];
+    S.buildings.push(b); Bus.emit('building:add', b);
     return b;
   }
   // Zustand eines Gebäudes: b.hp fehlt oder 1 = heil; unter 0.5 steht der Betrieb still; bei 0 ist es zerstört
@@ -223,6 +265,7 @@ const Sim = (() => {
   function demolish(id, destroyed) {
     const b = getB(id); if (!b || (BUILDINGS[b.type].fixed && !destroyed)) return false;
     const def = BUILDINGS[b.type];
+    for (const q of annexesOf(b)) demolish(q.id, destroyed);   // Einbauten gehen mit dem Haus
     for (const h of HOOKS.demolish) h(b, !!destroyed);
     if (!destroyed) for (const k in def.cost) S.res[k] += Math.floor(def.cost[k] / 2);
     if (b.worker) { const a = getA(b.worker); if (a) freeAgent(a); }
@@ -337,7 +380,7 @@ const Sim = (() => {
       const sd = src ? doorOf(src) : d;
       const kel = nearestB('kaesekeller', b.x, b.z);
       const plan = [go(sd[0], sd[1], 'Holt Milch'), act('take', { res: 'milch', n: BALANCE.milkPerCheese, from: src && src.id }),
-        go(d[0], d[1], 'Trägt Milch zur Sennerei'), anim('work', 8, 'Rührt den Käse im Kessel', { busy: b.id, fx: b.x, fz: b.z, snd: 'stir' }), act('carry', { what: 'kaese' })];
+        go(d[0], d[1], 'Trägt Milch zur Sennerei'), anim('work', BALANCE.cheeseTime, 'Rührt den Käse im Kessel', { busy: b.id, fx: b.x, fz: b.z, snd: 'stir' }), act('carry', { what: 'kaese' })];
       if (kel) { const kd = doorOf(kel); plan.push(go(kd[0], kd[1], 'Bringt den Laib in den Käsekeller')); }
       plan.push(act('deliver', { res: 'kaese', n: 1 }));
       return plan;
@@ -441,7 +484,7 @@ const Sim = (() => {
   function housing() {
     let cap = 0; const free = [];
     for (const b of S.buildings) {
-      const h = BUILDINGS[b.type].housing; if (!h || b.prog < 1) continue;
+      const h = prop(b, 'housing'); if (!h || b.prog < 1) continue;
       cap += h; const n = S.agents.filter(a => a.home === b.id).length; if (n < h) free.push(b);
     }
     return { cap, free };
@@ -491,6 +534,25 @@ const Sim = (() => {
       milk: 0, t: 3, stall: b.id, hold: null, pi: 0, hue: Math.floor(Math.random() * 3) };
     const tp = pasturePoint(c); c.path = trailFromValley(tp[0], tp[1]);
     S.cows.push(c); Bus.emit('cow:add', c); return true;
+  }
+  // Von Hand melken (Klick des Spielers): geht auch ohne Hirten, sobald die Kuh eine Kanne Milch hat
+  function milkBlock(cowId) {
+    const c = S.cows.find(c => c.id === cowId);
+    if (!c) return 'Diese Kuh gibt es nicht mehr.';
+    if (c.state === 'panic') return 'Die Kuh ist in Panik.';
+    if (c.state === 'wait' || c.hold) return 'Der Hirte melkt sie gerade.';
+    if (c.state !== 'graze') return 'Erst auf der Weide lässt sie sich melken.';
+    if (c.milk < 1) return 'Das Euter ist noch leer.';
+    return '';
+  }
+  function milkCow(cowId) {
+    if (milkBlock(cowId)) return false;
+    const c = S.cows.find(c => c.id === cowId), st = c.stall && getB(c.stall);
+    c.milk -= 1; S.res.milch += 1; addStat('produced.milch', 1); addStat('handmilked', 1);
+    if (st) st.milk = (st.milk || 0) + 1;
+    c.moving = false; c.anim = 'idle'; c.t = 3;
+    Bus.emit('produced', 'milch', 1, c); Bus.emit('cow:milked', c);
+    return true;
   }
   function setShelter(stallId, on) {
     const b = getB(stallId); if (!done(b)) return;
@@ -582,21 +644,53 @@ const Sim = (() => {
   function spawnTrader() {
     if (S.trader) return;
     const prices = {}; for (const k in BALANCE.prices) prices[k] = Math.max(1, Math.round(BALANCE.prices[k] * (0.9 + Math.random() * 0.25)));
-    S.trader = { x: Terrain.pathX(VALLEY.z), z: VALLEY.z, hd: Math.PI, state: 'coming', path: trailFromValley(MARKET[0], MARKET[1]), pi: 0, prices, t: 150, anim: 'walk' };
+    S.trader = { x: Terrain.pathX(VALLEY.z), z: VALLEY.z, hd: Math.PI, state: 'coming', path: trailFromValley(MARKET[0], MARKET[1]), pi: 0, prices, t: 1e9, anim: 'walk' };
     Bus.emit('trader:spawn', S.trader);
   }
   function stepTrader(dt) {
     const t = S.trader;
-    if (!t) { if (S.mode === 'endless') { S.traderT -= dt; if (S.traderT <= 0) spawnTrader(); } return; }
+    if (!t) {
+      // Markttag: nur alle paar Tage, morgens – und nie, wenn der Saumpfad verschneit ist
+      if (S.mode === 'endless' && S.day >= S.nextMarket && S.clock >= BALANCE.marketFrom && S.clock < BALANCE.marketTo - 3) {
+        S.nextMarket = S.day + BALANCE.marketEvery;
+        if (SEASONS[S.season].trader) spawnTrader();
+      }
+      return;
+    }
     if (t.state === 'coming') {
       t.anim = 'walk';
       if (follow(t, t.path, 2.9, dt)) { t.state = 'waiting'; t.anim = 'idle'; t.hd = 0.6; S.flags.traderArrived = true; Bus.emit('trader:arrived', t); }
     } else if (t.state === 'waiting') {
-      if (S.mode === 'endless') { t.t -= dt; if (t.t <= 0) { t.state = 'leaving'; t.path = t.path.slice().reverse(); t.pi = 0; Bus.emit('toast', 'Der Händler zieht wieder ins Tal.'); } }
+      if (S.mode === 'endless') { t.t -= dt; if (t.t <= 0 || S.clock >= BALANCE.marketTo || S.clock < BALANCE.marketFrom - 2) { t.state = 'leaving'; t.path = t.path.slice().reverse(); t.pi = 0; Bus.emit('toast', 'Der Händler zieht wieder ins Tal.'); } }
     } else if (t.state === 'leaving') {
       t.anim = 'walk';
-      if (follow(t, t.path, 2.9, dt)) { S.trader = null; S.traderT = 260; Bus.emit('trader:gone'); }
+      if (follow(t, t.path, 2.9, dt)) { S.trader = null; Bus.emit('trader:gone'); }
     }
+  }
+  // Tage bis zum nächsten Markttag (0 = heute), -1 = vorerst keiner (Winter) bzw. außerhalb des Endlosspiels unbestimmt
+  function marketIn() {
+    if (S.mode !== 'endless') return -1;
+    let d = Math.max(0, S.nextMarket - S.day), season = S.season, left = SEASONS[season].days - S.seasonDay;
+    if (SEASONS[season].trader && d < left) return d;
+    if (!S.seasons) return SEASONS[season].trader ? d : -1;
+    // der Markttag fällt in eine spätere Jahreszeit: bis zur nächsten mit offenem Pfad zählen
+    let skip = 0;
+    for (let i = 0; i < 8; i++) { if (SEASONS[season].trader && d < skip + left) return Math.max(d, skip); skip += left; season = SEASON_ORDER[(SEASON_ORDER.indexOf(season) + 1) % 4]; left = SEASONS[season].days; }
+    return -1;
+  }
+  // Jahreslauf: nach days Tagen beginnt die nächste Jahreszeit
+  function stepSeason() {
+    if (!S.seasons) return;
+    if (++S.seasonDay < SEASONS[S.season].days) {
+      const n = SEASON_ORDER[(SEASON_ORDER.indexOf(S.season) + 1) % 4];
+      if (S.seasonDay === SEASONS[S.season].days - 1 && !SEASONS[n].trader && SEASONS[S.season].trader) Bus.emit('toast', `Der ${SEASONS[n].name} steht vor der Tür: Bald ist der Saumpfad verschneit und der Händler bleibt aus. Leg Vorräte an!`, 'warn');
+      return;
+    }
+    const was = S.season; S.season = SEASON_ORDER[(SEASON_ORDER.indexOf(was) + 1) % 4]; S.seasonDay = 0;
+    Bus.emit('season', S.season, was);
+    if (!SEASONS[S.season].trader) Bus.emit('toast', `${SEASONS[S.season].name}: Der Saumpfad ist verschneit – bis zum ${SEASONS[SEASON_ORDER[(SEASON_ORDER.indexOf(S.season) + 1) % 4]].name} kommt kein Händler herauf.`, 'warn');
+    else if (!SEASONS[was].trader) Bus.emit('toast', `${SEASONS[S.season].name}: Der Saumpfad ist wieder frei, der Händler kommt bald.`, 'good');
+    else Bus.emit('toast', `Es wird ${SEASONS[S.season].name}.`);
   }
   function sell(res, n) {
     const t = S.trader; if (!t || t.state !== 'waiting') return 0;
@@ -629,22 +723,37 @@ const Sim = (() => {
     if (S.eatT <= 0) {
       S.eatT = BALANCE.eatInterval;
       let need = pop * BALANCE.eatPerHead * BALANCE.rations[S.ration], want = need;
-      for (const [k, v] of FOOD) {
+      const worth = f => (BALANCE.prices[f[0]] || 0) / f[1];
+      for (const [k, v] of FOOD.slice().sort((a, b) => worth(a) - worth(b))) {
         const take = Math.min(S.res[k], Math.ceil(need / v)); if (take > 0 && need > 0) { S.res[k] -= take; need -= take * v; }
       }
       trimMilk();
       S.fed = clamp(1 - Math.max(0, need) / want, 0, 1);
       if (S.fed < 0.5) Bus.emit('toast', 'Die Vorräte sind aufgebraucht – deine Leute hungern!', 'warn');
     }
+    // Heizen: im Winter braucht jedes bewohnte Haus Brennholz, sonst frieren die Leute
+    const heat = SEASONS[S.season].heat || 0;
+    if (!heat) S.warm = 1;
+    else {
+      S.heatT -= dt;
+      if (S.heatT <= 0) {
+        S.heatT = BALANCE.heatInterval;
+        const homes = S.buildings.filter(b => b.prog >= 1 && prop(b, 'housing') && S.agents.some(a => a.home === b.id && !a.arriving)).length;
+        const want = Math.ceil(homes * heat), take = Math.min(want, Math.floor(S.res.bretter));
+        S.res.bretter -= take; if (take) addStat('burned.bretter', take);
+        const was = S.warm; S.warm = want ? take / want : 1;
+        if (S.warm < 1 && was >= 1) Bus.emit('toast', 'Das Brennholz ist aus – deine Leute frieren! Schlag Holz oder kauf Bretter.', 'warn');
+      }
+    }
     const foodT = S.fed < 0.5 ? 12 : BALANCE.rationFood[S.ration] * S.fed;
     let hs = 0, cnt = 0;
-    for (const a of S.agents) { if (a.arriving) continue; const h = a.home && getB(a.home); hs += h ? BUILDINGS[h.type].comfort : 20; cnt++; }
+    for (const a of S.agents) { if (a.arriving) continue; const h = a.home && getB(a.home); hs += h ? prop(h, 'comfort') : 20; cnt++; }
     let faith = 20; for (const b of S.buildings) if (b.prog >= 1 && BUILDINGS[b.type].faith) faith = Math.max(faith, BUILDINGS[b.type].faith);
     const k = Math.min(1, dt * 0.35);
-    n.food = lerp(n.food, foodT, k); n.housing = lerp(n.housing, cnt ? hs / cnt : 50, k); n.faith = lerp(n.faith, faith, k); n.fest = lerp(n.fest, 40 + S.festBoost, k);
+    n.food = lerp(n.food, foodT, k); n.housing = lerp(n.housing, (cnt ? hs / cnt : 50) * (0.35 + 0.65 * S.warm), k); n.faith = lerp(n.faith, faith, k); n.fest = lerp(n.fest, 40 + S.festBoost, k);
     S.festBoost = Math.max(0, S.festBoost - dt * 0.05);
     S.sat = n.food * 0.4 + n.housing * 0.3 + n.faith * 0.15 + n.fest * 0.15;
-    S.workSpeed = 0.7 + 0.5 * S.sat / 100;
+    S.workSpeed = (0.7 + 0.5 * S.sat / 100) * (SEASONS[S.season].work || 1) * (0.8 + 0.2 * S.warm);   // Winter und Kälte bremsen die Arbeit
   }
   function setRation(r) { S.ration = clamp(r, 0, 2); Bus.emit('ration', S.ration); }
 
@@ -659,12 +768,12 @@ const Sim = (() => {
       v: SAVE_VERSION, mission: mission.id, mode: mission.mode || (mission.id === 'menu' ? 'menu' : 'tutorial'), season: mission.season || 'sommer',
       t: 0, day: 1, clock: st.clock, frozenClock: !!st.frozenClock, nextId: 1,
       res: Object.assign(Object.fromEntries(RES_ORDER.map(k => [k, 0])), st.res),
-      stats: {}, flags: {}, unlocked: [], buildings: [], agents: [], cows: [], trees: {}, holds: {},
+      stats: {}, flags: {}, unlocked: (st.unlocked || []).slice(), buildings: [], agents: [], cows: [], trees: {}, holds: {},
       bushes: World.bushes.map(() => ({ n: BALANCE.bushMax, t: 0, hold: null })),
       weather: { type: st.weather, t: 1e9, then: null, thenDur: 0, cover: WEATHER[st.weather].cover, rain: 0, dark: 0, wind: 0.6, lt: 3 },
-      ration: st.ration || 0, eatT: BALANCE.eatInterval, fed: 1, festBoost: 0,
+      ration: st.ration || 0, eatT: BALANCE.eatInterval, fed: 1, heatT: BALANCE.heatInterval, warm: 1, festBoost: 0,
       needs: { food: BALANCE.rationFood[st.ration || 0], housing: 60, faith: 80, fest: 40 }, sat: 60, workSpeed: 1,
-      immT: 6, trader: null, traderT: 200, tut: { step: 0, phase: 'intro', done: {} }, jobT: 0,
+      immT: 6, trader: null, nextMarket: 2, seasonDay: 0, seasons: !!mission.seasons, tut: { step: 0, phase: 'intro', done: {} }, jobT: 0,
     };
     nav.set(navStatic);
     for (const b of st.buildings) place(b.type, b.x, b.z, b.rot, { free: true, instant: true });
@@ -697,6 +806,8 @@ const Sim = (() => {
       MIGRATIONS[v](); S.v = v + 1;
     }
     for (const k of RES_ORDER) if (S.res[k] === undefined) S.res[k] = 0;
+    if (S.warm === undefined) { S.warm = 1; S.heatT = BALANCE.heatInterval; }
+    if (S.nextMarket === undefined) { S.nextMarket = S.day + 1; S.seasonDay = 0; S.seasons = S.mode === 'endless'; if (S.trader && S.trader.t < 1e6 && S.mode !== 'endless') S.trader.t = 1e9; }
     for (const h of HOOKS.migrate) h(S);   // jedes Modul ergänzt seine Felder selbst (muss mehrfach aufrufbar sein)
   }
   function migrate1() {
@@ -727,7 +838,7 @@ const Sim = (() => {
     if (!S.frozenClock) {
       const night = S.clock > 21.5 || S.clock < 4.5;
       S.clock += dt * 24 / BALANCE.dayLength * (night ? BALANCE.nightSpeed : 1);
-      if (S.clock >= 24) { S.clock -= 24; S.day++; Bus.emit('newday', S.day); }
+      if (S.clock >= 24) { S.clock -= 24; S.day++; stepSeason(); Bus.emit('newday', S.day); }
     }
     stepWeather(dt);
     for (const b of S.buildings) {
@@ -735,6 +846,7 @@ const Sim = (() => {
         b.prog += dt / BUILDINGS[b.type].buildTime;
         if (b.prog >= 1) { b.prog = 1; Bus.emit('building:done', b); S.jobT = 0; }
       }
+      if (b.up) { b.up -= dt; if (b.up <= 0) { delete b.up; b.lvl = (b.lvl || 0) + 1; Bus.emit('building:upgraded', b); Bus.emit('toast', `${prop(b, 'name')} ist fertig ausgebaut.`, 'good'); } }
       if (b.busyT > 0) b.busyT -= dt;
       if (b.slots && b.prog >= 1) {
         while (b.slots.length < BUILDINGS[b.type].slots && S.res.kaese >= 1) { S.res.kaese -= 1; b.slots.push(0); }
@@ -750,8 +862,9 @@ const Sim = (() => {
     stepTrader(dt);
     stepNeeds(dt);
     // Sträucher & Bäume wachsen nach
-    for (const b of S.bushes) if (b.n < BALANCE.bushMax) { b.t += dt; if (b.t >= BALANCE.bushRegrow) { b.t = 0; b.n++; } }
-    for (const k in S.trees) if (S.trees[k] > 0) { S.trees[k] -= dt; if (S.trees[k] <= 0) { delete S.trees[k]; Bus.emit('tree:regrow', +k); } }
+    const grow = SEASONS[S.season].grow === undefined ? 1 : SEASONS[S.season].grow;   // im Winter wächst nichts nach
+    for (const b of S.bushes) if (b.n < BALANCE.bushMax) { b.t += dt * grow; if (b.t >= BALANCE.bushRegrow) { b.t = 0; b.n++; } }
+    for (const k in S.trees) if (S.trees[k] > 0) { S.trees[k] -= dt * grow; if (S.trees[k] <= 0) { delete S.trees[k]; Bus.emit('tree:regrow', +k); } }
     // Zuzug aus dem Tal
     for (const h of HOOKS.update) h(dt, S);
     const h = housing();
@@ -761,13 +874,16 @@ const Sim = (() => {
   return {
     get S() { return S; }, newGame, load, serialize, update,
     canPlace, canAfford, place, demolish, rectOf, doorOf, localToWorld, getB, getA, builtOf,
-    buyCow, cowBlock, adoptStrays, isNight, setShelter, cowsSheltered, cowsGrazing, setWeather, spawnTrader, sell, buy, setRation,
-    stat, addStat, housing, findPath, MARKET,
+    buyCow, cowBlock, milkCow, milkBlock, adoptStrays, isNight, setShelter, cowsSheltered, cowsGrazing, setWeather, spawnTrader, sell, buy, setRation,
+    stat, addStat, housing, findPath, MARKET, marketIn,
+    // Übergang ins Endlosspiel (nach einer Mission): Jahreslauf und Markttage beginnen
+    goEndless() { S.mode = 'endless'; S.seasons = true; S.nextMarket = Math.max(S.nextMarket || 0, S.day + 1); },
     damage, repair, repairCost, hpOf, usable, SAVE_VERSION,
+    prop, upgrade, nextLevel, annexesOf, annexOptions, addAnnex,
     hooks: HOOKS,
     // Innenleben für Erweiterungsmodule (nicht für Oberfläche/Grafik gedacht)
     X: { PLANNERS, ACTIONS, DUTIES, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley,
-      done, isNight, driveToStall, pasturePoint, freshName, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
+      done, isNight, driveToStall, navWater, cellX, cellZ, pasturePoint, freshName, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
       blocked: (x, z) => { const c = cellOf(x, z); return c < 0 || !!nav[c]; } },
   };
 })();

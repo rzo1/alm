@@ -6,7 +6,8 @@ const Game = (() => {
   const LS = { backup: 'almsim.save.backup', save: 'almsim.save.v1', settings: 'almsim.settings.v1', progress: 'almsim.progress.v1' };
   const canvas = document.getElementById('view'), Cam = Gfx.Cam;
   let state = 'boot', speed = 1, lastSpeed = 1, placing = null, saveT = 30, clockTween = null, audioStarted = false;
-  let settings = { quality: 'high', master: 0.8, music: 0.6, sfx: 0.8, auto: true }, progress = { tutorialDone: false };
+  let settings = { quality: 'high', master: 0.8, music: 0.6, sfx: 0.8, auto: true }, progress = { tutorialDone: false, done: {} };
+  const ALL = new URLSearchParams(location.search).has('alle');   // ?alle schaltet zum Testen alle vorhandenen Missionen frei
   const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }, del(k) { try { localStorage.removeItem(k); } catch (e) { /* egal */ } } };
   const hasSave = () => { try { return !!localStorage.getItem(LS.save); } catch (e) { return false; } };
 
@@ -14,7 +15,7 @@ const Game = (() => {
   async function boot() {
     const fill = document.getElementById('boot-fill'), text = document.getElementById('boot-text');
     const step = async (p, t) => { fill.style.width = p + '%'; text.textContent = t; await new Promise(r => setTimeout(r, 40)); };
-    Object.assign(settings, store.get(LS.settings) || {}); Object.assign(progress, store.get(LS.progress) || {});
+    Object.assign(settings, store.get(LS.settings) || {}); Object.assign(progress, store.get(LS.progress) || {}); if (!progress.done) progress.done = {}; if (progress.tutorialDone) progress.done.tutorial = true;
     const q = new URLSearchParams(location.search).get('q'); if (QUALITY[q]) settings.quality = q;
     await step(10, 'Berge werden aufgefaltet …');
     Gfx.init(canvas);
@@ -35,17 +36,23 @@ const Game = (() => {
       Tutorial.stop(); UI.reset(); cancelPlacing(); UI.cinematic(false);
       Sim.newGame(MISSIONS.menu);
       Cam.cine = null; Cam.orbit = { speed: 0.035, pitch: 0.2 }; Cam.set({ x: 6, z: -8, dist: 78, az: 0.9, tilt: 0 }, true); Cam.lift = Cam.tlift = 15;
-      UI.showMenu(hasSave(), progress); state = 'menu'; speed = 1; Cam.tfade = 1;
+      UI.showMenu(hasSave(), progress, ALL); state = 'menu'; speed = 1; Cam.tfade = 1;
     };
     if (first) { Cam.fade = 0; go(); } else transition(go);
   }
   function transition(fn) { Cam.tfade = 0; setTimeout(() => { fn(); Cam.tfade = 1; }, 650); }
   function enterGame() { Cam.orbit = null; Cam.cine = null; Cam.lift = Cam.tlift = 0; UI.hideMenu(); UI.showHUD(true); state = 'game'; speed = 1; saveT = 30; UI.setBuildList(Sim.S.unlocked); }
-  function startTutorial() {
+  const startTutorial = () => startMission('tutorial');
+  function startMission(id, opt) {
+    let m = MISSIONS[id]; if (!m || id === 'menu') return;
+    if (opt) m = Object.assign({}, m, opt);   // z. B. gewählte Jahreszeit im Endlosspiel
     transition(() => {
-      UI.reset(); const m = MISSIONS.tutorial;
+      UI.reset();
       Sim.newGame(m); Cam.orbit = null; Cam.set(Object.assign({ tilt: 0 }, m.start.camera), true);
-      enterGame(); Tutorial.start(m);
+      if (Sim.S.mode === 'endless') unlockAll(Sim.S);
+      enterGame();
+      if (m.steps.length) Tutorial.start(m);
+      else UI.toast('Endlosspiel: Die Alm gehört dir. Die Jahreszeiten ziehen durchs Land, alle drei Tage ist Markttag – nur im Winter nicht.', 'good');
     });
   }
   function continueGame() {
@@ -74,7 +81,8 @@ const Game = (() => {
     state = 'cine'; cancelPlacing(); UI.select(null); UI.cinematic(true); speed = 1;
     const S = Sim.S; S.celebrate = true; Sim.setWeather('clear'); S.frozenClock = true;
     const fwd = ((20.2 - S.clock) % 24 + 24) % 24; clockTween = { to: 20.2, dir: fwd <= 15 ? 1 : -1 };
-    progress.tutorialDone = true; store.set(LS.progress, progress);
+    const M = MISSIONS[S.mission] || MISSIONS.tutorial;
+    progress.done[M.id] = true; if (M.id === 'tutorial') progress.tutorialDone = true; store.set(LS.progress, progress);
     let cx = 0, cz = 0, n = 0; for (const b of S.buildings) { cx += b.x; cz += b.z; n++; } cx /= n; cz /= n;
     const a = Cam.az;
     Cam.cine = { t: 0, dur: 34, keys: [
@@ -86,18 +94,29 @@ const Game = (() => {
       { x: cx, z: cz - 4, dist: 118, az: a + 5.0, pitch: 0.3 },
     ], onDone: () => {
       Cam.orbit = { speed: 0.03, pitch: 0.3 }; Cam.taz = Cam.az;
-      UI.victory(MISSIONS.tutorial.victory, { kaese: Sim.stat('sold.bergkaese'), sirup: Sim.stat('sold.sirup'), taler: Math.floor(S.res.taler), tage: S.day });
+      const n = nextMission(M.id);
+      UI.victory(M.victory, M.victory.stats ? M.victory.stats(S) : [['bergkaese', Sim.stat('sold.bergkaese'), 'Laibe Bergkäse verkauft'], ['sirup', Sim.stat('sold.sirup'), 'Flaschen Sirup verkauft'], ['taler', Math.floor(S.res.taler), 'Taler in der Kasse'], ['pop', S.day, 'Tage auf der Alm']], n && n.title);
     } };
     Cam.dofBoost = 0.12; Cam.tlift = 7;
     setTimeout(() => Sound.play('fanfare'), 600); setTimeout(() => Sound.play('yodel'), 5200); setTimeout(() => Sound.play('chapel'), 14000);
   }
+  // Die auf id folgende, bereits vorhandene Mission derselben Kampagne
+  function nextMission(id) {
+    for (const c of CAMPAIGNS) { const i = c.missions.findIndex(m => m.id === id); if (i >= 0) { const n = c.missions[i + 1]; return n && n.id && MISSIONS[n.id] ? n : null; } }
+    return null;
+  }
+  // Im Endlosspiel steht alles Baubare zur Verfügung
+  function unlockAll(S) { for (const t of BUILD_ORDER) if (BUILDINGS[t] && BUILDINGS[t].cost && !S.unlocked.includes(t)) S.unlocked.push(t); }
   function afterVictory(choice) {
     const S = Sim.S; S.celebrate = false; S.frozenClock = false; Cam.dofBoost = 0; clockTween = null;
-    if (choice === 'endless') {
-      S.mode = 'endless'; if (S.trader) S.trader.t = 120; Sim.setWeather('clear', 200);
+    if (choice === 'next') {
+      const n = nextMission(S.mission); UI.cinematic(false); store.del(LS.save); Tutorial.stop();
+      if (n) startMission(n.id); else startMenu();
+    } else if (choice === 'endless') {
+      Sim.goEndless(); unlockAll(S); if (S.trader) S.trader.t = 120; Sim.setWeather('clear', 200);
       Cam.orbit = null; Cam.tlift = 0; Cam.set({ dist: 70, tilt: 0 }); UI.cinematic(false); state = 'game'; Tutorial.stop(); UI.setBuildList(S.unlocked);
-      UI.toast('Endlosspiel: Die Alm gehört dir. Wetter und Händler kommen und gehen.', 'good'); save();
-    } else { S.mode = 'endless'; state = 'game'; save(); startMenu(); }
+      UI.toast('Endlosspiel: Die Alm gehört dir. Die Jahreszeiten ziehen durchs Land, alle drei Tage ist Markttag – nur im Winter nicht.', 'good'); save();
+    } else { Sim.goEndless(); unlockAll(S); state = 'game'; save(); startMenu(); }
   }
 
   // --------------------------------- Bauen ---------------------------------
@@ -201,7 +220,9 @@ const Game = (() => {
     window.addEventListener('blur', () => { keys.clear(); });
     const layout = () => { Gfx.resize(innerWidth, innerHeight); const tb = document.getElementById('topbar'); document.documentElement.style.setProperty('--top', ((tb && tb.offsetHeight) || 50) + 16 + 'px'); };
     window.addEventListener('resize', layout); setInterval(layout.bind(null), 1500);
-    window.addEventListener('pointerdown', startAudio, { capture: true });
+    // touchend/click/pointerup sind auf Mobilgeräten die Gesten, die Ton freigeben – pointerdown allein reicht dort nicht
+    for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click']) window.addEventListener(ev, startAudio, { capture: true, passive: true });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && audioStarted) Sound.init(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
     window.addEventListener('beforeunload', () => save());
   }
@@ -220,6 +241,8 @@ const Game = (() => {
     Bus.on('ui:menu', m => {
       startAudio();
       if (m === 'start') { const go = () => { store.del(LS.save); startTutorial(); }; if (hasSave()) UI.confirm('Neues Tutorial starten?', 'Dein gespeicherter Spielstand wird dabei überschrieben.', 'Neu beginnen', go); else go(); }
+      else if (m.startsWith('mission:')) { const id = m.slice(8), go = () => { store.del(LS.save); startMission(id); }; if (hasSave()) UI.confirm('Mission starten?', 'Dein gespeicherter Spielstand wird dabei überschrieben.', 'Mission starten', go); else go(); }
+      else if (m === 'endless') UI.openEndless(hasSave(), o => { store.del(LS.save); startMission('endlos', o); });
       else if (m === 'continue') continueGame();
       else if (m === 'settings') openSettings();
     });
@@ -230,6 +253,8 @@ const Game = (() => {
     Bus.on('ui:place', a => { if (!placing) return; if (a === 'rot') { placing.rot = (placing.rot + 1) % 4; updateGhost(); } else if (a === 'ok') { if (!placing.touched) UI.toast('Tippe zuerst auf die Stelle, an der gebaut werden soll.'); else confirmPlacing(false); } else cancelPlacing(); });
     Bus.on('ui:victory', afterVictory);
     Bus.on('tutorial:won', outro);
+    Bus.on('tutorial:lost', (f, m) => { cancelPlacing(); UI.select(null); Sound.play('error'); UI.defeat('Mission gescheitert', f.text || 'Die Alm ist verloren.'); });
+    Bus.on('ui:defeat', c => { const id = Sim.S.mission; store.del(LS.save); if (c === 'retry') startMission(id); else startMenu(); });
     Bus.on('autosave', () => save());
     Bus.on('agent:arrived', a => UI.toast(`Knecht ${a.name} ist eingezogen.`, 'good'));
     Bus.on('agent:job', (a, b) => { if (Sim.S.mode !== 'menu' && Sim.S.t > 1) UI.toast(`${a.name} arbeitet jetzt: ${BUILDINGS[b.type].worker} (${BUILDINGS[b.type].name}).`); });
@@ -247,7 +272,7 @@ const Game = (() => {
     requestAnimationFrame(frame);
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
     const S = Sim.S; if (!S) return;
-    const paused = state === 'game' && (UI.modal === 'pause' || UI.modal === 'settings' || UI.modal === 'trade');
+    const paused = state === 'game' && (UI.modal === 'pause' || UI.modal === 'settings' || UI.modal === 'trade' || UI.modal === 'defeat');
     const sp = state === 'game' ? (paused ? 0 : speed) : 1;
     if (sp > 0) { const simDt = dt * sp, n = Math.ceil(simDt / (1 / 30)); for (let i = 0; i < n; i++) Sim.update(simDt / n); }
     keyControls(dt);
@@ -264,6 +289,6 @@ const Game = (() => {
       if (settings.auto && fps < 27 && !document.hidden) { const order = Object.keys(QUALITY), i = order.indexOf(settings.quality); if (i > 0) { settings.quality = order[i - 1]; Gfx.setQuality(settings.quality); store.set(LS.settings, settings); fpsWarm = 3; if (state === 'game') UI.toast(`Grafikstufe automatisch auf „${QUALITY[settings.quality].name}“ gesenkt.`); } } } }
   }
   boot();
-  return { hooks: HOOKS, canvas, get speed() { return speed; }, get state() { return state; }, startTutorial, startMenu, save, setSpeed, startPlacing, confirmPlacing, outro, get placing() { return placing; } };
+  return { startMission, hooks: HOOKS, canvas, get speed() { return speed; }, get state() { return state; }, startTutorial, startMenu, save, setSpeed, startPlacing, confirmPlacing, outro, get placing() { return placing; } };
 })();
 window.ALM = { Game, Sim, Gfx, UI, Tutorial, Sound, Terrain, World, MISSIONS, BUILDINGS, Bus };

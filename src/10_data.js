@@ -16,7 +16,10 @@ const RES = {
 const RES_ORDER = ['taler', 'bretter', 'proviant', 'milch', 'kaese', 'bergkaese', 'holunder', 'sirup'];
 
 const BUILDINGS = {
-  almhaus:     { name: 'Altes Almhaus', size: [10, 8], h: 6.5, fixed: true, housing: 2, comfort: 60,
+  // levels: Ausbaustufen (überschreiben Werte des Grundgebäudes); annexSlots: so viele Betriebe lassen sich einbauen (siehe annexOf)
+  almhaus:     { name: 'Altes Almhaus', size: [10, 8], h: 6.5, fixed: true, housing: 2, comfort: 60, annexSlots: 1,
+                 levels: [{ name: 'Ausgebautes Almhaus', cost: { bretter: 18, taler: 30 }, time: 14, housing: 4, comfort: 80, annexSlots: 2 },
+                          { name: 'Stattlicher Almhof', cost: { bretter: 30, taler: 80 }, time: 20, housing: 6, comfort: 100, annexSlots: 3 }],
                  desc: 'Großvaters Almhaus. Verwittert, aber standhaft – Lager, Vorratskammer und Handelsplatz der Alm.' },
   kapelle:     { name: 'Bergkapelle', size: [5, 7], h: 9, fixed: true, faith: 80,
                  desc: 'Die kleine Kapelle auf dem Hügel. Ihr Glöcklein gibt den Bewohnern Zuversicht.' },
@@ -25,14 +28,16 @@ const BUILDINGS = {
   holzfaeller: { name: 'Holzfällerhütte', size: [6, 5], h: 4, cost: { bretter: 4 }, buildTime: 7, worker: 'Holzknecht', look: 'knecht',
                  desc: 'Der Holzknecht fällt Bäume in der Umgebung und sägt sie zu Brettern. Am besten nah am Wald bauen.' },
   wohnhuette:  { name: 'Wohnhütte', size: [7, 6], h: 5.5, cost: { bretter: 8 }, buildTime: 9, housing: 2, comfort: 100,
+                 levels: [{ name: 'Wohnhaus', cost: { bretter: 12 }, time: 10, housing: 4 }, { name: 'Großes Wohnhaus', cost: { bretter: 20, taler: 25 }, time: 14, housing: 6 }],
                  desc: 'Bietet Platz für zwei Knechte. Neue Bewohner steigen aus dem Tal herauf.' },
   weide:       { name: 'Weide', size: [18, 14], h: 1.5, cost: { bretter: 6 }, buildTime: 5, open: true,
                  desc: 'Eingezäunte Almwiese. Hier grasen die Kühe und geben Milch.' },
   stall:       { name: 'Kuhstall', size: [10, 7], h: 6, cost: { bretter: 10 }, buildTime: 10, worker: 'Hirte', look: 'hirte', cows: 6,
                  desc: 'Heimat der Kühe. Der Hirte melkt die Tiere und bringt die Milch in den Stall.' },
-  sennerei:    { name: 'Sennerei', size: [7, 6], h: 5.5, cost: { bretter: 12 }, buildTime: 10, worker: 'Sennerin', look: 'knecht',
+  // annexOf: lässt sich statt als eigenes Gebäude auch in diese Gebäude einbauen (zählt dann nicht als Gebäude der Alm)
+  sennerei:    { name: 'Sennerei', size: [7, 6], h: 5.5, cost: { bretter: 12 }, buildTime: 10, worker: 'Sennerin', look: 'knecht', annexOf: ['almhaus'],
                  desc: 'Im Kupferkessel wird aus zwei Kannen Milch ein Laib Käse. Kurze Wege zum Stall sparen Zeit.' },
-  kaesekeller: { name: 'Käsekeller', size: [7, 7], h: 4, cost: { bretter: 10 }, buildTime: 9, slots: 8,
+  kaesekeller: { name: 'Käsekeller', size: [7, 7], h: 4, cost: { bretter: 10 }, buildTime: 9, slots: 8, annexOf: ['almhaus'],
                  desc: 'Im kühlen Keller reift Jungkäse zu würzigem Bergkäse heran. Fasst acht Laibe.' },
   sudhuette:   { name: 'Sudhütte', size: [6, 5], h: 4.5, cost: { bretter: 8 }, buildTime: 8, worker: 'Sirupkocher', look: 'knecht',
                  desc: 'Der Knecht erntet Holunder von den Sträuchern und kocht daraus Sirup.' },
@@ -41,8 +46,9 @@ const BUILDINGS = {
   brennerei: { name: 'Brennerei', future: true }, wirtshaus: { name: 'Wirtshaus', future: true },
   markt: { name: 'Markt', future: true }, lager: { name: 'Lager', future: true }, wachturm: { name: 'Wachturm', future: true },
 };
-// Was gegessen wird, in dieser Reihenfolge: [Ware, Nährwert je Stück]
-const FOOD = [['proviant', 1], ['milch', 1], ['kaese', 2]];
+// Was gegessen wird: [Ware, Nährwert je Stück]. Alles Essbare, das die Alm selbst erzeugt, zählt mit – gegessen wird
+// zuerst das, was beim Händler am wenigsten einbrächte (Proviant, Milch …), der teure Bergkäse zuletzt.
+const FOOD = [['proviant', 1], ['milch', 1], ['kaese', 2], ['bergkaese', 3], ['sirup', 1]];
 const BUILD_ORDER = ['holzfaeller', 'wohnhuette', 'weide', 'stall', 'sennerei', 'kaesekeller', 'sudhuette'];
 
 const BALANCE = {
@@ -51,12 +57,14 @@ const BALANCE = {
   nightSpeed: 2.6,         // Nächte vergehen schneller
   walkSpeed: 3.6, cowSpeed: 1.5,
   boardsPerTree: 3, treeRegrow: 240,
-  milkTime: 20, milkMax: 2, cowPrice: 10,
-  milkPerCheese: 2, ripenTime: 60,
+  milkTime: 34, milkMax: 2, cowPrice: 10,
+  milkPerCheese: 2, cheeseTime: 18, ripenTime: 200,   // Käsen dauert, Reifen erst recht (läuft auch nachts weiter)
   berriesPerTrip: 2, bushMax: 4, bushRegrow: 28,
   eatInterval: 45, eatPerHead: 0.4, rations: [0.5, 1, 2], rationNames: ['Karg', 'Normal', 'Üppig'], rationFood: [55, 85, 100],
   immigration: 14,
-  prices: { bergkaese: 12, sirup: 8, kaese: 4, milch: 1, bretter: 1 },
+  heatInterval: 90,        // Sekunden zwischen zwei Heizrunden (nur in Jahreszeiten mit heat > 0)
+  marketEvery: 3, marketFrom: 8, marketTo: 17,   // Markttag: alle drei Tage, der Händler bleibt von morgens bis zum Abend
+  prices: { bergkaese: 18, sirup: 8, kaese: 6, milch: 1, bretter: 1 },
   buy: { proviant: 2, bretter: 3 },
 };
 
@@ -67,13 +75,16 @@ const WEATHER = {
   brewing: { name: 'Gewitter zieht auf', cover: 0.85, rain: 0, dark: 0.6, wind: 1.5 },
   storm:   { name: 'Gewitter',      cover: 1.0,  rain: 1.0, dark: 0.85, wind: 2.2 },
 };
-// Jahreszeiten sind vorgesehen – das Tutorial spielt im Sommer.
+// Jahreszeiten: Im Endlosspiel (und in Missionen mit seasons: true) läuft das Jahr durch; days = Länge in Spieltagen.
+// Im Winter ist der Saumpfad verschneit (trader: false) – dann kommt kein Händler, die Alm lebt von ihren Vorräten.
+// work = Arbeitstempo, grow = Nachwachsen von Holunder und Bäumen, heat = Brennholz (Bretter) je bewohntem Haus und Heizrunde.
 const SEASONS = {
-  fruehling: { name: 'Frühling', grass: [0.9, 1.1, 0.8], snowLine: 190, milk: 0.9 },
-  sommer:    { name: 'Sommer',   grass: [1, 1, 1],       snowLine: 205, milk: 1.0 },
-  herbst:    { name: 'Herbst',   grass: [1.25, 0.95, 0.6], snowLine: 200, milk: 0.8 },
-  winter:    { name: 'Winter',   grass: [1.6, 1.7, 1.9], snowLine: 20,  milk: 0.4 },
+  fruehling: { name: 'Frühling', grass: [0.9, 1.1, 0.8], snowLine: 190, milk: 0.9, days: 4, trader: true, work: 1, grow: 1, heat: 0 },
+  sommer:    { name: 'Sommer',   grass: [1, 1, 1],       snowLine: 205, milk: 1.0, days: 6, trader: true, work: 1, grow: 1, heat: 0 },
+  herbst:    { name: 'Herbst',   grass: [1.25, 0.95, 0.6], snowLine: 200, milk: 0.8, days: 4, trader: true, work: 0.95, grow: 0.6, heat: 0 },
+  winter:    { name: 'Winter',   grass: [1.6, 1.7, 1.9], snowLine: 20,  milk: 0.4, days: 3, trader: false, work: 0.7, grow: 0, heat: 1 },
 };
+const SEASON_ORDER = ['fruehling', 'sommer', 'herbst', 'winter'];
 
 const NAMES = {
   knecht: ['Hias', 'Girgl', 'Wastl', 'Toni', 'Lenz', 'Flori', 'Korbi', 'Naz', 'Bertl', 'Schorsch', 'Vinz', 'Luck', 'Kaspar', 'Blasi', 'Ferdl', 'Gustl', 'Hansl', 'Jackl', 'Loisl', 'Maxl',
@@ -223,6 +234,19 @@ MISSIONS.tutorial = {
   victory: { title: 'Die Alm lebt wieder!', text: 'Du hast das Tutorial gemeistert. Vronis Alm ist erwacht – Käse reift im Keller, der Holunder duftet, und im Tal spricht man schon von ihrem Bergkäse.' },
 };
 
+// Freies Spiel ohne Aufgaben: alles ist baubar, das Jahr läuft durch, Markttage, Wetter und Ereignisse kommen von selbst
+MISSIONS.endlos = {
+  id: 'endlos', title: 'Endlosspiel', season: 'fruehling', mode: 'endless', seasons: true,
+  start: {
+    clock: 7.5, weather: 'clear',
+    res: { taler: 80, bretter: 24, proviant: 70 },
+    buildings: [{ type: 'almhaus', x: -8, z: -3, rot: 0 }, { type: 'kapelle', x: -40, z: -36, rot: 0 }, { type: 'heustadel', x: -27, z: 17, rot: 1 }],
+    agents: [{ name: 'Vroni', look: 'vroni', x: -5, z: 6 }, { name: 'Sepp', look: 'sepp', x: -1, z: 5 }],
+    ration: 1, camera: { x: -4, z: 2, dist: 58, az: 0.35 },
+  },
+  steps: [],
+};
+
 // Lebendige Almszene für das Hauptmenü (läuft als normale Simulation ohne Ziele)
 MISSIONS.menu = {
   id: 'menu', title: 'Titelbild', season: 'sommer',
@@ -245,7 +269,7 @@ MISSIONS.menu = {
 const CAMPAIGNS = [
   { id: 'kaese', title: 'Käse und Holunder', color: '#d9a441',
     desc: 'Milchwirtschaft aufbauen, Bergkäse reifen lassen, Holunder zu Sirup und Schnaps verarbeiten. Höhepunkt: der große Markttag im Tal.',
-    missions: [{ id: 'tutorial', title: 'Die verlassene Alm', available: true }, { title: 'Der erste Almsommer' }, { title: 'Holunderblüte' }, { title: 'Schnaps und Schulden' }, { title: 'Der große Markttag' }] },
+    missions: [{ id: 'tutorial', title: 'Die verlassene Alm' }, { id: 'sommer', title: 'Der erste Almsommer' }, { id: 'bluete', title: 'Holunderblüte' }, { id: 'schulden', title: 'Schnaps und Schulden' }, { id: 'markttag', title: 'Der große Markttag' }] },
   { id: 'speck', title: 'Speck und Gaudi', color: '#c0563a',
     desc: 'Schweinehaltung, Räucherkammern und Speck. Wirtshaus, Musikanten und Almfeste steigern Ruf und Tourismus – doch zu viel Gaudi senkt die Arbeitsmoral.',
     missions: [{ title: 'Sauwetter' }, { title: 'Rauch überm Dach' }, { title: 'Der Wirt von der Hochalm' }, { title: 'Musikantenstadl' }, { title: 'Das größte Almfest' }] },

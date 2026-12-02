@@ -101,7 +101,7 @@ const UI = (() => {
     root.innerHTML = `
       <div id="hud" class="hidden">
         <div id="topbar" class="wood">
-          <div id="resbar">${RES_ORDER.map(r => `<div class="res" data-res="${r}" title="${RES[r].name}">${ic(r)}<b>0</b></div>`).join('')}</div>
+          <div id="resbar">${RES_ORDER.map((r, i) => `<div class="res${i > 7 ? ' extra' : ''}" data-res="${r}" title="${RES[r].name}">${ic(r)}<b>0</b></div>`).join('')}</div>
           <div class="res" id="pop" title="Bewohner / Schlafplätze">${ic('pop')}<b>0</b></div>
           <div class="res" id="sat" title="Zufriedenheit">${ic('sat')}<b>0%</b></div>
           <div class="grow"></div>
@@ -139,19 +139,26 @@ const UI = (() => {
   const show = (sel, on) => $(sel).classList.toggle('hidden', !on);
 
   // -------------------------------- Menü -----------------------------------
-  function showMenu(hasSave, progress) {
+  function showMenu(hasSave, progress, all) {
+    const done = progress.done || {};
+    const missionList = c => c.missions.map((ms, k) => {
+      const exists = !!(ms.id && MISSIONS[ms.id]), open = exists && (k === 0 || all || done[c.missions[k - 1].id]);
+      return `<button class="mis ${done[ms.id] ? 'done' : ''}" data-m="mission:${ms.id || ''}" ${open ? '' : 'disabled'} title="${!exists ? 'Demnächst' : open ? 'Mission starten' : 'Erst die vorige Mission meistern'}"><i>${done[ms.id] ? '✔' : k + 1}</i>${ms.title}</button>`;
+    }).join('');
     const m = $('#menu');
     m.innerHTML = `
       <div id="title"><div class="title-sub">Eine Wirtschaftssimulation in den Alpen</div><h1>ALMSIMULATOR</h1><div class="title-orn"><i></i><span>✦</span><i></i></div></div>
       <div id="menu-main" class="wood panel">
         <button class="btn gold big" data-m="start">Tutorial starten</button>
+        <button class="btn big" data-m="endless">Endlosspiel</button>
         <button class="btn big" data-m="continue" ${hasSave ? '' : 'disabled'}>Fortsetzen</button>
         <button class="btn big" data-m="settings">Einstellungen</button>
       </div>
       <div id="campaigns">${CAMPAIGNS.map((c, i) => `
         <div class="camp wood ${i ? 'locked' : ''}" style="--cc:${c.color}">
           <div class="camp-n">Kampagne ${['I', 'II', 'III', 'IV', 'V'][i]}</div><h3>${c.title}</h3><p>${c.desc}</p>
-          <div class="camp-f">${i ? `${ic('lock')}<span>Demnächst</span>` : `<span>${progress.tutorialDone ? '✔ Tutorial gemeistert' : 'Tutorial: Die verlassene Alm'}</span>`}<small>${c.missions.length} Missionen</small></div>
+          ${i ? '' : `<div class="mis-list">${missionList(c)}</div>`}
+          <div class="camp-f">${i ? `${ic('lock')}<span>Demnächst</span>` : `<span>${c.missions.filter(ms => done[ms.id]).length} von ${c.missions.length} gemeistert</span>`}<small>${c.missions.length} Missionen</small></div>
         </div>`).join('')}</div>
       <div id="menu-foot">Alles in diesem Spiel – Landschaft, Figuren, Klänge und Musik – entsteht prozedural im Browser.</div>`;
     m.onclick = e => { const b = e.target.closest('[data-m]'); if (b && !b.disabled) { click(); Bus.emit('ui:menu', b.dataset.m); } };
@@ -233,13 +240,13 @@ const UI = (() => {
     }
     if (sel.kind === 'cow') {
       const c = sel.ref; if (!S.cows.includes(c)) return null;
-      return `<h3>${c.name}</h3><div class="sub">Milchkuh${c.stall ? '' : ' · herrenlos'}</div><div class="status${c.stall ? '' : ' bad'}">${c.stall ? STATE_COW[c.state] || '' : 'Hat keinen Stall – ein Kuhstall mit freiem Platz nimmt sie auf.'}</div><div class="row"><span>${ic('milch')} Milch</span>${bar(c.milk / BALANCE.milkMax * 100)}</div><div class="hint">Kühe geben nur auf der Weide Milch. Bei Gewitter gehören sie in den Stall.</div>`;
+      return `<h3>${c.name}</h3><div class="sub">Milchkuh${c.stall ? '' : ' · herrenlos'}</div><div class="status${c.stall ? '' : ' bad'}">${c.stall ? STATE_COW[c.state] || '' : 'Hat keinen Stall – ein Kuhstall mit freiem Platz nimmt sie auf.'}</div><div class="row"><span>${ic('milch')} Milch</span>${bar(c.milk / BALANCE.milkMax * 100)}</div><button class="btn gold wide" data-act="milk" ${Sim.milkBlock(c.id) ? 'disabled' : ''} title="${Sim.milkBlock(c.id)}">${ic('milch')} Selber melken</button><div class="hint">${Sim.milkBlock(c.id) || 'Eine Kanne ist bereit.'} Kühe geben nur auf der Weide Milch. Bei Gewitter gehören sie in den Stall.</div>`;
     }
     if (sel.kind === 'bush') { const b = S.bushes[sel.ref]; return `<h3>Holunderstrauch</h3><div class="sub">Wild gewachsen am Bach</div><div class="row"><span>${ic('holunder')} Reife Dolden</span>${bar(b.n / BALANCE.bushMax * 100)}</div><div class="hint">Eine Sudhütte in der Nähe erntet die Dolden und kocht Sirup daraus.</div>`; }
     if (sel.kind === 'trader') return `<h3>Händler Xaver</h3><div class="sub">Fahrender Händler aus dem Tal</div><div class="status">${sel.ref.state === 'waiting' ? 'Wartet am Almhaus auf Kundschaft' : sel.ref.state === 'coming' ? 'Steigt den Saumpfad herauf' : 'Zieht zurück ins Tal'}</div>${sel.ref.state === 'waiting' ? `<button class="btn gold wide" data-act="trade">${ic('taler')} Handeln</button>` : ''}`;
     if (EXT.sel[sel.kind]) return EXT.sel[sel.kind](sel, S);
     const b = sel.ref; if (!S.buildings.includes(b)) return null;
-    const d = BUILDINGS[b.type]; let h = `<h3>${d.name}</h3><div class="desc">${d.desc}</div>`;
+    const d = BUILDINGS[b.type], host = b.host && Sim.getB(b.host); let h = `<h3>${Sim.prop(b, 'name')}</h3>${host ? `<div class="sub">Eingebaut: <a data-act="goto:${host.id}">${Sim.prop(host, 'name')}</a></div>` : ''}<div class="desc">${d.desc}</div>`;
     if (b.prog < 1) return h + `<div class="row"><span>Im Bau …</span>${bar(b.prog * 100)}</div>`;
     if (Sim.hpOf(b) < 1) {
       const rc = Sim.repairCost(b), can = Object.keys(rc).every(k => S.res[k] >= rc[k]);
@@ -247,8 +254,10 @@ const UI = (() => {
         <button class="btn gold wide" data-act="repair" ${can ? '' : 'disabled'}>Reparieren (${Object.keys(rc).map(k => `${ic(k)} ${rc[k]}`).join(' ')})</button>`;
     }
     if (d.worker) { const w = b.worker && Sim.getA(b.worker); h += w ? `<div class="row"><span>${d.worker}</span><b>${w.name}</b></div><div class="status">${w.status}</div>` : `<div class="status bad">Kein Arbeiter frei – baue eine Wohnhütte, dann zieht ein Knecht zu.</div>`; }
-    if (d.housing) { const res = S.agents.filter(a => a.home === b.id); h += `<div class="row"><span>${ic('pop')} Bewohner</span><b>${res.length} / ${d.housing}</b></div><div class="list">${res.map(a => a.name).join(', ') || '– noch niemand –'}</div>`; }
-    if (b.type === 'almhaus') h += `<div class="row big"><span>${ic('sat')} Zufriedenheit</span><b>${S.sat.toFixed(0)} %</b></div>` + rationCtl(S) + `<div class="hint">Vorräte: ${ic('proviant')} ${Math.floor(S.res.proviant)} – reichen die nicht, essen deine Leute Milch und Jungkäse.</div>`;
+    if (d.housing) { const res = S.agents.filter(a => a.home === b.id); h += `<div class="row"><span>${ic('pop')} Bewohner</span><b>${res.length} / ${Sim.prop(b, 'housing')}</b></div><div class="list">${res.map(a => a.name).join(', ') || '– noch niemand –'}</div>`; }
+    if (b.type === 'almhaus') h += `<div class="row big"><span>${ic('sat')} Zufriedenheit</span><b>${S.sat.toFixed(0)} %</b></div>` + rationCtl(S) + `<div class="hint">Vorräte: ${ic('proviant')} ${Math.floor(S.res.proviant)} – reichen die nicht, essen deine Leute, was die Alm selbst hergibt: erst Milch und Jungkäse, zuletzt Bergkäse und Sirup.</div>`;
+    if (b.type === 'almhaus' && SEASONS[S.season].heat) h += `<div class="row"><span>${ic('bretter')} Brennholz</span><b class="${S.warm < 1 ? 'bad' : ''}">${S.warm < 1 ? 'reicht nicht – die Leute frieren' : 'die Stuben sind warm'}</b></div>`;
+    if (b.type === 'almhaus' && S.mode === 'endless') { const m = Sim.marketIn(); h += `<div class="row"><span>Nächster Markttag</span><b>${S.trader ? 'heute' : m < 0 ? 'erst nach dem Winter' : m === 0 ? 'heute' : m === 1 ? 'morgen' : 'in ' + m + ' Tagen'}</b></div>`; }
     if (b.type === 'kapelle') h += `<div class="row"><span>Glaube</span>${bar(S.needs.faith)}</div>`;
     if (b.type === 'stall') {
       const cows = S.cows.filter(c => c.stall === b.id), block = Sim.cowBlock(b.id);
@@ -260,7 +269,18 @@ const UI = (() => {
     }
     if (b.slots) h += `<div class="row"><span>Reifende Laibe</span><b>${b.slots.length} / ${d.slots}</b></div><div class="slots">${Array.from({ length: d.slots }, (_, i) => b.slots[i] === undefined ? '<div class="slot"></div>' : `<div class="slot full" style="--p:${(b.slots[i] * 100).toFixed(0)}%"><span>${(b.slots[i] * 100).toFixed(0)}%</span></div>`).join('')}</div><div class="hint">Jungkäse wandert von selbst in den Keller. Gereifter ${ic('bergkaese')} Bergkäse bringt beim Händler das Dreifache.</div>`;
     if (EXT.info[b.type]) h += EXT.info[b.type](b, S) || '';
-    if (!d.fixed) h += `<button class="btn danger wide" data-act="demolish">${demolishArm > 0 ? 'Wirklich abreißen?' : 'Abreißen (halbe Kosten zurück)'}</button>`;
+    // Ausbau statt Neubau: höhere Stufe (mehr Betten) und Einbauten (Betrieb im Haus)
+    const costHTML = c => Object.keys(c).map(k => `${ic(k)} ${c[k]}`).join(' ');
+    const nl = Sim.nextLevel(b);
+    if (b.up) h += `<div class="row"><span>Wird ausgebaut …</span>${bar(100 - b.up / (nl && nl.time || 10) * 100)}</div>`;
+    else if (nl) h += `<button class="btn gold wide" data-act="upgrade" ${Object.keys(nl.cost).every(k => S.res[k] >= nl.cost[k]) ? '' : 'disabled'}>Ausbauen: ${nl.name} (${costHTML(nl.cost)})</button><div class="hint">${nl.housing ? `Platz für ${nl.housing} Bewohner` : ''}${nl.annexSlots ? ` · ${nl.annexSlots} Einbauten` : ''} – ohne ein weiteres Gebäude zu brauchen.</div>`;
+    const slots = Sim.prop(b, 'annexSlots');
+    if (slots) {
+      const ax = Sim.annexesOf(b);
+      h += `<div class="row"><span>Einbauten</span><b>${ax.length} / ${slots}</b></div>` + ax.map(q => `<button class="btn wide" data-act="goto:${q.id}">${BUILDINGS[q.type].name}${q.prog < 1 ? ' (im Bau)' : ''}</button>`).join('');
+      h += Sim.annexOptions(b).map(o => `<button class="btn wide" data-act="annex:${o.type}" ${o.ok ? '' : 'disabled'} title="${o.why}">Einbauen: ${BUILDINGS[o.type].name} (${costHTML(BUILDINGS[o.type].cost)})</button>`).join('');
+    }
+    if (!d.fixed || b.host) h += `<button class="btn danger wide" data-act="demolish">${demolishArm > 0 ? 'Wirklich abreißen?' : 'Abreißen (halbe Kosten zurück)'}</button>`;
     return h;
   }
   function onInfoClick(e) {
@@ -268,6 +288,10 @@ const UI = (() => {
     const b = e.target.closest('[data-act]'); if (!b || b.disabled || !infoSel) return;
     const act = b.dataset.act, S = Sim.S; click();
     if (EXT.act[act]) EXT.act[act](infoSel, S);
+    else if (act === 'milk') { if (Sim.milkCow(infoSel.ref.id)) Sound.play('milk', 0.8); else Sound.play('error'); }
+    else if (act === 'upgrade') { if (Sim.upgrade(infoSel.ref.id)) Sound.play('place'); else Sound.play('error'); }
+    else if (act.startsWith('annex:')) { if (Sim.addAnnex(infoSel.ref.id, act.slice(6))) Sound.play('place'); else Sound.play('error'); }
+    else if (act.startsWith('goto:')) { const q = Sim.getB(+act.slice(5)); if (q) { select({ kind: 'building', ref: q }); return; } }
     else if (act === 'repair') { if (Sim.repair(infoSel.ref.id)) Sound.play('produce'); else Sound.play('error'); }
     else if (act.startsWith('ration')) Sim.setRation(+act.slice(6));
     else if (act === 'buycow') { if (Sim.buyCow(infoSel.ref.id)) { Sound.play('moo', 0.6); toast('Eine Kuh ist unterwegs – sie steigt vom Tal herauf.'); } else Sound.play('error'); }
@@ -337,12 +361,33 @@ const UI = (() => {
     openModal('pause', `<h2>Pause</h2><button class="btn gold wide" data-p="resume">Weiterspielen</button><button class="btn wide" data-p="save">Spiel speichern</button><button class="btn wide" data-p="settings">Einstellungen</button><button class="btn wide" data-p="menu">Speichern & zum Hauptmenü</button><div class="hint">Das Spiel speichert automatisch im Browser.</div>`);
     $('#modal-box').onclick = e => { const b = e.target.closest('[data-p]'); if (b) { click(); const p = b.dataset.p; if (p !== 'save') closeModal(); Bus.emit('ui:pausemenu', p); } };
   }
-  function victory(v, stats) {
+  // stats: [[Symbol, Wert, Beschriftung], …]; next: Titel der nächsten Mission oder null
+  function victory(v, stats, next) {
     openModal('victory', `<div class="v-orn">✦ ✦ ✦</div><h2>${v.title}</h2><p>${v.text}</p>
-      <div class="v-stats"><div>${ic('bergkaese', 'lg')}<b>${stats.kaese}</b><small>Laibe Bergkäse verkauft</small></div><div>${ic('sirup', 'lg')}<b>${stats.sirup}</b><small>Flaschen Sirup verkauft</small></div><div>${ic('taler', 'lg')}<b>${stats.taler}</b><small>Taler in der Kasse</small></div><div>${ic('pop', 'lg')}<b>${stats.tage}</b><small>Tage auf der Alm</small></div></div>
-      <p class="v-next">Die Kampagne <b>„Käse und Holunder“</b> geht bald weiter. Bis dahin gehört die Alm dir.</p>
-      <button class="btn gold wide" data-v="endless">Weiterspielen (Endlosspiel)</button><button class="btn wide" data-v="menu">Zum Hauptmenü</button>`);
+      <div class="v-stats">${stats.map(([i, n, t]) => `<div>${ic(i, 'lg')}<b>${n}</b><small>${t}</small></div>`).join('')}</div>
+      <p class="v-next">${next ? `Als Nächstes: <b>„${next}“</b>` : 'Die Kampagne <b>„Käse und Holunder“</b> geht bald weiter. Bis dahin gehört die Alm dir.'}</p>
+      ${next ? '<button class="btn gold wide" data-v="next">Nächste Mission</button>' : ''}<button class="btn ${next ? '' : 'gold'} wide" data-v="endless">Hier weiterspielen (Endlosspiel)</button><button class="btn wide" data-v="menu">Zum Hauptmenü</button>`);
     $('#modal-box').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { click(); closeModal(); Bus.emit('ui:victory', b.dataset.v); } };
+  }
+  // Einstellungen vor dem Endlosspiel (Jahreszeit zu Beginn)
+  function openEndless(hasSave, onStart) {
+    const HINT = { fruehling: 'Milder Einstieg: ein ganzes Jahr Zeit bis zum ersten Winter.', sommer: 'Beste Weide und viele Markttage – der Herbst kommt aber bald.', herbst: 'Wenig Zeit: In vier Tagen ist Winter. Vorräte und Brennholz gehen vor.', winter: 'Für Hartgesottene: kein Händler, wenig Milch, die Stuben wollen geheizt sein.' };
+    let season = MISSIONS.endlos.season;
+    const html = () => `<button class="close">✕</button><h2>Endlosspiel</h2>
+      <div class="row"><span>Beginn im</span><div class="seg">${SEASON_ORDER.map(k => `<button class="${season === k ? 'on' : ''}" data-s="${k}">${SEASONS[k].name}</button>`).join('')}</div></div>
+      <div class="hint">${HINT[season]}</div>${hasSave ? '<div class="hint">Dein gespeicherter Spielstand wird dabei überschrieben.</div>' : ''}
+      <button class="btn gold wide" data-x="go">Alm beziehen</button><button class="btn wide" data-x="no">Abbrechen</button>`;
+    openModal('confirm', html());
+    const box = $('#modal-box');
+    box.onclick = e => {
+      const s = e.target.closest('[data-s]'), x = e.target.closest('[data-x],.close');
+      if (s) { click(); season = s.dataset.s; box.innerHTML = html(); }
+      else if (x) { click(); closeModal(); if (x.dataset && x.dataset.x === 'go') onStart({ season }); }
+    };
+  }
+  function defeat(title, text) {
+    openModal('defeat', `<h2>${title}</h2><p style="text-align:center;line-height:1.45">${text}</p><button class="btn gold wide" data-d="retry">Mission neu beginnen</button><button class="btn wide" data-d="menu">Zum Hauptmenü</button>`);
+    $('#modal-box').onclick = e => { const b = e.target.closest('[data-d]'); if (b) { click(); closeModal(); Bus.emit('ui:defeat', b.dataset.d); } };
   }
   function confirm(title, text, yes, onYes) {
     openModal('confirm', `<h2>${title}</h2><p style="text-align:center;line-height:1.45">${text}</p><button class="btn gold wide" data-c="yes">${yes}</button><button class="btn wide" data-c="no">Abbrechen</button>`);
@@ -382,5 +427,5 @@ const UI = (() => {
   }
   function reset() { lastRes = {}; select(null); highlight(null); floaters.forEach(f => f.e.remove()); floaters = []; $('#toasts').innerHTML = ''; dlg = null; show('#dialog', false); setObjectives(null); closeModal(); }
   return { init, update, reset, showMenu, hideMenu, showHUD, setBuildList, setPlacing, dialog, dialogOpen, nextDialog, setObjectives, highlight, select, toast, floater,
-    openTrade, openSettings, openPause, victory, confirm, cinematic, closeModal, openModal, ext: EXT, ic, bar, refresh() { infoHTML = ''; refreshInfo(); }, get modal() { return modalKind; }, get selection() { return infoSel; } };
+    openTrade, openSettings, openPause, openEndless, victory, defeat, confirm, cinematic, closeModal, openModal, ext: EXT, ic, bar, refresh() { infoHTML = ''; refreshInfo(); }, get modal() { return modalKind; }, get selection() { return infoSel; } };
 })();

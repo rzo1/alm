@@ -9,7 +9,11 @@ const Tutorial = (() => {
     trader: () => Sim.spawnTrader(),
     focus: a => Gfx.Cam.set({ x: a.x, z: a.z, dist: a.dist }),
     give: a => { for (const k in a.res) Sim.S.res[k] += a.res[k]; },
-    toast: a => UI.toast(a.text),
+    toast: a => UI.toast(a.text, a.kind),
+    unlock: a => { for (const u of a.b) if (!Sim.S.unlocked.includes(u)) Sim.S.unlocked.push(u); UI.setBuildList(Sim.S.unlocked); },
+    flag: a => { Sim.S.flags[a.key] = a.value === undefined ? true : a.value; },
+    clock: a => { Sim.S.clock = a.to; },
+    call: a => a.fn(Sim.S),            // beliebige Aktion aus den Missionsdaten, z. B. S => Sim.kampf.spawn('wolf', 3)
   };
   const act = list => { for (const a of list || []) ACT[a.do](a); };
   const CHECK = {
@@ -22,6 +26,10 @@ const Tutorial = (() => {
     sheltered: () => [Sim.cowsSheltered()],
     grazing: (g, S) => [Sim.cowsGrazing() && !S.buildings.some(b => b.shelter)],
     weather: (g, S) => [g.is.includes(S.weather.type)],
+    res: (g, S) => { const v = Math.min(g.n, Math.floor(S.res[g.key] || 0)); return [v >= g.n, `${v} / ${g.n}`]; },
+    pop: (g, S) => { const v = S.agents.filter(a => !a.arriving).length; return [v >= g.n, `${Math.min(v, g.n)} / ${g.n}`]; },
+    day: (g, S) => [S.day >= g.n, `Tag ${S.day} / ${g.n}`],
+    fn: (g, S) => { const r = g.test(S); return Array.isArray(r) ? r : [!!r]; },   // frei programmiertes Ziel: test(S) → erfüllt | [erfüllt, 'Fortschritt']
   };
   function markFn(m) {
     if (!m) return null;
@@ -48,6 +56,8 @@ const Tutorial = (() => {
     if (!M || waiting) return;
     const S = Sim.S; if (S.mode !== 'tutorial') return;
     const st = M.steps[S.tut.step]; if (!st) return;
+    // Niederlage: Bedingungen der Mission und des laufenden Schritts ({ test: S => bool, text })
+    for (const f of (M.fail || []).concat(st.fail || [])) if (f.test(S)) { const m = M; stop(); Bus.emit('tutorial:lost', f, m); return; }
     let nDone = 0;
     const view = st.goals.map(g => {
       const locked = !!g.after && !S.tut.done[g.after];
