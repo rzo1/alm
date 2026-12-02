@@ -137,7 +137,7 @@ const Gfx = (() => {
   const setMarker = fn => { markerFn = typeof fn === 'function' ? fn : fn ? () => fn : null; };
   function setGhost(type, x, z, rot, ok) {
     if (!type) { if (ghost) { scene.remove(ghost); ghost = null; ghostType = null; } return; }
-    const key = type === 'weide' ? `${x}|${z}|${rot}` : type;
+    const key = BUILDINGS[type].open ? `${x}|${z}|${rot}` : type;
     if (ghostType !== type || key !== ghostKey) {
       if (ghost) scene.remove(ghost);
       const fake = { type, x, z, rot }, y0 = baseY(fake);
@@ -362,7 +362,7 @@ const Gfx = (() => {
   }
   function render() { GfxCore.render(Cam.dist, clamp(smooth(75, 20, Cam.dist) * 0.9 + 0.12 + Cam.dofBoost, 0, 1.4), Cam.fade); }
   return { init, update, render, Cam, pick, groundAt, toScreen, setGhost, setMarker, thumbnail, dust, smoke, emit, chips, place, hooks: HOOKS,
-    get scene() { return scene; }, get camera() { return camera; }, buildingObj: id => bObj.get(id), agentObj: id => aObj.get(id),
+    get scene() { return scene; }, get camera() { return camera; }, buildingObj: id => bObj.get(id), agentObj: id => aObj.get(id), cowObj: id => cObj.get(id),
     info() { const i = renderer.info; return { calls: i.render.calls, tris: i.render.triangles }; }, setSelection(s) { sel = s; }, setHover(h) { hover = h; }, get selection() { return sel; },
     resize: (w, h) => GfxCore.resize(w, h), setQuality: n => GfxCore.setQuality(n) };
 })();

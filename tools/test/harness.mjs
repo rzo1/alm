@@ -36,7 +36,7 @@ export function boot(start, seed = 1) {
   const findSpot = (type, cx, cz) => {
     for (let r = 0; r < 70; r += 2) for (let a = 0; a < 6.28; a += 0.3) {
       const x = Math.round(cx + Math.cos(a) * r), z = Math.round(cz + Math.sin(a) * r);
-      if (g.Sim.canPlace(type, x, z, 0).ok) return [x, z];
+      if (g.Sim.canPlace(type, x, z, 0, { ignoreAlm: true }).ok) return [x, z];   // reine Geländeprüfung: Tests stellen ihre Gebäude überall hin
     }
     throw new Error('kein Platz für ' + type);
   };

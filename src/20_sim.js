@@ -45,7 +45,7 @@ const Sim = (() => {
     for (let i = 1; i < n; i++) {
       const t = i / n, x = lerp(ax, bx, t), z = lerp(az, bz, t);
       if (d * t < 1.6 || d * (1 - t) < 1.6) continue;
-      const c = cellOf(x, z); if (c < 0 || nav[c]) return false;
+      const c = cellOf(x, z); if (c < 0 || nav[c] || navWater[c] > 1) return false;   // Waten mit erhöhtem Aufpreis (es gibt eine Brücke): nicht quer durchs Wasser abkürzen
     }
     return true;
   }
@@ -158,10 +158,10 @@ const Sim = (() => {
     const c = BUILDINGS[type].cost || {};
     return Object.keys(c).every(k => (S.res[k] || 0) >= c[k]);
   }
-  function canPlace(type, x, z, rot) {
+  function canPlace(type, x, z, rot, opt) {
     const def = BUILDINGS[type], r = rectOf(type, x, z, rot);
     // Module können die Platzierung entscheiden: { ok, why } = endgültig (auch Erlaubnis, z. B. Brücke im Bach), nichts = Standardprüfung
-    for (const h of HOOKS.canPlace) { const v = h(type, x, z, rot, r); if (v) return typeof v === 'string' ? { ok: false, why: v } : v; }
+    for (const h of HOOKS.canPlace) { const v = h(type, x, z, rot, r, opt); if (v) return typeof v === 'string' ? { ok: false, why: v } : v; }
     let hmin = 1e9, hmax = -1e9;
     for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) {
       const px = lerp(r.x0, r.x1, i / 4), pz = lerp(r.z0, r.z1, j / 4);
