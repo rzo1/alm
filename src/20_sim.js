@@ -5,7 +5,7 @@
 const Sim = (() => {
   let S = null;
   // Erweiterungspunkte für Module in eigenen Dateien (siehe src/ERWEITERN.md)
-  const HOOKS = { newGame: [], migrate: [], update: [], demolish: [], canPlace: [] };
+  const HOOKS = { newGame: [], migrate: [], update: [], demolish: [], canPlace: [], market: [] };
   const DUTIES = {};   // Sonderaufträge: a.duty = { k, … } → DUTIES[k](a) liefert den Plan, geht Arbeit und Nachtruhe vor
   const CELL = 2, NH = 112, NN = NH;           // Wegegitter: 112×112 Zellen à 2 m
   const navStatic = new Uint8Array(NN * NN), navWater = new Uint8Array(NN * NN);
@@ -653,7 +653,8 @@ const Sim = (() => {
       // Markttag: nur alle paar Tage, morgens – und nie, wenn der Saumpfad verschneit ist
       if (S.mode === 'endless' && S.day >= S.nextMarket && S.clock >= BALANCE.marketFrom && S.clock < BALANCE.marketTo - 3) {
         S.nextMarket = S.day + BALANCE.marketEvery;
-        if (SEASONS[S.season].trader) spawnTrader();
+        // market-Haken: liefert einer false, fällt dieser Markttag aus (z. B. Saumpfad versperrt)
+        if (SEASONS[S.season].trader && !HOOKS.market.map(h => h(S)).includes(false)) spawnTrader();
       }
       return;
     }

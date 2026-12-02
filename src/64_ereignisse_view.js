@@ -42,6 +42,23 @@
     g.strokeStyle = '#b9bcc0'; g.lineWidth = 4; g.beginPath(); g.moveTo(40, 30); g.lineTo(54, 8); g.stroke(); g.fillStyle = '#ffab8f'; g.font = 'bold 20px Georgia'; g.textAlign = 'center'; g.fillText('leer', 30, 49);
   };
 
+  D.ev_rockfall = g => {
+    g.fillStyle = '#8f8a80'; g.beginPath(); g.moveTo(2, 60); g.lineTo(2, 10); g.lineTo(20, 4); g.lineTo(30, 26); g.lineTo(22, 60); g.closePath(); g.fill();
+    g.fillStyle = '#6b655c'; g.beginPath(); g.moveTo(2, 60); g.lineTo(12, 30); g.lineTo(22, 60); g.closePath(); g.fill();
+    g.fillStyle = '#5a5148'; for (const [x, y, r] of [[38, 18, 6], [46, 34, 8], [36, 44, 5], [52, 52, 6]]) { g.beginPath(); g.moveTo(x - r, y); g.lineTo(x - r * 0.3, y - r); g.lineTo(x + r, y - r * 0.4); g.lineTo(x + r * 0.7, y + r * 0.8); g.lineTo(x - r * 0.5, y + r); g.closePath(); g.fill(); }
+    g.strokeStyle = '#3a3026'; g.lineWidth = 2.5; for (const [x, y] of [[36, 8], [47, 22], [40, 36]]) { g.beginPath(); g.moveTo(x, y); g.lineTo(x - 5, y - 8); g.stroke(); }
+  };
+  D.ev_bridge = g => {
+    g.strokeStyle = '#6fa3c0'; g.lineWidth = 5; for (const y of [50, 58]) { g.beginPath(); g.moveTo(4, y); for (let x = 4; x <= 60; x += 14) g.quadraticCurveTo(x + 3.5, y - 5, x + 7, y), g.quadraticCurveTo(x + 10.5, y + 5, x + 14, y); g.stroke(); }
+    g.fillStyle = '#7a5536'; g.save(); g.translate(18, 34); g.rotate(-0.12); g.fillRect(-16, -4, 26, 7); g.fillRect(-12, 3, 4, 14); g.restore(); g.save(); g.translate(48, 30); g.rotate(0.45); g.fillRect(-10, -4, 22, 7); g.fillRect(4, 3, 4, 12); g.restore();
+    g.strokeStyle = '#f4ecd8'; g.lineWidth = 3; for (const [y, w] of [[8, 34], [16, 24], [24, 30]]) { g.beginPath(); g.moveTo(10, y); g.quadraticCurveTo(10 + w * 0.6, y - 5, 10 + w, y + 2); g.stroke(); }
+  };
+  D.ev_blockade = g => {
+    g.fillStyle = '#24365a'; g.beginPath(); g.ellipse(32, 30, 20, 4, 0, 0, TAU); g.fill(); g.fillStyle = '#1d1d22'; g.fillRect(22, 10, 20, 20); g.fillStyle = '#b8862e'; g.fillRect(22, 24, 20, 4);
+    g.fillStyle = '#8a6a45'; g.fillRect(18, 40, 28, 16); g.strokeStyle = '#3a2616'; g.lineWidth = 2; g.strokeRect(18, 40, 28, 16);
+    g.strokeStyle = '#c0392b'; g.lineWidth = 7; g.beginPath(); g.moveTo(10, 10); g.lineTo(54, 56); g.moveTo(54, 10); g.lineTo(10, 56); g.stroke();
+  };
+
   // --------------------------------- Klänge --------------------------------
   const K = Sound.kit;
   Sound.FX.ev_alarm = (k = 1) => { const t = K.now(); for (let i = 0; i < 7; i++) [[1, 1], [2.76, 0.5], [5.4, 0.25]].forEach(([m, a]) => K.tone('sine', 830 * m, t + i * 0.2, 0.002, 0.32, 0.17 * a * k, null, { rev: true })); };
@@ -62,17 +79,24 @@
 .ev-row:hover{filter:brightness(1.25)}.ev-row .ic{width:32px;height:32px;flex:none}.ev-row b{display:block;font-size:14.5px;line-height:1.1}.ev-row small{display:block;font-size:12px;opacity:.9;line-height:1.2}
 .ev-row.run{border-color:#7a2010;background:linear-gradient(rgba(140,50,25,.75),rgba(60,16,8,.8));animation:evpulse 1.3s infinite}.ev-row.warn b{color:#ffd98a}
 @keyframes evpulse{50%{box-shadow:0 0 12px 2px rgba(255,120,60,.7)}}
+.ev-send{display:block;width:100%;padding:5px 8px;min-height:34px;font-size:13px;margin:0 0 3px}.ev-send .ic{width:16px;height:16px}
 .ev-btns{display:flex;gap:4px;flex-wrap:wrap;margin:2px 0 6px 12px}.ev-btns .btn{padding:4px 9px;min-height:32px;font-size:12.5px}
 @media (max-width:820px),(max-height:520px){#ev-panel{bottom:96px;width:auto;max-width:46vw;padding:5px 5px 2px;gap:3px}#ev-panel h4{display:none}.ev-row{min-height:34px;padding:2px 8px 2px 3px}.ev-row .ic{width:24px;height:24px}.ev-row b{font-size:12.5px}.ev-row small{display:none}}`;
   document.head.appendChild(style);
 
   let panel = null, panelHTML = '', uiT = 0;
-  const ICON = { flood: 'ev_flood', avalanche: 'ev_avalanche', fire: 'ev_fire', plague: 'ev_plague', cattlePlague: 'ev_cattlePlague', famine: 'ev_famine' };
+  const ICON = { flood: 'ev_flood', avalanche: 'ev_avalanche', fire: 'ev_fire', plague: 'ev_plague', cattlePlague: 'ev_cattlePlague', famine: 'ev_famine', rockfall: 'ev_rockfall', bridge: 'ev_bridge', blockade: 'ev_blockade' };
+  // Knopf „Knecht entsenden“, solange der Händler aus einem behebbaren Grund ausbleibt
+  function sendBtn(S, agentId) {
+    const b = Sim.events.blockade(); if (!b || !b.fix || b.sent || b.cleared) return '';
+    const c = b.cost || {}, can = Object.keys(c).every(k => (S.res[k] || 0) >= c[k]) && (agentId ? Sim.events.canSend(Sim.getA(agentId)) : S.agents.some(Sim.events.canSend));
+    return `<button class="btn gold ev-send" data-ev="send${agentId ? ':' + agentId : ''}" ${can ? '' : 'disabled'}>${agentId ? 'Ins Tal schicken: Weg frei machen' : 'Knecht ins Tal entsenden'}${Object.keys(c).length ? ' (' + Object.keys(c).map(k => `${UI.ic(k)} ${c[k]}`).join(' ') + ')' : ''}</button>`;
+  }
   function jump(id) {
     const S = Sim.S, e = S.ev.list.find(q => q.id === id); if (!e) return;
     Sound.play('click');
     Gfx.Cam.set({ x: e.x, z: e.z, dist: Math.min(Gfx.Cam.tdist, 46) });
-    const b = e.k === 'fire' ? Sim.getB(e.bid) : e.k === 'avalanche' ? Sim.getB(e.tid) : e.k === 'famine' ? S.buildings.find(q => q.type === 'almhaus') : null;
+    const b = e.k === 'fire' ? Sim.getB(e.bid) : e.k === 'avalanche' || e.k === 'bridge' ? Sim.getB(e.tid) : e.k === 'famine' || e.k === 'blockade' ? S.buildings.find(q => q.type === 'almhaus') : null;
     if (b) UI.select({ kind: 'building', ref: b });
     else if (e.k === 'cattlePlague') { const c = S.cows.find(q => q.sick > 0); if (c) UI.select(c.state === 'inStall' ? { kind: 'building', ref: Sim.getB(c.stall) } : { kind: 'cow', ref: c }); }
   }
@@ -86,7 +110,7 @@
   function updatePanel(S) {
     const p = ensurePanel(); if (!p) return;
     const l = S.mode === 'menu' ? [] : Sim.events.active();
-    const html = l.length ? '<h4>Gefahren</h4>' + l.map(e => `<button class="ev-row ${e.phase}" data-evgo="${e.id}" title="Hinspringen">${UI.ic(ICON[e.k])}<span><b>${e.name}</b><small>${e.text}</small></span></button>`).join('') : '';
+    const html = l.length ? '<h4>Gefahren</h4>' + l.map(e => `<button class="ev-row ${e.phase}" data-evgo="${e.id}" title="Hinspringen">${UI.ic(ICON[e.k])}<span><b>${e.name}</b><small>${e.text}</small></span></button>${e.k === 'blockade' ? sendBtn(S) : ''}`).join('') : '';
     if (html !== panelHTML) { panelHTML = html; p.innerHTML = html; p.classList.toggle('hidden', !html); }
   }
 
@@ -101,7 +125,7 @@
     if (b.fire > 0) { const n = S.agents.filter(a => a.duty && a.duty.k === 'loeschen' && a.duty.b === b.id).length; h += `<div class="status bad">Es brennt! ${n ? n + (n === 1 ? ' Helfer trägt' : ' Helfer tragen') + ' Wasser vom Bach herbei.' : 'Niemand ist frei zum Löschen.'}</div><div class="row"><span>${UI.ic('ev_fire')} Feuer</span>${UI.bar(b.fire * 100, 'low')}</div>`; }
     if (!BUILDINGS[b.type].open) {
       const hz = Sim.events.hazard(b.id);
-      if (hz && hz.risk > 0.25) h += `<div class="row"><span>${UI.ic('ev_avalanche')} ${S.season === 'winter' ? 'Lawinengefahr' : 'Murengefahr'}</span><b class="${hz.forest < 0.5 ? 'bad' : ''}">${hz.risk > 0.6 ? 'hoch' : 'mittel'}</b></div><div class="row sm"><span>Schutzwald am Hang</span>${UI.bar(hz.forest * 100, hz.forest < 0.5 ? 'low' : '')}</div>${hz.forest < 1 ? '<div class="hint">Jeder Baum am Hang darüber bremst die Mure – wer dort abholzt, lebt gefährlich.</div>' : ''}`;
+      if (hz && hz.risk > 0.25) h += `<div class="row"><span>${UI.ic('ev_avalanche')} ${BALANCE.events.snow.includes(S.season) ? 'Lawinengefahr' : 'Murengefahr'}</span><b class="${hz.forest < 0.5 ? 'bad' : ''}">${hz.risk > 0.6 ? 'hoch' : 'mittel'}</b></div><div class="row sm"><span>Schutzwald am Hang</span>${UI.bar(hz.forest * 100, hz.forest < 0.5 ? 'low' : '')}</div>${hz.forest < 1 ? '<div class="hint">Jeder Baum am Hang darüber bremst die Mure – wer dort abholzt, lebt gefährlich.</div>' : ''}`;
       const r = Sim.rectOf(b.type, b.x, b.z, b.rot);
       if (Math.max(Sim.events.flooded(b.x, b.z), Sim.events.flooded(r.x0, r.z0), Sim.events.flooded(r.x1, r.z0), Sim.events.flooded(r.x0, r.z1), Sim.events.flooded(r.x1, r.z1)) > 0) {
         const c = E.flood.shoreCost, can = Object.keys(c).every(k => (S.res[k] || 0) >= c[k]);
@@ -111,6 +135,7 @@
     const ill = S.agents.filter(a => a.sick > 0 && a.home === b.id);
     if (ill.length) h += `<div class="status bad">${UI.ic('ev_plague')} Krank im Bett: ${ill.map(a => a.name + (a.sev && a.crisis >= E.plague.crisisWarn ? ' (schwer)' : '')).join(', ')}</div>`;
     if (b.type === 'stall') { const cs = S.cows.filter(c => c.stall === b.id && c.sick > 0); if (cs.length) h += `<div class="status bad">${UI.ic('ev_cattlePlague')} Viehseuche im Stall – kranke Kühe geben keine Milch und stecken die anderen an.</div>` + cs.map(c => cowRow(c, S)).join(''); }
+    if (b.type === 'almhaus') { const k = Sim.events.active('blockade')[0]; if (k) h += `<div class="status bad">${UI.ic('ev_blockade')} Der Händler bleibt aus. ${k.text}</div>${sendBtn(S)}`; }
     if (b.type === 'almhaus' && (S.res.medizin >= 1 || Sim.events.sick().length)) h += `<div class="row"><span>${UI.ic('medizin')} Medizin</span><b>${Math.floor(S.res.medizin)}</b></div>`;
     return h;
   }
@@ -124,16 +149,14 @@
     if (a.sick > 0) return `<div class="status bad">${UI.ic('ev_plague')} ${a.sev && a.crisis >= E.plague.crisisWarn ? 'Schwer krank – braucht Medizin oder kräftiges Essen!' : 'Krank – arbeitet nicht und steckt Mitbewohner an.'}${a.med ? ' Hat Medizin bekommen.' : ''}</div>`;
     if (a.duty && a.duty.k === 'loeschen') return `<div class="status bad">${UI.ic('ev_fire')} Hilft in der Eimerkette.</div>`;
     if (a.duty && a.duty.k === 'leave') return '<div class="status bad">Hat genug vom Hungern und verlässt die Alm.</div>';
+    if (a.duty && a.duty.k === 'wegbau') return `<div class="status">${UI.ic('ev_blockade')} Macht im Tal den Weg für den Händler frei.</div>`;
+    if (Sim.events.canSend(a)) return sendBtn(S, a.id);
     return '';
   });
-  // Das Kuhfenster des Kerns hat keinen Erweiterungspunkt: der Zusatz wird nach jedem Neuzeichnen angehängt
-  function cowExtra() {
-    const sel = UI.selection, p = document.getElementById('info'); if (!p || !sel || sel.kind !== 'cow' || !(sel.ref.sick > 0)) return;
-    const c = sel.ref, key = `${c.id}|${c.iso ? 1 : 0}|${c.sev && c.crisis >= E.cattle.crisisWarn ? 1 : 0}|${Sim.S.res.medizin >= 1 ? 1 : 0}`, old = p.querySelector('.ev-cow');
-    if (old && old.dataset.k === key) return;
-    if (old) old.remove();
-    p.insertAdjacentHTML('beforeend', `<div class="ev-cow" data-k="${key}"><div class="status bad">${UI.ic('ev_cattlePlague')} Viehseuche – gibt keine Milch und steckt Stallgenossen an.</div>${cowRow(c, Sim.S)}</div>`);
-  }
+  UI.ext.cow.push((c, S) => {
+    if (c.sick > 0) return `<div class="status bad">${UI.ic('ev_cattlePlague')} Viehseuche – gibt keine Milch und steckt Stallgenossen an.</div>${cowRow(c, S)}`;
+    return c.hp < 1 ? '<div class="status bad">Verletzt – erholt sich mit der Zeit.</div>' : '';
+  });
   document.addEventListener('click', e => {
     const t = e.target.closest('[data-ev]'); if (!t || t.disabled) return;
     const [act, id] = t.dataset.ev.split(':'), ev = Sim.events; let ok = true;
@@ -141,11 +164,12 @@
     else if (act === 'treat') ok = ev.treatCow(+id);
     else if (act === 'cull') { ok = ev.cull(+id); if (ok) Sound.play('moo', 0.5); }
     else if (act === 'shore') ok = ev.shore(+id);
-    Sound.play(ok ? 'click' : 'error'); UI.refresh(); cowExtra();
+    else if (act === 'send') { ok = ev.dispatch(id ? +id : undefined); if (!ok) UI.toast('Gerade ist niemand frei, den du ins Tal schicken könntest (oder es fehlt das Material).', 'warn'); }
+    Sound.play(ok ? 'click' : 'error'); UI.refresh(); panelHTML = '-';
   });
 
   // ------------------------------ Szenenobjekte ----------------------------
-  let flames = [], floodMesh = null, floodU = null, floodLvl = 0, rocks = [], marks = [], snd = { cr: 0, al: 0, ru: 0, wa: 0 }, obs = null;
+  let flames = [], floodMesh = null, floodU = null, floodLvl = 0, rocks = [], marks = [], snd = { cr: 0, al: 0, ru: 0, wa: 0 };
   function buildScene() {
     const scene = Gfx.scene;
     for (const f of flames) scene.remove(f.g); for (const r of rocks) scene.remove(r); for (const m of marks) scene.remove(m); if (floodMesh) scene.remove(floodMesh);
@@ -228,6 +252,7 @@
   // Traglasten: Löscheimer und Bündel der Abwanderer
   const PROPS = {
     eimer: [b => { b.cyl('wood', 0.17, 0.13, 0.3, 0, 0, 0, { c: 0x8a6a45, seg: 9 }); b.cyl('metal', 0.175, 0.175, 0.04, 0, 0.22, 0, { c: 0x3a3a3c, seg: 9 }); b.cyl('plain', 0.15, 0.15, 0.02, 0, 0.27, 0, { c: 0x4f8fb0, seg: 9 }); }, 0, 0.84, 0.38],
+    werkzeug: [b => { b.cyl('wood', 0.022, 0.022, 1.25, 0, 0, 0, { rx: 1.0, c: 0x7d6044, seg: 5 }); b.box('metal', 0.2, 0.26, 0.03, 0, 0.42, -0.58, { rx: 1.0, c: 0x8a8d92 }); }, 0.24, 1.42, 0],
     buendel: [b => { b.cyl('wood', 0.02, 0.02, 1.1, 0, 0, 0, { rx: 1.1, c: 0x6b4c30, seg: 5 }); b.ball('plain', 0.2, 0, 0.3, -0.5, { c: 0xb8554a, detail: 1, sy: 0.85 }); }, 0.24, 1.42, 0],
   };
   function carryProp(h, want) {
@@ -253,7 +278,7 @@
     Tutorial.CHECK.fireOut = g => { const n = g.n || 1, v = Math.min(n, Sim.stat('ev.fire.out')); return [v >= n && !Sim.events.burning().length, n > 1 ? `${v} / ${n}` : '']; };
     Tutorial.CHECK.healthy = () => [!Sim.events.sick().length && !Sim.events.sickCows().length];
     Tutorial.ACT.event = a => Sim.events.trigger(a.ev, a);
-    if (!obs && window.MutationObserver) { const p = document.getElementById('info'); if (p) { obs = new MutationObserver(cowExtra); obs.observe(p, { childList: true }); } }
+    Tutorial.CHECK.traderFree = () => [!Sim.events.blockade()];
   });
 
   Gfx.hooks.update.push((S, dt, night) => {
@@ -289,42 +314,42 @@
     let mi = 0;
     for (const a of S.agents) {
       const h = Gfx.agentObj(a.id); if (!h) continue;
-      const want = a.carry === 'eimer' || a.carry === 'buendel' ? a.carry : null; if (h.evWant !== want) carryProp(h, want);
+      const want = PROPS[a.carry] ? a.carry : null; if (h.evWant !== want) carryProp(h, want);
       if (a.sick > 0 && !a.asleep && mi < marks.length) { const m = marks[mi++]; m.visible = true; m.position.set(a.x, Terrain.h(a.x, a.z) + 2.75 + Math.sin(t * 3 + a.id) * 0.12, a.z); m.rotation.y = t * 2; }
     }
     for (const c of S.cows) if (c.sick > 0 && c.state !== 'inStall' && mi < marks.length) { const m = marks[mi++]; m.visible = true; m.position.set(c.x, Terrain.h(c.x, c.z) + 2.5 + Math.sin(t * 3 + c.id) * 0.12, c.z); m.rotation.y = t * 2; }
     for (let i = mi; i < marks.length; i++) if (marks[i].visible) marks[i].visible = false;
     // ---- Hochwasser ----
-    let fe = null, ae = null; for (const e of S.ev.list) { if (e.k === 'flood') fe = e; else if (e.k === 'avalanche') ae = e; }
+    let fe = null, ae = null; for (const e of S.ev.list) { if (e.k === 'flood') fe = e; else if (e.k === 'avalanche' || e.k === 'rockfall') ae = e; }
     const target = fe ? (fe.phase === 'warn' ? 0.15 * clamp(1 - fe.t / E.flood.warn, 0, 1) + 0.02 : Math.max(fe.lvl, 0.02)) : 0;
     floodLvl = lerp(floodLvl, target, Math.min(1, dt * 1.6)); floodMesh.visible = floodLvl > 0.004; floodU.uLvl.value = floodLvl;
     if (fe && !quiet) { snd.wa -= dt; if (snd.wa <= 0) { snd.wa = 1.1; Sound.playAt('ev_water', Terrain.streamX(Gfx.Cam.z), Gfx.Cam.z, 150, 0); } }
     // ---- Lawine / Mure ----
     if (ae) {
-      const path = ae.path, cloud = (x, z, n, sp) => slideCloud(x, z, n, sp, S.season === 'winter');
+      const path = ae.path, small = ae.k === 'rockfall', A = E[ae.k], cloud = (x, z, n, sp) => slideCloud(x, z, n, sp, !!ae.snow);
       if (ae.phase === 'warn') {
         if (Math.random() < dt * 2.5) cloud(path[0][0] + rnd(6), path[0][1] + rnd(6), 2, 2);
         snd.ru -= dt; if (snd.ru <= 0 && !quiet) { snd.ru = 4 + Math.random() * 3; Sound.playAt('ev_rumble', path[0][0], path[0][1], 260, 0); }
       } else {
         pathAt(path, ae.p, pt);
-        if (!ae.done) { const n = Math.ceil(dt * 110); for (let i = 0; i < n; i++) { pathAt(path, ae.p - Math.random() * 0.2, pt2); cloud(pt2.x + rnd(8), pt2.z + rnd(8), 1, 3); } }
-        else if (Math.random() < dt * 14 * Math.max(0, 1 - (ae.age - ae.len / E.avalanche.speed) / E.avalanche.settle)) cloud(pt.x + rnd(12), pt.z + rnd(12), 1, 4);
-        const n = Math.round(rocks.length * clamp(0.3 + (ae.dmgK === undefined ? 1 : ae.dmgK), 0.3, 1));
+        if (!ae.done) { const n = Math.ceil(dt * (small ? 30 : 110)); for (let i = 0; i < n; i++) { pathAt(path, ae.p - Math.random() * 0.2, pt2); cloud(pt2.x + rnd(8), pt2.z + rnd(8), 1, 3); } }
+        else if (Math.random() < dt * 14 * Math.max(0, 1 - (ae.age - ae.len / A.speed) / A.settle)) cloud(pt.x + rnd(small ? 5 : 12), pt.z + rnd(small ? 5 : 12), 1, 4);
+        const n = small ? 4 : Math.round(rocks.length * clamp(0.3 + (ae.dmgK === undefined ? 1 : ae.dmgK), 0.3, 1)), lk = small ? 0.35 : 1;
         for (let i = 0; i < rocks.length; i++) {
           const r = rocks[i], u = clamp(ae.p - r.userData.lag, 0, 1 - r.userData.lag * 0.6); r.visible = i < n && u > 0; if (!r.visible) continue;
           pathAt(path, u, pt2); pathAt(path, Math.min(1, u + 0.02), pt);
-          const dx = pt.x - pt2.x, dz = pt.z - pt2.z, dl = Math.hypot(dx, dz) || 1, x = pt2.x - dz / dl * r.userData.lat * (0.3 + u), z = pt2.z + dx / dl * r.userData.lat * (0.3 + u), roll = ae.done ? 0 : 1;
+          const dx = pt.x - pt2.x, dz = pt.z - pt2.z, dl = Math.hypot(dx, dz) || 1, x = pt2.x - dz / dl * r.userData.lat * lk * (0.3 + u), z = pt2.z + dx / dl * r.userData.lat * lk * (0.3 + u), roll = ae.done ? 0 : 1;
           r.position.set(x, Terrain.h(x, z) + r.scale.y * 0.5 + roll * Math.abs(Math.sin(t * 7 + i * 1.3)) * 1.3, z); if (roll) { r.rotation.x += dt * 7; r.rotation.z += dt * 4; }
         }
       }
     } else if (rocks[0].visible || rocks.some(r => r.visible)) for (const r of rocks) r.visible = false;
     // ---- Warnfenster ----
-    uiT -= dt; if (uiT <= 0) { uiT = 0.25; updatePanel(S); cowExtra(); }
+    uiT -= dt; if (uiT <= 0) { uiT = 0.25; updatePanel(S); }
   });
 
   // Einmalige Effekte und Klänge
   const live = () => Sim.S && Sim.S.mode !== 'menu';
-  Bus.on('event:warn', e => { if (!live()) return; panelHTML = '-'; if (e.k === 'avalanche') Sound.play('ev_rumble', 0.9); else if (e.k === 'plague') Sound.play('ev_cough', 0.8); else if (e.k === 'cattlePlague') Sound.play('moo', 0.5); else if (e.k === 'flood') Sound.play('ev_water', 0.9); });
+  Bus.on('event:warn', e => { if (!live()) return; panelHTML = '-'; if (e.k === 'avalanche' || e.k === 'rockfall') Sound.play('ev_rumble', 0.9); else if (e.k === 'bridge') Sound.play('ev_water', 0.7); else if (e.k === 'plague') Sound.play('ev_cough', 0.8); else if (e.k === 'cattlePlague') Sound.play('moo', 0.5); else if (e.k === 'flood') Sound.play('ev_water', 0.9); });
   Bus.on('event:start', e => { if (!live()) return; panelHTML = '-'; if (e.k === 'avalanche') Sound.playAt('ev_roar', e.x, e.z, 320, 0); else if (e.k === 'flood') Sound.play('ev_water', 1); else if (e.k === 'fire') Sound.play('ev_alarm', 1); });
   Bus.on('event:end', () => { panelHTML = '-'; });
   Bus.on('fire:start', b => { if (live()) Sound.playAt('ev_crackle', b.x, b.z, 200, 0); });
@@ -334,7 +359,10 @@
     Sound.playAt('ev_hiss', b.x, b.z, 110, 0);
   });
   Bus.on('fire:out', (b, how) => { if (how === 'crew' && live()) Sound.play('goal'); if (how !== 'destroyed') look(b); });
-  Bus.on('avalanche:hit', (e, dmg) => { slideCloud(e.x, e.z, 36, 13, Sim.S.season === 'winter'); if (dmg > 0) Sound.playAt('ev_crash', e.x, e.z, 260, 0); });
+  Bus.on('rockfall:hit', (e, hit) => { slideCloud(e.x, e.z, 14, 6, false); Sound.playAt('ev_crash', e.x, e.z, 220, 0); });
+  Bus.on('bridge:hit', (b, dmg, gone) => { for (let i = 0; i < 5; i++) Gfx.dust(b.x + rnd(10), Terrain.h(b.x, b.z) + 1.5, b.z + rnd(4), 6, 4); if (live()) Sound.playAt(gone ? 'ev_crash' : 'treefall', b.x, b.z, 260, 0); });
+  Bus.on('dispatch:back', () => { if (live()) Sound.play('goal'); });
+  Bus.on('avalanche:hit', (e, dmg) => { slideCloud(e.x, e.z, 36, 13, !!e.snow); if (dmg > 0) Sound.playAt('ev_crash', e.x, e.z, 260, 0); });
   Bus.on('agent:sick', a => { if (live()) Sound.playAt('ev_cough', a.x, a.z, 120, 0); });
   Bus.on('agent:died', () => { if (live()) Sound.play('chapel'); });
   Bus.on('cow:sick', c => { if (live()) Sound.playAt('moo', c.x, c.z, 140); });

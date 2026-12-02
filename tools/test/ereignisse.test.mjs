@@ -8,15 +8,19 @@ const WORK = /Fällt|Sägt|Melkt|Rührt|Pflückt|Kocht|Holt Milch|Geht zum Baum|
 const alm = (extra) => Object.assign({}, ALM, extra);
 // menschenleere Alm (auch ohne Zuzug) – für Brände, die niemand löschen soll
 const leer = () => { const g = boot(alm({ agents: [], knechte: 0, cows: 0 })); g.S().immT = 1e9; return g; };
+// Alm ohne eigene Nahrungsquellen (keine Kühe, kein Holunder – seit alle erzeugten Waren essbar sind, hungert sonst niemand)
+const KARG = ALM.buildings.filter(b => !['weide', 'stall', 'sennerei', 'kaesekeller', 'sudhuette'].includes(b.type));
+// Ruhe vor den anderen Modulen: keine Überfälle des Kampfmoduls (die haben ihre eigenen Tests)
+const friedlich = g => { if (g.S().kampf) g.S().kampf.next = 1e9; return g; };
 const listen = (g, names) => { const log = []; for (const n of names) g.Bus.on(n, (a, b) => log.push([n, a, b])); return log; };
 const hp = (g, b) => g.Sim.hpOf(b);
 const byType = (g, t) => g.S().buildings.find(b => b.type === t);
 const major = g => g.S().ev.list.filter(e => g.Sim.events.DEFS[e.k].major).length;
 
 test('Jedes Ereignis lässt sich per trigger auslösen und taucht in active() auf', () => {
-  for (const k of ['flood', 'avalanche', 'fire', 'plague', 'cattlePlague', 'famine']) {
+  for (const k of ['flood', 'avalanche', 'rockfall', 'fire', 'plague', 'cattlePlague', 'famine', 'blockade']) {
     const g = boot(alm()), log = listen(g, ['event:start', 'event:warn']);
-    const e = g.Sim.events.trigger(k, { warn: 0, id: k === 'avalanche' ? byType(g, 'sennerei').id : undefined });
+    const e = g.Sim.events.trigger(k, { warn: 0, id: k === 'avalanche' || k === 'rockfall' ? byType(g, 'sennerei').id : undefined });
     assert.ok(e, k + ' liefert ein Ereignis');
     assert.equal(e.k, k);
     assert.ok(log.some(l => l[0] === 'event:start' && l[1].k === k), k + ': event:start');
@@ -200,18 +204,27 @@ test('Blitzschlag und Funkenflug der Feuerstelle (Endlosspiel, starker Wind)', (
   const g = boot(alm({ mode: 'endless', agents: [], knechte: 0, cows: 0 })), strikes = listen(g, ['lightning']);
   assert.ok(g.Sim.events.trigger('fire', { cause: 'blitz' }));
   assert.equal(strikes.length, 1, 'der Blitz ist zu sehen'); assert.ok(g.toasts.some(t => /Blitz/.test(t)));
-  // Feuerstelle (baut das Modul „komfort“): brennt sie bei starkem Wind, fliegen Funken
-  const h = boot(alm({ mode: 'endless', agents: [], knechte: 0, cows: 0 })), E = h.BALANCE.events;
-  if (!h.BUILDINGS.feuerstelle || h.BUILDINGS.feuerstelle.future) h.BUILDINGS.feuerstelle = { name: 'Feuerstelle', size: [3, 3], h: 1, cost: {}, buildTime: 1, open: true, desc: '' };
-  const hut = byType(h, 'wohnhuette'), p = h.findSpot('feuerstelle', hut.x + 7, hut.z), f = h.Sim.place('feuerstelle', p[0], p[1], 0, { free: true, instant: true });
-  f.lit = true; E.grace = 0; h.S().ev.cool = 0; E.chance = { flood: 0, lightning: 0, sparks: 50, avalanche: 0, cattle: 0, plague: 0 };
-  h.Sim.setWeather('clear', 1e9); h.run(120);
+  // Feuerstelle (Modul „komfort“): Sie brennt nur nachts und nur mit Brettern – dann fliegen bei starkem Wind Funken
+  const h = friedlich(boot(alm({ mode: 'endless', clock: 22, agents: [], knechte: 0, cows: 0 }))), E = h.BALANCE.events;
+  h.S().immT = 1e9;
+  const hut = byType(h, 'wohnhuette'), p = h.findSpot('feuerstelle', hut.x + 9, hut.z), f = h.Sim.place('feuerstelle', p[0], p[1], 0, { free: true, instant: true });
+  const nacht = () => { h.S().clock = 22; return false; };     // die Nacht anhalten
+  E.grace = 0; h.S().ev.cool = 0; E.chance = { flood: 0, lightning: 0, sparks: 50, avalanche: 0, cattle: 0, plague: 0, melt: 0, rockfall: 0, gale: 0, blockade: 0 };
+  h.Sim.setWeather('clear', 1e9); h.run(120, nacht);
+  assert.equal(f.lit, true, 'die Feuerstelle brennt in der Nacht');
   assert.equal(h.Sim.events.burning().length, 0, 'bei ruhigem Wetter passiert nichts');
   h.Sim.setWeather('brewing', 1e9); h.S().weather.wind = 1.6;
-  assert.ok(h.run(200, () => h.Sim.events.burning().length > 0) >= 0, 'bei starkem Wind springt ein Funke über');
+  assert.ok(h.run(300, () => { nacht(); return h.Sim.events.burning().length > 0; }) >= 0, 'bei starkem Wind springt ein Funke über');
   assert.ok(h.toasts.some(t => /Funkenflug/.test(t))); assert.ok(!(f.fire > 0), 'die Feuerstelle selbst gilt nicht als Brand');
-  f.lit = false; const n = h.Sim.stat('ev.fire'); h.Sim.events.burning().forEach(b => h.Sim.events.extinguish(b.id)); h.run(5); h.S().ev.cool = 0; h.run(300);
+  f.on = false; h.run(2, nacht); assert.equal(f.lit, false);
+  const n = h.Sim.stat('ev.fire'); h.Sim.events.burning().forEach(b => h.Sim.events.extinguish(b.id)); h.run(5, nacht); h.S().ev.cool = 0; h.run(300, () => { nacht(); h.S().ev.cool = 0; return false; });
   assert.equal(h.Sim.stat('ev.fire'), n, 'eine kalte Feuerstelle zündet nichts an');
+  // tagsüber ist das Feuer aus: auch bei Wind kein Funkenflug
+  const d = friedlich(boot(alm({ mode: 'endless', clock: 9, agents: [], knechte: 0, cows: 0 }))); d.S().immT = 1e9;
+  const q = d.findSpot('feuerstelle', byType(d, 'wohnhuette').x + 9, byType(d, 'wohnhuette').z); d.Sim.place('feuerstelle', q[0], q[1], 0, { free: true, instant: true });
+  d.BALANCE.events.grace = 0; d.S().ev.cool = 0; for (const k in d.BALANCE.events.chance) d.BALANCE.events.chance[k] = k === 'sparks' ? 50 : 0;
+  d.Sim.setWeather('brewing', 1e9); d.run(200, () => { d.S().clock = 10; d.S().weather.wind = 1.6; return false; });
+  assert.equal(d.Sim.stat('ev.fire'), 0, 'am Tag brennt die Feuerstelle nicht');
 });
 
 test('Speichern und Laden während eines Brandes', () => {
@@ -277,6 +290,7 @@ test('Krankheit: gute Verpflegung und Medizin beschleunigen die Genesung', () =>
 test('Krankheit: im schlimmen Fall stirbt jemand – Vroni und Sepp nie; Medizin rettet', () => {
   const g = boot(alm({ res: { taler: 100, proviant: 0 } })), log = listen(g, ['agent:died']);
   g.BALANCE.events.plague.house = 0; g.BALANCE.events.plague.close = 0;
+  g.BALANCE.events.plague.die = 1; g.BALANCE.events.plague.dieRation = [1, 1, 1];   // der schlimme Fall, ohne Würfelglück
   const k = g.S().agents.find(a => a.base === 'knecht'), vroni = g.S().agents.find(a => a.base === 'vroni'), sepp = g.S().agents.find(a => a.base === 'sepp');
   g.Sim.events.trigger('plague', { warn: 0, ids: [k.id, vroni.id, sepp.id], severe: true });
   assert.equal(g.Sim.events.sick().length, 3);
@@ -284,13 +298,13 @@ test('Krankheit: im schlimmen Fall stirbt jemand – Vroni und Sepp nie; Medizin
   assert.ok(g.toasts.some(t => t.includes(k.name) && /sehr schlecht/.test(t)), 'Warnung vor dem Tod');
   assert.ok(g.S().agents.includes(k), 'noch lebt er');
   g.run(g.BALANCE.events.plague.crisisEnd);
-  assert.ok(!g.S().agents.includes(k), 'hungrig und ohne Medizin stirbt der Knecht');
+  assert.ok(!g.S().agents.includes(k), 'ohne Medizin stirbt der schwer Erkrankte');
   assert.equal(log.length, 1); assert.equal(g.Sim.stat('ev.deaths'), 1);
   g.run(3000, () => !g.Sim.events.sick().length);
   assert.ok(g.S().agents.includes(vroni) && g.S().agents.includes(sepp), 'Vroni und Sepp überleben immer');
   assert.ok(byType(g, 'holzfaeller').worker !== k.id, 'seine Stelle ist frei geworden');
   // mit Medizin im Haus übersteht auch ein schwerer Fall das Fieber
-  const h = boot(alm({ res: { taler: 100, proviant: 0, medizin: 1 } })); h.BALANCE.events.plague.house = 0; h.BALANCE.events.plague.close = 0;
+  const h = boot(alm({ res: { taler: 100, proviant: 0, medizin: 1 } })); h.BALANCE.events.plague.house = 0; h.BALANCE.events.plague.close = 0; h.BALANCE.events.plague.die = 1; h.BALANCE.events.plague.dieRation = [1, 1, 1];
   const q = h.S().agents.find(a => a.base === 'knecht');
   h.Sim.events.trigger('plague', { warn: 0, ids: [q.id], severe: true });
   assert.ok(h.run(3000, () => !h.Sim.events.sick().length) >= 0); assert.ok(h.S().agents.includes(q)); assert.equal(h.S().res.medizin, 0);
@@ -331,7 +345,7 @@ test('Viehseuche: kranke Kühe geben keine Milch, stecken Stallgenossen an; abso
 });
 
 test('Hunger: erst Warnung und schleppende Arbeit, dann wandern Knechte ab – Vroni und Sepp bleiben', () => {
-  const g = boot(alm({ mode: 'endless', cows: 0, res: { taler: 0, proviant: 6 } })), H = g.BALANCE.events.hunger;
+  const g = friedlich(boot(alm({ mode: 'endless', cows: 0, buildings: KARG, res: { taler: 0, proviant: 6 } }))), H = g.BALANCE.events.hunger;
   g.Sim.events.random(false);
   g.run(2);
   assert.equal(g.Sim.events.active('famine')[0].phase, 'warn', 'knappe Vorräte: Vorwarnung');
@@ -360,11 +374,11 @@ test('Hunger: erst Warnung und schleppende Arbeit, dann wandern Knechte ab – V
 });
 
 test('Hunger: mit Essen wandert niemand ab; kommt rechtzeitig Essen, kehrt Ruhe ein', () => {
-  const g = boot(alm({ mode: 'endless', res: { taler: 0, proviant: 900 } })); g.Sim.events.random(false);
+  const g = friedlich(boot(alm({ mode: 'endless', res: { taler: 0, proviant: 900 } }))); g.Sim.events.random(false);
   const n = g.S().agents.length; g.run(1200);
   assert.equal(g.S().agents.length, n); assert.equal(g.Sim.events.active('famine').length, 0); assert.equal(g.Sim.events.hunger().stage, 0);
   assert.ok(!g.toasts.some(t => /Hunger|zur Neige/.test(t)));
-  const h = boot(alm({ mode: 'endless', cows: 0, res: { taler: 0, proviant: 0 } })); h.Sim.events.random(false);
+  const h = friedlich(boot(alm({ mode: 'endless', cows: 0, buildings: KARG, res: { taler: 0, proviant: 0 } }))); h.Sim.events.random(false);
   assert.ok(h.run(200, () => h.Sim.events.hunger().stage === 1) >= 0);
   h.run(60); h.S().res.proviant = 900;
   assert.ok(h.run(240, () => h.Sim.events.hunger().stage === 0 && !h.Sim.events.active('famine').length) >= 0, 'mit Essen ist der Hunger vorbei');
@@ -373,7 +387,7 @@ test('Hunger: mit Essen wandert niemand ab; kommt rechtzeitig Essen, kehrt Ruhe 
 });
 
 test('Hunger: im Tutorial gibt es keine Abwanderung; trigger("famine") schaltet sie für Missionen ein', () => {
-  const g = boot(alm({ cows: 0, res: { taler: 0, proviant: 0 } }));
+  const g = boot(alm({ cows: 0, buildings: KARG, res: { taler: 0, proviant: 0 } }));
   const n = g.S().agents.length; g.run(1500);
   assert.equal(g.S().agents.length, n); assert.equal(g.Sim.events.active().length, 0);
   const h = boot(alm({ cows: 0 }));
@@ -398,7 +412,7 @@ test('Zufall: im Titelbild und im Tutorial passiert von selbst nichts', () => {
 });
 
 test('Zufall im Endlosspiel: Schonfrist am Anfang, danach Ereignisse – aber nie zwei Katastrophen zugleich', () => {
-  const g = boot(alm({ mode: 'endless', res: { taler: 100, bretter: 60, proviant: 5000 } })), E = g.BALANCE.events, log = listen(g, ['event:warn', 'event:start']);
+  const g = friedlich(boot(alm({ mode: 'endless', res: { taler: 100, bretter: 60, proviant: 5000 } }))), E = g.BALANCE.events, log = listen(g, ['event:warn', 'event:start']);
   g.put('wohnhuette', -4, -93);
   for (const k in E.chance) E.chance[k] = 20;   // alles extrem wahrscheinlich: trotzdem bleibt die Schonfrist
   g.Sim.setWeather('storm', 300, 'clear', 200); g.Sim.spawnTrader(); g.run(E.grace - 20);
@@ -408,20 +422,178 @@ test('Zufall im Endlosspiel: Schonfrist am Anfang, danach Ereignisse – aber ni
   assert.ok(kinds.size >= 3, 'verschiedene Ereignisse treten auf: ' + [...kinds]);
   assert.equal(max, 1, 'nie mehr als eine Katastrophe gleichzeitig');
   // abgeschaltet: Ruhe
-  const h = boot(alm({ mode: 'endless', res: { taler: 100, proviant: 5000 } })); h.Sim.events.random(false);
+  const h = friedlich(boot(alm({ mode: 'endless', res: { taler: 100, proviant: 5000 } }))); h.Sim.events.random(false);
   h.BALANCE.events.grace = 0; h.S().ev.cool = 0; for (const k in h.BALANCE.events.chance) h.BALANCE.events.chance[k] = 20;
   h.Sim.setWeather('storm', 300); h.run(600); assert.equal(h.Sim.stat('ev.flood') + h.Sim.stat('ev.fire') + h.Sim.stat('ev.avalanche'), 0);
 });
 
-test('Ausgewogenheit: im normalen Endlosspiel bleibt die Alm über Tage bewohnbar', () => {
+test('Zusammenspiel: Überfälle und Katastrophen stapeln sich nicht', () => {
+  // ein angekündigter oder laufender Überfall hält die Zufallsereignisse zurück
+  const g = boot(alm({ mode: 'endless', res: { taler: 100, bretter: 60, proviant: 5000 } })), E = g.BALANCE.events, log = listen(g, ['event:warn', 'event:start']);
+  g.put('wohnhuette', -4, -93); g.S().kampf.next = 1e9;
+  E.grace = 0; g.S().ev.cool = 0; for (const k in E.chance) E.chance[k] = 1000;
+  g.Sim.kampf.spawn('wolf', 2, { warn: 60, quiet: true });
+  assert.ok(g.Sim.kampf.pending());
+  g.Sim.setWeather('storm', 1e9); g.run(55);
+  assert.equal(log.length, 0, 'während der Vorwarnung eines Überfalls beginnt keine Katastrophe');
+  g.run(20); assert.ok(g.Sim.kampf.threat(), 'die Wölfe sind da');
+  g.run(40, () => !g.Sim.kampf.threat()); if (g.Sim.kampf.threat()) assert.equal(log.length, 0, 'auch nicht, solange Feinde auf der Alm sind');
+  for (const f of g.S().foes.slice()) g.Sim.kampf.hurtFoe(f, 999);
+  g.run(5); assert.equal(g.Sim.kampf.threat(), false);
+  assert.ok(g.S().ev.cool >= E.afterRaid - 10, 'nach dem Überfall gibt es eine Atempause');
+  g.S().ev.cool = 0; assert.ok(g.run(120, () => log.length > 0) >= 0, 'danach geht es weiter');
+  // umgekehrt wartet das Kampfmodul, solange eine Katastrophe läuft
+  const h = boot(alm({ mode: 'endless', res: { taler: 100, bretter: 60, proviant: 5000 } })), raids = listen(h, ['raid:warn', 'raid:start']);
+  h.Sim.events.random(false); h.S().clock = 22; h.S().kampf.next = 1;
+  h.Sim.events.trigger('flood', { warn: 30 });
+  assert.equal(h.Sim.events.busy(), true);
+  h.run(90, () => { h.S().clock = 22; return false; });
+  assert.equal(raids.length, 0, 'kein Überfall während des Hochwassers'); assert.ok(h.S().kampf.next > 60);
+  h.run(400, () => { h.S().clock = 22; return raids.length > 0; });
+  assert.equal(h.Sim.events.busy(), false); assert.ok(raids.length > 0, 'nach der Atempause kommt er');
+});
+
+test('Jahreszeiten prägen die Gefahren', () => {
+  const zaehle = (season, opt = {}) => {
+    const g = friedlich(boot(alm({ mode: 'endless', res: { taler: 100, bretter: 60, proviant: 9000 } }))), E = g.BALANCE.events, n = {};
+    g.S().season = season; g.put('wohnhuette', -4, -93);
+    g.World.trees.forEach((t, i) => { if (i < g.World.playTreeCount && Math.hypot(t.x + 4, t.z + 93) < 110) g.S().trees[i] = 1e6; });   // kahler Hang
+    E.grace = 0; g.S().ev.cool = 0; E.gap = [20, 30]; for (const k in E.chance) E.chance[k] = (opt.only ? opt.only.includes(k) : !['cattle', 'plague', 'blockade'].includes(k)) ? 3 : 0;
+    g.Bus.on('event:warn', e => { n[e.k] = (n[e.k] || 0) + 1; if (e.k === 'avalanche') n[g.Sim.events.active('avalanche')[0].name] = 1; if (e.melt) n.melt = 1; });
+    g.Bus.on('fire:start', (b, c) => { n[c] = (n[c] || 0) + 1; n.fire = 1; });
+    for (let i = 0; i < 8; i++) { g.Sim.setWeather(opt.clear ? 'clear' : i % 2 ? 'storm' : 'rain', 120); g.run(120, () => { for (const b of g.Sim.events.burning()) g.Sim.events.extinguish(b.id); return false; }); }
+    return n;
+  };
+  const winter = zaehle('winter'), sommer = zaehle('sommer'), lenz = zaehle('fruehling', { clear: true, only: ['melt'] });
+  assert.ok(!winter.flood && !winter.blitz, 'im Winter weder Hochwasser noch Blitzschlag: ' + JSON.stringify(winter));
+  assert.ok(winter.Lawine && !winter.Mure, 'im Winter gehen Lawinen ab, keine Muren: ' + JSON.stringify(winter));
+  assert.ok(sommer.flood > 0, 'im Sommer Hochwasser nach Gewittern: ' + JSON.stringify(sommer));
+  assert.ok(zaehle('sommer', { only: ['lightning'] }).blitz > 0, 'im Sommer schlägt der Blitz ein');
+  assert.ok(!zaehle('winter', { only: ['lightning', 'flood', 'melt'] }).fire, 'im Winter nicht');
+  assert.ok(sommer.Mure && !sommer.Lawine, 'im Sommer Muren statt Lawinen: ' + JSON.stringify(sommer));
+  assert.ok(lenz.flood > 0 && lenz.melt, 'im Frühling Hochwasser durch die Schneeschmelze, auch ohne Gewitter: ' + JSON.stringify(lenz));
+  assert.ok(!zaehle('sommer', { clear: true, only: ['melt', 'flood'] }).flood, 'im Sommer ohne Gewitter kein Hochwasser');
+  // die Chancen selbst: Brandgefahr im Sommer am größten, Hochwasser im Frühling
+  const T = boot(alm()).BALANCE.events.season;
+  assert.ok(T.sommer.lightning > T.fruehling.lightning && T.sommer.lightning > T.herbst.lightning && T.winter.lightning === 0);
+  assert.ok(T.fruehling.flood > T.sommer.flood && T.winter.flood === 0 && T.winter.avalanche >= T.sommer.avalanche);
+});
+
+test('Steinschlag: kurze Vorwarnung, kleiner Schaden, verletzt Vieh und Leute – tötet aber niemanden', () => {
+  const g = boot(alm()), log = listen(g, ['event:warn', 'rockfall:hit', 'agent:hurt', 'cow:hurt']);
+  const hut = g.put('wohnhuette', -4, -93), id = hut.id;
+  const a = g.S().agents.find(q => q.base === 'knecht'), c = g.S().cows[0];
+  g.BALANCE.events.rockfall.warn = 5;
+  const e = g.Sim.events.trigger('rockfall', { id });
+  assert.ok(e && e.phase === 'warn' && e.t <= 8, 'kurze Vorwarnung'); assert.ok(g.toasts.some(t => /Steinschlag!/.test(t)));
+  assert.ok(e.path.length >= 2 && e.len <= g.BALANCE.events.rockfall.run + 3, 'kurze Sturzbahn');
+  // ein Knecht und eine Kuh stehen an der Einschlagstelle
+  const hold = () => { a.x = hut.x + 4.2; a.z = hut.z + 1; a.plan = [g.Sim.X.wait(1, 'steht')]; a.asleep = false; c.x = hut.x - 4.2; c.z = hut.z + 1; c.state = 'graze'; c.moving = false; return false; };
+  g.run(4.5, hold); g.run(30, () => { if (!log.some(l => l[0] === 'rockfall:hit')) hold(); return !g.Sim.events.active().length; });
+  assert.equal(g.Sim.events.active().length, 0);
+  const b = g.Sim.getB(id); assert.ok(b && hp(g, b) < 1 && hp(g, b) > 0.6, 'das Gebäude ist leicht beschädigt: ' + (b && hp(g, b)));
+  assert.ok(log.some(l => l[0] === 'cow:hurt') && c.hp < 1 && g.S().cows.includes(c), 'die Kuh ist verletzt');
+  assert.ok(log.some(l => l[0] === 'agent:hurt' && l[2] === 'steinschlag') && a.hp < 1, 'der Knecht ist verletzt');
+  assert.ok(g.S().agents.includes(a) && a.hp > 0, 'aber er lebt');
+  assert.ok(g.toasts.some(t => /Steinschlag hat getroffen/.test(t) && t.includes(a.name) && t.includes(c.name)));
+  // auch mehrere Treffer hintereinander bringen niemanden um
+  for (let i = 0; i < 4; i++) { g.Sim.events.trigger('rockfall', { x: a.x, z: a.z, warn: 0 }); g.run(20, () => { a.plan = [g.Sim.X.wait(1, 'steht')]; return !g.Sim.events.active().length; }); }
+  assert.ok(g.S().agents.includes(a) && a.hp > 0, 'Steinschlag ist nie tödlich für Bewohner');
+  // eine schon schwer verletzte Kuh kann er erschlagen
+  c.hp = 0.3; c.x = 40; c.z = 40; c.state = 'graze'; g.Sim.events.trigger('rockfall', { cow: c.id, warn: 0 }); g.run(20, () => { c.moving = false; return !g.Sim.events.active().length; });
+  assert.ok(!g.S().cows.includes(c), 'die verletzte Kuh überlebt den zweiten Treffer nicht');
+  JSON.parse(g.Sim.serialize());
+});
+
+test('Brücke: Sturm und Hochwasser beschädigen sie, eine angeschlagene wird fortgerissen', () => {
+  assert.equal(boot(alm()).Sim.events.trigger('bridge'), null, 'ohne Brücke kein Ereignis');
+  const g = boot(alm({ res: { taler: 100, bretter: 60, proviant: 500 } })), log = listen(g, ['bridge:hit', 'alm:bridge', 'building:destroyed']);
+  const br = g.put('bruecke', g.Terrain.streamX(0), 0), id = br.id;
+  assert.equal(g.Sim.almen.bridged(), true);
+  const e = g.Sim.events.trigger('bridge', { power: 0.6 });
+  assert.equal(e.phase, 'warn'); assert.ok(g.toasts.some(t => /Sturmböen/.test(t)));
+  g.run(g.BALANCE.events.bridge.warn + 8);
+  assert.equal(g.Sim.events.active().length, 0);
+  assert.ok(g.Sim.getB(id) && Math.abs(hp(g, br) - 0.4) < 0.01, 'eine heile Brücke übersteht den Sturm beschädigt');
+  assert.equal(g.Sim.almen.bridged(), false, 'sie trägt aber nicht mehr'); assert.ok(g.toasts.some(t => /trägt nicht mehr/.test(t)));
+  assert.equal(g.Sim.repair(id), true, 'reparieren hilft'); assert.equal(g.Sim.almen.bridged(), true);
+  g.Sim.events.trigger('bridge', { power: 0.6, warn: 0 }); g.run(6);
+  g.Sim.events.trigger('bridge', { power: 0.6, warn: 0 }); g.run(6);
+  assert.equal(g.Sim.getB(id), undefined, 'ohne Reparatur reißt der zweite Sturm sie fort');
+  assert.ok(log.some(l => l[0] === 'bridge:hit' && l[1].id === id) && g.toasts.some(t => /fortgerissen/.test(t)));
+  assert.equal(g.Sim.almen.bridged(), false);
+  // Hochwasser: am Höchststand trifft die Flut die Brücke
+  const h = boot(alm({ res: { taler: 100, bretter: 60, proviant: 500 } })), b2 = h.put('bruecke', h.Terrain.streamX(0), 0), haus = h.put('wohnhuette', h.Terrain.streamX(0) + 30, 0);
+  h.Sim.events.trigger('flood', { warn: 0 }); h.run(200, () => !h.Sim.events.active().length);
+  assert.ok(h.Sim.getB(b2.id) && Math.abs(hp(h, b2) - (1 - h.BALANCE.events.bridge.flood)) < 0.01, 'Hochwasser beschädigt die Brücke: ' + hp(h, b2));
+  h.Sim.events.trigger('flood', { warn: 0 }); h.run(200, () => !h.Sim.events.active().length);
+  assert.equal(h.Sim.getB(b2.id), undefined, 'das zweite Hochwasser reißt sie weg');
+  assert.ok(h.Sim.getB(haus.id), 'die Gebäude am anderen Ufer bleiben stehen');
+  // Zufall: nur bei Sturm mit starkem Wind
+  const z = friedlich(boot(alm({ mode: 'endless', res: { taler: 100, bretter: 60, proviant: 5000 } }))), E = z.BALANCE.events; z.put('bruecke', z.Terrain.streamX(0), 0);
+  E.grace = 0; z.S().ev.cool = 0; for (const k in E.chance) E.chance[k] = k === 'gale' ? 50 : 0;
+  z.Sim.setWeather('clear', 1e9); z.run(200); assert.equal(z.Sim.stat('ev.bridge'), 0, 'bei ruhigem Wetter nicht');
+  z.Sim.setWeather('storm', 1e9); assert.ok(z.run(200, () => z.Sim.stat('ev.bridge') > 0) >= 0, 'im Gewittersturm schon');
+});
+
+test('Händler bleibt aus: ein entsandter Knecht macht den Weg frei, sonst dauert es mehrere Markttage', () => {
+  const start = () => { const g = friedlich(boot(alm({ mode: 'endless', res: { taler: 100, bretter: 60, proviant: 9000 } }))); g.Sim.events.random(false); return g; };
+  const bisTag = (g, d, f) => g.run(720 * 12, () => { if (f) f(); return g.S().day >= d && g.S().clock >= 15; });
+  // ohne Hilfe: drei Markttage fallen aus (Markt ist an den Tagen 2, 5, 8, 11)
+  const g = start(), log = listen(g, ['trader:spawn', 'trader:blocked', 'event:end']);
+  const e = g.Sim.events.trigger('blockade', { reason: 0 });
+  assert.ok(e && g.Sim.events.blockade().fix); assert.ok(g.toasts.some(t => /Händler bleibt aus: Der Saumpfad/.test(t) && /Knecht/.test(t)));
+  assert.equal(g.Sim.events.busy(), false, 'eine Sperre gilt nicht als Katastrophe');
+  bisTag(g, 2); assert.equal(log.filter(l => l[0] === 'trader:spawn').length, 0, 'am Markttag kommt kein Händler'); assert.equal(log.filter(l => l[0] === 'trader:blocked').length, 1);
+  bisTag(g, 8); assert.equal(log.filter(l => l[0] === 'trader:spawn').length, 0); assert.equal(log.filter(l => l[0] === 'trader:blocked').length, 3);
+  assert.ok(g.toasts.some(t => /bleibt weiter aus/.test(t)));
+  bisTag(g, 11); assert.equal(g.Sim.events.blockade(), null); assert.equal(log.filter(l => l[0] === 'trader:spawn').length, 1, 'danach kommt er wieder');
+  // mit Entsendung: einer geht den Saumpfad hinunter, ist eine Weile fort, kommt zurück – am nächsten Tag ist Markt
+  const h = start(), l2 = listen(h, ['trader:spawn', 'dispatch:start', 'dispatch:back']);
+  h.Sim.events.trigger('blockade', { reason: 1 });   // Steg weggespült: kostet Bretter
+  bisTag(h, 2); assert.equal(l2.filter(l => l[0] === 'trader:spawn').length, 0);
+  const n = h.S().agents.length, bretter = h.S().res.bretter;
+  h.S().res.bretter = 2; assert.equal(h.Sim.events.dispatch(), false, 'ohne Material geht es nicht'); h.S().res.bretter = bretter;
+  assert.equal(h.Sim.events.dispatch(h.S().agents.find(a => a.base === 'vroni').id), false, 'Vroni bleibt auf der Alm');
+  assert.equal(h.Sim.events.dispatch(), true); assert.equal(h.Sim.events.dispatch(), false, 'einer genügt');
+  assert.equal(h.S().res.bretter, bretter - h.Sim.events.REASONS[1].cost.bretter);
+  const a = h.S().agents.find(q => q.duty && q.duty.k === 'wegbau'); assert.ok(a && a.base === 'knecht' && a.carry === 'werkzeug' && !a.job);
+  let trail = false, fort = false, tag = 0;
+  const t = h.run(720 * 3, () => { if (a.z > 70 && Math.abs(a.x - h.Terrain.pathX(a.z)) < 2.5) trail = true; if (a.duty && a.duty.st === 'work' && a.asleep) fort = true; if (!a.duty) { tag = h.S().day; return true; } return false; });
+  assert.ok(t >= 0 && trail && fort, 'er steigt den Saumpfad hinab, arbeitet im Tal und kommt wieder');
+  assert.equal(h.S().agents.length, n, 'er zählt die ganze Zeit als Bewohner'); assert.ok(h.S().agents.includes(a) && Math.abs(a.z) < 60, 'und ist wieder auf der Alm');
+  assert.ok(h.toasts.some(q => /Der Weg ist frei/.test(q))); h.run(1); assert.equal(h.Sim.events.blockade(), null);
+  assert.equal(h.S().nextMarket, tag + 1, 'der Händler kommt am nächsten Tag außer der Reihe');
+  bisTag(h, tag + 1); assert.equal(l2.filter(l => l[0] === 'trader:spawn').length, 1);
+  assert.ok(h.run(900, () => !h.Sim.isNight() && !a.duty && !a.carry && h.S().buildings.every(b => !h.BUILDINGS[b.type].worker || b.worker)) >= 0, 'danach ist er wieder ein gewöhnlicher Knecht, alle Stellen sind besetzt');
+  // nicht behebbar: da hilft nur warten, ein Markttag fällt aus
+  const u = start(), l3 = listen(u, ['trader:spawn']);
+  u.Sim.events.trigger('blockade', { reason: 3 });
+  assert.equal(u.Sim.events.dispatch(), false); assert.ok(u.toasts.some(q => /Muli/.test(q) && /warten/.test(q)));
+  bisTag(u, 2); assert.equal(l3.length, 0); bisTag(u, 5); assert.equal(l3.length, 1); assert.equal(u.Sim.events.blockade(), null);
+  // Speichern/Laden unterwegs
+  const s = start(); s.Sim.events.trigger('blockade', { reason: 0 }); s.Sim.events.dispatch(); s.run(60);
+  const k = boot(alm()); k.Sim.load(s.Sim.serialize()); friedlich(k);
+  assert.ok(k.Sim.events.blockade().sent); assert.ok(k.run(720 * 3, () => !k.Sim.events.blockade()) >= 0, 'nach dem Laden geht die Entsendung weiter');
+  // von selbst: nur im Endlosspiel und nicht gleich am ersten Markttag
+  const z = start(); z.S().ev.off = false; for (const c in z.BALANCE.events.chance) z.BALANCE.events.chance[c] = c === 'blockade' ? 1 : 0;
+  bisTag(z, 5); assert.equal(z.Sim.stat('ev.blockade'), 0, 'die ersten Markttage sind sicher');
+  bisTag(z, 8); assert.equal(z.Sim.stat('ev.blockade'), 1, 'später kann der Händler ausbleiben');
+});
+
+test('Ausgewogenheit: eine versorgte Alm geht im Endlosspiel mit allen Modulen nicht von selbst unter', () => {
   let total = 0;
   for (const seed of [3, 11]) {
-    const g = boot(alm({ mode: 'endless', res: { taler: 300, bretter: 80, proviant: 3000, medizin: 2 } }), seed), log = listen(g, ['event:start']);
-    g.run(720 * 6);   // sechs Spieltage
-    total += log.filter(l => l[1].k !== 'famine').length;
-    assert.ok(log.filter(l => l[1].k !== 'famine').length <= 10, 'nicht mehr als ein, zwei Katastrophen am Tag: ' + log.map(l => l[1].k));
-    assert.ok(g.S().buildings.length >= 9, 'die Siedlung steht noch: ' + g.S().buildings.length);
-    assert.ok(g.S().agents.length >= 4, 'und ist bewohnt: ' + g.S().agents.length);
+    // niemand greift ein: kein Aufgebot, keine Reparatur, kein Nachkauf – nur Vorräte sind da
+    const g = boot(alm({ mode: 'endless', seasons: true, res: { taler: 300, bretter: 300, proviant: 4000, medizin: 2 } }), seed), log = listen(g, ['event:start', 'raid:start']);
+    g.Sim.setWeather('clear', 200);
+    let max = 0; const d0 = g.S().day;
+    g.run(720 * 16, () => { max = Math.max(max, major(g) + (major(g) && g.S().ev.list.some(e => e.k !== 'fire' && g.Sim.events.DEFS[e.k].major) && g.Sim.kampf.threat() ? 1 : 0)); return g.S().day - d0 >= 16; });   // 16 Spieltage: fast einmal durchs Jahr, Winter inbegriffen
+    const n = log.filter(l => l[0] === 'raid:start' || (l[1].k !== 'famine' && l[1].k !== 'blockade')).length; total += n;
+    assert.ok(n <= 24, 'höchstens anderthalb Vorfälle am Tag: ' + n);
+    assert.ok(g.S().buildings.length >= 9, `Lauf ${seed}: die Siedlung steht noch (${g.S().buildings.length} von 11 Gebäuden)`);
+    assert.ok(g.S().agents.length >= 4, `Lauf ${seed}: und ist bewohnt (${g.S().agents.length})`);
+    assert.ok(g.S().agents.some(a => a.base === 'vroni') && g.S().agents.some(a => a.base === 'sepp'));
   }
-  assert.ok(total >= 1, 'aber ganz ohne Ereignisse bleibt es auch nicht');
+  assert.ok(total >= 6, 'aber ruhig bleibt es auch nicht: ' + total);
 });
