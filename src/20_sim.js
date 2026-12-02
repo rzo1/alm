@@ -124,8 +124,15 @@ const Sim = (() => {
     const a = b.rot * Math.PI / 2, c = Math.cos(a), s = Math.sin(a);
     return [b.x + lx * c + lz * s, b.z - lx * s + lz * c];
   }
-  const doorOf = b => localToWorld(b, 0, BUILDINGS[b.type].size[1] / 2 + 1.5);
   const getB = id => S.buildings.find(b => b.id === id);
+  // Eingebaute Betriebe (b.host) haben keinen eigenen Grundriss: ihr Eingang ist der des Wirtsgebäudes
+  const doorOf = b => { const h = (b.host && getB(b.host)) || b; return localToWorld(h, 0, BUILDINGS[h.type].size[1] / 2 + 1.5); };
+  // Eigenschaft eines Gebäudes unter Berücksichtigung seiner Ausbaustufe (b.lvl)
+  function prop(b, key) {
+    const d = BUILDINGS[b.type];
+    for (let l = Math.min(b.lvl || 0, (d.levels || []).length); l > 0; l--) if (d.levels[l - 1][key] !== undefined) return d.levels[l - 1][key];
+    return d[key];
+  }
   const getA = id => S.agents.find(a => a.id === id);
   const done = b => b && b.prog >= 1;
   const builtOf = type => S.buildings.filter(b => b.type === type && b.prog >= 1);
@@ -137,7 +144,7 @@ const Sim = (() => {
   function rebuildNav() {
     nav.set(navStatic);
     for (const b of S.buildings) {
-      if (BUILDINGS[b.type].open) continue;
+      if (BUILDINGS[b.type].open || b.host) continue;
       const r = rectOf(b.type, b.x, b.z, b.rot);
       for (let z = r.z0 - 0.6; z <= r.z1 + 0.6; z += 1) for (let x = r.x0 - 0.6; x <= r.x1 + 0.6; x += 1) {
         const c = cellOf(x, z); if (c < 0) continue;
@@ -165,6 +172,7 @@ const Sim = (() => {
     if (hmax - hmin > (def.open ? 5 : 2.6)) return { ok: false, why: 'Gelände zu steil' };
     const fake = { type, x, z, rot }, myDoor = doorOf(fake);
     for (const b of S.buildings) {
+      if (b.host) continue;
       const o = rectOf(b.type, b.x, b.z, b.rot), m = 1.2;
       if (r.x0 < o.x1 + m && r.x1 > o.x0 - m && r.z0 < o.z1 + m && r.z1 > o.z0 - m) return { ok: false, why: 'Zu nah an einem Gebäude' };
       const d = doorOf(b);
@@ -193,6 +201,38 @@ const Sim = (() => {
     rebuildNav();
     Bus.emit('building:add', b);
     if (b.prog >= 1) Bus.emit('building:done', b);
+    return b;
+  }
+  // ---- Ausbau: Stufen (mehr Betten statt mehr Häuser) und Einbauten (Betrieb im Haus statt eigenes Gebäude) ----
+  const nextLevel = b => (BUILDINGS[b.type].levels || [])[b.lvl || 0] || null;
+  const affordable = c => Object.keys(c || {}).every(k => (S.res[k] || 0) >= c[k]);
+  function upgrade(id) {
+    const b = getB(id), n = b && nextLevel(b);
+    if (!n || b.prog < 1 || b.up || !affordable(n.cost)) return false;
+    for (const k in n.cost) S.res[k] -= n.cost[k];
+    b.up = n.time || 10;   // während des Umbaus bleibt das Haus bewohnbar
+    Bus.emit('building:upgrading', b);
+    return true;
+  }
+  const annexesOf = b => S.buildings.filter(q => q.host === b.id);
+  // Welche Betriebe sich in b einbauen lassen: [{ type, ok, why }]
+  function annexOptions(b) {
+    const free = (prop(b, 'annexSlots') || 0) - annexesOf(b).length, out = [];
+    if (b.prog < 1 || !prop(b, 'annexSlots')) return out;
+    for (const t of BUILD_ORDER) {
+      const d = BUILDINGS[t]; if (!d || !d.annexOf || !d.annexOf.includes(b.type) || !S.unlocked.includes(t)) continue;
+      out.push({ type: t, ok: free > 0 && canAfford(t), why: free <= 0 ? 'Kein Platz mehr im Haus – erst ausbauen' : canAfford(t) ? '' : 'Zu wenig Baumaterial' });
+    }
+    return out;
+  }
+  function addAnnex(hostId, type) {
+    const h = getB(hostId), o = h && annexOptions(h).find(q => q.type === type);
+    if (!o || !o.ok) return null;
+    const def = BUILDINGS[type];
+    for (const k in def.cost) S.res[k] -= def.cost[k];
+    const b = { id: S.nextId++, type, x: h.x, z: h.z, rot: h.rot, prog: 0, worker: null, host: h.id };
+    if (def.slots) b.slots = [];
+    S.buildings.push(b); Bus.emit('building:add', b);
     return b;
   }
   // Zustand eines Gebäudes: b.hp fehlt oder 1 = heil; unter 0.5 steht der Betrieb still; bei 0 ist es zerstört
@@ -225,6 +265,7 @@ const Sim = (() => {
   function demolish(id, destroyed) {
     const b = getB(id); if (!b || (BUILDINGS[b.type].fixed && !destroyed)) return false;
     const def = BUILDINGS[b.type];
+    for (const q of annexesOf(b)) demolish(q.id, destroyed);   // Einbauten gehen mit dem Haus
     for (const h of HOOKS.demolish) h(b, !!destroyed);
     if (!destroyed) for (const k in def.cost) S.res[k] += Math.floor(def.cost[k] / 2);
     if (b.worker) { const a = getA(b.worker); if (a) freeAgent(a); }
@@ -443,7 +484,7 @@ const Sim = (() => {
   function housing() {
     let cap = 0; const free = [];
     for (const b of S.buildings) {
-      const h = BUILDINGS[b.type].housing; if (!h || b.prog < 1) continue;
+      const h = prop(b, 'housing'); if (!h || b.prog < 1) continue;
       cap += h; const n = S.agents.filter(a => a.home === b.id).length; if (n < h) free.push(b);
     }
     return { cap, free };
@@ -493,6 +534,25 @@ const Sim = (() => {
       milk: 0, t: 3, stall: b.id, hold: null, pi: 0, hue: Math.floor(Math.random() * 3) };
     const tp = pasturePoint(c); c.path = trailFromValley(tp[0], tp[1]);
     S.cows.push(c); Bus.emit('cow:add', c); return true;
+  }
+  // Von Hand melken (Klick des Spielers): geht auch ohne Hirten, sobald die Kuh eine Kanne Milch hat
+  function milkBlock(cowId) {
+    const c = S.cows.find(c => c.id === cowId);
+    if (!c) return 'Diese Kuh gibt es nicht mehr.';
+    if (c.state === 'panic') return 'Die Kuh ist in Panik.';
+    if (c.state === 'wait' || c.hold) return 'Der Hirte melkt sie gerade.';
+    if (c.state !== 'graze') return 'Erst auf der Weide lässt sie sich melken.';
+    if (c.milk < 1) return 'Das Euter ist noch leer.';
+    return '';
+  }
+  function milkCow(cowId) {
+    if (milkBlock(cowId)) return false;
+    const c = S.cows.find(c => c.id === cowId), st = c.stall && getB(c.stall);
+    c.milk -= 1; S.res.milch += 1; addStat('produced.milch', 1); addStat('handmilked', 1);
+    if (st) st.milk = (st.milk || 0) + 1;
+    c.moving = false; c.anim = 'idle'; c.t = 3;
+    Bus.emit('produced', 'milch', 1, c); Bus.emit('cow:milked', c);
+    return true;
   }
   function setShelter(stallId, on) {
     const b = getB(stallId); if (!done(b)) return;
@@ -678,7 +738,7 @@ const Sim = (() => {
       S.heatT -= dt;
       if (S.heatT <= 0) {
         S.heatT = BALANCE.heatInterval;
-        const homes = S.buildings.filter(b => b.prog >= 1 && BUILDINGS[b.type].housing && S.agents.some(a => a.home === b.id && !a.arriving)).length;
+        const homes = S.buildings.filter(b => b.prog >= 1 && prop(b, 'housing') && S.agents.some(a => a.home === b.id && !a.arriving)).length;
         const want = Math.ceil(homes * heat), take = Math.min(want, Math.floor(S.res.bretter));
         S.res.bretter -= take; if (take) addStat('burned.bretter', take);
         const was = S.warm; S.warm = want ? take / want : 1;
@@ -687,7 +747,7 @@ const Sim = (() => {
     }
     const foodT = S.fed < 0.5 ? 12 : BALANCE.rationFood[S.ration] * S.fed;
     let hs = 0, cnt = 0;
-    for (const a of S.agents) { if (a.arriving) continue; const h = a.home && getB(a.home); hs += h ? BUILDINGS[h.type].comfort : 20; cnt++; }
+    for (const a of S.agents) { if (a.arriving) continue; const h = a.home && getB(a.home); hs += h ? prop(h, 'comfort') : 20; cnt++; }
     let faith = 20; for (const b of S.buildings) if (b.prog >= 1 && BUILDINGS[b.type].faith) faith = Math.max(faith, BUILDINGS[b.type].faith);
     const k = Math.min(1, dt * 0.35);
     n.food = lerp(n.food, foodT, k); n.housing = lerp(n.housing, (cnt ? hs / cnt : 50) * (0.35 + 0.65 * S.warm), k); n.faith = lerp(n.faith, faith, k); n.fest = lerp(n.fest, 40 + S.festBoost, k);
@@ -786,6 +846,7 @@ const Sim = (() => {
         b.prog += dt / BUILDINGS[b.type].buildTime;
         if (b.prog >= 1) { b.prog = 1; Bus.emit('building:done', b); S.jobT = 0; }
       }
+      if (b.up) { b.up -= dt; if (b.up <= 0) { delete b.up; b.lvl = (b.lvl || 0) + 1; Bus.emit('building:upgraded', b); Bus.emit('toast', `${prop(b, 'name')} ist fertig ausgebaut.`, 'good'); } }
       if (b.busyT > 0) b.busyT -= dt;
       if (b.slots && b.prog >= 1) {
         while (b.slots.length < BUILDINGS[b.type].slots && S.res.kaese >= 1) { S.res.kaese -= 1; b.slots.push(0); }
@@ -813,11 +874,12 @@ const Sim = (() => {
   return {
     get S() { return S; }, newGame, load, serialize, update,
     canPlace, canAfford, place, demolish, rectOf, doorOf, localToWorld, getB, getA, builtOf,
-    buyCow, cowBlock, adoptStrays, isNight, setShelter, cowsSheltered, cowsGrazing, setWeather, spawnTrader, sell, buy, setRation,
+    buyCow, cowBlock, milkCow, milkBlock, adoptStrays, isNight, setShelter, cowsSheltered, cowsGrazing, setWeather, spawnTrader, sell, buy, setRation,
     stat, addStat, housing, findPath, MARKET, marketIn,
     // Übergang ins Endlosspiel (nach einer Mission): Jahreslauf und Markttage beginnen
     goEndless() { S.mode = 'endless'; S.seasons = true; S.nextMarket = Math.max(S.nextMarket || 0, S.day + 1); },
     damage, repair, repairCost, hpOf, usable, SAVE_VERSION,
+    prop, upgrade, nextLevel, annexesOf, annexOptions, addAnnex,
     hooks: HOOKS,
     // Innenleben für Erweiterungsmodule (nicht für Oberfläche/Grafik gedacht)
     X: { PLANNERS, ACTIONS, DUTIES, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley,

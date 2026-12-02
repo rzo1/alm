@@ -43,8 +43,9 @@ const Game = (() => {
   function transition(fn) { Cam.tfade = 0; setTimeout(() => { fn(); Cam.tfade = 1; }, 650); }
   function enterGame() { Cam.orbit = null; Cam.cine = null; Cam.lift = Cam.tlift = 0; UI.hideMenu(); UI.showHUD(true); state = 'game'; speed = 1; saveT = 30; UI.setBuildList(Sim.S.unlocked); }
   const startTutorial = () => startMission('tutorial');
-  function startMission(id) {
-    const m = MISSIONS[id]; if (!m || id === 'menu') return;
+  function startMission(id, opt) {
+    let m = MISSIONS[id]; if (!m || id === 'menu') return;
+    if (opt) m = Object.assign({}, m, opt);   // z. B. gewählte Jahreszeit im Endlosspiel
     transition(() => {
       UI.reset();
       Sim.newGame(m); Cam.orbit = null; Cam.set(Object.assign({ tilt: 0 }, m.start.camera), true);
@@ -241,7 +242,7 @@ const Game = (() => {
       startAudio();
       if (m === 'start') { const go = () => { store.del(LS.save); startTutorial(); }; if (hasSave()) UI.confirm('Neues Tutorial starten?', 'Dein gespeicherter Spielstand wird dabei überschrieben.', 'Neu beginnen', go); else go(); }
       else if (m.startsWith('mission:')) { const id = m.slice(8), go = () => { store.del(LS.save); startMission(id); }; if (hasSave()) UI.confirm('Mission starten?', 'Dein gespeicherter Spielstand wird dabei überschrieben.', 'Mission starten', go); else go(); }
-      else if (m === 'endless') { const go = () => { store.del(LS.save); startMission('endlos'); }; if (hasSave()) UI.confirm('Endlosspiel beginnen?', 'Dein gespeicherter Spielstand wird dabei überschrieben.', 'Neu beginnen', go); else go(); }
+      else if (m === 'endless') UI.openEndless(hasSave(), o => { store.del(LS.save); startMission('endlos', o); });
       else if (m === 'continue') continueGame();
       else if (m === 'settings') openSettings();
     });

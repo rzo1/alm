@@ -229,3 +229,18 @@ test('Verpflegung: die Leute leben auch von eigener Erzeugung – Billiges zuers
   g.run(g.BALANCE.eatInterval + 1);
   assert.equal(hungry(), true, 'erst wenn gar nichts mehr da ist, wird gehungert');
 });
+
+test('Selber melken: der Spieler kann eine volle Kuh auch ohne Hirten melken', () => {
+  // kein Knecht da → der Stall hat keinen Hirten
+  const g = boot(Object.assign({}, ALM, { knechte: 0, cows: 2 })), S = g.S();
+  const stall = S.buildings.find(b => b.type === 'stall'), c = S.cows[0];
+  c.milk = 0.2; assert.equal(g.Sim.milkCow(c.id), false); assert.match(g.Sim.milkBlock(c.id), /leer/);
+  assert.ok(g.run(200, () => c.milk >= 1) >= 0);
+  const m0 = S.res.milch;
+  assert.equal(g.Sim.milkCow(c.id), true);
+  assert.equal(S.res.milch, m0 + 1); assert.equal(stall.milk, 1, 'die Kanne steht im Stall der Kuh');
+  assert.ok(c.milk < 1); assert.equal(g.Sim.stat('handmilked'), 1);
+  assert.equal(g.Sim.milkCow(c.id), false, 'nicht zweimal hintereinander');
+  g.Sim.setShelter(stall.id, true); g.run(1);
+  S.cows[1].milk = 2; assert.equal(g.Sim.milkCow(S.cows[1].id), false, 'auf dem Weg in den Stall nicht');
+});

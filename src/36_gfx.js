@@ -157,10 +157,11 @@ const Gfx = (() => {
     return Math.max(Terrain.h(r.x0, r.z0), Terrain.h(r.x1, r.z0), Terrain.h(r.x0, r.z1), Terrain.h(r.x1, r.z1), Terrain.h(b.x, b.z)) - 0.1;
   }
   function addBuilding(b) {
+    if (b.host) return;   // Einbauten haben kein eigenes Modell
     const y0 = baseY(b);
     const g = Models.building(b.type, (lx, lz) => { const w = Sim.localToWorld(b, lx, lz); return Terrain.h(w[0], w[1]) - y0; });
     g.position.set(b.x, y0, b.z); g.rotation.y = b.rot * Math.PI / 2;
-    const o = { g, b, y0, done: b.prog >= 1, pop: 0, smokeT: Math.random(), wheels: [] };
+    const o = { g, b, y0, done: b.prog >= 1, pop: 0, smokeT: Math.random(), wheels: [], sy: 1 + 0.16 * (b.lvl || 0) };   // jede Ausbaustufe macht das Haus etwas höher
     if (g.userData.cheese) for (const p of g.userData.cheese) { const w = Models.cheeseWheel(); w.position.fromArray(p); w.visible = false; g.add(w); o.wheels.push(w); }
     g.scale.y = o.done ? 1 : 0.03;
     scene.add(g); bObj.set(b.id, o); GfxWorld.stampBuilding(b);
@@ -201,7 +202,7 @@ const Gfx = (() => {
         if (Math.random() < dt * 9) { const r = Sim.rectOf(b.type, b.x, b.z, b.rot); dust(lerp(r.x0, r.x1, Math.random()), o.y0 + 0.2, lerp(r.z0, r.z1, Math.random()), 1, 0.5); }
       } else {
         if (!o.done) { o.done = true; o.pop = 1; const r = Sim.rectOf(b.type, b.x, b.z, b.rot); for (let i = 0; i < 14; i++) dust(lerp(r.x0, r.x1, Math.random()), o.y0 + 0.3, lerp(r.z0, r.z1, Math.random()), 1, 0.6); }
-        o.pop = Math.max(0, o.pop - dt * 2.5); o.g.scale.y = 1 + Math.sin(o.pop * Math.PI) * 0.06;
+        o.pop = Math.max(0, o.pop - dt * 2.5); o.g.scale.y = (1 + Math.sin(o.pop * Math.PI) * 0.06) * (o.sy || 1);
         const sm = o.g.userData.smoke;
         if (sm.length) {
           const busy = b.busyT > 0, evening = night > 0.2 || S.clock < 8 || S.clock > 18;
@@ -334,6 +335,7 @@ const Gfx = (() => {
     Bus.on('season', s => { GfxWorld.WU.uSnow.value = SEASONS[s].snowLine; });
     Bus.on('building:add', b => { if (!bObj.has(b.id)) addBuilding(b); });
     Bus.on('building:remove', b => { const o = bObj.get(b.id); if (o) { scene.remove(o.g); bObj.delete(b.id); dust(b.x, o.y0 + 1, b.z, 24, 6); } GfxWorld.rebuildMask(Sim.S.buildings); });
+    Bus.on('building:upgraded', b => { const o = bObj.get(b.id); if (o) { o.sy = 1 + 0.16 * (b.lvl || 0); o.pop = 1; dust(b.x, o.y0 + 1, b.z, 18, 5); } });
     Bus.on('agent:add', a => { if (!aObj.has(a.id)) addAgent(a); });
     Bus.on('cow:add', c => { if (!cObj.has(c.id)) addCow(c); });
     Bus.on('trader:spawn', addTrader);
