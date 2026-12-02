@@ -1022,6 +1022,7 @@ const Models = (() => {
     almhuette: [[-3.6, -0.9, -Math.PI / 2], [0.4, -2.6, Math.PI]],
     wirtshaus: [[5.1, -2.5, Math.PI / 2], [-5.1, -2.5, -Math.PI / 2], [0, -4.45, Math.PI]],
     heustadel: [[2.75, -0.3, Math.PI / 2]],
+    sennerei: [[0, -2.72, Math.PI]],
     heuschober: [[2.55, -0.2, Math.PI / 2], [-2.55, -0.2, -Math.PI / 2]],
     kaesekeller: [[3.42, 1.0, Math.PI / 2], [-3.42, 1.0, -Math.PI / 2]], 'kaesekeller:1': [[3.5, 1.0, Math.PI / 2], [-3.5, 1.0, -Math.PI / 2]],
     'holzfaeller:1': [[-1.25, -2.32, Math.PI]],        // Rückwand der Hütte (Werkstatt, Rüstkammer)
@@ -1119,6 +1120,32 @@ const Models = (() => {
       b.box('wood', 0.9, 0.07, 0.07, 0.75, 3.15, 0.82, { c: 0x4a3524 }); for (const x of [0.4, 1.15]) b.box('wood', 0.07, 0.8, 0.07, x, 2.38, 0.82, { c: 0x4a3524 });
       b.box('plain', 0.5, 0.5, 0.05, 0.6, 2.75, 0.86, { c: 0xb8322a }); b.box('plain', 0.3, 0.45, 0.05, 1.0, 2.8, 0.86, { c: 0x3f6a9a });
       b.box('plain', 0.7, 0.4, 0.05, -0.9, 2.4, 0.04, { c: 0xeee6cf }); b.box('plain', 0.44, 0.07, 0.06, -0.9, 2.5, 0.05, { c: 0x5a3e28 }); b.box('plain', 0.07, 0.18, 0.06, -1.1, 2.5, 0.05, { c: 0x5a3e28 }); b.box('plain', 0.26, 0.07, 0.06, -0.82, 2.57, 0.05, { c: 0xb8322a });
+    },
+    // Knechtkammer: kleiner Anbau mit Pultdach, Fenster (nachts Licht), Tür und Kamin; an Stadel und Schober als Schlafboden-Erker mit Stiege
+    kammer(b, platz) {
+      const loft = platz && (platz.host === 'heustadel' || platz.host === 'heuschober'), y = loft ? 1.75 : 0;
+      if (loft) { for (const x of [-1.15, 1.15]) b.box('wood', 0.14, 2.3, 0.14, x, -0.4, 1.0, { c: 0x4a3524 }); b.box('wood', 2.6, 0.12, 1.2, 0, y - 0.12, 0.6, { c: 0x5a4330 });
+        b.beam('wood', [-1.9, -0.1, 0.55], [-1.3, y, 0.55], 0.08, { c: 0x5a4330, t2: 0.6 }); for (let i = 0; i < 4; i++) b.box('wood', 0.26, 0.05, 0.62, -1.82 + i * 0.16, 0.25 + i * 0.4, 0.55, { c: 0x8a6a45 }); }
+      else b.box('stone', 2.7, 2.9, 1.25, 0, -2.6, 0.62, { c: 0x9c978d });
+      b.box('wood', 2.5, 1.95, 1.1, 0, y + (loft ? 0 : 0.3), 0.55, { c: 0x86593a });
+      for (let i = 0; i < 4; i++) b.box('plain', 2.54, 0.05, 1.14, 0, y + 0.55 + i * 0.4, 0.55, { c: 0x1d1610 });
+      b.add('roof', new THREE.BoxGeometry(2.95, 0.12, 1.75), { y: y + (loft ? 2.2 : 2.5), z: 0.66, rx: 0.3, c: 0x62574d });
+      b.window(0.55, y + (loft ? 1.0 : 1.3), 1.1, 0, { w: 0.6, h: 0.6, shutter: 0x2f6b3f, flowers: loft ? 0 : 0xd12a2a });
+      if (!loft) { b.door(-0.65, 0.3, 1.1, 0, { w: 0.7, h: 1.6 }); b.box('stone', 0.9, 0.3, 0.4, -0.65, 0, 1.3, { c: 0x8f8a80 }); }
+      b.window(loft ? -0.6 : 1.25, y + (loft ? 1.0 : 1.3), loft ? 1.1 : 0.55, loft ? 0 : Math.PI / 2, { w: 0.5, h: 0.5, frame: 0x4a3524 });
+      b.box('stone', 0.36, loft ? 1.5 : 2.2, 0.36, 1.0, y + (loft ? 1.7 : 2.0), 0.3, { c: 0xa49e94 }); b.box('stone', 0.5, 0.12, 0.5, 1.0, y + (loft ? 3.2 : 4.2), 0.3, { c: 0x7d776f });
+      b.ud.smoke.push(b.point(1.0, y + (loft ? 3.5 : 4.5), 0.3).toArray().concat(0.6));
+    },
+    // Stallteil im Wohnhaus (Einhof): Stalltor mit Klappe, Futtertrog, Mistgabel, Strohballen, Glocke
+    stall(b) {
+      b.box('stone', 2.8, 2.85, 0.5, 0, -2.6, 0.25, { c: 0xa7a298 });
+      b.box('wood', 1.7, 1.9, 0.1, -0.3, 0.2, 0.5, { c: 0x3b2a1c }); b.box('wood', 1.5, 0.95, 0.08, -0.3, 0.25, 0.55, { c: 0x5c3d24 }); b.box('plain', 1.5, 0.8, 0.04, -0.3, 1.22, 0.5, { c: 0x17110c });
+      b.beam('wood', [-1.05, 0.3, 0.6], [0.45, 1.15, 0.6], 0.09, { c: 0x3b2a1c, t2: 0.04 });
+      b.add('roof', new THREE.BoxGeometry(2.6, 0.1, 1.1), { x: -0.2, y: 2.35, z: 0.55, rx: 0.3, c: 0x62574d }); for (const x of [-1.3, 0.9]) b.beam('wood', [x, 1.7, 0.05], [x, 2.25, 0.95], 0.08, { c: 0x4a3524 });
+      b.box('wood', 1.2, 0.4, 0.5, 0.75, -0.1, 1.0, { c: 0x5a4330 }); b.box('plain', 1.0, 0.06, 0.34, 0.75, 0.28, 1.0, { c: 0xd2b45c });
+      b.box('plain', 0.8, 0.55, 0.6, -1.0, -0.1, 1.0, { c: 0xcdb056, ry: 0.2 });
+      b.beam('wood', [1.3, -0.1, 0.5], [1.2, 1.6, 0.1], 0.05, { c: 0x7d6044 });
+      b.box('metal', 0.03, 0.25, 0.03, 0.9, 2.0, 0.2, { c: 0x2a2a2c }); b.cyl('metal', 0.08, 0.14, 0.2, 0.9, 1.8, 0.2, { c: 0xc9a23a, seg: 8 });
     },
     // Jagdkammer: Geweih an der Wand, Wildgalgen, aufgespanntes Fell
     jagdhuette(b) {

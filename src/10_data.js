@@ -45,7 +45,7 @@ const BUILDINGS = {
                           { name: 'Stallhof mit Heuboden', cost: { bretter: 26, taler: 50 }, time: 16, cows: 12, hay: 20, staff: 2, maxWorkers: 3, annexSlots: 2 }],
                  desc: 'Heimat der Kühe. Der Hirte melkt die Tiere und bringt die Milch in den Stall.' },
   // annexOf: lässt sich statt als eigenes Gebäude auch in diese Gebäude einbauen (zählt dann nicht als Gebäude der Alm)
-  sennerei:    { name: 'Sennerei', size: [7, 6], h: 5.5, cost: { bretter: 12 }, buildTime: 10, worker: 'Sennerin', look: 'knecht', maxWorkers: 2, annexOf: ['almhaus'],
+  sennerei:    { name: 'Sennerei', size: [7, 6], h: 5.5, cost: { bretter: 12 }, buildTime: 10, worker: 'Sennerin', look: 'knecht', maxWorkers: 2, annexOf: ['almhaus'], annexSlots: 1,
                  levels: [{ name: 'Große Sennerei', cost: { bretter: 16, taler: 30 }, time: 12, batch: 2, maxWorkers: 3, notes: ['Großer Kessel: zwei Laibe je Arbeitsgang'] }],
                  desc: 'Im Kupferkessel wird aus zwei Kannen Milch ein Laib Käse. Kurze Wege zum Stall sparen Zeit.' },
   kaesekeller: { name: 'Käsekeller', size: [7, 7], h: 4, cost: { bretter: 10 }, buildTime: 9, slots: 8, annexOf: ['almhaus'], annexSlots: 1,

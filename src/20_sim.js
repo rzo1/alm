@@ -230,13 +230,15 @@ const Sim = (() => {
     const d = BUILDINGS[b.type];
     let v = d[key];
     // Einbauten sind etwas kleiner als das eigene Gebäude (BUILDINGS.x.annex = { kennwert: wert }) – erst im voll ausgebauten Haus haben sie die volle Größe
-    if (b.host && d.annex && d.annex[key] !== undefined) { const h = getB(b.host); if (!h || (h.lvl || 0) < (BUILDINGS[h.type].levels || []).length) return d.annex[key]; }
+    if (b.host && d.annex && d.annex[key] !== undefined) { const h = getB(b.host); if (d.annexFixed || !h || (h.lvl || 0) < (BUILDINGS[h.type].levels || []).length) return d.annex[key]; }   // annexFixed: bleibt immer klein (Stallteil im Wohnhaus)
     for (let l = Math.min(b.lvl || 0, (d.levels || []).length); l > 0; l--) if (d.levels[l - 1][key] !== undefined) { v = d.levels[l - 1][key]; break; }
     return typeof v === 'function' ? v(b) : v;   // ein Kennwert darf vom Standort abhängen (z. B. Wasserrad nur am Bach)
   }
   // Wohnlichkeit eines Hauses: Betriebe im Wohnhaus (Einbauten) stören ein wenig – je Einbau annexNoise Punkte (× BUILDINGS.einbau.noise)
+  // Eine Kammer unter fremdem Dach (Einbau mit housing) ist so wohnlich, wie ihr Wirtsgebäude es zulässt (BUILDINGS.wirt.roomComfort: Stallgeruch, Gaststube …).
   function comfortOf(h) {
     let c = prop(h, 'comfort'); const n = prop(h, 'annexNoise');
+    if (h.host) { const w = getB(h.host); if (w) c += BUILDINGS[w.type].roomComfort || 0; }
     if (n) for (const q of S.buildings) if (q.host === h.id && q.prog >= 1) { const k = BUILDINGS[q.type].noise; c -= n * (k === undefined ? 1 : k); }
     return Math.max(20, c);
   }
@@ -325,6 +327,7 @@ const Sim = (() => {
   }
   function place(type, x, z, rot, opt = {}) {
     const def = BUILDINGS[type];
+    if (def.annexOnly) return null;   // gibt es nur als Einbau (Sim.addAnnex)
     if (def.grid) { x = gridSnap(x); z = gridSnap(z); }
     if (!opt.free) {
       if (!canAfford(type) || !canPlace(type, x, z, rot).ok) return null;
@@ -368,6 +371,8 @@ const Sim = (() => {
     for (const r in d.cost || {}) out[r] = Math.ceil(d.cost[r] * k);
     return out;
   }
+  // unlockWith: gilt als freigeschaltet, sobald es das genannte Gebäude ist (die Kammer kommt mit der Wohnhütte)
+  const isUnlocked = t => S.unlocked.includes(t) || (!!BUILDINGS[t].unlockWith && S.unlocked.includes(BUILDINGS[t].unlockWith));
   // Warum sich ein Betrieb gerade nicht in ein Haus einbauen lässt ('' = geht)
   function annexBlock(hostId, type) {
     const b = getB(hostId), d = BUILDINGS[type];
@@ -377,7 +382,8 @@ const Sim = (() => {
     if (b.prog < 1) return 'Das Haus ist noch nicht fertig.';
     const slots = prop(b, 'annexSlots') || 0;
     if (!slots) return nextLevel(b) ? 'Hier ist noch kein Platz – erst ausbauen.' : 'Hier ist kein Platz für Einbauten.';
-    if (!S.unlocked.includes(type)) return `${d.name} ist noch nicht freigeschaltet.`;
+    if (!isUnlocked(type)) return `${d.name} ist noch nicht freigeschaltet.`;
+    const from = d.annexFrom && d.annexFrom[b.type]; if (from && (b.lvl || 0) < from) return `Erst im ausgebauten Haus (${BUILDINGS[b.type].levels[from - 1].name}).`;
     if (slots - annexesOf(b).length <= 0) return nextLevel(b) ? 'Kein Platz mehr im Haus – erst ausbauen' : 'Kein Platz mehr im Haus';
     if (!affordable(annexCost(type))) return 'Zu wenig Baumaterial';
     return '';
@@ -387,7 +393,7 @@ const Sim = (() => {
     const out = [];
     if (b.prog < 1 || b.host || !prop(b, 'annexSlots')) return out;
     for (const t of BUILD_ORDER) {
-      const d = BUILDINGS[t]; if (!d || !d.annexOf || !d.annexOf.includes(b.type) || !S.unlocked.includes(t)) continue;
+      const d = BUILDINGS[t]; if (!d || !d.annexOf || !d.annexOf.includes(b.type) || !isUnlocked(t)) continue;
       const why = annexBlock(b.id, t); out.push({ type: t, ok: !why, why, cost: annexCost(t) });
     }
     return out;
@@ -399,6 +405,7 @@ const Sim = (() => {
     for (const k in cost) S.res[k] -= cost[k];
     const b = { id: S.nextId++, type, x: h.x, z: h.z, rot: h.rot, prog: 0, worker: null, host: h.id };
     if (def.slots) b.slots = [];
+    if (type === 'stall') { b.shelter = false; b.milk = 0; }
     S.buildings.push(b); Bus.emit('building:add', b);
     return b;
   }
@@ -512,6 +519,26 @@ const Sim = (() => {
     Bus.emit('building:staff', b);
     return true;
   }
+  // Wohnt, wo er arbeitet: Ist im Haus der Arbeitsstelle (Kammer im Stall, in der Sennerei …) ein Bett frei, zieht der Arbeiter dort ein.
+  // Geprüft wird nur, wenn er die Stelle antritt oder die Kammer fertig wird – niemand zieht ständig um.
+  function liveIn(a, b) {
+    const hid = b.host || b.id; if (a.arriving) return false;
+    const cur = a.home && getB(a.home); if (cur && (cur.host === hid || cur.id === hid)) return false;
+    for (const q of S.buildings) {
+      if (q.host !== hid || q.prog < 1) continue;
+      const n = prop(q, 'housing'); if (!n || S.agents.filter(o => o.home === q.id).length >= n) continue;
+      a.home = q.id; Bus.emit('agent:moved', a, q); return true;
+    }
+    return false;
+  }
+  // Wer sein Dach verloren hat (Abriss, Brand), sucht sich das nächste freie Bett
+  function rehome() {
+    for (const a of S.agents) {
+      if (a.arriving || (a.home && getB(a.home))) continue;
+      const f = housing().free[0]; if (!f) return;
+      a.home = f.id; Bus.emit('agent:moved', a, f);
+    }
+  }
   function assignJobs() {
     // erst bekommt jeder Betrieb seinen ersten Arbeiter, dann werden zusätzliche Stellen besetzt
     for (let pass = 0; pass < 2; pass++) for (const b of S.buildings) {
@@ -531,6 +558,7 @@ const Sim = (() => {
       if (!best) continue;
       best.job = b.id; best.plan = []; releaseHolds(best);
       if (!b.worker) b.worker = best.id; else (b.crew || (b.crew = [])).push(best.id);
+      liveIn(best, b);
       if (def.look === 'hirte' && best.base === 'knecht') { best.look = 'hirte'; Bus.emit('agent:look', best); }
       Bus.emit('agent:job', best, b);
     }
@@ -1027,10 +1055,12 @@ const Sim = (() => {
       S.heatT -= dt;
       if (S.heatT <= 0) {
         S.heatT = BALANCE.heatInterval / Math.max(0.1, diff('heat'));   // milder Winter: seltener nachlegen
-        const homes = S.buildings.filter(b => b.prog >= 1 && prop(b, 'housing') && S.agents.some(a => a.home === b.id && !a.arriving)).length;
+        // eine Kammer im Stall wärmt das Vieh mit: BUILDINGS.wirt.roomHeat = Anteil des Brennholzes für eine Kammer unter diesem Dach
+        let homes = 0; for (const b of S.buildings) if (b.prog >= 1 && prop(b, 'housing') && S.agents.some(a => a.home === b.id && !a.arriving)) { const w = b.host && getB(b.host), k = w && BUILDINGS[w.type].roomHeat; homes += k === undefined || !w ? 1 : k; }
         // Ohne besetzte Holzfällerhütte bleiben die Bretter für eine neue Hütte unangetastet – lieber frieren als nie wieder Holz haben
         const cutter = S.buildings.some(b => b.type === 'holzfaeller' && usable(b) && b.worker), keep = cutter ? 0 : ((BUILDINGS.holzfaeller.cost || {}).bretter || 0);
-        const want = Math.ceil(homes * heat), take = Math.min(want, Math.max(0, Math.floor(S.res.bretter) - keep));
+        const need = homes * heat + (S.heatR || 0), want = Math.ceil(need - 0.999); S.heatR = need - want;   // halbe Scheite (Kammer im Stall) werden zur nächsten Runde mitgezählt
+        const take = Math.min(want, Math.max(0, Math.floor(S.res.bretter) - keep));
         S.res.bretter -= take; if (take) addStat('burned.bretter', take);
         const was = S.warm; S.warm = want ? take / want : 1;
         if (S.warm < 1 && was >= 1) Bus.emit('toast', 'Das Brennholz ist aus – deine Leute frieren! Schlag Holz oder kauf Bretter.', 'warn');
@@ -1176,7 +1206,7 @@ const Sim = (() => {
         }
       }
     }
-    S.jobT -= dt; if (S.jobT <= 0) { S.jobT = 1; assignJobs(); adoptStrays(); assignPastures(); }
+    S.jobT -= dt; if (S.jobT <= 0) { S.jobT = 1; assignJobs(); adoptStrays(); assignPastures(); rehome(); }
     for (const a of S.agents) stepAgent(a, dt);
     for (const c of S.cows) stepCow(c, dt);
     stepTrader(dt);
@@ -1207,7 +1237,7 @@ const Sim = (() => {
     hooks: HOOKS,
     // Innenleben für Erweiterungsmodule (nicht für Oberfläche/Grafik gedacht)
     X: { PLANNERS, ACTIONS, DUTIES, DUTY_END, endDuty, NIGHT, depot, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley,
-      done, isNight, driveToStall, trimMilk, get navWater() { return navWater; }, cellX, cellZ, pasturePoint, freshName, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
+      done, isNight, driveToStall, trimMilk, liveIn, rehome, isUnlocked, get navWater() { return navWater; }, cellX, cellZ, pasturePoint, freshName, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
       blocked: (x, z) => { const c = cellOf(x, z); return c < 0 || !!nav[c]; },
       // Palisaden: Wege der Feinde (null = nicht erreichbar), Weg ohne Wände (zum Durchbrechen), Wandstück an einer Stelle, Raster-Einrasten
       pathFoe: (ax, az, bx, bz) => pathOn(navFoe, ax, az, bx, bz), pathOpen: (ax, az, bx, bz) => pathOn(navOpen, ax, az, bx, bz),

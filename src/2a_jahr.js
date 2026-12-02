@@ -50,9 +50,9 @@ if (RES.wildbret) RES.wildbret.perish = 2160;
 Object.assign(BUILDINGS.heustadel, { hay: 60, hand: 'Mahder' });
 BUILDINGS.heuschober = { name: 'Heuschober', size: [6, 5], h: 4.2, cost: { bretter: 8 }, buildTime: 8, hay: 60, hand: 'Mahder',
   desc: 'Ein zweiter Stadel fürs Bergheu samt eigenem Mahder. Jeder Schober fasst Heu für sechs Kühe über einen Winter.' };
-// Ausbaustufe: mehr Fassung auf demselben Platz, dazu ein Schlafboden für zwei Knechte (einfach, aber ein Dach überm Kopf) und Platz für einen zweiten Einbau
+// Ausbaustufe: mehr Fassung auf demselben Platz und Platz für einen zweiten Einbau (z. B. Schlafboden = Kammer, Hühnersteige)
 BUILDINGS.heuschober.annexSlots = 1;
-BUILDINGS.heuschober.levels = [{ name: 'Großer Heuschober', cost: { bretter: 10, taler: 10 }, time: 8, hay: 100, housing: 2, comfort: 55, annexSlots: 2, notes: ['Schlafboden unterm Dach'] }];
+BUILDINGS.heuschober.levels = [{ name: 'Großer Heuschober', cost: { bretter: 10, taler: 10 }, time: 8, hay: 100, annexSlots: 2 }];
 BUILD_ORDER.push('heuschober');
 
 BALANCE.jahr = {

@@ -210,7 +210,7 @@ const UI = (() => {
   // Auf niedrigen Bildschirmen zeigt die Leiste entweder die Reiter oder die Gebäude der offenen Kategorie (bbOpen).
   function setBuildList(unlocked) { bbUnlocked = unlocked.slice(); bbHTML = ''; renderBuild(); show('#buildbar', bbUnlocked.length > 0 && !$('#placebar').offsetParent); }
   const thumb = t => thumbs[t] || (thumbs[t] = Gfx.thumbnail(t));
-  const buildTypes = () => BUILD_ORDER.filter(t => bbUnlocked.includes(t));
+  const buildTypes = () => BUILD_ORDER.filter(t => bbUnlocked.includes(t) && !BUILDINGS[t].annexOnly);   // annexOnly: gibt es nur als Einbau (Kammer)
   const buildCats = () => { const l = buildTypes(), g = Oberflaeche.groups(l); return l.length > Oberflaeche.FLAT_MAX && g.length > 1 ? g : null; };
   function renderBuild() {
     const bb = $('#buildbar'), list = buildTypes(), cats = buildCats(), placing = (bb.querySelector('.bbtn.active') || { dataset: {} }).dataset.build;
@@ -336,7 +336,7 @@ const UI = (() => {
     }
     if (Sim.prop(b, 'housing')) { const res = S.agents.filter(a => a.home === b.id); h += `<div class="row"><span>${ic('pop')} Bewohner</span><b>${res.length} / ${Sim.prop(b, 'housing')}</b></div><div class="list">${res.map(a => a.name).join(', ') || '– noch niemand –'}</div>`;
       const noise = Sim.prop(b, 'annexNoise'), c0 = Sim.prop(b, 'comfort'), c1 = Sim.comfortOf(b);   // Betriebe im Wohnhaus stören ein wenig
-      if (noise) h += `<div class="row"><span>Wohnlichkeit</span><b class="${c1 < c0 ? 'bad' : ''}">${c1}${c1 < c0 ? ` <small>(${c0} ohne Einbauten)</small>` : ''}</b></div>`; }
+      if (noise || b.host) h += `<div class="row"><span>Wohnlichkeit</span><b class="${c1 < c0 ? 'bad' : ''}">${c1}${c1 < c0 ? ` <small>(${c0} ohne Einbauten)</small>` : ''}</b></div>`; }
     if (b.type === 'almhaus') h += `<div class="row big"><span>${ic('sat')} Zufriedenheit</span><b>${S.sat.toFixed(0)} %</b></div>` + rationCtl(S) + `<div class="hint">Vorräte: ${ic('proviant')} ${Math.floor(S.res.proviant)} – reichen die nicht, essen deine Leute, was die Alm selbst hergibt: erst Milch und Jungkäse, zuletzt Bergkäse und Sirup.</div>`;
     if (b.type === 'almhaus' && SEASONS[S.season].heat) h += `<div class="row"><span>${ic('bretter')} Brennholz</span><b class="${S.warm < 1 ? 'bad' : ''}">${S.warm < 1 ? 'reicht nicht – die Leute frieren' : 'die Stuben sind warm'}</b></div>`;
     if (b.type === 'almhaus' && S.mode === 'endless') { const m = Sim.marketIn(); h += `<div class="row"><span>Nächster Markttag</span><b>${S.trader ? 'heute' : m < 0 ? 'erst nach dem Winter' : m === 0 ? 'heute' : m === 1 ? 'morgen' : 'in ' + m + ' Tagen'}</b></div>`; }

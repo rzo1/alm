@@ -203,7 +203,7 @@ const Almanach = (() => {
 
     { id: 'gebaeude', title: 'Gebäude', html: S => { const types = Object.keys(BUILDINGS).filter(built);
       const card = t => { const d = BUILDINGS[t], locked = S && !d.fixed && !(S.unlocked || []).includes(t) && !S.buildings.some(b => b.type === t);
-        const facts = [d.fixed ? 'steht von Anfang an' : `Kosten: ${kosten(d.cost)}`, d.buildTime ? `Bauzeit ${sek(d.buildTime)}` : '', d.worker ? `Arbeitsplatz: ${d.worker}` : d.hand ? `Hilfskraft: ${d.hand}` : '', d.housing ? `${d.housing} Betten` : '',
+        const facts = [d.fixed ? 'steht von Anfang an' : d.annexOnly ? `nur als Einbau: ${kosten(Sim.annexCost(t))}` : `Kosten: ${kosten(d.cost)}`, d.buildTime ? `Bauzeit ${sek(d.buildTime)}` : '', d.worker ? `Arbeitsplatz: ${d.worker}` : d.hand ? `Hilfskraft: ${d.hand}` : '', d.housing ? `${d.housing} Betten` : '',
           d.levels ? `Ausbau: ${d.levels.map((l, i) => `${l.name} (${kosten(l.cost)}${Sim.ausbau.perks(t, i).length ? ': ' + Sim.ausbau.perks(t, i).join(', ') : ''})`).join(' → ')}` : '', d.annexOf && Sim.ausbau.hosts(t).length ? `Einbau möglich in: ${Sim.ausbau.hosts(t).map(h => h.name).join(', ')}` : '',
           Sim.ausbau.guests(t).length ? `nimmt als Einbau auf: ${Sim.ausbau.guests(t).map(name).join(', ')}` : '', d.small ? 'Kleinbau – zählt nicht zur Alm-Grenze' : ''].filter(Boolean);
         return `<div class="alm-card${locked ? ' locked' : ''}" data-typ="${t}"><img src="${UI.thumb(t)}" alt=""><div><b>${d.name}</b>${locked ? ' <small>(noch nicht freigeschaltet)</small>' : ''}<p>${d.desc || ''}</p><small>${facts.join(' · ')}</small></div></div>`; };

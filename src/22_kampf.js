@@ -957,7 +957,7 @@ Sim.kampf = (() => {
         }
         const night = X.isNight(), late = night && !(S.clock >= Sim.nightFrom() && S.clock < Sim.nightFrom() + 0.6);
         if (!defOf(k.kind).night || (k.dusk !== false ? night || S.clock >= 18.5 : late)) {
-          const kind = k.kind, lead = (K.warn[kind] || 0) + towerLead();
+          const kind = k.kind, lead = (K.warn[kind] || 0) + towerLead() + (Sim.ausbau && Sim.ausbau.nightWarn ? Sim.ausbau.nightWarn() : 0);   // wer im Stall schläft, schreckt früher hoch
           k.kind = null; k.next = lerp(K.interval[0], K.interval[1], Math.random()) / rf;
           spawn(kind, raidSize(kind, S), { warn: lead });
         }

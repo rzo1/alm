@@ -20,10 +20,18 @@
 //                           opt.size = { kennwert: wert } Größe als Einbau (BUILDINGS.x.annex) – gilt, bis das Wirtsgebäude voll ausgebaut ist
 //   annexNotes(typ, wirt)   Stichpunkte vor dem Einbau („6 statt 8 Reifeplätze“, „kostet etwas mehr“, „zählt nicht als Gebäude der Alm“)
 // Kosten eines Einbaus: Sim.annexCost(typ) (Baukosten × BUILDINGS.x.annexCost, sonst × 1,25); Ablehnungsgrund: Sim.annexBlock(wirtId, typ).
+//   nightWarn()             zusätzliche Vorwarnzeit bei Nacht, wenn jemand in einer Kammer im Stall schläft (22_kampf.js rechnet sie ein)
 //   nearWater(b)            steht das Gebäude nah genug an einem Bach für ein Wasserrad?
 //   wire()                  Zuordnung erneut anwenden (läuft von selbst bei Spielstart und beim Laden – für Module, die später laden)
 // ---------------------------------------------------------------------------
+// Wohnen und Wirtschaften unter einem Dach (Einhof): Die Kammer gibt es nur als Einbau (annexOnly) – in Stall, Stadel, Sennerei, Sägewerk, Gasthaus.
+// Wie wohnlich sie ist, bestimmt das Wirtsgebäude: BUILDINGS.wirt.roomComfort (Zuschlag/Abzug), roomHeat (Anteil Brennholz), roomWarn (s Vorwarnung bei Nacht).
+BUILDINGS.kammer = { name: 'Knechtkammer', size: [4, 3], h: 3, cost: { bretter: 6 }, buildTime: 6, housing: 2, comfort: 70, annexOnly: true, annexCost: 1, unlockWith: 'wohnhuette', noise: 0, cat: 'wohnen',
+  desc: 'Eine Schlafkammer für zwei unter fremdem Dach – im Stall, überm Heu, in der Sennerei oder im Gasthaus. Wer dort arbeitet, zieht ein und hat keinen Arbeitsweg. Nicht so wohnlich wie ein Wohnhaus.' };
+BUILD_ORDER.push('kammer');
 (() => {
+  const ROOM = { stall: { roomComfort: -15, roomHeat: 0.5, roomWarn: 12 }, heustadel: { roomComfort: -10 }, heuschober: { roomComfort: -10 }, sennerei: { roomComfort: 0, roomHeat: 0.75 },
+    holzfaeller: { roomComfort: -5 }, wirtshaus: { roomComfort: 10 } };
   // ---- Ausbaustufen der Modul-Gebäude (die des Kerns stehen in 10_data.js, die des Heuschobers in 2a_jahr.js) ----
   const LEVELS = {
     huehnerstall: [{ name: 'Hühnerhof', cost: { bretter: 8, taler: 10 }, time: 8, hens: 10, nests: 20, cover: 0.6 }],
@@ -51,7 +59,10 @@
     ['kueche', ALM.concat(['wirtshaus'], HOME), 1, { maxWorkers: 1 }],                           // Küche im Almhaus, im Gasthaus oder als Stube mit Herd
     ['waffenkammer', ALM.concat(['wachturm', 'holzfaeller'], HOME), 0.5],                        // Gewehrschrank in der Stube, Rüstkammer im Turm oder in der Werkstatt
     ['sudhuette', ALM.concat(['wirtshaus', 'kaesekeller'], HOME), 1, { maxWorkers: 1 }],         // Sudkessel
-    ['huehnerstall', ['stall', 'almhuette'].concat(BARN), 0, { hens: 4 }],                       // Hühnersteige an Stall oder Stadel
+    ['huehnerstall', ['stall'].concat(ALM, BARN, HOME), 0.25, { hens: 4 }],                      // Hühnersteige an Stall, Stadel oder Haus
+    ['kammer', ['stall', 'sennerei', 'holzfaeller', 'wirtshaus'].concat(BARN), 0],               // Knechtkammer: Wohnen unter dem Dach des Betriebs (Käsekeller nicht: zu feucht)
+    // Stallteil im Großen Wohnhaus und im Stattlichen Almhof (Einhof): drei Kühe, bleibt immer klein
+    ['stall', ALM.slice(0, 1).concat(HOME), 1.5, { cows: 3, maxWorkers: 1 }, { annexFrom: { almhaus: 2, wohnhuette: 2 }, annexFixed: true }],
     ['lager_gaeste', ['wirtshaus', 'almhuette'].concat(BARN, HOME), 0.75, { beds: 4 }],          // Matratzenlager unterm Dach
     ['jagdhuette', ALM.concat(['wirtshaus'], HOME), 0.5, { maxWorkers: 1 }],                     // Jagdkammer
     // Betriebe der Module, die später laden:
@@ -68,11 +79,13 @@
     d.annexOf = (d.annexOf || []).concat(hosts.filter(h => real(h) && !(d.annexOf || []).includes(h)));
     if (opt && opt.noise !== undefined && d.noise === undefined) d.noise = opt.noise;
     if (opt && opt.size && !d.annex) d.annex = opt.size;
+    if (opt && opt.more) for (const k in opt.more) if (d[k] === undefined) d[k] = opt.more[k];
     return true;
   }
   function wire() {
     for (const t in LEVELS) if (real(t) && !BUILDINGS[t].levels) BUILDINGS[t].levels = LEVELS[t];
-    for (const [t, hosts, noise, size] of ANNEX) into(t, hosts, { noise, size });
+    for (const [t, hosts, noise, size, more] of ANNEX) into(t, hosts, { noise, size, more });
+    for (const t in ROOM) if (real(t)) for (const k in ROOM[t]) if (BUILDINGS[t][k] === undefined) BUILDINGS[t][k] = ROOM[t][k];
     if (real('wirtshaus') && !BUILDINGS.wirtshaus.annexSlots) BUILDINGS.wirtshaus.annexSlots = 1;
     // Mehr Personal: diesen Betrieben lässt sich eine zweite Kraft zuteilen
     for (const t of ['fischer', 'jagdhuette', 'kueche', 'wirtshaus']) if (BUILDINGS[t] && BUILDINGS[t].worker && !BUILDINGS[t].maxWorkers) BUILDINGS[t].maxWorkers = 2;
@@ -137,6 +150,12 @@
       if (t) out.push(t);
     }
     if (d.annex && !full && out.length && host && BUILDINGS[host.type].levels) out.push('volle Größe im voll ausgebauten Haus');
+    if (d.housing) {   // Kammer: Wohnlichkeit und Eigenheiten hängen am Wirtsgebäude
+      const w = host ? BUILDINGS[host.type] : {};
+      out.push(`${d.housing} Betten, Wohnlichkeit ${d.comfort + (w.roomComfort || 0)}`, 'wer hier arbeitet, zieht ein – kein Arbeitsweg');
+      if (w.roomHeat !== undefined && w.roomHeat < 1) out.push(`das Vieh wärmt mit: ${pct(w.roomHeat)} Brennholz`.replace('das Vieh', host.type === 'stall' ? 'das Vieh' : 'der Kessel'));
+      if (w.roomWarn) out.push(`nachts ${w.roomWarn} s frühere Warnung vor Wolf und Dieb`);
+    }
     const c = Sim.annexCost(type), dearer = Object.keys(c).some(k => c[k] > d.cost[k]);
     if (dearer) out.push('kostet als Einbau etwas mehr');
     const an = host ? Sim.prop(host, 'annexNoise') : 0, k = d.noise === undefined ? 1 : d.noise;
@@ -152,16 +171,25 @@
     const i = (d.levels || []).findIndex(l => l.annexSlots); return i < 0 ? -1 : i + 1;
   }
   const lvName = (type, lvl) => lvl > 0 ? BUILDINGS[type].levels[lvl - 1].name : BUILDINGS[type].name;
-  const hosts = type => ((BUILDINGS[type] || {}).annexOf || []).filter(real).map(h => ({ type: h, lvl: slotLevel(h) })).filter(h => h.lvl >= 0).map(h => Object.assign(h, { name: lvName(h.type, h.lvl) }));
+  const fromLvl = (t, h) => Math.max(slotLevel(h), ((BUILDINGS[t] || {}).annexFrom || {})[h] || 0);   // ab dieser Stufe des Wirts geht der Einbau
+  const hosts = type => ((BUILDINGS[type] || {}).annexOf || []).filter(real).filter(h => slotLevel(h) >= 0).map(h => ({ type: h, lvl: fromLvl(type, h) })).map(h => Object.assign(h, { name: lvName(h.type, h.lvl) }));
   function guests(type, lvl) {
     const sl = slotLevel(type); if (sl < 0 || (lvl !== undefined && lvl < sl)) return [];
-    return BUILD_ORDER.filter(t => real(t) && (BUILDINGS[t].annexOf || []).includes(type));
+    return BUILD_ORDER.filter(t => real(t) && (BUILDINGS[t].annexOf || []).includes(type) && (lvl === undefined || lvl >= fromLvl(t, type)));
   }
+  // Wer im Stall schläft, schreckt bei nächtlicher Gefahr früher hoch: Vorwarnzeit der besten bewohnten Kammer (BUILDINGS.wirt.roomWarn), nur nachts
+  function nightWarn() {
+    const S = Sim.S; let t = 0; if (!Sim.isNight()) return 0;
+    for (const q of S.buildings) { const w = q.host && q.prog >= 1 && Sim.prop(q, 'housing') ? Sim.getB(q.host) : null, k = w && BUILDINGS[w.type].roomWarn; if (k > t && Sim.usable(w) && S.agents.some(a => a.home === q.id && !a.arriving)) t = k; }
+    return t;
+  }
+  // Wird eine Kammer fertig, ziehen die Leute des Hauses ein (wohnt, wo er arbeitet)
+  Bus.on('building:done', q => { if (!q.host || !Sim.prop(q, 'housing')) return; const S = Sim.S; for (const b of S.buildings) if (b.id === q.host || b.host === q.host) for (const a of Sim.crewOf(b)) Sim.X.liveIn(a, b); });
   // Wasserrad: nur, wo ein Bach nah genug vorbeifließt
   const WATER = 13;
   function nearWater(b) {
     for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; for (const r of [WATER * 0.5, WATER]) if (Terrain.isWater(b.x + Math.sin(a) * r, b.z + Math.cos(a) * r)) return true; }
     return false;
   }
-  Sim.ausbau = { perks, PERKS, annexNotes, upgradable, hosts, guests, into, wire, nearWater, slotLevel, LEVELS, ANNEX, WATER };
+  Sim.ausbau = { nightWarn, perks, PERKS, annexNotes, upgradable, hosts, guests, into, wire, nearWater, slotLevel, LEVELS, ANNEX, WATER };
 })();

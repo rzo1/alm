@@ -101,6 +101,34 @@ if (mode === 'ausbau' || mode === 'all') {
   for (const t of ['kueche', 'kaesekeller']) { await annex('wirtshaus', [t]); await look(`einbau-gasthaus-${t}`, 'wirtshaus', 1.2, 26); }
   await annex('almhaus', ['sennerei', 'kaesekeller', 'kueche']); await annex('almhuette', ['waffenkammer', 'sennerei']);
   await look('einbau-almhaus-nacht', 'almhaus', 1.25, 24, { clock: 23.5, wait: 2500 }); await look('einbau-almhuette-nacht', 'almhuette', -1.2, 20, { clock: 23.5 }); await look('stufe2-wohnhuette-nacht', 'wohnhuette', 0.6, 20, { clock: 23.5 });
+  // Ausbaustufen aller Betriebe (jede Stufe von vorn) und die Einbauten der weiteren Wirtsgebäude (Wohnhaus, Stall, Stadel, Keller, Sägewerk, Turm, Gasthaus, Sennerei)
+  if (!onlyRe || /betrieb|wirt|fenster/.test(only)) {
+    const types = await ev(() => { const { Sim, BUILDINGS, Terrain } = ALM, S = Sim.S, out = []; S.unlocked = ALM.BUILD_ORDER.filter(t => BUILDINGS[t].cost);
+      for (const t in BUILDINGS) { const d = BUILDINGS[t]; if (!d.levels || !d.size) continue;
+        if (!S.buildings.some(b => b.type === t && !b.host)) { let done = false;
+          if (t === 'bruecke') { for (let z = -30; z <= 60 && !done; z += 2) for (const rot of [0, 1]) { const x = Math.round(Terrain.streamX(z)); if (!done && Sim.canPlace(t, x, z, rot).ok) done = !!Sim.place(t, x, z, rot, { free: true, instant: true }); } }
+          else for (let r = 14; r < 80 && !done; r += 3) for (let a = 0; a < 6.28 && !done; a += 0.25) { const x = Math.round(-8 + Math.cos(a) * r), z = Math.round(-3 + Math.sin(a) * r); if (Sim.canPlace(t, x, z, 0, { ignoreAlm: true }).ok && !S.buildings.some(b => Math.hypot(b.x - x, b.z - z) < 17)) done = !!Sim.place(t, x, z, 0, { free: true, instant: true }); }
+          if (!done) continue; }
+        out.push([t, d.levels.length, Math.max(d.size[0], d.size[1]), d.h]); }
+      return out; });
+    for (const [t, n, size, h] of types) { if (['wohnhuette', 'almhaus', 'almhuette'].includes(t)) continue;
+      for (let l = 0; l <= n; l++) { await lvl(t, l); await look(`betrieb-${t}-stufe${l}`, t, t === 'bruecke' ? 1.1 : 0.55, 12 + size * 1.25 + (l ? h * 0.5 : 0), { wait: 900 }); } }
+    const WIRT = [['wohnhuette', 1, ['kueche'], 3.6], ['wohnhuette', 2, ['waffenkammer', 'kaesekeller'], 3.6], ['wohnhuette', 2, ['stall', 'sudhuette'], 2.7], ['wohnhuette', 2, ['jagdhuette', 'lager_gaeste'], 3.6], ['wohnhuette', 2, ['huehnerstall', 'raeucherkammer'], 2.7],
+      ['stall', 1, ['kammer'], -1.2], ['stall', 2, ['sennerei', 'kammer'], -2.2], ['stall', 2, ['huehnerstall', 'sennerei'], 3.6], ['heustadel', 0, ['kammer'], 1.2], ['heustadel', 0, ['huehnerstall'], 1.2], ['heuschober', 1, ['kammer', 'huehnerstall'], 1.0], ['heuschober', 1, ['lager_gaeste', 'kammer'], -1.0],
+      ['kaesekeller', 1, ['sudhuette', 'raeucherkammer'], 0.9], ['kaesekeller', 1, ['raeucherkammer', 'sudhuette'], -0.9], ['holzfaeller', 1, ['waffenkammer'], 3.4], ['holzfaeller', 1, ['kammer'], 2.6], ['wachturm', 1, ['waffenkammer'], 3.5], ['wachturm', 2, ['waffenkammer'], 2.7],
+      ['wirtshaus', 2, ['kueche', 'kammer', 'lager_gaeste'], 2.4], ['wirtshaus', 2, ['jagdhuette', 'sudhuette', 'kaesekeller'], -2.4], ['wirtshaus', 1, ['kammer', 'kueche'], 3.6], ['sennerei', 1, ['kammer'], 2.7], ['sennerei', 0, ['kammer'], 3.6], ['kapelle', 1, ['speicher'], -1.3],
+      ['almhaus', 2, ['stall', 'sennerei', 'kaesekeller'], 1.25], ['almhaus', 2, ['huehnerstall', 'stall', 'jagdhuette'], -1.3], ['almhaus', 2, ['sudhuette', 'lager_gaeste', 'stall'], 3.3]];
+    let wi = 0;
+    for (const [host, l, list, az] of WIRT) { const ok = await ev(([host, list]) => ALM.Sim.S.buildings.some(b => b.type === host) && list.every(t => ALM.BUILDINGS[t] && !ALM.BUILDINGS[t].future), [host, list]); if (!ok) continue;
+      await lvl(host, l); await annex(host, list); await look(`wirt-${String(wi++).padStart(2, '0')}-${host}${l}-${list.join('+')}`, host, az, host === 'wirtshaus' || host === 'almhaus' ? 27 : host === 'stall' ? 24 : 19, { wait: 900 }); await annex(host, []); }
+    // Infofenster: Stichpunkte der nächsten Stufe und aufklappbare Einbau-Auswahl
+    for (const [name, type, l] of [['fenster-stall', 'stall', 0], ['fenster-wohnhaus', 'wohnhuette', 1], ['fenster-almhaus', 'almhaus', 1]]) { if (!at(name)) continue; await lvl(type, l);
+      const p = await ev(type => { const S = ALM.Sim.S, b = S.buildings.find(b => b.type === type && !b.host); S.res.bretter = 200; S.res.taler = 300; ALM.UI.select({ kind: 'building', ref: b }); return [b.x, b.z]; }, type);
+      await set({ clock: 11, cam: { x: p[0], z: p[1], dist: 30, az: 0.6 }, ui: true }); await page.waitForTimeout(500);
+      if (await page.$('[data-act="annexlist"]')) { await page.click('[data-act="annexlist"]'); await page.waitForTimeout(300); }
+      await shot(name); await ev(() => ALM.UI.select(null)); }
+    await ev(() => { document.getElementById('ui').style.display = 'none'; });
+  }
   // Tageslicht nach Jahreszeit (laufendes Jahr): gleiche Uhrzeit, Sommer und Winter
   await look('licht-sommer-18uhr', 'almhaus', 0.5, 60, { jahr: true, season: 'sommer', clock: 18, wait: 34000 }); await look('licht-sommer-5uhr', 'almhaus', 0.5, 60, { jahr: true, season: 'sommer', clock: 5.2 }); await look('licht-sommer-12uhr', 'almhaus', 0.5, 60, { jahr: true, season: 'sommer', clock: 12.5 });
   if (!onlyRe || /winter|licht/.test(only)) {
