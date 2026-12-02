@@ -23,11 +23,13 @@
 //   reserve(ware, soll)                Sollbestand: Der Speicher füllt sich aus Überschüssen selbst bis dahin auf (0 = aus)
 //   schaufeln(id | 'all')              Dach abschaufeln (Auftrag) · wegeRaeumen() Wege freischaufeln · raeumen(an) von selbst räumen
 //   schnee()                           { wege 0…1, daecher: [{ id, last }], auto }
+//   schneien(dach, wege)               Neuschnee auf einen Schlag (Missionen): Last 0…1 auf alle Dächer, Schnee 0…1 auf die Wege → Zahl der Dächer
 //   obrigkeit(delta?, grund?)          Beziehung −100…+100 ändern (wirkt immer) bzw. abfragen → { rel, haltung, schutz (Tage) }
 //   fordere(opt)                       Requirierungstrupp schicken. opt: { art: 'abgabe' | 'quartier' | 'aushebung', liste, frist, n, tage, sofort }
 //   forderung()                        die laufende Forderung ({ art, st: 'kommt' | 'da' | 'sucht' | 'quartier' | 'geht', liste, frist (s), … }) oder null
 //   liefern(bewohnerId?) / verhandeln() / verstecken() / widersetzen()   die vier Antworten → { ok, text, … }
 //   nachbarn() / nachbar(id)           [{ id, name, wer, rel, haltung, not, bund, tot, bitte, bietet, braucht, schuld, guthaben, bote }]
+//   stelle(nachbar, { rel, not, bund, tot })   Lage eines Nachbarn festlegen (Startaufstellung einer Mission, ohne Meldungen)
 //   bote(nachbar, anliegen, opt)       Boten schicken. anliegen: 'tausch' { gib: { ware: n }, nimm: ware } | 'hilfe' { gib } | 'bitte' { was: 'essen' |
 //                                      'heu' | 'holz' } | 'wehr' | 'buendnis' | 'beistand' (ihnen bei einem Überfall helfen) | 'aufnahme' (unsere Flüchtlinge).
 //                                      opt.wer = Bewohner-Id. → true/false. Antwort kommt mit dem Boten zurück (Bus 'krise:bote'; der Bus reicht höchstens drei Argumente durch).
@@ -419,6 +421,13 @@ if (BALANCE.kampf) {
     for (const b of S.buildings) if ((id === 'all' || b.id === id) && roofed(b) && b.schnee > 0.05) { b.raeum = true; n++; }
     tick = 0; return n;
   }
+  // Neuschnee auf einen Schlag (Missionen, Tests): Last auf alle Dächer und Schnee auf die Wege – wirkt auch ohne laufenden harten Winter
+  function schneien(dach, wege) {
+    const S = Sim.S, Y = S.krise; let n = 0;
+    for (const b of S.buildings) if (roofed(b)) { b.schnee = clamp((b.schnee || 0) + (dach || 0), 0, 1); n++; }
+    Y.schnee = clamp(Y.schnee + (wege || 0), 0, 1); tick = 0; calc();
+    return n;
+  }
   const wegeRaeumen = () => { const Y = Sim.S.krise; if (!(Y.schnee > 0.05)) return false; Y.weg = true; tick = 0; return true; };
   const schnee = () => { const S = Sim.S, Y = S.krise; return { wege: Y.schnee, auto: !!Y.auto, wegAuftrag: !!Y.weg, daecher: S.buildings.filter(b => b.schnee > 0.05).map(b => ({ id: b.id, last: b.schnee, auftrag: !!b.raeum })) }; };
 
@@ -681,6 +690,17 @@ if (BALANCE.kampf) {
       bund: n.bund, tot: n.tot, bitte: n.bitte, bietet: D.bietet.filter(k => RES[k]), braucht: D.braucht.filter(k => RES[k]), schuld: n.schuld, guthaben: n.guthaben, bundAb: D.bund, bote: m ? m.name : null };
   }
   const nachbarn = () => Object.keys(Sim.S.krise.nb).map(nachbar).filter(Boolean);
+  // Lage eines Nachbarn festlegen – für die Startaufstellung einer Mission (Vorgeschichte aus dem Fortschrittsspeicher): ohne Meldungen und Folgen
+  function stelle(id, o) {
+    const Y = Sim.S.krise; if (!NB[id]) return null;
+    Y.on.nachbarn = true; initNb(Y, [id]); o = o || {};
+    const n = Y.nb[id];
+    if (typeof o.rel === 'number') n.rel = clamp(o.rel, -100, 100);
+    if (typeof o.not === 'number') n.not = clamp(o.not, 0, 0.99);
+    if (o.bund !== undefined) n.bund = !!o.bund;
+    if (o.tot !== undefined) { n.tot = !!o.tot; if (n.tot) { n.not = 1; n.bund = false; n.bitte = null; } }
+    return nachbar(id);
+  }
   const canSend = a => !!a && !core(a) && able(a);
   function bote(id, anl, opt) {
     const S = Sim.S, Y = S.krise, n = Y.nb[id], D = NB[id]; opt = opt || {};
@@ -1000,7 +1020,7 @@ if (BALANCE.kampf) {
   const SUM = ['verloren', 'geholfen', 'abgewiesen', 'gegeben', 'geliefert', 'gepfaendet', 'widersetzt', 'versteckt', 'entdeckt', 'einquartiert', 'eingezogen', 'aufgenommen', 'nachbarnTot'];
   let mem = null;
   const fortschritt = {
-    store: { get: () => mem, set: v => { mem = v; } },
+    store: { get: () => mem, set: (k, v) => { mem = v; } },   // wie der Browserspeicher der Ansicht: set(schlüssel, wert)
     lesen() { let o = null; try { o = fortschritt.store.get(KEY); } catch (e) { o = null; } if (!o || typeof o !== 'object') o = {}; if (!o.missionen || typeof o.missionen !== 'object') o.missionen = {}; return o; },
     schreiben(o) { try { fortschritt.store.set(KEY, o); return true; } catch (e) { return false; } },
     // hält die Bilanz der laufenden Mission fest (Missionen rufen das beim Sieg auf)
@@ -1149,10 +1169,10 @@ if (BALANCE.kampf) {
 
   Sim.krise = { enable, active: () => { const Y = Sim.S && Sim.S.krise; return !!Y && any(Y); }, an: () => Object.assign({}, Sim.S.krise.on),
     jahr, setJahr, faktor, vorzeichen: () => Sim.S.krise.omen.slice(), winterbericht, tagSek: season => tagSek(Sim.S, season || Sim.S.season),
-    speicher, einlagern, reserve, storable, schaufeln, wegeRaeumen, raeumen: an => { Sim.S.krise.auto = !!an; tick = 0; return !!an; }, schnee,
+    speicher, einlagern, reserve, storable, schaufeln, schneien, wegeRaeumen, raeumen: an => { Sim.S.krise.auto = !!an; tick = 0; return !!an; }, schnee,
     obrigkeit, fordere, forderung: () => { const S = Sim.S, f = S.krise.ford; return f ? Object.assign({}, f, { frist: f.st === 'da' ? Math.max(0, f.bis - S.t) : 0 }) : null; },
     liefern, verhandeln, verstecken, widersetzen, schutz: () => Math.max(0, Sim.S.krise.ob.schutz - Sim.S.day),
-    nachbarn, nachbar, bote, canSend, buendnis: id => id ? !!(Sim.S.krise.nb[id] && Sim.S.krise.nb[id].bund && !Sim.S.krise.nb[id].tot) : buende(Sim.S.krise), verbuendete, streit, schlichten, not,
+    nachbarn, nachbar, stelle, bote, canSend, buendnis: id => id ? !!(Sim.S.krise.nb[id] && Sim.S.krise.nb[id].bund && !Sim.S.krise.nb[id].tot) : buende(Sim.S.krise), verbuendete, streit, schlichten, not,
     fluechtlinge, aufnehmen, abweisen: () => abweisen(false), bettler, bettelzug: () => { const b = Sim.S.krise.bettel; return b ? Object.assign({}, b, { frist: b.st === 'da' ? Math.max(0, b.bis - Sim.S.t) : 0 }) : null; }, almosen,
     alarmplan, kennzahlen, ende, merke, fortschritt, figuren: () => Sim.S.krise.zug, KEY };
 })();

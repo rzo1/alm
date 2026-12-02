@@ -46,6 +46,9 @@ const Portraits = (() => {
       // Kampagne III: der wortkarge Bergführer (wettergegerbt, grauer Bart, Lodenhut) und der Pfarrer zur Kreuzweihe (schwarzer Rock, Brille)
       korbinian: { skin: '#c48f6a', hair: '#8f8a80', hat: '#4a4a40', coat: '#5d6156', shirt: '#d8d2c2', beard: '#9a958a', brow: '#6f6a60' },
       pfarrer: { skin: '#ecc9ae', hair: '#cfcfca', hat: '#17171a', coat: '#1b1b20', shirt: '#ffffff', brow: '#a8a8a2', glasses: true },
+      // Kampagne V: der Hauptmann der Obrigkeit (blauer Rock, hoher schwarzer Hut, grauer Schnauzbart) und die Witwe vom Sonnberg (graues Haar, schwarzes Tuch)
+      hauptmann: { skin: '#d8a988', hair: '#8a8a84', hat: '#1d1d22', coat: '#2f4a7a', shirt: '#e6e0d0', brow: '#6a6a66', moustache: '#8a8a84', tall: true },
+      notburga: { skin: '#e6c0a4', hair: '#b9b6ae', coat: '#2b2a2e', shirt: '#e9e6de', female: true, brow: '#8a8780' },
     }[who];
     // Hintergrund: Himmel und Berge
     const sky = g.createLinearGradient(0, 0, 0, 200); sky.addColorStop(0, '#6f9fd1'); sky.addColorStop(0.7, '#d7e6ee'); g.fillStyle = sky; g.fillRect(0, 0, 200, 200);

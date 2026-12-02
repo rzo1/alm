@@ -245,6 +245,69 @@ await ev(() => localStorage.removeItem('almsim.progress.v1'));
   check('Menü: „Im ewigen Eis“ wird nach fünf Missionen frei', m3.eis === true);
   await ev(() => localStorage.removeItem('almsim.progress.v1'));
 }
+// ------------------------------ Kampagne V „Unsichere Zeiten“ ------------------------------
+// Bedienelemente, auf die die Missionen zeigen; Entscheidungsfenster (des Krisen-Moduls und der Missionen); Porträts; Fortschrittsspeicher über einen Seitenneustart
+const fertig = () => ev(() => { for (let i = 0; i < 600; i++) ALM.Sim.update(1 / 30); });
+await start('schlechtesjahr');
+check('schlechtesjahr: Leiste „Lage“ ist da', await visible('#krise-hud [data-kr="lage"]'));
+check('schlechtesjahr: erstes Ziel hebt den Vorratsspeicher in der Bauleiste hervor', await ev(() => ALM.MISSIONS.schlechtesjahr.steps[0].goals[0].hl === '[data-build="speicher"]') && await page.locator('[data-build="speicher"]').count() > 0);
+await sel('speicher', [-24, -14]); await has('Vorratsspeicher', '[data-act="staff+"]'); await has('Vorratsspeicher', '[data-act="krIn_proviant"]'); await has('Vorratsspeicher', '[data-act="krIn_heu"]');
+await page.click('[data-act="krIn_proviant"]'); check('5 Proviant eingelagert', await ev(() => ALM.Sim.krise.speicher().lager.proviant === 5));
+await sel('almhaus'); await has('Almhaus', '[data-act="ration2"]'); await has('Almhaus', '[data-act="krLage"]');
+await ev(() => { ALM.UI.select(null); ALM.Sim.krise.bettler(3, { sofort: true }); }); await fertig(); await page.waitForTimeout(700);
+check('Bettler: das Entscheidungsfenster des Krisen-Moduls öffnet sich', await ev(() => ALM.UI.modal === 'entscheid' && document.querySelectorAll('#modal-box [data-a]').length === 3));
+await page.screenshot({ path: `${out}/probe-k5-bettler.png` });
+await page.click('#modal-box .close'); await has('Leiste „Lage“ mit wartenden Bettlern', '[data-kr="bettler"]');
+await page.click('[data-kr="bettler"]'); await page.waitForTimeout(300); await page.click('#modal-box [data-a="1"]'); await page.waitForTimeout(300);
+check('Bettler arbeiten für ihr Essen – die Mission merkt es sich', await ev(() => ALM.Sim.S.flags.k5bettler === 'arbeit'));
+
+await start('seuche');
+await sel('speicher'); await has('Vorratsspeicher mit Medizin', '[data-act="krOut_medizin"]');
+await ev(() => { ALM.Sim.events.trigger('blockade', { warn: 0, reason: 0, markets: 3 }); ALM.Sim.events.trigger('cattlePlague', { warn: 0, n: 1, severe: true }); }); await page.waitForTimeout(300);
+await sel('almhaus'); await has('Almhaus bei gesperrtem Saumpfad', '[data-ev="send"]');
+await sel('stall'); await ev(() => { const c = ALM.Sim.events.sickCows()[0], b = ALM.Sim.S.buildings.find(q => q.id === c.stall); ALM.UI.select({ kind: 'building', ref: b }); });
+await has('Stall mit kranker Kuh', '[data-ev^="iso:"]'); await has('Stall mit kranker Kuh', '[data-ev^="cull:"]');
+
+await start('soldaten');
+await ev(() => { for (let i = 0; i < 6000 && !(ALM.Sim.krise.forderung() && ALM.Sim.krise.forderung().st === 'da'); i++) ALM.Sim.update(1 / 30); }); await page.waitForTimeout(700);
+check('soldaten: Die Forderung steht im Entscheidungsfenster (vier Antworten)', await ev(() => ALM.UI.modal === 'entscheid' && document.querySelectorAll('#modal-box [data-a]').length === 4));
+await page.screenshot({ path: `${out}/probe-k5-forderung.png` });
+await page.click('#modal-box .close'); await has('Leiste „Lage“ mit offener Forderung', '[data-kr="forderung"]');
+await ev(() => ALM.UI.dialog([{ who: 'hauptmann', text: 'Im Namen des Landesherrn.' }, { who: 'notburga', text: 'Vergelt\'s Gott.' }])); await page.waitForTimeout(500);
+check('Porträt des Hauptmanns', await ev(() => document.querySelector('#dlg-name').textContent === 'Hauptmann von Rechberg' && document.querySelector('#dlg-portrait').src.length > 2000));
+await page.screenshot({ path: `${out}/probe-k5-hauptmann.png` });
+await ev(() => { ALM.UI.nextDialog(); ALM.UI.nextDialog(); }); await page.waitForTimeout(500);
+check('Porträt der Witwe Notburga', await ev(() => document.querySelector('#dlg-name').textContent === 'Witwe Notburga vom Sonnberg' && document.querySelector('#dlg-portrait').src.length > 2000));
+await page.screenshot({ path: `${out}/probe-k5-notburga.png` });
+await ev(() => { ALM.UI.nextDialog(); ALM.UI.nextDialog(); });
+
+await start('palisaden');
+await sel('holzfaeller'); await has('Holzfällerhütte mit kahlem Arbeitsgebiet', '[data-act="waldArea"]'); await has('Holzfällerhütte', '[data-act="staff+"]');
+check('palisaden: Palisade, Tor und Wachturm sind freigeschaltet', await ev(() => ['palisade', 'tor', 'wachturm'].every(t => ALM.Sim.S.unlocked.includes(t))));
+await ev(() => ALM.Game.startPlacing('palisade')); await page.waitForTimeout(300); check('palisaden: Die Palisade lässt sich zum Bauen wählen', await ev(() => !!ALM.Game.placing && ALM.Game.placing.type === 'palisade')); await ev(() => ALM.Game.startPlacing('palisade'));
+await ev(() => { ALM.Sim.S.res.bretter = 99; ALM.Sim.S.res.taler = 99; }); await sel('wachturm', [8, 18]); await has('Wachturm', '[data-act="kSturmOn"]'); await has('Wachturm', '[data-act="upgrade"]');
+
+await start('nachbar');
+check('nachbar: Palisadenring und Wachturm stehen', await ev(() => ALM.Sim.krise.alarmplan().ring && ALM.Sim.builtOf('wachturm').length === 1 && ALM.Sim.builtOf('tor').length === 1));
+await ev(() => ALM.Tutorial.ACT.frage({ id: 'not' })); await page.waitForTimeout(900);
+check('Frage der Mission: Fenster mit drei Antworten, ohne „Später“', await ev(() => ALM.UI.modal === 'entscheid' && document.querySelectorAll('#modal-box [data-a]').length === 3 && !document.querySelector('#modal-box .close')));
+await page.screenshot({ path: `${out}/probe-k5-frage.png` });
+await page.click('#modal-box [data-a="1"]'); await page.waitForTimeout(400);
+check('Antwort „Proviant schicken“: gemerkt, ein Bote ist unterwegs, das Fenster ist zu', await ev(() => ALM.Sim.S.flags.k5w_not === 'essen' && !ALM.Sim.k5.frage() && ALM.Sim.S.agents.some(a => a.duty && a.duty.k === 'bote') && !ALM.UI.modal));
+await ev(() => ALM.Sim.krise.streit('moar')); await page.waitForTimeout(600); if (await ev(() => ALM.UI.modal === 'entscheid')) await page.click('#modal-box .close'); await has('Leiste „Lage“ mit Streit', '[data-kr="streit"]');
+
+await start('harterwinter');
+check('harterwinter: Winter, Jahrgang „hart“, noch vier Tage', await ev(() => ALM.Sim.S.season === 'winter' && ALM.Sim.krise.jahr().art === 'hart' && Math.round(ALM.Sim.krise.winterbericht().winter) === 4));
+await page.waitForTimeout(600); await sel('stall'); await has('verschneiter Stall', '[data-act="krDach"]');
+await page.click('[data-kr="lage"]'); await page.waitForTimeout(300); check('Fenster „Lage“ mit Schnee-Abschnitt', await visible('[data-l="daecher"]') && await visible('[data-l="wege"]'));
+await page.screenshot({ path: `${out}/probe-k5-winter-lage.png` }); await ev(() => ALM.UI.closeModal());
+
+// Fortschrittsspeicher der Kampagne: hält im Browser über einen Seitenneustart und bestimmt die Startaufstellung
+await ev(() => ALM.Sim.krise.fortschritt.schreiben({ missionen: { soldaten: { widersetzt: 1, verloren: 1 } }, k5: { rel: -50, leute: 6, graeber: [{ name: 'Hias', m: 'soldaten' }], nb: { sonnberg: { rel: 40, bund: true }, schwaig: { rel: 0, tot: true }, moar: { rel: -10 } } } }));
+await start('wasbleibt');
+check('Fortschritt nach Seitenneustart: Speicher, Leute, Obrigkeit, Nachbarn und Gräber', await ev(() => { const S = ALM.Sim.S, K = ALM.Sim.krise; return JSON.parse(localStorage.getItem('almsim.krise.v1')).k5.rel === -50 && S.agents.length === 8 && K.obrigkeit().rel === -50 && K.buendnis('sonnberg') && K.nachbar('schwaig').tot && S.graves.some(g => g.name === 'Hias'); }));
+check('wasbleibt: der Abspann nennt ein Ende und die Gräber', await ev(() => { const v = ALM.MISSIONS.wasbleibt.victory; return v.title.length > 5 && /Hias/.test(v.text) && /ALMSIMULATOR/.test(v.outlook) && v.stats().length === 4; }));
+await ev(() => localStorage.removeItem('almsim.krise.v1'));
 
 console.log(bad ? `${bad} Prüfung(en) fehlgeschlagen` : 'alle Prüfungen bestanden', '· Konsolenfehler:', errors);
 await browser.close();

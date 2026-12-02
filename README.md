@@ -39,6 +39,17 @@ Kampagne III „Schafe und Gletscher“ (wird frei, sobald Kampagne II gemeister
 | 4 **Steinschlag** | Bergführer, Wegsicherung in fünf Abschnitten (Stangen, Stege, Drahtseil, Lawinenverbau), Führung und Bergung | den Steig zum Schafjoch sichern und drei zahlende Gäste hinauf- und heil zurückbringen | Steinschlag in der Jochrinne, ein Einzelgänger versteigt sich |
 | 5 **Der lange Trieb** | Unterstand, der große Trieb übers Joch mit Hund, Führer und Helfern, Entscheidung im Wettersturz | 22 Schafe zum Viehmarkt am Joch bringen und heil heimkehren – bis zum dritten Abend | Wettersturz auf halbem Weg, Neuschnee auf den Spalten, Wölfe am Rückweg |
 | 6 **Im ewigen Eis** | Gipfelkreuz in Etappen: zimmern, tragen, aufrichten, weihen | das Kreuz auf dem Eiskogel weihen, bevor der Winter das Joch schließt, und Herde und Leute durchbringen | früher Wintereinbruch, Lawine, Blitzschlag ins halbfertige Kreuz, knappe Vorräte |
+Kampagne V „Unsichere Zeiten“ – das Finale (`src/6p_missionen5.js`; Entscheidungen werden über die Missionen hinweg gemerkt, Speicher `almsim.krise.v1`):
+
+| Mission | Neu | Ziel | Würze |
+|---|---|---|---|
+| 1 **Das schlechte Jahr** | Jahrgang und Vorzeichen, Vorratsspeicher, Notreserve, Dörren, Winterbericht | den Winterbericht auf Grün bringen und den Winter ohne Hunger überstehen | teurer Händler, Mäuse, die ersten Bettler (geben, arbeiten lassen, wegschicken) |
+| 2 **Die Seuche** | Fieber, Medizin aus dem Speicher, Wegsperre und Entsendung, Viehseuche, Friedhof | die Seuche mit höchstens drei Gräbern überstehen | zu wenig Medizin für Mensch und Vieh – und der Bub vom Schwaighof bittet um beides |
+| 3 **Soldaten im Tal** | Abgabe, Einquartierung, Aushebung: liefern, verhandeln, verstecken, widersetzen | drei Forderungen überstehen, ohne dass die Alm ausblutet | Schutzbrief gegen Versprengte, ein eingezogener Knecht, die Versuchung zum Widerstand |
+| 4 **Palisaden** | Ring mit Tor, Wachturm und Ausbau, Sturmläuten, Streife, Alarmplan | die Alm befestigen und einen Marodeurzug aussitzen oder vertreiben | knappes Holz, fehlende Hände – und je nach Vorgeschichte eine Forderung oder ein Strafkommando |
+| 5 **Der Nachbar** | Boten, Tausch, Hilfe, Streit um die Weidegrenze, Bündnis, Beistand, Flüchtlinge | ein Bündnis schließen oder bewusst allein bleiben und den Überfall der Landsknechte bestehen | die Not der Schwaiger, der geizige Moarbauer, ein Hof geht unter |
+| 6 **Der harte Winter** | Schneelast, Wege räumen, Brennholz, Heu, hungrige Wölfe, kein Händler | mit den Leuten und dem Kern der Herde das Frühjahr erreichen | Vorräte, Leute und Nachbarn zu Beginn folgen aus den Missionen 1–5 |
+| 7 **Was bleibt** | ein letztes Frühjahr: Huldigungssteuer, Talschaftsbrief, Bleiben oder Gehen | drei letzte Entscheidungen – danach eines von sieben Enden (`Sim.krise.ende()`) mit Rückblick | die Gräber hinter der Kapelle, die Geretteten, was man gab und was man nahm |
 
 Eine Mission wird frei, sobald die vorige gemeistert ist (`?alle` an der Adresse schaltet zum Testen alle frei). Nach jedem Sieg lässt sich
 auf derselben Alm im Endlosspiel weiterspielen. Auf der Jochalm richtet der Händler beim Übergang ein Lager ein (dort wächst weder

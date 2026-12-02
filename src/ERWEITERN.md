@@ -396,3 +396,13 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
   `krise:bote (a, nachbarId, ergebnis)`, `krise:bund`, `krise:untergang`, `krise:fluechtlinge`, `krise:bettler`, `krise:obrigkeit`. Statistik: `krise.*` (Dateikopf).
 - Oberfläche (`6l_krise_view.js`): `UI.entscheid({ titel, text, wer, antworten: [{ label, hint, gold, aus, tun }] })` – kurzes Entscheidungsfenster mit zwei bis vier
   Antworten, auch für Missionen; `UI.lage()` öffnet das Fenster „Lage“; die Leiste `#krise-hud` hängt in `dock-left`.
+
+## Kampagne V „Unsichere Zeiten“ – `6p_missionen5.js` (Kopfkommentar der Datei)
+
+- **Fragen mit Auswahl in Missionen:** `FRAGEN.id = { titel, wer, text, antworten: [{ id, label, hint, gold, aus: S => bool, tun: S => false | void }] }`, gestellt mit der
+  Aktion `{ do: 'frage', id }`, abgewartet mit der Zielart `{ type: 'frage', q: id }`. Die offene Frage liegt in `S.flags.k5frage` (übersteht Speichern/Laden), die Antwort
+  in `S.flags['k5w_' + id]`. Im Browser öffnet der Takt des Schritts dazu `UI.entscheid` (ohne „Später“); Drehbücher und Tests antworten mit `Sim.k5.antwort(id, wahl)`.
+- **Nacht überspringen mit Jahreslauf:** Aktion `{ do: 'morgen', to, when, text, then }` – rückt wie die Uhr des Kerns Tag, Jahreszeit und `newday` weiter
+  (`Tutorial.ACT.clock` kennt den Jahreslauf nicht). Missionen mit `nacht: true` überspringen ruhige Nächte von selbst, `halt: ['herbst', 2]` hält den Herbst an.
+- **Vorgeschichte:** `Sim.k5.vorgeschichte()` / `merken(patch)` lesen und schreiben `fortschritt.k5`; die Aktion `{ do: 'abschluss' }` hält beim Sieg Bilanz und Vorgeschichte fest.
+- Im Krisen-Modul dazugekommen: `Sim.krise.stelle(nachbar, { rel, not, bund, tot })` (Startaufstellung) und `Sim.krise.schneien(dach, wege)` (Neuschnee auf einen Schlag).
