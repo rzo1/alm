@@ -44,7 +44,7 @@ Der Quelltext liegt getrennt nach Zuständigkeit in `src/` und wird von `build.m
 | `00_core.js`, `05_terrain.js`, `06_world.js` | Mathe, Rauschen, Ereignisbus; Höhenfunktion; Bäume, Felsen, Sträucher |
 | `10_data.js` | Waren, Gebäude, Wetter, Jahreszeiten, **Kampagnen und datengetriebene Missionen** |
 | `20_sim.js` | Spiellogik ohne Grafik/DOM (Zustand ist reines JSON → Speichern/Laden) |
-| `30_gfx_core.js` – `36_gfx.js` | Renderer, Himmel, Tag/Nacht, Post-Processing, Landschaft, Modelle, Szene |
+| `30_gfx_core.js` – `36_gfx.js` | Renderer, Himmel, Tag/Nacht, Post-Processing; prozedurale PBR-Texturen, Gelände, Bach, Gras, Wald (Jahreszeiten, Nässe, Schnee); Modelle, Szene |
 | `50_audio.js` | Web-Audio: Atmosphäre, Glocken, Jodler, Ländler |
 | `60_ui.js`, `style.css` | Oberfläche |
 | `6c_missionen.js` | Missionen 2–5 der Kampagne I (Daten: Startaufstellung, Schritte, Dialoge, Ziele, Zeitgeber) |
@@ -59,6 +59,7 @@ node tools/missionsim.mjs           # alle Missionen ohne Browser durchspielen (
 cd tools && npm i && cd ..          # einmalig für die Browser-Tests (nutzt installiertes Chrome)
 node tools/play.mjs /tmp/shots      # Tutorial im Browser automatisch durchspielen (Screenshots)
 node tools/play-mission.mjs sommer /tmp/shots   # eine Mission im Browser durchspielen (sommer, bluete, schulden, markttag)
+node tools/probe-gfx.mjs /tmp/gfx   # Grafik: feste Kamerapositionen, Tageszeiten, Wetter, Jahreszeiten, alle Stufen + Messung
 ```
 
 Eine neue Mission ist ein weiterer Eintrag in `MISSIONS` (Startaufstellung, Schritte mit Dialogen, Zielen, Freischaltungen, Aktionen und Zeitgebern, dazu Stichtag und Niederlage-Bedingungen) plus ein Verweis in `CAMPAIGNS` – und ein Drehbuch in `tools/missionbot.mjs`, mit dem Tests und Browser-Skript sie bis zum Sieg durchspielen.

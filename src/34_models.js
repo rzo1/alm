@@ -7,15 +7,18 @@ const Models = (() => {
   const C = hex => colCache[hex] || (colCache[hex] = new THREE.Color(hex));
 
   function initMaterials() {
-    const std = (canvas, rough, bump) => {
-      const m = new THREE.MeshStandardMaterial({ map: Tex.tex(canvas), vertexColors: true, roughness: rough });
-      if (bump) { m.bumpMap = Tex.tex(canvas, false); m.bumpScale = bump; }
-      return m;
+    // PBR: Farbkarte (mit Fugenschatten), Normalenkarte, Rauheit und Verdeckung aus derselben prozeduralen Höhe;
+    // die Flächenfarbe kommt weiter aus den Eckenfarben (Parameter c im Baukasten). Bei Regen werden alle Flächen nass.
+    const std = (name, rough, ns, tint) => {
+      const t = Tex.pbr(name), orm = Tex.tex(t.orm, false);
+      const m = new THREE.MeshStandardMaterial({ map: Tex.tex(t.map), normalMap: Tex.tex(t.normal, false), normalScale: new THREE.Vector2(ns, ns),
+        roughnessMap: orm, aoMap: orm, aoMapIntensity: 0.9, vertexColors: true, roughness: rough, color: tint });
+      return Tex.weather(m, true);
     };
     M = {
-      wood: std(Tex.wood(), 0.86, 1.4), stone: std(Tex.stone(), 0.92, 1.8), roof: std(Tex.shingle(), 0.84, 1.6), plaster: std(Tex.plaster(), 0.95, 0),
-      plain: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 }),
-      metal: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.75 }),
+      wood: std('wood', 1.0, 1.0, 0xeae4dc), stone: std('stone', 1.0, 1.15, 0xf2f0ea), roof: std('shingle', 1.0, 1.1, 0xe6e2dc), plaster: std('plaster', 1.0, 0.6, 0xffffff),
+      plain: Tex.weather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 })),
+      metal: Tex.weather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.75 })),
       window: new THREE.MeshStandardMaterial({ color: 0x1b222c, emissive: 0xffb04a, emissiveIntensity: 0, roughness: 0.2 }),
       fire: new THREE.MeshStandardMaterial({ color: 0x2a0d00, emissive: 0xff6a1a, emissiveIntensity: 2.6 }),
       ghostOk: new THREE.MeshBasicMaterial({ color: 0x8cff8c, transparent: true, opacity: 0.5, depthWrite: false }),
@@ -39,10 +42,12 @@ const Models = (() => {
         o.q || new THREE.Quaternion().setFromEuler(new THREE.Euler(o.rx || 0, o.ry || 0, o.rz || 0, 'YXZ')), new THREE.Vector3(o.sx || 1, o.sy || 1, o.sz || 1));
       g.applyMatrix4(this.top.clone().multiply(m));
       const part = this.parts[mat] || (this.parts[mat] = { pos: [], nor: [], uv: [], col: [] });
-      const p = g.attributes.position, n = g.attributes.normal, u = g.attributes.uv, c = C(o.c === undefined ? 0xffffff : o.c), s = 0.39;
+      const p = g.attributes.position, n = g.attributes.normal, u = g.attributes.uv, c = C(o.c === undefined ? 0xffffff : o.c), s = 0.39, gr = this.grime && mat !== 'fire' && mat !== 'window';
       for (let i = 0; i < p.count; i++) {
         const x = p.getX(i), y = p.getY(i), z = p.getZ(i), nx = n.getX(i), ny = n.getY(i), nz = n.getZ(i);
-        part.pos.push(x, y, z); part.nor.push(nx, ny, nz); part.col.push(c.r, c.g, c.b);
+        // Gebäude: zum Boden hin dunkler (Spritzwasser, Schmutz, weniger Himmelslicht), oben von der Sonne gebleicht
+        const k = gr ? 0.74 + 0.30 * clamp((y + 0.3) / 3.2, 0, 1) : 1;
+        part.pos.push(x, y, z); part.nor.push(nx, ny, nz); part.col.push(c.r * k, c.g * k, c.b * k);
         if (o.keepUV) part.uv.push(u.getX(i), u.getY(i));
         else if (Math.abs(ny) > 0.75) part.uv.push(x * s, z * s);
         else if (Math.abs(nx) > Math.abs(nz)) part.uv.push(z * s, y * s);
@@ -348,7 +353,7 @@ const Models = (() => {
   };
   const LOOKS = {};   // zusätzliche Figuren-Aussehen: LOOKS.name = rnd => ({ shirt, vest, pants, hair, sock, hat, beard, cape })
   function building(type, hAt) {
-    const b = new MB(); (B[type] || B.heustadel)(b, hAt || (() => 0));
+    const b = new MB(); b.grime = true; (B[type] || B.heustadel)(b, hAt || (() => 0));
     return b.build();
   }
 
