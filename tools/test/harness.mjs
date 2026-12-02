@@ -2,7 +2,7 @@
 // und macht den Zufall reproduzierbar (fester Seed).
 import { readFileSync, readdirSync } from 'node:fs';
 // Alles mit Präfix unter 30 ist Spiellogik ohne Grafik/DOM (20_sim.js und Erweiterungen 21–29)
-const FILES = readdirSync(new URL('../../src/', import.meta.url)).filter(f => /^[0-2]\d_.*\.js$/.test(f)).sort();
+const FILES = readdirSync(new URL('../../src/', import.meta.url)).filter(f => /^[0-2][0-9a-z]_.*\.js$/.test(f)).sort();
 const src = FILES.map(f => readFileSync(new URL(`../../src/${f}`, import.meta.url), 'utf8')).join('\n');
 const realRandom = Math.random;
 

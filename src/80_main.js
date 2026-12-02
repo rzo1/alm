@@ -23,6 +23,7 @@ const Game = (() => {
     Gfx.resize(innerWidth, innerHeight); Gfx.setQuality(settings.quality);
     await step(75, 'Hütten werden gezimmert …');
     UI.init(); bindInput(); bindBus();
+    for (const k in settings) Bus.emit('settings', k, settings[k]);   // Module erfahren ihre gespeicherten Schalter (UI.ext.settings)
     Sound.setVolume(settings);
     await step(90, 'Die Kühe werden aufgetrieben …');
     startMenu(true);
@@ -266,7 +267,7 @@ const Game = (() => {
     Bus.on('building:done', b => { if (state === 'game' && Sim.S.t > 1) UI.toast(`${BUILDINGS[b.type].name} ist fertig.`, 'good'); });
   }
   function openSettings(back) {
-    UI.openSettings(settings, k => { if (k === 'quality') { settings.auto = false; Gfx.setQuality(settings.quality); } else Sound.setVolume(settings); store.set(LS.settings, settings); }, back);
+    UI.openSettings(settings, k => { if (k === 'quality') { settings.auto = false; Gfx.setQuality(settings.quality); } else Sound.setVolume(settings); store.set(LS.settings, settings); Bus.emit('settings', k, settings[k]); }, back);
   }
 
   // ----------------------------- Hauptschleife -----------------------------

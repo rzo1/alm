@@ -54,6 +54,8 @@ BUILD_ORDER.push('fischer');                                        // erscheint
   Zugriff: `Gfx.scene`, `Gfx.camera`, `Gfx.buildingObj(id)` (`.g` = Gruppe, `.y0`), `Gfx.agentObj(id)`, `Gfx.cowObj(id)`, Partikel `Gfx.emit/smoke/dust`.
 - Oberfläche: `UI.ext.info.typ = (b, S) => html` (Zusatz im Gebäudefenster), `UI.ext.sel.art = (sel, S) => html|null` (eigene Auswahl-Art),
   `UI.ext.act.name = (sel, S) => …` (Klick auf `data-act="name"`), `UI.ext.agent.push((a, S) => html)`. Helfer `UI.ic(ware)`, `UI.bar(prozent)`, `UI.toast`, `UI.openModal`.
+- Einstellungen: `UI.ext.settings.push({ key, label, hint, type: 'toggle' })` – zusätzlicher Schalter ganz unten im Einstellungsdialog. Der Wert liegt in den
+  gespeicherten Einstellungen (`almsim.settings.v1`); Module erfahren ihn beim Start und bei jeder Änderung über `Bus.on('settings', (key, wert) => …)`.
 - Symbole: `Icons.D.name = g => { … }` (Canvas-2D, 64×64). Jede neue Ware braucht ein Symbol gleichen Namens.
 - Klänge: `Sound.FX.name = (a, b) => { … }` mit `Sound.kit` (`tone`, `noise`, `now`), abspielen mit `Sound.play/playAt`.
 - Eingabe: `Game.hooks.click.push((sx, sy, hit, touch) => true|false)`; `Game.hooks.rclick.push((sx, sy) => true|false)` (Rechtsklick ohne Ziehen, `true` = war ein Befehl);

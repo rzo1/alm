@@ -86,8 +86,9 @@ const UI = (() => {
   const bar = (v, cls = '') => `<span class="bar ${cls}"><i style="width:${clamp(v, 0, 100).toFixed(0)}%"></i></span>`;
   const click = () => Sound.play('click');
   // Erweiterungspunkte: info[Gebäudetyp](b, S) → HTML-Zusatz; sel[Art](sel, S) → HTML für eigene Auswahl-Arten (null = Auswahl ungültig);
-  // act[Name](sel, S) → Klick auf data-act="Name"; agent(a, S) → HTML-Zusatz im Bewohnerfenster
-  const EXT = { info: {}, sel: {}, act: {}, agent: [] };
+  // act[Name](sel, S) → Klick auf data-act="Name"; agent(a, S) → HTML-Zusatz im Bewohnerfenster;
+  // settings: [{ key, label, hint, type: 'toggle' }] → zusätzliche Schalter ganz unten im Einstellungsdialog (Wert in settings[key], Bus 'settings')
+  const EXT = { info: {}, sel: {}, act: {}, agent: [], settings: [] };
 
   function init() {
     root = $('#ui');
@@ -351,10 +352,11 @@ const UI = (() => {
       <div class="row"><span>Grafikstufe</span><div class="seg">${Object.keys(QUALITY).map(q => `<button class="${set.quality === q ? 'on' : ''}" data-q="${q}">${QUALITY[q].name}</button>`).join('')}</div></div>
       ${[['master', 'Gesamtlautstärke'], ['music', 'Musik'], ['sfx', 'Geräusche & Atmosphäre']].map(([k, n]) => `<div class="row"><span>${n}</span><input type="range" min="0" max="100" value="${Math.round(set[k] * 100)}" data-v="${k}"></div>`).join('')}
       <div class="hint">Niedrig: ohne Nachbearbeitung, wenig Gras · Ultra: volle Auflösung, Umgebungsverdeckung, Tiefenunschärfe, dichtes Gras.</div>
-      <button class="btn gold wide" data-x="1">Fertig</button>`;
+      <button class="btn gold wide" data-x="1">Fertig</button>
+      ${EXT.settings.map(o => `<div class="row sm"><span>${o.label}</span><div class="seg"><button class="${set[o.key] ? '' : 'on'}" data-t="${o.key}:0">Aus</button><button class="${set[o.key] ? 'on' : ''}" data-t="${o.key}:1">An</button></div></div>${o.hint ? `<div class="hint">${o.hint}</div>` : ''}`).join('')}`;
     openModal('settings', html());
     const box = $('#modal-box');
-    box.onclick = e => { const q = e.target.closest('[data-q]'); if (q) { click(); set.quality = q.dataset.q; onChange('quality'); box.innerHTML = html(); } else if (e.target.closest('.close,[data-x]')) { click(); closeModal(); if (back) back(); } };
+    box.onclick = e => { const q = e.target.closest('[data-q]'), t = e.target.closest('[data-t]'); if (t) { click(); const [k, v] = t.dataset.t.split(':'); set[k] = v === '1'; onChange(k); box.innerHTML = html(); } else if (q) { click(); set.quality = q.dataset.q; onChange('quality'); box.innerHTML = html(); } else if (e.target.closest('.close,[data-x]')) { click(); closeModal(); if (back) back(); } };
     box.oninput = e => { const k = e.target.dataset.v; if (k) { set[k] = e.target.value / 100; onChange(k); } };
   }
   function openPause(endless) {
