@@ -31,7 +31,9 @@ auf derselben Alm im Endlosspiel weiterspielen. Die Kampagnen „Speck und Gaudi
 - **Wald:** Arbeitsgebiete für Holzknechte, Rodung vor dem Bauen im Wald, dichter Wald bremst, Schutzwald gegen Muren.
 - **Gefahren:** Gewitter, Hochwasser, Mure und Lawine, Steinschlag, Feuer mit Löschtrupp, Krankheit und Viehseuche, Hunger, ausbleibender Händler (ein Knecht kann den Weg freiräumen), Adler.
 - **Wehr:** Knechte aufbieten (mit Gewehr oder mit Axt, Mistgabel, Knüppel), auswählen und befehligen; Wölfe, Viehdiebe, Söldner; Wachturm, Palisade und Tor, Sturmläuten.
+- **Gaudi:** Tanzboden mit Musikpavillon, planbare Feste (Tanzabend, Almkirchweih, Sautanz, im Winter Stubenmusi) mit Tafel aus dem Vorrat, Musikanten aus den eigenen Reihen oder aus dem Tal, eigener Festmusik (Polka, Boarischer, Zwiefacher) und Gästen aus dem Tal; Brennerei und Schnaps; Ruf-Stufen und Sommerfrischler – und die Kehrseite: Kater, Gewöhnung und Schlendrian drücken die Arbeitsmoral.
 - **Tote** bleiben liegen, bis sie auf dem Friedhof bei der Kapelle bestattet oder verscharrt sind.
+- **Schafe:** Schäferei mit frei weidender Herde (keine Weide nötig), Schur im Frühsommer und Herbst, Spinn- und Webstube für Loden (ein Lodenjanker je Bewohner spart Brennholz), Hirtenhund mit Namen und Befehlen, Bergführer für Wanderer – und der Schaftrieb über den Pass oder ins Tal mit Unterstand, Wettersturz-Entscheidung, Sommerweide und Winterquartier.
 - Im Spiel erklärt der **Almanach** (`F1`) alle Regeln mit den aktuellen Zahlen.
 
 ## Steuerung
@@ -83,6 +85,8 @@ node tools/probe-karte.mjs /tmp/karte high [perf]   # Kartengrößen: Übersicht
 node tools/probe-wald.mjs /tmp/wald high           # Wald: Arbeitsgebiet per Klick/Touch, Bauplatz im Wald, Markierungen, Ring
 node tools/probe-sau.mjs /tmp/sau high             # Schweine: Saustall, Räucherkammer (auch Einbau), Infofenster, Funkenflug, Waldmast (+ Bildrate)
 node tools/balance-sau.mjs [tage] [kühe] [jahr]    # Messung: Ertrag von Saustall + Räucherkammer gegen die Käsekette
+node tools/probe-schafe.mjs /tmp/schafe high       # Schafe: Schäferei, Herde, Hund, Bergführer, Webstube, Trieb mit Wettersturz
+node tools/balance-schafe.mjs                      # Zahlen: Schafe + Loden gegen Kühe + Käse, Trieb mit/ohne Hund und Führer
 ```
 
 Eine neue Mission ist ein weiterer Eintrag in `MISSIONS` (Startaufstellung, Schritte mit Dialogen, Zielen, Freischaltungen, Aktionen und Zeitgebern, dazu Stichtag und Niederlage-Bedingungen) plus ein Verweis in `CAMPAIGNS` – und ein Drehbuch in `tools/missionbot.mjs`, mit dem Tests und Browser-Skript sie bis zum Sieg durchspielen.

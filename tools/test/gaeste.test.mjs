@@ -112,9 +112,9 @@ test('Bewirtung: nur freigegebene Waren gehen über den Tresen und bringen mehr 
   assert.equal(g.S().res.bergkaese, 4); assert.equal(g.S().res.kaese, 4);
   assert.equal(paid.args[1][1], G.price('bergkaese'));
   for (const k of ['bergkaese', 'kaese', 'sirup', 'milch']) assert.ok(G.price(k) > g.BALANCE.prices[k], k + ' ist im Gasthaus veredelt');
-  // Forelle und Wildbret kommen dazu, sobald das Nahrungsmodul geladen ist
+  // Forelle und Wildbret kommen dazu, sobald das Nahrungsmodul geladen ist, Schnaps mit dem Gaudi-Modul (2f_gaudi.js)
   // Verzahnung: Gerichte der Almküche (RES.x.dish) stehen seither ebenfalls auf der Karte – hier zählt die Grundkarte
-  assert.deepEqual(G.menu().filter(m => !m.dish).map(m => m.res).filter(k => !['forelle', 'wildbret'].includes(k)).sort(), ['bergkaese', 'kaese', 'milch', 'sirup']);
+  assert.deepEqual(G.menu().filter(m => !m.dish).map(m => m.res).filter(k => !['forelle', 'wildbret', 'schnaps'].includes(k)).sort(), ['bergkaese', 'kaese', 'milch', 'sirup']);
 });
 
 test('Bewirtung: Speise und Getränk je Gast, Milch verschwindet auch aus dem Stall', () => {

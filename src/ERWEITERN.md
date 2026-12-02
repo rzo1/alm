@@ -148,6 +148,45 @@ BUILD_ORDER.push('fischer');                                        // erscheint
   `BALANCE.events.chance`, Einfluss der Jahreszeit in `BALANCE.events.season`. Für Missionen: `Tutorial.ACT.event { ev, … }`,
   `Tutorial.CHECK.evOver { ev }`, `fireOut { n }`, `healthy`, `traderFree`.
 
+## Feste, Musik und Arbeitsmoral – `Sim.gaudi` (`2f_gaudi.js`, vollständige Liste im Dateikopf)
+
+- Feste: `plan(art, { in | day, tafel: 0…2, schnaps, musi })` setzt an (`block(art, opt)` nennt den Hinderungsgrund, `preview(art, opt)` die Vorschau),
+  `start(art, opt)` beginnt sofort (Missionen, Tests; `opt.gaeste`, `opt.dauer`), `finish()` wertet sofort, `cancel()` sagt ab, `fest()` liefert das
+  laufende/angesetzte Fest mit `phase: 'geplant' | 'aufbau' | 'fest' | 'abbau'`. Festarten sind Daten: `BALANCE.gaudi.feste.art = { name, von, dauer,
+  aufbau, gaeste, eintritt, holz, ruf, boost, gewohnt, kater, helfer, gross?, season?, fleisch? }`. Was auf die Tafel kommt, steht in
+  `BALANCE.gaudi.speisen` / `.getraenke` (`ware: [Wert, ab Tafelstufe]`) – neue Waren eines Moduls dort eintragen.
+- Kehrseite: `kater(id?)`, `setKater(v, id?)`, `moral()` → `{ faktor, wert, kater, schlendrian, gewohnt, tief }`, `setGewohnt(v)`. Das Modul drückt
+  `S.workSpeed` in jedem Schritt anteilig – wer selbst an der Arbeitsleistung dreht, multipliziert ebenfalls nur.
+- Musik: `talent(a)`, `band()` (was gerade erklingt), `musicians()`, `hire(n)`; Leute aus dem Tal liegen in `S.gaudi.leut` (keine Bewohner).
+  Klang: `Sound.setBand({ on, instr, x, z })` in `50_audio.js` spielt Polka/Boarischer/Zwiefacher in der gemeldeten Besetzung, laut am Ort der Kapelle.
+- Ruf-Stufen als Daten in `BALANCE.gaudi.stufen` (`ab`, `gaeste`, `preise`, `musi`, `festgaeste`, `frischler`); Abfrage `milestone()`.
+- Bus: `fest:plan` / `fest:aufbau` / `fest:start` / `fest:end (fest, ergebnis)` / `fest:cancel` / `fest:abbau`, `musik:on` / `musik:off`, `kater`, `ruf:stufe`.
+  Statistik für Missionsziele (`type: 'stat'`): `gaudi.feste`, `gaudi.gelungen`, `gaudi.best` (höchste Bewertung), `gaudi.gaeste`, `earned.fest`,
+  `produced.schnaps`, `gaudi.stufe`; Arbeitsmoral über `Sim.gaudi.moral().wert` bzw. `.tief` (mit `type: 'fn'`).
+- Sonderaufträge `a.duty.k = 'fest'` (Rollen `aufbau | abbau | musi | gast | hocker`) und `'kater'` – beide räumen über `X.DUTY_END` auf; bei
+  Sturmläuten (`kampf:alarm`) werden Feiernde und Katerschläfer geweckt und aufgeboten.
+- Gasthaus (`27_gaeste.js`): `Sim.gaeste.addMenu(ware, getränk?)` setzt eine Ware auf die Karte, `Sim.gaeste.mods.push(S => faktor)` verändert den Zustrom,
+  `spawn(n, { stay: nächte, rich: faktor })` erzeugt Sommerfrischler (Bus `guest:morning (g)` an jedem Morgen ihres Aufenthalts, `Sim.gaeste.mood(g, ±)`).
+- Schwierigkeit: Schlüssel `kater` (Stärke des Katers) und `gaudi` (Tempo der Gewöhnung) – eingetragen in `2f_gaudi.js`, gelesen über `Sim.diff`.
+## Schafe, Hund, Bergführer, Trieb – `Sim.schafe` (`2h_schafe.js`, vollständige Liste im Dateikopf)
+
+- Zustand: `S.sheep` (einzelne Tiere, günstig simuliert: jedes läuft nur seinem Bezugspunkt nach – Herde `s.f`, Trupp/Trieb `s.c`), `S.dogs`, `S.schafe`
+  (`guide`, `tour`, `trieb`, `away`, `last`, `sturz` …); an Bewohnern `a.loden` (Lodenjanker), `a.roped` (am Seil des Führers),
+  Sonderaufträge `a.duty.k = 'fuehrer'` (dauerhaft – schläft nachts trotzdem) und `'trieb'`.
+- Abfragen und Auslöser: `flock(id?)`, `buy/sell/slaughter`, `shear()`, `keep(id, an)`, `dog(id)`, `buyDog/addDog/dogMode`, `guide()`, `setGuide(id | null)`,
+  `accident(gastId?)`, `trieb.plan(opt) / start(opt) / abort() / decide('umkehr' | 'warten' | 'weiter') / status() / last()`, `away()`, `add(n, opt)`,
+  `lose(n, grund)`, `lambs()`, `scatter(id, n, weit)`, `wettersturz(sek)`. Missionsstart: `mission.start.sheep = n` und `.dog = true` setzen eine Herde
+  an die erste Schäferei der Startaufstellung.
+- Bus: `sheep:add`, `sheep:lost (schaf, grund)`, `sheep:stray/back`, `shorn`, `lambs`, `dog:add/alarm/bite/hurt`, `trieb:start/progress/arrive/decide/loss/end (ergebnis)`,
+  `guide:set/tour/accident/rescue`, `janker`. Statistik für Missionsziele: `produced.wolle`, `produced.loden`, `schafe.max`, `schafe.trieb`, `schafe.trieb.pass`,
+  `schafe.triebClean`, `schafe.triebLost`, `earned.trieb`, `sold.schafe`, `schafe.gefuehrt`, `earned.fuehrer`, `schafe.gerettet`, `schafe.janker`; das Ergebnis des
+  letzten Triebs (`{ ok, abbruch, sold, lost, why, taler … }`) liegt in `S.schafe.last`.
+- Hochgebirge (nur defensiv abgefragt, auf der gewöhnlichen Alm geht der Trieb über den Saumpfad ins Tal): `Terrain.route('pass')`, `Terrain.pass`,
+  `Terrain.ice`, `Terrain.map.land`, `Sim.berg.danger(x, z)` (`crevasse`/`rockfall` 0…1 = Verlustrate am Ort), `passOpen()`, `snow()`, Bus `berg:wettersturz`
+  (`{ dur }` | Sekunden | `false` = vorbei). Für das Bergmodul: `Sim.schafe.secured(x, z)` (Trupp mit Führer oder Hund am Steig, Führung), `a.roped`,
+  `Sim.schafe.rescueFactor()` (Hund und Führer verkürzen eine Bergung).
+- Heu: weitere Heufresser melden ihren Bedarf je Wintertag mit `Sim.jahr.eaters.push(S => menge)` (Vorschau `Sim.jahr.hay()`); verbraucht wird im eigenen Modul.
+
 ## Darstellung
 
 - Gebäudemodell: `Models.B.typ = (b, hAt) => { b.base(…); b.house({…}); … }` (Baukasten `MB` in `34_models.js`, Beispiele dort).

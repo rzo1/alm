@@ -84,8 +84,9 @@ SEASONS.herbst.buy = { proviant: 1.5, mehl: 1.5 };
   Bus.on('state:new', () => { tick = 0; accDt = 0; accDh = 0; openAge = 0; });
 
   // ----------------------------------- Heu -----------------------------------
+  const EATERS = [];   // weitere Heufresser anderer Module (z. B. Schafe): S => Heubedarf je Wintertag – sie verbrauchen ihr Heu selbst, hay() rechnet sie ein
   function hay() {
-    const S = Sim.S, cows = S.cows.length, perDay = cows * J.hayPerCowDay * Sim.diff('hay');
+    const S = Sim.S, cows = S.cows.length, perDay = cows * J.hayPerCowDay * Sim.diff('hay') + EATERS.reduce((s, f) => s + (f(S) || 0), 0);
     return { n: S.res.heu || 0, cap: hayCap(S), cows, perDay, days: perDay ? (S.res.heu || 0) / perDay : Infinity, winterNeed: perDay * SEASONS.winter.days };
   }
   // Freie Wiese in der Nähe des Stadels (auch auf den Weiden wird gemäht)
@@ -388,5 +389,5 @@ SEASONS.herbst.buy = { proviant: 1.5, mehl: 1.5 };
   });
 
   Sim.jahr = { active: () => on(Sim.S), hay, setMow, abtriebCost, hungry: () => Sim.S.cows.filter(c => c.hunger > 0), abtrieb, abtriebBlock, auftrieb, inValley: () => Sim.S.jahr.tal,
-    spoilage, setSeason, sun: () => [Sim.nightTo(), Sim.nightFrom()] };
+    spoilage, setSeason, eaters: EATERS, sun: () => [Sim.nightTo(), Sim.nightFrom()] };
 })();
