@@ -41,8 +41,9 @@ const BUILDINGS = {
   brennerei: { name: 'Brennerei', future: true }, wirtshaus: { name: 'Wirtshaus', future: true },
   markt: { name: 'Markt', future: true }, lager: { name: 'Lager', future: true }, wachturm: { name: 'Wachturm', future: true },
 };
-// Was gegessen wird, in dieser Reihenfolge: [Ware, Nährwert je Stück]
-const FOOD = [['proviant', 1], ['milch', 1], ['kaese', 2]];
+// Was gegessen wird: [Ware, Nährwert je Stück]. Alles Essbare, das die Alm selbst erzeugt, zählt mit – gegessen wird
+// zuerst das, was beim Händler am wenigsten einbrächte (Proviant, Milch …), der teure Bergkäse zuletzt.
+const FOOD = [['proviant', 1], ['milch', 1], ['kaese', 2], ['bergkaese', 3], ['sirup', 1]];
 const BUILD_ORDER = ['holzfaeller', 'wohnhuette', 'weide', 'stall', 'sennerei', 'kaesekeller', 'sudhuette'];
 
 const BALANCE = {

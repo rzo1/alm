@@ -254,7 +254,7 @@ const UI = (() => {
     }
     if (d.worker) { const w = b.worker && Sim.getA(b.worker); h += w ? `<div class="row"><span>${d.worker}</span><b>${w.name}</b></div><div class="status">${w.status}</div>` : `<div class="status bad">Kein Arbeiter frei – baue eine Wohnhütte, dann zieht ein Knecht zu.</div>`; }
     if (d.housing) { const res = S.agents.filter(a => a.home === b.id); h += `<div class="row"><span>${ic('pop')} Bewohner</span><b>${res.length} / ${d.housing}</b></div><div class="list">${res.map(a => a.name).join(', ') || '– noch niemand –'}</div>`; }
-    if (b.type === 'almhaus') h += `<div class="row big"><span>${ic('sat')} Zufriedenheit</span><b>${S.sat.toFixed(0)} %</b></div>` + rationCtl(S) + `<div class="hint">Vorräte: ${ic('proviant')} ${Math.floor(S.res.proviant)} – reichen die nicht, essen deine Leute Milch und Jungkäse.</div>`;
+    if (b.type === 'almhaus') h += `<div class="row big"><span>${ic('sat')} Zufriedenheit</span><b>${S.sat.toFixed(0)} %</b></div>` + rationCtl(S) + `<div class="hint">Vorräte: ${ic('proviant')} ${Math.floor(S.res.proviant)} – reichen die nicht, essen deine Leute, was die Alm selbst hergibt: erst Milch und Jungkäse, zuletzt Bergkäse und Sirup.</div>`;
     if (b.type === 'kapelle') h += `<div class="row"><span>Glaube</span>${bar(S.needs.faith)}</div>`;
     if (b.type === 'stall') {
       const cows = S.cows.filter(c => c.stall === b.id), block = Sim.cowBlock(b.id);

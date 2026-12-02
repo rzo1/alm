@@ -210,3 +210,21 @@ test('Spielstand: zu neue oder kaputte Stände werden abgelehnt, das laufende Sp
   const lean = JSON.parse(JSON.stringify(good)); delete lean.res.sirup;
   g.Sim.load(lean); assert.equal(g.S().res.sirup, 0, 'fehlende Waren werden ergänzt');
 });
+
+test('Verpflegung: die Leute leben auch von eigener Erzeugung – Billiges zuerst, Bergkäse zuletzt', () => {
+  const g = boot(Object.assign({}, ALM, { cows: 0, res: { proviant: 0, milch: 3, kaese: 2, bergkaese: 4, sirup: 2 } }));
+  const S = g.S(), hungry = () => g.toasts.some(t => /hungern/.test(t));
+  g.run(g.BALANCE.eatInterval + 1);
+  assert.ok(S.res.milch < 3, 'Milch wird zuerst gegessen');
+  assert.equal(S.res.bergkaese, 4, 'der Bergkäse bleibt vorerst liegen');
+  assert.equal(hungry(), false);
+  S.res.milch = 0; S.res.kaese = 0;
+  g.run(g.BALANCE.eatInterval + 1);
+  assert.ok(S.res.bergkaese < 4, 'ohne Billigeres wird Bergkäse gegessen');
+  assert.equal(S.res.sirup, 2, 'Sirup kommt zuletzt');
+  assert.equal(hungry(), false, 'niemand hungert, solange die Alm etwas hergibt');
+  assert.equal(S.fed, 1);
+  S.res.bergkaese = 0; S.res.sirup = 0;
+  g.run(g.BALANCE.eatInterval + 1);
+  assert.equal(hungry(), true, 'erst wenn gar nichts mehr da ist, wird gehungert');
+});

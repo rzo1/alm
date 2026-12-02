@@ -631,7 +631,8 @@ const Sim = (() => {
     if (S.eatT <= 0) {
       S.eatT = BALANCE.eatInterval;
       let need = pop * BALANCE.eatPerHead * BALANCE.rations[S.ration], want = need;
-      for (const [k, v] of FOOD) {
+      const worth = f => (BALANCE.prices[f[0]] || 0) / f[1];
+      for (const [k, v] of FOOD.slice().sort((a, b) => worth(a) - worth(b))) {
         const take = Math.min(S.res[k], Math.ceil(need / v)); if (take > 0 && need > 0) { S.res[k] -= take; need -= take * v; }
       }
       trimMilk();
