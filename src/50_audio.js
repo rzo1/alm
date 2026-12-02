@@ -34,7 +34,7 @@ const Sound = (() => {
     wind = loop('bandpass', 420, 0.6, amb); stream = loop('bandpass', 1500, 0.7, amb); rain = loop('highpass', 1800, 0.4, amb);
     applyVolume(); unlock();
   }
-  function applyVolume() { if (!ctx) return; master.gain.value = vol.master; music.gain.value = vol.music * 0.9; sfx.gain.value = vol.sfx; amb.gain.value = vol.sfx; }
+  function applyVolume() { if (!ctx) return; master.gain.value = vol.master; music.gain.value = vol.music * (IS_TOUCH ? 1.7 : 0.9);   /* kleine Handylautsprecher geben die leise Musik sonst kaum wieder */ sfx.gain.value = vol.sfx; amb.gain.value = vol.sfx; }
   function setVolume(v) { Object.assign(vol, v); applyVolume(); }
   const now = () => ctx.currentTime;
   const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
