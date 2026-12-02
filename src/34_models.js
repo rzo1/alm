@@ -553,9 +553,9 @@ const Models = (() => {
     for (let y = y1 + 0.28; y < y1 + U - 0.1; y += 0.36) b.box('plain', 9.84, 0.06, 6.84, 0, y, 0, { c: 0x1d1610 });
     if (lv === 2) { for (const x of [-2.4, 2.4]) b.door(x, 0.3, 3.2, 0, { w: 2.0, h: 2.1, cross: true, c: 0x5c3d24 }); b.window(0, 1.6, 3.2, 0, F); for (const x of [-4.1, 4.1]) b.window(x, 1.6, 3.2, 0, F); }
     else { b.door(0, 0.3, 3.2, 0, { w: 2.6, h: 2.2, cross: true, c: 0x5c3d24 }); for (const x of [-3.5, -2.2, 2.2, 3.5]) b.window(x, 1.6, 3.2, 0, F); }
-    for (const z of lv === 2 ? [2.3] : [-2.0, 0, 2.0]) b.window(-4.7, 1.6, z, -Math.PI / 2, F);
+    b.window(-4.7, 1.6, 2.3, -Math.PI / 2, F);      // links und (Stufe 2) hinten in der Mitte bleibt die Wand frei für die Einbauten
     for (const z of [-2.0, 0, 2.0]) b.window(4.7, 1.6, z, Math.PI / 2, F);
-    for (const x of [-3, 0, 3]) b.window(x, 1.6, -3.2, Math.PI, F);
+    for (const x of lv === 2 ? [-3.4, 3.4] : [-3, 0, 3]) b.window(x, 1.6, -3.2, Math.PI, F);
     // Heuluke im Giebel mit Aufzugbalken
     const hy = y1 + U - 0.75;
     b.box('wood', 2.0, 1.6, 0.08, 0, hy, 3.42, { c: 0x2c2018 }); b.box('plain', 1.8, 1.0, 0.34, 0, hy, 3.46, { c: HAYC });
@@ -1020,13 +1020,19 @@ const Models = (() => {
   const ANNEX_SLOTS = {
     almhaus: [[4.8, -1.2, Math.PI / 2], [-4.8, -1.9, -Math.PI / 2], [0.5, -3.8, Math.PI]],
     almhuette: [[-3.6, -0.9, -Math.PI / 2], [0.4, -2.6, Math.PI]],
-    wirtshaus: [[5.1, -2.5, Math.PI / 2], [-5.1, -2.5, -Math.PI / 2]],
+    wirtshaus: [[5.1, -2.5, Math.PI / 2], [-5.1, -2.5, -Math.PI / 2], [0, -4.45, Math.PI]],
+    heustadel: [[2.75, -0.3, Math.PI / 2]],
+    heuschober: [[2.55, -0.2, Math.PI / 2], [-2.55, -0.2, -Math.PI / 2]],
+    kaesekeller: [[3.42, 1.0, Math.PI / 2], [-3.42, 1.0, -Math.PI / 2]], 'kaesekeller:1': [[3.5, 1.0, Math.PI / 2], [-3.5, 1.0, -Math.PI / 2]],
+    'holzfaeller:1': [[-1.25, -2.32, Math.PI]],        // Rückwand der Hütte (Werkstatt, Rüstkammer)
+    'kapelle:1': [[-2.02, -0.9, -Math.PI / 2]],
+    'stall:1': [[-4.75, -0.2, -Math.PI / 2]],
     // Wohnhaus: Rückwand (kein Balkon, kein Holzstoß); Großes Wohnhaus: Rückwand links und rechts – die Lauben an Front und Seiten bleiben frei
     'wohnhuette:1': [[0.3, -2.6, Math.PI]],
     'wohnhuette:2': [[1.55, -2.6, Math.PI], [-1.55, -2.6, Math.PI]],
-    'stall:2': [[-5.0, -0.2, -Math.PI / 2]],          // Stallsennerei an der linken Giebelseite
-    'wachturm:1': [[0, -1.55, Math.PI]],              // Rüstkammer an der Rückseite des Turms
-    'wachturm:2': [[0, -1.75, Math.PI]],
+    'stall:2': [[-4.75, -0.2, -Math.PI / 2], [0, -3.25, Math.PI]],   // Stallsennerei an der linken Traufseite, zweiter Platz an der Rückwand
+    'wachturm:1': [[0, -1.3, Math.PI]],               // Rüstkammer an der Rückseite des Turms
+    'wachturm:2': [[0, -1.52, Math.PI]],
   };
   const slotsOf = (type, lvl) => { for (let l = lvl || 0; l > 0; l--) if (ANNEX_SLOTS[type + ':' + l]) return ANNEX_SLOTS[type + ':' + l]; return ANNEX_SLOTS[type] || []; };
   const ANNEX = {
@@ -1083,6 +1089,48 @@ const Models = (() => {
       b.box('plain', 0.04, 0.6, 0.3, -1.3, 2.0, 0.95, { c: 0xa3242b }); b.box('plain', 0.04, 0.6, 0.3, -1.3, 2.0, 0.65, { c: 0xf1ece0 });
     },
   };
+  Object.assign(ANNEX, {
+    // Sudkessel: gemauerter Herd mit schwarzem Kessel, Kamin an der Wand, Körbe voller Dolden
+    sudhuette(b) {
+      b.box('stone', 1.5, 3.4, 1.0, -0.45, -2.6, 0.52, { c: 0x9c978d }); b.box('fire', 0.5, 0.28, 0.08, -0.45, 0.2, 1.02);
+      b.cyl('metal', 0.46, 0.4, 0.5, -0.45, 0.8, 0.55, { c: 0x2c2c30, seg: 12 }); b.cyl('plain', 0.41, 0.41, 0.02, -0.45, 1.28, 0.55, { c: 0x4a1d4f, seg: 12 });
+      b.box('stone', 0.42, 4.3, 0.4, -0.95, 0.8, 0.21, { c: 0xa49e94 }); b.box('stone', 0.58, 0.14, 0.56, -0.95, 5.1, 0.21, { c: 0x7d776f });
+      b.ud.smoke.push(b.point(-0.95, 5.4, 0.21).toArray().concat(1.0)); b.ud.smoke.push(b.point(-0.45, 1.5, 0.55).toArray().concat(0.3));
+      for (const [x, z] of [[0.8, 0.45], [1.25, 0.8]]) { b.cyl('plain', 0.3, 0.24, 0.3, x, -0.1, z, { c: 0xa9844e, seg: 10 }); b.ball('plain', 0.25, x, 0.2, z, { sy: 0.5, c: 0x2d1438, detail: 1 }); }
+      for (let i = 0; i < 4; i++) { b.cyl('plain', 0.06, 0.07, 0.24, 0.55 + i * 0.22, 1.36, 0.14, { c: 0x5b1f55, seg: 7 }); } b.box('wood', 1.0, 0.06, 0.26, 0.88, 1.3, 0.14, { c: 0x7d6044 });
+    },
+    // Hühnersteige: Häuschen auf Konsolen an der Wand, Leiter, Legenest, ein Stück Zaun
+    huehnerstall(b) {
+      for (const x of [-0.8, 0.5]) b.beam('wood', [x, 0.5, 0.02], [x, 1.25, 0.75], 0.09, { c: 0x4a3524 });
+      b.box('wood', 1.7, 0.1, 0.95, -0.15, 1.25, 0.5, { c: 0x5a4330 }); b.box('wood', 1.5, 0.85, 0.8, -0.15, 1.35, 0.45, { c: 0x9a6a3e });
+      b.add('roof', new THREE.BoxGeometry(1.8, 0.08, 1.15), { x: -0.15, y: 2.32, z: 0.5, rx: 0.3, c: 0x7a3f33 });
+      b.box('plain', 0.36, 0.4, 0.05, -0.15, 1.36, 0.86, { c: 0x17110c });
+      b.beam('wood', [-0.15, 1.33, 0.9], [-0.15, -0.05, 1.3], 0.3, { c: 0x7d6044, t2: 0.04 });
+      b.box('wood', 0.5, 0.42, 0.55, 0.98, 1.36, 0.42, { c: 0x86593a });
+      for (const x of [0.8, 1.4]) b.cyl('wood', 0.05, 0.06, 1.0, x, -0.3, 1.2, { c: 0x6b5138, seg: 5 }); for (const y of [0.25, 0.55]) b.box('wood', 0.7, 0.05, 0.03, 1.1, y, 1.2, { c: 0x8a6c4c });
+      b.ball('plain', 0.4, 0.9, -0.02, 0.55, { sy: 0.3, c: 0xcdb056, detail: 1 });
+    },
+    // Matratzenlager: Außenstiege zur Dachluke, Schild mit Bett, gelüftete Decken
+    lager_gaeste(b) {
+      b.beam('wood', [-1.2, -0.1, 0.5], [0.3, 2.3, 0.5], 0.09, { c: 0x5a4330, t2: 0.7 });
+      for (let i = 0; i < 6; i++) b.box('wood', 0.3, 0.05, 0.72, -1.05 + i * 0.25, 0.25 + i * 0.37, 0.5, { c: 0x8a6a45 });
+      b.box('wood', 0.9, 0.08, 0.8, 0.75, 2.3, 0.45, { c: 0x6b4c30 }); for (const x of [0.4, 1.15]) b.box('wood', 0.1, 2.7, 0.1, x, -0.3, 0.8, { c: 0x4a3524 });
+      b.box('wood', 0.8, 1.5, 0.06, 0.75, 2.38, 0.04, { c: 0x4f6b4a });
+      b.box('wood', 0.9, 0.07, 0.07, 0.75, 3.15, 0.82, { c: 0x4a3524 }); for (const x of [0.4, 1.15]) b.box('wood', 0.07, 0.8, 0.07, x, 2.38, 0.82, { c: 0x4a3524 });
+      b.box('plain', 0.5, 0.5, 0.05, 0.6, 2.75, 0.86, { c: 0xb8322a }); b.box('plain', 0.3, 0.45, 0.05, 1.0, 2.8, 0.86, { c: 0x3f6a9a });
+      b.box('plain', 0.7, 0.4, 0.05, -0.9, 2.4, 0.04, { c: 0xeee6cf }); b.box('plain', 0.44, 0.07, 0.06, -0.9, 2.5, 0.05, { c: 0x5a3e28 }); b.box('plain', 0.07, 0.18, 0.06, -1.1, 2.5, 0.05, { c: 0x5a3e28 }); b.box('plain', 0.26, 0.07, 0.06, -0.82, 2.57, 0.05, { c: 0xb8322a });
+    },
+    // Jagdkammer: Geweih an der Wand, Wildgalgen, aufgespanntes Fell
+    jagdhuette(b) {
+      b.box('wood', 0.36, 0.42, 0.05, -0.9, 1.9, 0.03, { c: 0x3b2a1c }); b.ball('plain', 0.1, -0.9, 2.12, 0.08, { sy: 1.2, c: 0xe8e0cc, detail: 1 });
+      for (const q of [-1, 1]) { b.beam('plain', [-0.9 + q * 0.05, 2.2, 0.08], [-0.9 + q * 0.36, 2.62, 0.16], 0.05, { c: 0xdccfae }); b.beam('plain', [-0.9 + q * 0.36, 2.62, 0.16], [-0.9 + q * 0.3, 2.98, 0.12], 0.04, { c: 0xdccfae }); b.beam('plain', [-0.9 + q * 0.2, 2.42, 0.12], [-0.9 + q * 0.2, 2.68, 0.3], 0.035, { c: 0xdccfae }); }
+      for (const x of [0.1, 1.3]) b.box('wood', 0.12, 2.5, 0.12, x, -0.3, 0.75, { c: 0x4a3524 });
+      b.box('wood', 1.4, 0.11, 0.11, 0.7, 2.1, 0.75, { c: 0x5a4330 });
+      b.ball('plain', 0.22, 0.5, 1.3, 0.75, { sy: 2.2, sx: 0.85, c: 0x9a6238, detail: 1 }); for (const q of [-1, 1]) b.box('plain', 0.05, 0.45, 0.05, 0.5 + q * 0.08, 1.68, 0.75, { c: 0x7a4c2a });
+      b.box('plain', 0.6, 0.8, 0.03, 0.95, 1.2, 0.05, { c: 0x8a5c36 }); b.box('plain', 0.42, 0.6, 0.035, 0.95, 1.3, 0.06, { c: 0xa3764a });
+      b.cyl('wood', 0.3, 0.34, 0.45, -0.9, -0.1, 0.7, { c: 0x8a6a48, seg: 9 });
+    },
+  });
   // Rückfall für unbekannte Einbautypen: Zunftschild am schmiedeeisernen Ausleger
   function annexSign(b) {
     b.beam('metal', [0, 2.6, 0], [0, 2.6, 1.0], 0.07, { c: 0x26262a }); b.beam('metal', [0, 2.15, 0], [0, 2.6, 0.6], 0.05, { c: 0x26262a });

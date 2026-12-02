@@ -85,7 +85,7 @@ const Portraits = (() => {
 
 const UI = (() => {
   const $ = s => document.querySelector(s), el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
-  let root, hl = null, hlSel = null, hlTab = false, hlAuto = '', infoSel = null, infoHTML = '', infoT = 0, thumbs = {}, lastRes = {}, dlg = null, floaters = [], modalKind = null, demolishArm = 0;
+  let root, hl = null, hlSel = null, hlTab = false, hlAuto = '', infoSel = null, infoHTML = '', infoT = 0, thumbs = {}, lastRes = {}, dlg = null, floaters = [], modalKind = null, demolishArm = 0, annexOpen = false;
   const ic = (n, cls = '') => `<img class="ic ${cls}" src="${Icons(n)}" alt="">`;
   const bar = (v, cls = '') => `<span class="bar ${cls}"><i style="width:${clamp(v, 0, 100).toFixed(0)}%"></i></span>`;
   const click = () => Sound.play('click');
@@ -366,12 +366,15 @@ const UI = (() => {
     if (b.up) h += `<div class="row"><span>Wird ausgebaut …</span>${bar(100 - b.up / (nl && nl.time || 10) * 100)}</div>`;
     else if (nl) h += `<button class="btn gold wide" data-act="upgrade" ${Object.keys(nl.cost).every(k => S.res[k] >= nl.cost[k]) ? '' : 'disabled'}>Ausbauen: ${nl.name} (${costHTML(nl.cost)})</button><ul class="perks">${Sim.ausbau.perks(b.type, b.lvl || 0).map(t => `<li>${t}</li>`).join('')}</ul><div class="hint">Umbauzeit ${nl.time || 10} s – der Betrieb läuft weiter, und die Alm braucht dafür keinen Bauplatz.</div>`;
     const slots = Sim.prop(b, 'annexSlots');
-    if (slots) {
-      const ax = Sim.annexesOf(b);
-      h += `<div class="row"><span>Einbauten</span><b>${ax.length} / ${slots}</b></div>` + ax.map(q => `<button class="btn wide" data-act="goto:${q.id}">${BUILDINGS[q.type].name}${q.prog < 1 ? ' (im Bau)' : ''}</button>`).join('');
-      h += Sim.annexOptions(b).map(o => `<button class="btn wide" data-act="annex:${o.type}" ${o.ok ? '' : 'disabled'} title="${o.why}">Einbauen: ${BUILDINGS[o.type].name} (${costHTML(BUILDINGS[o.type].cost)})</button>`).join('');
-      const an = Sim.prop(b, 'annexNoise'); if (an) h += `<div class="hint">Ein Betrieb im Wohnhaus spart den Bauplatz, stört aber die Bewohner (Lärm, Rauch): je Einbau bis zu ${an} Punkte weniger Wohnlichkeit.</div>`;
+    if (slots && !b.host) {
+      // Einbauten: bei vielen Möglichkeiten klappt die Auswahl auf; jeder Eintrag nennt vorab, was der Betrieb als Einbau kann und kostet
+      const ax = Sim.annexesOf(b), opts = Sim.annexOptions(b), free = slots - ax.length, open = opts.length <= 3 || annexOpen || (hlSel || '').includes('annex:');
+      if (ax.length || opts.length) h += `<div class="row"><span>Einbauten</span><b>${ax.length} / ${slots}</b></div>` + ax.map(q => `<button class="btn wide" data-act="goto:${q.id}">${BUILDINGS[q.type].name}${q.prog < 1 ? ' (im Bau)' : ''}</button>`).join('');
+      if (opts.length > 3) h += `<button class="btn wide" data-act="annexlist">${open ? '▾' : '▸'} Einbauen … <small>(${free > 0 ? opts.filter(o => o.ok).length + ' von ' + opts.length + ' möglich' : 'kein Platz frei'})</small></button>`;
+      if (open && opts.length) h += `<div class="annexlist">` + opts.slice().sort((p, q) => (q.ok ? 1 : 0) - (p.ok ? 1 : 0)).map(o => `<button class="btn wide" data-act="annex:${o.type}" ${o.ok ? '' : 'disabled'} title="${o.why}">${opts.length > 3 ? '' : 'Einbauen: '}${BUILDINGS[o.type].name} (${costHTML(o.cost)})</button><div class="anote${o.ok ? '' : ' bad'}">${o.ok ? Sim.ausbau.annexNotes(o.type, b).join(' · ') : o.why}</div>`).join('') + `</div>`;
+      const an = Sim.prop(b, 'annexNoise'); if (an && opts.length) h += `<div class="hint">Ein Betrieb im Wohnhaus spart den Bauplatz, stört aber die Bewohner (Lärm, Rauch): je Einbau bis zu ${an} Punkte weniger Wohnlichkeit.</div>`;
     }
+    if (b.host && host) { const n = Sim.ausbau.annexNotes(b.type, host).filter(t => !/kostet|zählt|braucht/.test(t)); if (n.length) h += `<div class="hint">Als Einbau: ${n.join(' · ')}. Der Einbau teilt das Schicksal des Hauses.</div>`; }
     if (!d.fixed || b.host) h += `<button class="btn danger wide" data-act="demolish">${demolishArm > 0 ? 'Wirklich abreißen?' : 'Abreißen (halbe Kosten zurück)'}</button>`;
     return h;
   }
@@ -386,6 +389,7 @@ const UI = (() => {
     else if (act.startsWith('weide:')) Sim.setPasture(infoSel.ref.id, +act.slice(6));
     else if (act.startsWith('umstall:')) { if (Sim.moveCow(infoSel.ref.id, +act.slice(8))) Sound.play('moo', 0.5); else Sound.play('error'); }
     else if (act === 'upgrade') { if (Sim.upgrade(infoSel.ref.id)) Sound.play('place'); else Sound.play('error'); }
+    else if (act === 'annexlist') annexOpen = !annexOpen;
     else if (act.startsWith('annex:')) { if (Sim.addAnnex(infoSel.ref.id, act.slice(6))) Sound.play('place'); else Sound.play('error'); }
     else if (act.startsWith('goto:')) { const q = Sim.getB(+act.slice(5)); if (q) { select({ kind: 'building', ref: q }); return; } }
     else if (act === 'repair') { if (Sim.repair(infoSel.ref.id)) Sound.play('produce'); else Sound.play('error'); }
@@ -397,6 +401,7 @@ const UI = (() => {
     infoHTML = ''; refreshInfo();
   }
   function select(sel) {
+    if (!sel || !infoSel || sel.ref !== infoSel.ref) annexOpen = false;
     infoSel = sel; Gfx.setSelection(sel); demolishArm = 0; infoHTML = '';
     if (sel && sel.kind === 'agent') Sim.S.flags.inspectedResident = true;
     if (sel && pop && small()) togglePop('');

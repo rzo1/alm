@@ -130,7 +130,7 @@ test('Ausbau: jedes ausbaubare Gebäude hat Namen, Kosten, Umbauzeit und erklär
   g.run(60);   // alles zusammen läuft ohne Fehler weiter
 });
 
-test('Kuhstall: 6 → 9 → 12 Plätze, Heuboden, zweiter Hirte von selbst, Stallsennerei erst in Stufe 2', () => {
+test('Kuhstall: 6 → 9 → 12 Plätze, Heuboden, zweiter Hirte von selbst, Stallsennerei und Hühnersteige', () => {
   const g = big({ seasons: true, mode: 'endless' }), S = g.S();
   const st = S.buildings.find(b => b.type === 'stall');
   while (g.Sim.buyCow(st.id));
@@ -140,7 +140,9 @@ test('Kuhstall: 6 → 9 → 12 Plätze, Heuboden, zweiter Hirte von selbst, Stal
   up(g, st);
   while (g.Sim.buyCow(st.id));
   assert.equal(S.cows.filter(c => c.stall === st.id).length, 9, 'drei Kühe mehr kaufbar');
-  assert.equal(g.Sim.jahr.hay().cap, hay0); assert.equal(g.Sim.staffOf(st), 1); assert.equal(g.Sim.annexOptions(st).length, 0);
+  assert.equal(g.Sim.jahr.hay().cap, hay0); assert.equal(g.Sim.staffOf(st), 1);
+  assert.deepEqual(g.Sim.annexOptions(st).map(o => o.type).sort(), ['huehnerstall', 'sennerei'], 'Stufe 1: ein Platz für Stallsennerei oder Hühnersteige');
+  const sen = g.Sim.addAnnex(st.id, 'sennerei'); assert.ok(sen); assert.equal(g.Sim.addAnnex(st.id, 'huehnerstall'), null); assert.match(g.Sim.annexBlock(st.id, 'huehnerstall'), /erst ausbauen/);
   up(g, st);
   while (g.Sim.buyCow(st.id));
   assert.equal(S.cows.filter(c => c.stall === st.id).length, 12); assert.match(g.Sim.cowBlock(st.id), /voll \(12 Kühe\) – baue einen weiteren/);
@@ -149,10 +151,15 @@ test('Kuhstall: 6 → 9 → 12 Plätze, Heuboden, zweiter Hirte von selbst, Stal
   g.put('wohnhuette', 40, 0); g.put('wohnhuette', 40, 10);
   assert.ok(g.run(400, () => g.Sim.crewOf(st).length === 2) >= 0, 'der zweite Hirte kommt ohne eigene Zuteilung');
   g.Sim.setStaff(st.id, 1); assert.equal(g.Sim.crewOf(st).length, 1, 'der Spieler kann ihn wieder abziehen');
-  assert.deepEqual(g.Sim.annexOptions(st).map(o => o.type), ['sennerei'], 'Stallsennerei');
-  const sen = g.Sim.addAnnex(st.id, 'sennerei'); assert.ok(sen);
-  g.run(g.BUILDINGS.sennerei.buildTime + 1); assert.ok(g.Sim.usable(sen));
-  assert.equal(g.Sim.nextLevel(sen), null, 'ein Einbau lässt sich nicht ausbauen');
+  assert.ok(g.Sim.usable(sen)); assert.equal(g.Sim.nextLevel(sen), null, 'ein Einbau lässt sich nicht ausbauen');
+  // Hühnersteige am Stall: zweiter Platz in Stufe 2; die Hennen laufen vor dem Stall, legen und gehen abends hinein
+  const hs = g.Sim.addAnnex(st.id, 'huehnerstall'); assert.ok(hs, 'Stufe 2: zweiter Platz'); g.run(g.BUILDINGS.huehnerstall.buildTime + 1);
+  assert.equal(g.Sim.prop(hs, 'hens'), g.BUILDINGS.huehnerstall.hens, 'im voll ausgebauten Stall hat die Steige die volle Größe');
+  let n = 0; while (g.Sim.hof.buyHen(hs.id)) n++; assert.equal(n, g.BUILDINGS.huehnerstall.hens);
+  S.clock = 9; g.run(200); assert.ok((hs.eggs || 0) + S.res.ei >= 1, 'die Hennen legen');
+  const r = g.Sim.rectOf('stall', st.x, st.z, st.rot);
+  assert.ok(S.hens.every(h => h.st === 'in' || !(h.x > r.x0 + 0.5 && h.x < r.x1 - 0.5 && h.z > r.z0 + 0.5 && h.z < r.z1 - 0.5)), 'keine Henne läuft durch den Stall');
+  S.clock = 20.5; assert.ok(g.run(120, () => S.hens.every(h => h.st === 'in')) >= 0, 'abends sind alle in der Steige');
 });
 
 test('Hühnerstall: mehr Hennen und Nestplätze, das Schutzdach rettet Hennen vor dem Adler', () => {
@@ -302,13 +309,15 @@ test('Almküche und Berggasthaus: mehr Vorrat und schnelleres Kochen; mehr Bette
   assert.ok(g.run(300, () => G.open(inn)) >= 0, 'ein Wirt ist da');
   const seats = () => { const pts = []; for (let i = 0; i < g.Sim.prop(inn, 'seats'); i++) { const s = G.seatOf(inn, i); pts.push(s); assert.equal(s.sit, 1); } return pts; };
   assert.equal(G.beds().cap, 4); assert.equal(seats().length, 8);
-  assert.deepEqual(g.Sim.annexOptions(inn).map(o => o.type).sort(), ['kaesekeller', 'kueche']);
+  for (const t of ['kaesekeller', 'kueche', 'sudhuette', 'lager_gaeste', 'jagdhuette']) assert.ok(g.Sim.annexOptions(inn).some(o => o.type === t), t);
   assert.ok(g.Sim.addAnnex(inn.id, 'kueche')); assert.equal(g.Sim.addAnnex(inn.id, 'kaesekeller'), null, 'ein Platz im einfachen Gasthaus');
   up(g, inn);
   assert.equal(G.beds().cap, 7); assert.equal(seats().length, 12);
   assert.ok(g.Sim.addAnnex(inn.id, 'kaesekeller'), 'zweiter Einbau mit der Ausbaustufe');
   up(g, inn);
   assert.equal(G.beds().cap, 12); assert.equal(g.Sim.maxStaff(inn), 3);
+  const ml = g.Sim.addAnnex(inn.id, 'lager_gaeste'); assert.ok(ml, 'das Berghotel hat einen dritten Platz'); g.run(g.BUILDINGS.lager_gaeste.buildTime + 1);
+  assert.equal(G.beds().cap, 12 + g.BUILDINGS.lager_gaeste.beds, 'Matratzenlager unterm Dach');
   const pts = seats(); assert.equal(pts.length, 16);
   const r = g.Sim.rectOf('wirtshaus', inn.x, inn.z, inn.rot);
   for (const p of pts) assert.ok(p.x > r.x0 && p.x < r.x1 && p.z > r.z0 && p.z < r.z1, 'alle Sitzplätze liegen im Grundriss');
@@ -359,14 +368,20 @@ test('Einbau im Wohnhaus: ab der ersten Stufe, arbeitet wie ein eigenes Gebäude
   const hut = S.buildings.find(b => b.type === 'wohnhuette'), alm = S.buildings.find(b => b.type === 'almhaus');
   assert.equal(g.Sim.annexOptions(hut).length, 0); assert.equal(g.Sim.addAnnex(hut.id, 'kueche'), null, 'die einfache Wohnhütte hat keinen Platz');
   assert.deepEqual(A.hosts('kueche').map(h => h.name).sort(), ['Altes Almhaus', 'Almhütte', 'Berggasthaus', 'Wohnhaus'].sort());
+  assert.match(g.Sim.annexBlock(hut.id, 'kueche'), /erst ausbauen/); assert.match(g.Sim.annexBlock(hut.id, 'sennerei'), /lässt sich hier nicht einbauen/);
   assert.deepEqual(A.guests('wohnhuette', 0), []); assert.ok(A.guests('wohnhuette', 1).includes('kueche') && A.guests('wohnhuette', 1).includes('waffenkammer'));
   assert.match(A.perks('wohnhuette', 0).join(' · '), /Platz für einen Einbau.*nimmt auf: .*Almküche/);
   up(g, hut);
-  assert.deepEqual(g.Sim.annexOptions(hut).map(o => o.type).sort(), ['kueche', 'waffenkammer'], 'Sennerei und Käsekeller bleiben Almhaus, Almhütte und Gasthaus vorbehalten');
+  assert.deepEqual(g.Sim.annexOptions(hut).map(o => o.type).sort(), ['jagdhuette', 'kaesekeller', 'kueche', 'lager_gaeste', 'sudhuette', 'waffenkammer'], 'alles Häusliche – die Sennerei (Molke, Dampf) gehört nicht ins Wohnhaus');
+  const notes = A.annexNotes('kueche', hut).join(' · ');
+  assert.match(notes, /ein Arbeitsplatz statt 2/); assert.match(notes, /kostet als Einbau etwas mehr/); assert.match(notes, /−8 Wohnlichkeit/); assert.match(notes, /zählt nicht als Gebäude der Alm/); assert.match(notes, /kein eigener Ausbau/);
+  assert.match(A.annexNotes('kaesekeller', hut).join(' · '), /6 statt 8 Reifeplätze.*volle Größe im voll ausgebauten Haus/);
   assert.equal(g.Sim.comfortOf(hut), 100);
   g.run(60); const h0 = S.needs.housing;
   const main0 = g.Sim.almen.count(alm.alm).main, free = g.Sim.canPlace('sudhuette', hut.x + 12, hut.z, 0).ok;
-  const ku = g.Sim.addAnnex(hut.id, 'kueche'); assert.ok(ku && ku.host === hut.id);
+  const br0 = S.res.bretter, ku = g.Sim.addAnnex(hut.id, 'kueche'); assert.ok(ku && ku.host === hut.id);
+  assert.equal(br0 - S.res.bretter, Math.ceil(g.BUILDINGS.kueche.cost.bretter * 1.25), 'der Einbau kostet ein Viertel mehr'); assert.deepEqual(g.Sim.annexCost('kueche'), { bretter: 15 });
+  assert.equal(g.Sim.maxStaff(ku), 1, 'als Einbau nur ein Arbeitsplatz');
   assert.equal(g.Sim.comfortOf(hut), 100, 'im Bau stört die Küche noch nicht');
   g.run(g.BUILDINGS.kueche.buildTime + 1);
   assert.equal(g.Sim.almen.count(alm.alm).main, main0, 'der Einbau zählt nicht gegen die 8 Hauptgebäude');
@@ -380,6 +395,7 @@ test('Einbau im Wohnhaus: ab der ersten Stufe, arbeitet wie ein eigenes Gebäude
   up(g, hut);
   const wk = g.Sim.addAnnex(hut.id, 'waffenkammer'); assert.ok(wk, 'das Große Wohnhaus hat zwei Plätze'); g.run(g.BUILDINGS.waffenkammer.buildTime + 1);
   assert.equal(g.Sim.comfortOf(hut), 88, 'ein Gewehrschrank stört nur halb so sehr'); assert.equal(g.Sim.kampf.hasArmory(), true);
+  assert.equal(g.Sim.maxStaff(ku), 2, 'im voll ausgebauten Haus hat die Küche die volle Größe');
   // Abriss des Einbaus: Platz und Ruhe kommen zurück, die Köchin ist frei
   const koch = g.Sim.getA(ku.worker);
   assert.equal(g.Sim.demolish(ku.id), true); assert.equal(g.Sim.comfortOf(hut), 96); assert.equal(koch.job, null);
@@ -431,4 +447,98 @@ test('Ausbau der Betriebe: Speichern/Laden mitten im Umbau; alte Stände ohne di
   assert.equal(g.Sim.prop(st3, 'cows'), 6); assert.equal(g.Sim.staffOf(st3), 1); assert.equal(g.Sim.comfortOf(S3.buildings.find(b => b.type === 'wohnhuette')), 100);
   g.run(60);
   assert.ok(S3.cows.every(c => c.pk === 1));
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Einbauten großzügig: Tabelle Wirt × Betrieb und eine ganze Wirtschaft auf einer einzigen Alm
+// ---------------------------------------------------------------------------------------------------------------------
+test('Einbauten: Tabelle Wirt × Betrieb – alles laut Daten Erlaubte lässt sich einbauen, arbeitet und zählt nicht zur Alm; anderes wird mit Grund abgelehnt', () => {
+  const g0 = big(), A0 = g0.Sim.ausbau, real = t => g0.BUILDINGS[t] && !g0.BUILDINGS[t].future && g0.BUILDINGS[t].size;
+  const hosts = Object.keys(g0.BUILDINGS).filter(t => real(t) && A0.slotLevel(t) >= 0), all = g0.BUILD_ORDER.filter(t => real(t) && g0.BUILDINGS[t].cost);
+  for (const h of ['almhaus', 'almhuette', 'wirtshaus', 'wohnhuette', 'stall', 'heustadel', 'heuschober', 'kaesekeller', 'holzfaeller', 'wachturm', 'kapelle']) assert.ok(hosts.includes(h), `${h} nimmt Einbauten auf`);
+  for (const t of ['sennerei', 'kaesekeller', 'kueche', 'waffenkammer', 'sudhuette', 'huehnerstall', 'lager_gaeste', 'jagdhuette']) assert.ok(A0.hosts(t).length >= 2, `${t} ist einbaubar (${A0.hosts(t).map(h => h.name).join(', ')})`);
+  for (const t of ['weide', 'feuerstelle', 'palisade', 'tor', 'bruecke', 'wachturm', 'fischer', 'saustall', 'tanzboden']) if (real(t)) assert.ok(!g0.BUILDINGS[t].annexOf, `${t} bleibt ein eigenes Gebäude`);
+  // Plätze wachsen mit der Stufe
+  const slots = t => [g0.BUILDINGS[t].annexSlots || 0].concat((g0.BUILDINGS[t].levels || []).map((l, i) => { for (let k = i; k >= 0; k--) if (g0.BUILDINGS[t].levels[k].annexSlots !== undefined) return g0.BUILDINGS[t].levels[k].annexSlots; return g0.BUILDINGS[t].annexSlots || 0; }));
+  assert.deepEqual(slots('wohnhuette'), [0, 1, 2]); assert.deepEqual(slots('almhaus'), [1, 2, 3]); assert.deepEqual(slots('wirtshaus'), [1, 2, 3]); assert.deepEqual(slots('stall'), [0, 1, 2]);
+  assert.deepEqual(slots('almhuette'), [1, 2]); assert.deepEqual(slots('kaesekeller'), [1, 2]); assert.deepEqual(slots('heuschober'), [1, 2]); assert.deepEqual(slots('holzfaeller'), [0, 1]);
+  let ok = 0, no = 0;
+  for (const H of hosts.concat(['weide', 'sudhuette', 'bruecke'])) {
+    const g = big({ cows: 0, res: { taler: 9000, bretter: 9000, proviant: 9000, kaese: 0, munition: 20 } }), S = g.S(), alm = S.buildings.find(b => b.type === 'almhaus');
+    let b = S.buildings.find(q => q.type === H && !q.host);
+    if (!b) b = H === 'bruecke' ? g.Sim.place('bruecke', BRIDGE[0], BRIDGE[1], 0, { free: true, instant: true }) : g.put(H, 0, 40);
+    if (g.Sim.ausbau.slotLevel(H) > 0) b.lvl = g.Sim.ausbau.slotLevel(H);
+    for (const q of S.buildings) if (g.BUILDINGS[q.type].worker) g.Sim.setStaff(q.id, 0);   // alle Leute sind frei für die Einbauten
+    for (const t of all) if (!S.unlocked.includes(t)) S.unlocked.push(t);
+    for (const T of all) {
+      for (const q of g.Sim.annexesOf(b)) g.Sim.demolish(q.id);
+      const allowed = (g.BUILDINGS[T].annexOf || []).includes(H), main0 = g.Sim.almen.count(alm.alm).main, n0 = S.buildings.filter(q => !q.host).length, res0 = S.res.bretter;
+      const a = g.Sim.addAnnex(b.id, T);
+      if (!allowed) { no++; assert.equal(a, null, `${T} in ${H} ist nicht vorgesehen`); assert.ok(g.Sim.annexBlock(b.id, T).length > 5, 'mit Grund'); assert.equal(S.res.bretter, res0); continue; }
+      ok++;
+      assert.ok(a && a.host === b.id, `${T} lässt sich in ${H} einbauen: ${g.Sim.annexBlock(b.id, T)}`);
+      assert.equal(res0 - S.res.bretter, g.Sim.annexCost(T).bretter || 0);
+      assert.ok(g.Sim.ausbau.annexNotes(T, b).length >= 1);
+      g.run(g.BUILDINGS[T].buildTime + 0.5);
+      assert.ok(g.Sim.usable(a), `${T} in ${H} ist fertig und benutzbar`);
+      assert.equal(g.Sim.almen.count(alm.alm).main, main0, `${T} in ${H} zählt nicht gegen die Alm-Grenze`); assert.equal(S.buildings.filter(q => !q.host).length, n0);
+      assert.deepEqual(g.Sim.doorOf(a), g.Sim.doorOf(b)); assert.equal(g.Sim.nextLevel(a), null);
+      if (g.BUILDINGS[T].worker) assert.ok(g.run(120, () => !!a.worker) >= 0, `${T} in ${H} bekommt eine Arbeitskraft`);
+      if (T === 'kaesekeller') { S.res.kaese = 20; g.run(1); assert.equal(a.slots.length, g.Sim.prop(a, 'slots')); assert.ok(a.slots.length >= 6); S.res.kaese = 0; }
+      if (T === 'waffenkammer') assert.equal(g.Sim.kampf.hasArmory(), true);
+      if (T === 'huehnerstall') { assert.ok(g.Sim.hof.buyHen(a.id)); g.run(5); }
+      if (T === 'lager_gaeste') assert.ok(g.Sim.prop(a, 'beds') >= 4);
+      g.run(5);
+    }
+    // geht das Wirtsgebäude verloren, sind Einbau und Leute sauber frei
+    if (g.Sim.annexesOf(b).length && !g.BUILDINGS[H].fixed) { g.Sim.damage(b.id, 99, 'test'); assert.ok(S.buildings.every(q => !q.host || g.Sim.getB(q.host))); assert.ok(S.agents.every(q => !q.job || g.Sim.getB(q.job))); g.run(3); }
+  }
+  assert.ok(ok >= 35, `${ok} erlaubte Paarungen geprüft`); assert.ok(no >= 100, `${no} abgelehnte Paarungen geprüft`);
+});
+
+test('Einbauten sind etwas kleiner: der Keller im Almhaus fasst sechs Laibe, im voll ausgebauten Almhof acht; ein Einbau teilt das Schicksal des Hauses', () => {
+  const g = big({ buildings: ALM.buildings.filter(b => !['sennerei', 'kaesekeller'].includes(b.type)), cows: 0, res: { taler: 5000, bretter: 5000, proviant: 9000, kaese: 40 } }), S = g.S();
+  const alm = S.buildings.find(b => b.type === 'almhaus'), kel = g.Sim.addAnnex(alm.id, 'kaesekeller'); g.run(g.BUILDINGS.kaesekeller.buildTime + 1);
+  assert.equal(g.Sim.prop(kel, 'slots'), 6); assert.equal(kel.slots.length, 6);
+  up(g, alm); assert.equal(g.Sim.prop(kel, 'slots'), 6, 'noch nicht voll ausgebaut');
+  up(g, alm); g.run(1); assert.equal(g.Sim.prop(kel, 'slots'), 8); assert.equal(kel.slots.length, 8, 'im Stattlichen Almhof hat der Keller die volle Größe');
+  const sen = g.Sim.addAnnex(alm.id, 'sennerei'); g.run(g.BUILDINGS.sennerei.buildTime + 1); assert.equal(g.Sim.maxStaff(sen), g.BUILDINGS.sennerei.maxWorkers);
+  // Brand/Überfall am Haus: der Betrieb im Haus steht mit still
+  g.Sim.damage(alm.id, 0.6, 'fire'); assert.equal(g.Sim.usable(kel), false); assert.equal(g.Sim.usable(sen), false);
+  g.Sim.repair(alm.id); assert.equal(g.Sim.usable(kel), true);
+});
+
+test('Volle Alm: Käse, Holz, Sirup, Nahrung, Gäste und Wehr der Kampagne I passen mit Ausbauten und Einbauten auf eine einzige Alm (8 Hauptgebäude)', () => {
+  const g = boot({ clock: 7, weather: 'clear', res: { taler: 9000, bretter: 9000, proviant: 9000, mehl: 300, munition: 40, gewehr: 4 }, unlocked: ALL, ration: 1, knechte: 4,
+    buildings: [{ type: 'almhaus', x: -8, z: -3, rot: 0 }, { type: 'kapelle', x: -40, z: -36, rot: 0 }, { type: 'heustadel', x: -27, z: 17, rot: 1 }, { type: 'wohnhuette', x: 9, z: -19, rot: 0 }, { type: 'wohnhuette', x: -22, z: -22, rot: 0 }],
+    agents: ALM.agents });
+  const S = g.S(), alm = S.buildings.find(b => b.type === 'almhaus'), LIMIT = g.BALANCE.alm.main, main = () => g.Sim.almen.count(alm.alm).main;
+  const spot = (type, cx, cz) => { for (let r = 0; r < 60; r += 2) for (let a = 0; a < 6.28; a += 0.3) { const x = Math.round(cx + Math.cos(a) * r), z = Math.round(cz + Math.sin(a) * r); if (g.Sim.canPlace(type, x, z, 0).ok) return [x, z]; } return null; };
+  const build = (type, cx, cz) => { const p = spot(type, cx, cz); assert.ok(p, `Bauplatz für ${type}`); const b = g.Sim.place(type, p[0], p[1], 0); assert.ok(b, type); return b; };
+  // die übrigen sechs Hauptgebäude – dann ist die Alm voll
+  const stall = build('stall', 28, -8), holz = build('holzfaeller', -42, -4), turm = build('wachturm', 6, 22), fisch = build('fischer', 36, 12), inn = build('wirtshaus', -30, 40), kel = build('kaesekeller', 2, -32), platz = build('feuerstelle', 8, 6);
+  const weide = build('weide', 30, -26);
+  assert.equal(main(), LIMIT, `${LIMIT} Hauptgebäude stehen`);
+  assert.equal(spot('sennerei', 13, 1), null, 'für ein weiteres Hauptgebäude ist auf der Alm kein Platz mehr');
+  assert.ok(g.run(1500, () => [stall, holz, turm, fisch, inn, kel, platz, weide].every(b => b.prog >= 1)) >= 0, 'alles gebaut');
+  // ausbauen statt neu bauen
+  const huts = S.buildings.filter(b => b.type === 'wohnhuette');
+  for (const b of [alm, alm, huts[0], huts[0], huts[1], huts[1], stall, stall, holz, turm, kel]) { assert.ok(g.Sim.upgrade(b.id), `Ausbau ${b.type}`); g.run(g.Sim.nextLevel(b).time + 1); }
+  const add = (h, t) => { const a = g.Sim.addAnnex(h.id, t); assert.ok(a, `${t} in ${g.Sim.prop(h, 'name')}: ${g.Sim.annexBlock(h.id, t)}`); return a; };
+  const sud = add(alm, 'sudhuette'), ku = add(alm, 'kueche'), jagd = add(alm, 'jagdhuette'), sen = add(stall, 'sennerei'), hen = add(stall, 'huehnerstall'), wk = add(huts[0], 'waffenkammer'), ml = add(inn, 'lager_gaeste');
+  add(turm, 'waffenkammer');
+  assert.equal(main(), LIMIT, 'Ausbauten und Einbauten kosten keinen Platz');
+  g.run(30);
+  for (let i = 0; i < 9; i++) assert.ok(g.Sim.buyCow(stall.id), 'neun Kühe im ausgebauten Stall'); for (let i = 0; i < 4; i++) g.Sim.hof.buyHen(hen.id);
+  assert.ok(g.Sim.housing().cap >= 16, `Betten: ${g.Sim.housing().cap}`);
+  const need = ['produced.bretter', 'produced.milch', 'produced.kaese', 'produced.bergkaese', 'produced.sirup', 'produced.forelle', 'produced.wildbret', 'produced.ei', 'cooked'];
+  const left = () => need.filter(k => g.Sim.stat(k) < 1);
+  let t = 0; for (; t < 6000 && left().length; t += 30) { g.run(30); if (S.clock > 19 || S.clock < 6) S.clock = 7; S.res.proviant = 9000; }
+  assert.deepEqual(left(), [], `nach ${t} s läuft die ganze Wirtschaft – offen: ${left().join(', ')}`);
+  assert.ok(g.Sim.kampf.hasArmory() && g.Sim.kampf.towerManned(), 'Wehr: Waffenkammer und besetzter Turm');
+  assert.ok(g.Sim.gaeste.open(inn) && g.Sim.gaeste.beds().cap >= 8, 'Gasthaus mit Wirt und Matratzenlager');
+  for (const a of [sud, ku, sen, hen, jagd, wk, ml]) assert.ok(g.Sim.usable(a));
+  assert.equal(g.Sim.prop(kel, 'slots'), 14, 'der eigene Käsekeller ist ausgebaut');
+  assert.ok(S.sat > 45, `die Leute sind zufrieden (${S.sat.toFixed(0)} %)`);
+  assert.equal(main(), LIMIT);
 });
