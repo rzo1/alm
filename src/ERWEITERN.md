@@ -57,6 +57,15 @@ BUILD_ORDER.push('fischer');                                        // erscheint
   selbst einteilt, `BUILDINGS.x.hand = 'Name'`; Preise je Jahreszeit `SEASONS[k].sell/.buy = { ware: faktor }` (Einkauf über `Sim.buyPrice(ware)`);
   weitere Anlässe fürs Eintreiben der Kühe `Sim.komfort.reasons.push((S, stall) => '' | 'anlass')`. Abfragen und Auslöser über `Sim.jahr`.
   Dateien `2a_…`/`6a_…` sortieren nach `29_…`/`69_…` (weitere Module: `2b_`, `6b_` …).
+- Schwierigkeitsgrad (`2c_schwierigkeit.js`): `S.diff` = `'friedlich' | 'normal' | 'hart'`; Stellschrauben als Daten in `BALANCE.diff[grad]`. Module lesen sie nur über
+  `Sim.diff('schlüssel')` (Zahl, **1 wenn unbekannt**) und setzen den Faktor dort ein, wo sie Zufallsraten oder Verbräuche bestimmen; 0 heißt „kommt nie vor“.
+  Neuer Schlüssel = je eine Zahl in den drei Datensätzen. Missionen legen den Grad mit `mission.diff` fest. Wechsel im Spiel: `Sim.schwierigkeit.set(grad)`, Bus `diff`.
+- Feindarten (`22_kampf.js`): Daten in `BALANCE.kampf.foes.art = { name, plural, akk, sub, states, text, hp, dmg, range, cd, speed, flee, ai: 'wolf'|'dieb'|'soeldner', via, scares, wall, size, model/look/weapon }`,
+  eigenes Verhalten über `Sim.kampf.kinds.art = { step(f, dt, S, def, pack), init?, size?, pack? }` (Werkzeuge in `Sim.kampf.ai`), zufällige Überfälle über ein Gewicht in `BALANCE.kampf.chance.art`,
+  eigenes Modell über `KampfView.models.name = seed => …`. Unbekannte Arten laufen mit `BALANCE.kampf.unknown` weiter.
+- Wände: `BUILDINGS.x.wall = true` sperrt alle Wege, `gate: true` nur die der Feinde, `grid: true` rastet im 2-m-Wegegitter ein, `line: true` lässt sich in der Bauleiste als Linie ziehen.
+  Wege der Feinde: `X.pathFoe(ax, az, bx, bz)` (`null` = nicht erreichbar), `X.pathOpen` (ohne Wände – zum Durchbrechen), `X.wallAt(x, z)`, `X.blockedFoe`, `X.wallCount()`, `X.snap(v)`.
+- Tod eines Bewohners: `agent:dead (a, ursache, stelle)` (Kampf) und `agent:died (a, ursache, stelle)` (Fieber) – `stelle = { type, name } | null` ist die letzte Arbeitsstelle (beim Ereignis ist `a.job` schon frei).
 - Meldungen an den Spieler: `Bus.emit('toast', text, 'warn'|'good'|undefined)`. Eigene Ereignisse frei über `Bus.emit/on`.
 - **Zufällige Ereignisse nur bei `S.mode === 'endless'`.** Für Missionen und Tests braucht jedes Ereignis einen direkten Auslöser
   als Funktion (z. B. `Sim.events.trigger('flood')`), anzuhängen über `Sim.name = { … }`.

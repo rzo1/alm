@@ -185,3 +185,6 @@ body.touch .ibtn{min-width:40px;height:40px}body.touch .rbtn{min-height:40px;min
 body.touch .seg button,body.touch .tb .btn,body.touch .bb-tab,body.touch .alm-nav button{min-height:40px}body.touch .mis{min-height:38px}
 body.touch #hud .ev-row,body.touch #hud .ev-btns .btn,body.touch #hud .ev-send,body.touch #hud #kampf-all{min-height:40px}
 body.touch .seg button{min-width:40px}
+/* Wehr-Leiste auf kleinen Schirmen: Knöpfe nebeneinander statt gestapelt, damit die linke Spalte nicht überläuft */
+@media (max-height:560px),(max-width:820px){#hud #kampf-hud{flex-direction:row;flex-wrap:wrap;gap:4px;max-width:100%}#hud #kampf-hud .btn{padding:4px 9px;font-size:12.5px;white-space:nowrap}#hud #kampf-status{flex:1 1 100%}}
+body.touch #hud .btn,body.touch #modal-box .btn{min-height:40px}

@@ -82,7 +82,7 @@ SEASONS.herbst.buy = { proviant: 1.5, mehl: 1.5 };
 
   // ----------------------------------- Heu -----------------------------------
   function hay() {
-    const S = Sim.S, cows = S.cows.length, perDay = cows * J.hayPerCowDay;
+    const S = Sim.S, cows = S.cows.length, perDay = cows * J.hayPerCowDay * Sim.diff('hay');
     return { n: S.res.heu || 0, cap: hayCap(S), cows, perDay, days: perDay ? (S.res.heu || 0) / perDay : Infinity, winterNeed: perDay * SEASONS.winter.days };
   }
   // Freie Wiese in der Nähe des Stadels (auch auf den Weiden wird gemäht)
@@ -174,7 +174,7 @@ SEASONS.herbst.buy = { proviant: 1.5, mehl: 1.5 };
       if (Y.stage) { Y.stage = 0; Bus.emit('jahr:hay', 0); }
       Y.low = false; return;
     }
-    const night = X.isNight(), need = J.hayPerCowDay * day;
+    const night = X.isNight(), need = J.hayPerCowDay * day * Sim.diff('hay');
     let unfed = 0, worst = 0;
     for (const c of S.cows.slice()) {
       if (c.abtrieb) continue;
@@ -195,7 +195,7 @@ SEASONS.herbst.buy = { proviant: 1.5, mehl: 1.5 };
     if (worst >= 0.5 && Y.stage < 2) { Y.stage = 2; Bus.emit('jahr:hay', 2); warn(S, 'Die Kühe magern ab – ohne Heu verenden sie bald!', 'warn'); }
     if (!unfed && worst < 0.1 && Y.stage) { Y.stage = 0; Bus.emit('jahr:hay', 0); }
     const rest = SEASONS.winter.days - S.seasonDay - S.clock / 24;   // Wintertage, die noch kommen
-    if (cows && !unfed && !Y.low && S.res.heu < cows * J.hayPerCowDay * Math.min(1, rest - 0.1)) { Y.low = true; warn(S, 'Das Heu geht zur Neige – es reicht nicht einmal mehr für einen Tag.', 'warn'); }
+    if (cows && !unfed && !Y.low && S.res.heu < cows * J.hayPerCowDay * Sim.diff('hay') * Math.min(1, rest - 0.1)) { Y.low = true; warn(S, 'Das Heu geht zur Neige – es reicht nicht einmal mehr für einen Tag.', 'warn'); }
   }
 
   // ------------------------- Almabtrieb und Almauftrieb ------------------------
@@ -274,9 +274,9 @@ SEASONS.herbst.buy = { proviant: 1.5, mehl: 1.5 };
   // Alter nicht. Wer laufend verarbeitet, bleibt so weit unter der Haltbarkeit; ein gehorteter Vorrat altert darüber hinaus
   // und schwindet dann stetig (das Älteste zuerst).
   const perishables = () => RES_ORDER.filter(k => RES[k].perish > 0);
-  const hoursLeft = (S, k) => Math.max(0, (RES[k].perish - (S.jahr.age[k] || 0)) / (SEASONS[S.season].spoil || 1) / BALANCE.dayLength * 24);
+  const hoursLeft = (S, k) => Math.max(0, (RES[k].perish - (S.jahr.age[k] || 0)) / (SEASONS[S.season].spoil || 1) / (Sim.diff('spoil') || 1) / BALANCE.dayLength * 24);
   function stepSpoil(S, dh) {
-    const Y = S.jahr, dAge = dh / 24 * BALANCE.dayLength * (SEASONS[S.season].spoil === undefined ? 1 : SEASONS[S.season].spoil);
+    const Y = S.jahr, dAge = dh / 24 * BALANCE.dayLength * (SEASONS[S.season].spoil === undefined ? 1 : SEASONS[S.season].spoil) * Sim.diff('spoil');
     for (const k of perishables()) {
       const n = S.res[k] || 0, seen = Y.seen[k] || 0, P = RES[k].perish;
       if (n < 1) { Y.age[k] = 0; Y.rot[k] = 0; Y.seen[k] = n; continue; }
@@ -301,7 +301,7 @@ SEASONS.herbst.buy = { proviant: 1.5, mehl: 1.5 };
   }
   const shelf = P => { const d = P / BALANCE.dayLength; return d <= 1 ? 'etwa einen Tag' : `etwa ${Math.round(d)} Tage`; };
   function spoilage() {
-    const S = Sim.S; if (!on(S)) return [];
+    const S = Sim.S; if (!on(S) || Sim.diff('spoil') <= 0) return [];   // auf „Friedlich“ verdirbt nichts
     return perishables().filter(k => S.res[k] >= 1).map(k => ({ res: k, n: Math.floor(S.res[k]), perish: RES[k].perish, age: S.jahr.age[k] || 0, left: hoursLeft(S, k), lost: Sim.stat('spoiled.' + k) }));
   }
   Bus.on('newday', () => {

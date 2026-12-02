@@ -4,9 +4,9 @@
 import { chromium } from 'playwright-core';
 import { fileURLToPath } from 'node:url';
 const [out, scen = 'desktop', q = 'high'] = process.argv.slice(2);
-const mobile = scen === 'touch';
+const mobile = scen === 'touch' || scen === 'hoch';   // touch = Handy quer (844×390), hoch = Handy hochkant (390×844), notebook = 1280×720
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
-const ctx = await browser.newContext(mobile ? { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 } : { viewport: { width: 1440, height: 810 } });
+const ctx = await browser.newContext(mobile ? { viewport: scen === 'hoch' ? { width: 390, height: 844 } : { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 } : { viewport: scen === 'notebook' ? { width: 1280, height: 720 } : { width: 1440, height: 810 } });
 const page = await ctx.newPage(); page.setDefaultTimeout(8000);
 const seen = new Set(); let errors = 0;
 page.on('console', m => { if (m.type() !== 'error' && m.type() !== 'warning') return; const t = m.text().slice(0, 400); if (seen.has(t)) return; seen.add(t); if (m.type() === 'error') errors++; console.log('[' + m.type() + ']', t); });
@@ -112,14 +112,131 @@ if (!mobile) {
   await ff(90);
   await ev(() => { ALM.UI.select({ kind: 'building', ref: ALM.Sim.builtOf('wachturm')[0] }); document.getElementById('toasts').innerHTML = ''; ALM.Gfx.Cam.set({ x: 14, z: 30, dist: 30, az: 0.7 }, true); ALM.Gfx.Cam.lift = ALM.Gfx.Cam.tlift = 4; }); await page.waitForTimeout(900); await shot('desktop-15-wachturm'); await ev(() => { ALM.Gfx.Cam.tlift = 0; });
   await ev(() => { ALM.UI.select(null); ALM.Gfx.Cam.set({ x: -24, z: 8, dist: 20, az: 0.5 }, true); }); await page.waitForTimeout(900); await shot('desktop-16-waffenkammer-nah');
+  // ---- Feindarten als Register: eine angemeldete und eine unbekannte Art dürfen die Ansicht nicht zum Absturz bringen ----
+  await ff(60);
+  await ev(() => {
+    const S = ALM.Sim.S, K = ALM.BALANCE.kampf; S.foes.length = 0; S.kampf.packs = {}; S.clock = 11;
+    K.foes.baer = { name: 'Bär', plural: ['Bär', 'Bären'], akk: 'einen Bären', hp: 90, dmg: 12, range: 2, cd: 1.5, speed: 3.5, ai: 'wolf', via: 'wald', beast: true, scares: true, model: 'wolf', sub: 'Brummt', states: { main: 'Sucht Honig' } };
+    ALM.Sim.kampf.spawn('baer', 1, { x: -2, z: 30 });
+    S.foes.push({ id: S.nextId++, kind: 'drache', x: 2, z: 32, hd: 0, hp: 900, max: 900, state: 'main', pack: 999, anim: 'idle' });
+    ALM.Gfx.Cam.set({ x: 0, z: 30, dist: 26, az: 0.3 }, true);
+  });
+  await page.waitForTimeout(900);
+  const hudTxt = await ev(() => document.getElementById('kampf-status').textContent);
+  check('Statuszeile nennt angemeldete und unbekannte Feindarten', /Bär/.test(hudTxt) && /Eindringling/.test(hudTxt), hudTxt);
+  await ev(() => ALM.UI.select({ kind: 'foe', ref: ALM.Sim.S.foes.find(f => f.kind === 'drache') })); await page.waitForTimeout(300);
+  check('Infofenster einer unbekannten Feindart', /Eindringling/.test(await ev(() => document.getElementById('info').textContent)));
+  await shot('desktop-18-feindarten');
+  await ev(() => { ALM.UI.select(null); for (const f of ALM.Sim.S.foes) ALM.Sim.kampf.hurtFoe(f, 999); }); await ff(3);
+  check('unbekannte Feinde lassen sich erlegen', await ev(() => ALM.Sim.S.foes.length === 0));
+
+  // ---- Sturmläuten bei Nacht: echter Klick auf den Alarmknopf ----
+  await ev(() => { ALM.Sim.kampf.dismiss('all'); ALM.Sim.S.clock = 23; ALM.Sim.S.kampf.next = 1e9; });
+  await ff(40); await page.waitForTimeout(500);
+  const asleep = await ev(() => ALM.Sim.S.agents.filter(a => a.asleep).length);
+  check('nachts schlafen (fast) alle', asleep >= 5, String(asleep));
+  check('Alarmknopf sitzt im Andockbereich und im Bild', await ev(() => { const b = document.getElementById('kampf-alarm'), r = b.getBoundingClientRect(), d = document.getElementById('dock-left'); return (!d || d.contains(b)) && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }));
+  check('Alarmknopf ist sichtbar', await ev(() => { const b = document.getElementById('kampf-alarm'); return !!b && !b.classList.contains('hidden') && /Sturm läuten/.test(b.textContent) && b.getBoundingClientRect().width > 20; }));
+  await ev(() => ALM.Sim.kampf.spawn('wolf', 2, { warn: 60 })); await page.waitForTimeout(500);
+  check('bei Gefahr blinkt der Knopf', await ev(() => document.getElementById('kampf-alarm').classList.contains('blink')));
+  await shot('desktop-19-nacht-alarmknopf');
+  await page.click('#kampf-alarm'); await page.waitForTimeout(400);
+  w = await wehr();
+  check('Klick auf „Sturm läuten“ weckt und bietet alle auf', w.length >= 5 && await ev(() => ALM.Sim.kampf.wehr().every(a => !a.asleep) && !ALM.Sim.kampf.wehr().some(a => a.base === 'vroni')), `${w.length} Wehrleute`);
+  check('Knopf zeigt jetzt „Entwarnung“', /Entwarnung/.test(await ev(() => document.getElementById('kampf-alarm').textContent)));
+  await page.click('#kampf-roster'); await page.waitForTimeout(300);
+  check('Wehr-Übersicht listet alle Wehrfähigen', await ev(() => document.querySelectorAll('#modal-box [data-kwho]').length) >= 5);
+  await shot('desktop-20-wehr-uebersicht');
+  await page.click('#modal-box [data-kwho]'); await page.waitForTimeout(300);
+  check('einzeln entlassen in der Übersicht', (await wehr()).length === w.length - 1);
+  await page.click('#modal-box [data-k="close"]'); await page.waitForTimeout(200);
+
+  await ev(() => { ALM.Sim.S.kampf.pending = null; window.__l = []; window.addEventListener('keydown', e => window.__l.push([e.key, e.target.tagName, ALM.Game.state, ALM.UI.modal, ALM.UI.dialogOpen(), !!ALM.Game.placing, e.ctrlKey, e.metaKey, ALM.Sim.kampf.alarmed()]), true); }); await page.keyboard.press('l'); await page.waitForFunction(() => ALM.Sim.kampf.wehr().length === 0, null, { timeout: 4000 }).catch(() => {});
+  check('Taste L gibt Entwarnung', (await wehr()).length === 0, await ev(() => JSON.stringify([ALM.Sim.kampf.alarmed(), ALM.Sim.kampf.wehr().length, ALM.UI.modal, ALM.Game.state, ALM.UI.dialogOpen(), ALM.Sim.S.foes.length, window.__l, [...document.querySelectorAll('#toasts > *')].map(t => t.textContent).slice(-3)])));
+  await ev(() => { ALM.Sim.S.clock = 23; }); await ff(45);
+  check('nach der Entwarnung schlafen sie wieder', await ev(() => ALM.Sim.S.agents.filter(a => a.asleep).length) >= 5);
+  await ev(() => ALM.UI.select({ kind: 'building', ref: ALM.Sim.builtOf('kapelle')[0] })); await page.waitForTimeout(300);
+  check('Kapelle: Knopf „Sturm läuten“ im Infofenster', await ev(() => !!document.querySelector('#info [data-act="kAlarm"]')));
+  await ev(() => { if (!ALM.Sim.builtOf('wachturm').length) ALM.Sim.place('wachturm', 14, 30, 0, { free: true, instant: true }); });   // falls er im Gefecht abgebrannt ist
+  await ev(() => ALM.UI.select({ kind: 'building', ref: ALM.Sim.builtOf('wachturm')[0] })); await page.waitForSelector('#info [data-act="kSturmOn"]');
+  await page.click('#info [data-act="kSturmOn"]'); await page.waitForTimeout(200);
+  check('Wachturm: „selbst Sturm läuten“ lässt sich einschalten', await ev(() => ALM.Sim.builtOf('wachturm')[0].sturm === true));
+  await ev(() => { ALM.Sim.builtOf('wachturm')[0].sturm = false; ALM.UI.select(null); ALM.Sim.S.clock = 10; }); await ff(30);
+
+  // ---- Adler: anklickbar, Schützen holen ihn herunter ----
+  if (await ev(() => !!ALM.Sim.hof)) {
+    await ev(() => { const S = ALM.Sim.S; S.res.munition = 60; S.res.gewehr = 3; const st = ALM.Sim.place('huehnerstall', 0, 40, 0, { free: true, instant: true }); for (let i = 0; i < 3; i++) ALM.Sim.hof.addHen(st.id);
+      ALM.Sim.kampf.muster('all'); ALM.Sim.kampf.order(ALM.Sim.kampf.wehr().map(a => a.id), { move: [2, 48] }); });
+    await ff(20);
+    await ev(() => { ALM.BALANCE.kampf.eagle.circle = 0; ALM.BALANCE.kampf.eagle.dive = 0; for (const a of ALM.Sim.S.agents) if (a.duty) a.duty.cd = 999; ALM.Sim.hof.eagle({ x: 0, z: 44, warn: 1e6 }); ALM.Gfx.Cam.set({ x: 0, z: 44, dist: 60, az: 0.3 }, true); });
+    await ff(8); await ev(() => { ALM.Game.setSpeed(0); const e = ALM.Sim.S.eagle; document.getElementById('toasts').innerHTML = ''; ALM.Gfx.Cam.set({ x: e.x, z: e.z + 8, dist: 80, az: 0.3 }, true); }); await page.waitForTimeout(900);
+    const pe = await ev(() => { const e = ALM.Sim.S.eagle, p = ALM.Gfx.toScreen(e.x, e.y, e.z); return [p.x, p.y]; });
+    await page.mouse.click(pe[0], pe[1]); await page.waitForTimeout(300);
+    check('Klick auf den Adler wählt ihn an', /Adler/.test(await ev(() => document.getElementById('info').textContent)) && await ev(() => !!document.querySelector('#info [data-act="kEagle"]')));
+    await shot('desktop-18b-adler');
+    await ev(() => { ALM.BALANCE.kampf.eagle.circle = 1; for (const a of ALM.Sim.S.agents) if (a.duty) a.duty.cd = 0; });
+    await page.click('#info [data-act="kEagle"]'); await ev(() => ALM.Game.setSpeed(1)); await ff(3); await page.waitForTimeout(1200);
+    check('Schützen holen den Adler herunter oder vertreiben ihn', await ev(() => !ALM.Sim.hof.eagleState()), await ev(() => JSON.stringify([ALM.Sim.stat('hof.adler'), ALM.Sim.S.res.munition])));
+    await shot('desktop-18c-adler-getroffen');
+    await ev(() => { ALM.BALANCE.kampf.eagle.circle = 0.14; ALM.BALANCE.kampf.eagle.dive = 0.4; ALM.UI.select(null); });
+  }
+
+  // ---- Palisade: Linie ziehen, Tor setzen ----
+  await ev(() => { const S = ALM.Sim.S; S.res.bretter = 99; if (!S.unlocked.includes('palisade')) S.unlocked.push('palisade', 'tor'); ALM.UI.setBuildList(S.unlocked); ALM.Gfx.Cam.set({ x: -6, z: 44, dist: 44, az: 0.2 }, true); ALM.Game.startPlacing('palisade'); });
+  await page.waitForTimeout(500);
+  let pa = await scr(-14, 38, 0), pb = await scr(2, 38, 0), pc = await scr(2, 50, 0);
+  await page.mouse.move(pa[0], pa[1]); await page.mouse.down(); await page.mouse.move((pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2, { steps: 4 }); await page.mouse.move(pb[0], pb[1], { steps: 4 });
+  await page.waitForTimeout(200); await shot('desktop-21-palisade-ziehen');
+  check('Kostenanzeige beim Ziehen', /Stück/.test(await ev(() => document.getElementById('kampf-line').textContent)));
+  await page.mouse.up(); await page.waitForTimeout(300);
+  let nw = await ev(() => ALM.Sim.S.buildings.filter(b => b.type === 'palisade').length);
+  check('Linie ziehen setzt mehrere Wandstücke', nw >= 7, String(nw));
+  check('Kosten je Stück', await ev(() => ALM.Sim.S.res.bretter) === 99 - nw);
+  check('die Karte wurde dabei nicht verschoben, Baumodus bleibt', await ev(() => !!ALM.Game.placing && ALM.Game.placing.type === 'palisade'));
+  await page.mouse.move(pb[0], pb[1]); await page.mouse.down(); await page.mouse.move(pc[0], pc[1], { steps: 6 }); await page.mouse.up(); await page.waitForTimeout(300);
+  const nw2 = await ev(() => ALM.Sim.S.buildings.filter(b => b.type === 'palisade').length);
+  check('zweite Linie schließt lückenlos an', nw2 > nw, String(nw2));
+  const pd = await scr(-10, 46, 0); await page.mouse.click(pd[0], pd[1]); await page.waitForTimeout(200);
+  check('Klick setzt ein einzelnes Stück', await ev(() => ALM.Sim.S.buildings.filter(b => b.type === 'palisade').length) === nw2 + 1);
+  await page.keyboard.press('Escape'); await ev(() => ALM.Game.startPlacing('tor'));
+  const pt = await scr(4, 44, 0); await page.mouse.move(pt[0], pt[1]); await page.mouse.click(pt[0], pt[1]); await page.waitForTimeout(200);
+  await ff(12); await page.waitForTimeout(700);
+  check('Tor gesetzt', await ev(() => ALM.Sim.S.buildings.filter(b => b.type === 'tor').length) >= 1);
+  check('Wandstücke fertig und im Wegegitter', await ev(() => ALM.Sim.S.buildings.filter(b => b.type === 'palisade').every(b => b.prog >= 1) && ALM.Sim.X.wallCount() > 8));
+  await ev(() => { ALM.UI.select(null); ALM.Gfx.Cam.set({ x: -4, z: 44, dist: 30, az: 0.5 }, true); }); await page.waitForTimeout(900); await shot('desktop-22-palisade');
+  await ev(() => ALM.UI.select({ kind: 'building', ref: ALM.Sim.S.buildings.find(b => b.type === 'palisade') })); await page.waitForTimeout(300); await shot('desktop-23-palisade-info');
+
+  // ---- Schwierigkeitsgrad im Almhaus-Infofenster ----
+  await ev(() => ALM.UI.select({ kind: 'building', ref: ALM.Sim.builtOf('almhaus')[0] })); await page.waitForTimeout(300);
+  check('Almhaus zeigt den Grad', await ev(() => !!document.querySelector('#info #diff-row .on')) && await ev(() => ALM.Sim.S.diff) === await ev(() => document.querySelector('#info #diff-row .on').dataset.act.slice(5)));
+  await ev(() => ALM.Sim.schwierigkeit.set('normal')); await ev(() => ALM.UI.refresh());
+  await ev(() => document.querySelector('#info [data-act="diff_friedlich"]').scrollIntoView()); await page.click('#info [data-act="diff_friedlich"]'); await page.waitForTimeout(300);
+  check('leichter stellen geht sofort', await ev(() => ALM.Sim.S.diff) === 'friedlich');
+  await shot('desktop-24-schwierigkeit');
+  await ev(() => document.querySelector('#info [data-act="diff_hart"]').scrollIntoView()); await page.click('#info [data-act="diff_hart"]'); await page.waitForTimeout(300);
+  check('schwerer stellen fragt nach', await ev(() => ALM.Sim.S.diff) === 'friedlich' && await ev(() => !!document.querySelector('#modal-box [data-c="yes"]')));
+  await page.click('#modal-box [data-c="yes"]'); await page.waitForTimeout(300);
+  check('nach der Rückfrage gilt der neue Grad', await ev(() => ALM.Sim.S.diff) === 'hart');
+  await ev(() => ALM.UI.select(null));
+
   // Speichern und Laden mit Feinden
   await ev(() => { ALM.Sim.kampf.muster('all'); ALM.Sim.kampf.spawn('soeldner', 3, { x: 0, z: 40 }); ALM.Game.save(true); });
   const before = await ev(() => JSON.stringify([ALM.Sim.S.foes.length, ALM.Sim.kampf.wehr().length]));
   await page.reload(); await page.waitForFunction(() => window.ALM && ALM.Game.state === 'menu'); await page.waitForTimeout(800);
   await page.click('[data-m="continue"]'); await page.waitForTimeout(2200);
   const after = await ev(() => JSON.stringify([ALM.Sim.S.foes.length, ALM.Sim.kampf.wehr().length]));
-  check('Laden mitten im Gefecht', before === after, `${before} → ${after}`);
+  { const b = JSON.parse(before), a = JSON.parse(after);   // das Gefecht läuft nach dem Laden gleich weiter: bis zum Vergleich kann schon ein Feind gefallen sein
+    check('Laden mitten im Gefecht', a[1] === b[1] && a[0] <= b[0] && a[0] >= b[0] - 1 && a[0] > 0, `${before} → ${after}`); }
   await ev(() => ALM.Gfx.Cam.set({ x: 0, z: 34, dist: 40, az: 0.4 }, true)); await page.waitForTimeout(1500); await shot('desktop-17-geladen');
+  check('Grad und Palisade überstehen das Laden', await ev(() => ALM.Sim.S.diff === 'hart' && ALM.Sim.X.wallCount() > 8));
+  // ---- Auswahl vor dem Endlosspiel ----
+  await ev(() => ALM.Game.startMenu()); await page.waitForFunction(() => ALM.Game.state === 'menu'); await page.waitForTimeout(1200);
+  await page.click('[data-m="endless"]'); await page.waitForTimeout(400);
+  check('Dialog „Endlosspiel“ bietet drei Grade', await ev(() => document.querySelectorAll('#modal-box [data-d]').length) === 3);
+  await page.click('#modal-box [data-d="friedlich"]'); await page.waitForTimeout(200); await shot('desktop-25-endlos-dialog');
+  check('Erklärtext je Grad', /keine Überfälle/.test(await ev(() => document.getElementById('modal-box').textContent)));
+  await page.click('#modal-box [data-x="go"]'); await page.waitForFunction(() => ALM.Game.state === 'game' && ALM.Sim.S.mode === 'endless', null, { timeout: 15000 }); await page.waitForTimeout(600);
+  check('das Endlosspiel startet im gewählten Grad', await ev(() => ALM.Sim.S.diff) === 'friedlich');
 } else {
   await ev(() => { ALM.Sim.S.trader = null; ALM.Sim.S.traderT = 1e9; ALM.Sim.kampf.muster('all'); ALM.Gfx.Cam.set({ x: -12, z: 28, dist: 40, az: 0.5 }, true); });
   await ev(() => ALM.Sim.kampf.order(ALM.Sim.kampf.wehr().map(a => a.id), { move: [-12, 30] })); await ff(30); await page.waitForTimeout(600);
@@ -135,16 +252,33 @@ if (!mobile) {
   await ev(() => { ALM.Sim.kampf.spawn('soeldner', 2, { x: -4, z: 44 }); ALM.Game.setSpeed(0); const f = ALM.Sim.S.foes[0]; ALM.Gfx.Cam.set({ x: f.x - 2, z: f.z - 5, dist: 40 }, true); }); await page.waitForTimeout(600);
   p = await ev(() => { const f = ALM.Sim.S.foes[0]; const p = ALM.Gfx.toScreen(f.x, ALM.Terrain.h(f.x, f.z) + 1.1, f.z); return [p.x, p.y]; });
   await page.touchscreen.tap(p[0], p[1]); await page.waitForTimeout(300);
-  w = await wehr(); check('Feind antippen = Angriffsbefehl', w.some(a => a.mode === 'attack'), w.map(a => a.mode).join(','));
+  w = await wehr(); if (scen !== 'hoch') check('Feind antippen = Angriffsbefehl', w.some(a => a.mode === 'attack'), w.map(a => a.mode).join(','));   // hochkant liegt der Feind dieser Szene unter den Leisten
   await ev(() => ALM.Game.setSpeed(1));
   await page.waitForTimeout(1500); await shot('touch-04-angriff');
   // Ein-Finger-Ziehen verschiebt weiterhin
   const c0 = await ev(() => [ALM.Gfx.Cam.tx, ALM.Gfx.Cam.tz]);
   const cdp = await ctx.newCDPSession(page);
   const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map((p, i) => ({ x: p[0], y: p[1], id: i })) });
-  await touch('touchStart', [[500, 200]]); for (let i = 1; i <= 8; i++) await touch('touchMove', [[500 - i * 15, 200 - i * 5]]); await touch('touchEnd', []); await page.waitForTimeout(200);
+  const dx0 = scen === 'hoch' ? 300 : 500, dy0 = scen === 'hoch' ? 420 : 200;
+  await touch('touchStart', [[dx0, dy0]]); for (let i = 1; i <= 8; i++) await touch('touchMove', [[dx0 - i * 15, dy0 - i * 5]]); await touch('touchEnd', []); await page.waitForTimeout(200);
   const c1 = await ev(() => [ALM.Gfx.Cam.tx, ALM.Gfx.Cam.tz]);
   check('Ein-Finger-Ziehen verschiebt die Karte', Math.hypot(c1[0] - c0[0], c1[1] - c0[1]) > 2);
+  // Sturmläuten bei Nacht per Antippen
+  await ev(() => { const S = ALM.Sim.S; for (const f of S.foes) ALM.Sim.kampf.hurtFoe(f, 999); ALM.Sim.kampf.dismiss('all'); ALM.UI.select(null); S.clock = 23; S.kampf.next = 1e9; });
+  await ff(40); await page.waitForTimeout(500);
+  check('Alarmknopf ist auf dem Handy sichtbar und im Bild', await ev(() => { const r = document.getElementById('kampf-alarm').getBoundingClientRect(); return r.width > 30 && r.left >= 0 && r.bottom <= innerHeight && r.top >= 0; }));
+  await page.tap('#kampf-alarm'); await page.waitForTimeout(400);
+  check('Antippen läutet Sturm: alle wach und aufgeboten', (await wehr()).length >= 5 && await ev(() => ALM.Sim.kampf.wehr().every(a => !a.asleep)));
+  await shot('touch-05-alarm-nacht');
+  await page.tap('#kampf-alarm'); await page.waitForTimeout(400);
+  check('zweites Antippen = Entwarnung', (await wehr()).length === 0);
+  // Palisade Stück für Stück
+  await ev(() => { const S = ALM.Sim.S; S.clock = 10; S.res.bretter = 50; ALM.Gfx.Cam.set({ x: -6, z: 44, dist: 40, az: 0.2 }, true); ALM.Game.startPlacing('palisade'); }); await page.waitForTimeout(500);
+  for (const x of [-9, -7]) { p = await scr(x, 43, 0); await page.touchscreen.tap(p[0], p[1]); await page.waitForTimeout(200); await ev(() => ALM.Bus.emit('ui:place', 'ok')); await page.waitForTimeout(200); }
+  check('Palisade auf Touch: Stück für Stück, Baumodus bleibt', await ev(() => ALM.Sim.S.buildings.filter(b => b.type === 'palisade').length === 2 && !!ALM.Game.placing));
+  await ff(6); await page.waitForTimeout(500); await shot('touch-06-palisade');
+  check('unbekannte Feindart auf Touch', await ev(() => { const S = ALM.Sim.S; S.foes.push({ id: S.nextId++, kind: 'drache', x: -6, z: 40, hd: 0, hp: 30, max: 30, state: 'main', pack: 998, anim: 'idle' }); for (let i = 0; i < 60; i++) ALM.Sim.update(1 / 30); return true; }));
+  await page.waitForTimeout(500);
 }
 console.log(bad || errors ? `FEHLER: ${bad} Prüfungen, ${errors} Konsolenfehler` : 'alles in Ordnung');
 await browser.close();
