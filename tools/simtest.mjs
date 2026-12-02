@@ -1,6 +1,6 @@
 // Headless-Test der Spiellogik: spielt die Produktionsketten ohne Grafik durch.
-import { readFileSync } from 'node:fs';
-const src = ['00_core', '05_terrain', '06_world', '10_data', '20_sim'].map(f => readFileSync(new URL(`../src/${f}.js`, import.meta.url), 'utf8')).join('\n');
+import { readFileSync, readdirSync } from 'node:fs';
+const src = readdirSync(new URL('../src/', import.meta.url)).filter(f => /^[0-2]\d_.*\.js$/.test(f)).sort().map(f => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8')).join('\n');
 const g = new Function('window', 'navigator', src + '\nreturn {Sim,Bus,World,Terrain,MISSIONS,BUILDINGS,BALANCE};')({}, { maxTouchPoints: 0 });
 const { Sim, Bus, World, Terrain, MISSIONS } = g;
 Bus.on('toast', t => console.log('  TOAST', t));
@@ -15,7 +15,7 @@ function findSpot(type, cx, cz) {
   throw new Error('kein Platz für ' + type);
 }
 const build = (type, cx, cz) => { const p = findSpot(type, cx, cz); const b = Sim.place(type, p[0], p[1], 0); if (!b) throw new Error('place failed ' + type + JSON.stringify(S.res)); console.log('baue', type, p, 'res', JSON.stringify(S.res)); return b; };
-let T = 0; const lap = (label, t) => { T += t; console.log(label.padEnd(34), 'dt', t.toFixed(0).padStart(4), 'T', T.toFixed(0), t < 0 ? '  <<<< TIMEOUT' : ''); };
+let T = 0; const lap = (label, t) => { T += t; console.log(label.padEnd(34), 'dt', t.toFixed(0).padStart(4), 'T', T.toFixed(0), t < 0 ? '  <<<< TIMEOUT' : ''); if (t < 0) process.exitCode = 1; };
 console.log('Bäume Spielfläche', World.playTreeCount, 'gesamt', World.trees.length, 'Felsen', World.rocks.length, 'Sträucher', World.bushes.length);
 build('holzfaeller', -36, -6);
 lap('6 Bretter', run(300, () => Sim.stat('produced.bretter') >= 6));

@@ -4,6 +4,9 @@
 // ---------------------------------------------------------------------------
 const Sim = (() => {
   let S = null;
+  // Erweiterungspunkte für Module in eigenen Dateien (siehe src/ERWEITERN.md)
+  const HOOKS = { newGame: [], migrate: [], update: [], demolish: [] };
+  const DUTIES = {};   // Sonderaufträge: a.duty = { k, … } → DUTIES[k](a) liefert den Plan, geht Arbeit und Nachtruhe vor
   const CELL = 2, NH = 112, NN = NH;           // Wegegitter: 112×112 Zellen à 2 m
   const navStatic = new Uint8Array(NN * NN), navWater = new Uint8Array(NN * NN);
   let nav = new Uint8Array(NN * NN);
@@ -179,7 +182,7 @@ const Sim = (() => {
     }
     const b = { id: S.nextId++, type, x, z, rot, prog: opt.instant ? 1 : 0, worker: null };
     if (def.slots) b.slots = [];
-    if (type === 'stall') b.shelter = false;
+    if (type === 'stall') { b.shelter = false; b.milk = 0; }
     S.buildings.push(b);
     const r = rectOf(type, x, z, rot), m = def.open ? 0.5 : 1.6;
     World.trees.forEach((t, i) => {
@@ -190,21 +193,64 @@ const Sim = (() => {
     if (b.prog >= 1) Bus.emit('building:done', b);
     return b;
   }
-  function demolish(id) {
-    const b = getB(id); if (!b || BUILDINGS[b.type].fixed) return false;
+  // Zustand eines Gebäudes: b.hp fehlt oder 1 = heil; unter 0.5 steht der Betrieb still; bei 0 ist es zerstört
+  const hpOf = b => b.hp === undefined ? 1 : b.hp;
+  const usable = b => !!b && b.prog >= 1 && hpOf(b) >= 0.5;
+  function damage(id, amount, cause) {
+    const b = getB(id); if (!b || amount <= 0) return false;
+    b.hp = Math.max(0, hpOf(b) - amount);
+    Bus.emit('building:damaged', b, cause);
+    if (b.hp > 0) { if (b.hp < 0.5 && b.worker) { const a = getA(b.worker); if (a) freeAgent(a); } return true; }
+    if (BUILDINGS[b.type].fixed) { b.hp = 0.05; return true; }   // Almhaus, Kapelle und Stadel bleiben als Ruine stehen
+    Bus.emit('building:destroyed', b, cause);
+    demolish(id, true);
+    return true;
+  }
+  function repairCost(b) {
+    const c = BUILDINGS[b.type].cost || { bretter: 8 }, out = {};
+    for (const k in c) out[k] = Math.max(1, Math.ceil(c[k] * (1 - hpOf(b)) * 0.6));
+    return out;
+  }
+  function repair(id) {
+    const b = getB(id); if (!b || hpOf(b) >= 1) return false;
+    const c = repairCost(b);
+    if (!Object.keys(c).every(k => (S.res[k] || 0) >= c[k])) return false;
+    for (const k in c) S.res[k] -= c[k];
+    delete b.hp; S.jobT = 0;
+    Bus.emit('building:repaired', b);
+    return true;
+  }
+  function demolish(id, destroyed) {
+    const b = getB(id); if (!b || (BUILDINGS[b.type].fixed && !destroyed)) return false;
     const def = BUILDINGS[b.type];
-    for (const k in def.cost) S.res[k] += Math.floor(def.cost[k] / 2);
+    for (const h of HOOKS.demolish) h(b, !!destroyed);
+    if (!destroyed) for (const k in def.cost) S.res[k] += Math.floor(def.cost[k] / 2);
     if (b.worker) { const a = getA(b.worker); if (a) freeAgent(a); }
     for (const a of S.agents) if (a.home === b.id) a.home = null;
     if (b.type === 'stall') for (const c of S.cows) if (c.stall === b.id) { c.stall = null; if (c.state === 'inStall' || c.next === 'inStall') { const d = doorOf(b); if (c.state === 'inStall') { c.x = d[0]; c.z = d[1]; } c.state = 'graze'; c.t = 1; } }
     S.buildings.splice(S.buildings.indexOf(b), 1);
     rebuildNav();
+    if (b.type === 'stall') {
+      adoptStrays();
+      const n = S.cows.filter(c => !c.stall).length;
+      if (n) Bus.emit('toast', `${n} ${n === 1 ? 'Kuh ist' : 'Kühe sind'} jetzt herrenlos – ein Kuhstall mit freiem Platz nimmt sie auf.`, 'warn');
+    }
     for (const a of S.agents) if (a.plan.length && a.plan[0].k === 'go') a.plan[0].path = null;
     Bus.emit('building:remove', b);
     return true;
   }
 
   // ------------------------------ Bewohner ---------------------------------
+  // Liefert einen noch nicht vergebenen Namen; ist der Vorrat erschöpft, kommen Hof- bzw. Zählnamen dazu.
+  function freshName(pool, used, extra) {
+    const free = pool.find(n => !used.includes(n)); if (free) return free;
+    for (let k = 0; ; k++) for (const n of pool) {
+      const name = extra ? `${n} ${extra[k % extra.length]}${k >= extra.length ? ' ' + (Math.floor(k / extra.length) + 1) : ''}` : `${n} ${k + 2}`;
+      if (!used.includes(name)) return name;
+    }
+  }
+  // Feierabend: nachts wird nicht gearbeitet (bei angehaltener Uhr – Titelbild, Siegesfeier – gibt es keine Nacht)
+  const isNight = () => !S.frozenClock && (S.clock >= BALANCE.nightFrom || S.clock < BALANCE.nightTo);
   function addAgent(o) {
     const a = { id: S.nextId++, name: o.name, look: o.look, base: o.look, x: o.x, z: o.z, hd: o.hd || 0, anim: 'idle', carry: null,
       job: null, home: o.home || null, plan: [], status: 'Ruht sich aus', arriving: false, mood: Math.random() * 8 - 4 };
@@ -224,10 +270,10 @@ const Sim = (() => {
   function assignJobs() {
     for (const b of S.buildings) {
       const def = BUILDINGS[b.type];
-      if (!def.worker || b.prog < 1 || (b.worker && getA(b.worker))) continue;
+      if (!def.worker || !usable(b) || (b.worker && getA(b.worker))) continue;
       let best = null, bd = 1e9;
       for (const a of S.agents) {
-        if (a.job || a.arriving) continue;
+        if (a.job || a.arriving || a.duty) continue;
         const isV = a.base === 'vroni';
         if (isV !== (b.type === 'sennerei') && !(b.type === 'sennerei' && !S.agents.some(q => q.base === 'vroni' && !q.job))) continue;
         const d = dist2(a.x, a.z, b.x, b.z); if (d < bd) { bd = d; best = a; }
@@ -268,7 +314,7 @@ const Sim = (() => {
         cow.hold = a.id; cow.state = 'wait'; cow.t = 40; cow.anim = 'idle';
         const sx = cow.x + Math.cos(cow.hd) * 1.25, sz = cow.z - Math.sin(cow.hd) * 1.25;
         return [go(sx, sz, 'Geht zu ' + cow.name), anim('milk', 3.2, 'Melkt ' + cow.name, { fx: cow.x, fz: cow.z, snd: 'milk' }), act('takeMilk', { cow: cow.id }),
-          go(d[0], d[1], 'Bringt Milch in den Stall'), act('deliver', { res: 'milch', n: 1 })];
+          go(d[0], d[1], 'Bringt Milch in den Stall'), act('deliver', { res: 'milch', n: 1, at: b.id })];
       }
       const p = nearestB('weide', b.x, b.z);
       if (p && S.cows.some(c => c.stall === b.id)) {
@@ -280,9 +326,17 @@ const Sim = (() => {
     sennerei(a, b) {
       const d = doorOf(b);
       if (S.res.milch < BALANCE.milkPerCheese) return dist2(a.x, a.z, d[0], d[1]) > 2.5 ? [go(d[0], d[1], 'Geht zur Sennerei')] : [wait(2, 'Wartet auf Milch')];
-      const src = nearestB('stall', b.x, b.z) || nearestB('almhaus', b.x, b.z), sd = src ? doorOf(src) : d;
+      // Milch dort holen, wo sie steht: beim vollsten Stall (bei Gleichstand beim näheren), sonst im Almhaus
+      let src = null, bm = 0, bd = 1e9;
+      for (const q of S.buildings) {
+        if (q.type !== 'stall' || q.prog < 1 || !(q.milk >= 1)) continue;
+        const m = Math.min(q.milk, BALANCE.milkPerCheese), dd = dist2(q.x, q.z, b.x, b.z);
+        if (m > bm || (m === bm && dd < bd)) { bm = m; bd = dd; src = q; }
+      }
+      if (!src) src = nearestB('almhaus', b.x, b.z) || nearestB('stall', b.x, b.z);
+      const sd = src ? doorOf(src) : d;
       const kel = nearestB('kaesekeller', b.x, b.z);
-      const plan = [go(sd[0], sd[1], 'Holt Milch'), act('take', { res: 'milch', n: BALANCE.milkPerCheese }),
+      const plan = [go(sd[0], sd[1], 'Holt Milch'), act('take', { res: 'milch', n: BALANCE.milkPerCheese, from: src && src.id }),
         go(d[0], d[1], 'Trägt Milch zur Sennerei'), anim('work', 8, 'Rührt den Käse im Kessel', { busy: b.id, fx: b.x, fz: b.z, snd: 'stir' }), act('carry', { what: 'kaese' })];
       if (kel) { const kd = doorOf(kel); plan.push(go(kd[0], kd[1], 'Bringt den Laib in den Käsekeller')); }
       plan.push(act('deliver', { res: 'kaese', n: 1 }));
@@ -307,12 +361,17 @@ const Sim = (() => {
   const ACTIONS = {
     fell(a, st) { S.trees[st.tree] = BALANCE.treeRegrow; delete S.holds[st.tree]; a.carry = 'stamm'; Bus.emit('tree:fell', st.tree); },
     take(a, st) {
-      if (S.res[st.res] >= st.n) { S.res[st.res] -= st.n; a.carry = st.res; }
+      if (S.res[st.res] >= st.n) {
+        S.res[st.res] -= st.n; a.carry = st.res;
+        const src = st.from && getB(st.from); if (src && src.milk) src.milk = Math.max(0, src.milk - st.n);
+        if (st.res === 'milch') trimMilk();
+      }
       else { a.plan = [wait(2, 'Wartet auf ' + RES[st.res].name)]; }
     },
     carry(a, st) { a.carry = st.what; },
     deliver(a, st) {
       S.res[st.res] = (S.res[st.res] || 0) + st.n; addStat('produced.' + st.res, st.n); a.carry = null;
+      const at = st.at && getB(st.at); if (at) at.milk = (at.milk || 0) + st.n;
       Bus.emit('produced', st.res, st.n, a);
     },
     takeMilk(a, st) {
@@ -332,7 +391,19 @@ const Sim = (() => {
   function planAgent(a) {
     const b = a.job && getB(a.job);
     if (a.job && !b) freeAgent(a);
-    if (b && PLANNERS[b.type]) { a.plan = PLANNERS[b.type](a, b); return; }
+    if (a.duty) {
+      const f = DUTIES[a.duty.k], p = f && f(a);
+      if (p && p.length) { a.asleep = false; a.plan = p; return; }
+      if (!f) a.duty = null;
+    }
+    if (isNight()) {
+      const home = (a.home && getB(a.home)) || nearestB('almhaus', a.x, a.z), d = home ? doorOf(home) : [a.x, a.z];
+      if (dist2(a.x, a.z, d[0], d[1]) > 1.5) { a.plan = [go(d[0], d[1], 'Geht schlafen')]; return; }
+      a.asleep = true; a.plan = [wait(2, 'Schläft')]; return;
+    }
+    a.asleep = false;
+    if (b && !usable(b)) { freeAgent(a); }
+    else if (b && PLANNERS[b.type]) { a.plan = PLANNERS[b.type](a, b); return; }
     // ohne Arbeit: gemütlich ums Haus schlendern
     const home = (a.home && getB(a.home)) || nearestB('almhaus', a.x, a.z);
     const d = home ? doorOf(home) : [a.x, a.z];
@@ -361,7 +432,7 @@ const Sim = (() => {
     }
   }
   function spawnKnecht(home) {
-    const used = S.agents.map(a => a.name), name = NAMES.knecht.find(n => !used.includes(n)) || 'Knecht';
+    const name = freshName(NAMES.knecht, S.agents.map(a => a.name), NAMES.hof);
     const a = addAgent({ name, look: 'knecht', x: Terrain.pathX(VALLEY.z), z: VALLEY.z, home: home.id });
     const d = doorOf(home);
     a.arriving = true; a.plan = [Object.assign(go(d[0], d[1], 'Steigt vom Tal herauf'), { trail: true }), act('arrive')];
@@ -384,12 +455,38 @@ const Sim = (() => {
     const r = rectOf(p.type, p.x, p.z, p.rot), m = 2;
     return [lerp(r.x0 + m, r.x1 - m, Math.random()), lerp(r.z0 + m, r.z1 - m, Math.random())];
   }
+  const stallRoom = b => BUILDINGS.stall.cows - S.cows.filter(c => c.stall === b.id).length;
+  // Warum in diesem Stall gerade keine Kuh gekauft werden kann ('' = Kauf möglich)
+  function cowBlock(stallId) {
+    const b = getB(stallId);
+    if (!done(b)) return 'Der Stall ist noch nicht fertig.';
+    if (!builtOf('weide').length) return 'Erst eine Weide anlegen!';
+    if (stallRoom(b) <= 0) return `Der Stall ist voll (${BUILDINGS.stall.cows} Kühe) – baue einen weiteren Kuhstall.`;
+    if (S.res.taler < BALANCE.cowPrice) return `Zu wenig Taler (${Math.floor(S.res.taler)} von ${BALANCE.cowPrice}).`;
+    return '';
+  }
+  function driveToStall(c, b) {
+    const d = doorOf(b); c.path = findPath(c.x, c.z, d[0], d[1]); c.pi = 0; c.state = 'path'; c.next = 'inStall'; c.hurry = true; c.hold = null;
+  }
+  // Herrenlose Kühe (Stall abgerissen) kommen im nächstgelegenen Stall mit freiem Platz unter
+  function adoptStrays() {
+    for (const c of S.cows) {
+      if (c.stall && getB(c.stall)) continue;
+      c.stall = null;
+      let best = null, bd = 1e9;
+      for (const b of S.buildings) if (b.type === 'stall' && b.prog >= 1 && stallRoom(b) > 0) { const d = dist2(b.x, b.z, c.x, c.z); if (d < bd) { bd = d; best = b; } }
+      if (!best) continue;
+      c.stall = best.id;
+      if (best.shelter) driveToStall(c, best);
+      else if (c.state === 'graze') { c.moving = false; c.t = 0; }
+      Bus.emit('cow:adopted', c, best);
+    }
+  }
   function buyCow(stallId) {
     const b = getB(stallId);
-    if (!done(b) || !builtOf('weide').length || S.res.taler < BALANCE.cowPrice) return false;
-    if (S.cows.filter(c => c.stall === b.id).length >= BUILDINGS.stall.cows) return false;
+    if (cowBlock(stallId)) return false;
     S.res.taler -= BALANCE.cowPrice;
-    const used = S.cows.map(c => c.name), name = NAMES.cow.find(n => !used.includes(n)) || 'Kuh';
+    const name = freshName(NAMES.cow, S.cows.map(c => c.name));
     const c = { id: S.nextId++, name, x: Terrain.pathX(VALLEY.z) + Math.random() * 2, z: VALLEY.z + S.cows.length * 2.5, hd: Math.PI, state: 'path', next: 'graze', anim: 'walk',
       milk: 0, t: 3, stall: b.id, hold: null, pi: 0, hue: Math.floor(Math.random() * 3) };
     const tp = pasturePoint(c); c.path = trailFromValley(tp[0], tp[1]);
@@ -400,7 +497,7 @@ const Sim = (() => {
     b.shelter = on; const d = doorOf(b);
     for (const c of S.cows) {
       if (c.stall !== b.id) continue;
-      if (on && c.state !== 'inStall') { c.path = findPath(c.x, c.z, d[0], d[1]); c.pi = 0; c.state = 'path'; c.next = 'inStall'; c.hurry = true; c.hold = null; }
+      if (on && c.state !== 'inStall') driveToStall(c, b);
       else if (!on && (c.state === 'inStall' || c.next === 'inStall')) {
         if (c.state === 'inStall') { c.x = d[0]; c.z = d[1]; }
         const p = pasturePoint(c); c.path = findPath(c.x, c.z, p[0], p[1]); c.pi = 0; c.state = 'path'; c.next = 'graze'; c.hurry = false;
@@ -409,7 +506,8 @@ const Sim = (() => {
     const w = b.worker && getA(b.worker); if (w) { releaseHolds(w); w.plan = []; w.carry = null; }
     Bus.emit('cow:bellring', b);
   }
-  const cowsSheltered = () => S.cows.length > 0 && S.cows.every(c => c.state === 'inStall');
+  // Herrenlose Kühe haben keinen Stall und zählen hier nicht mit
+  const cowsSheltered = () => S.cows.some(c => c.stall) && S.cows.every(c => !c.stall || c.state === 'inStall');
   const cowsGrazing = () => S.cows.length > 0 && S.cows.every(c => c.state !== 'inStall' && c.next !== 'inStall' || c.state === 'graze');
   function stepCow(c, dt) {
     switch (c.state) {
@@ -423,6 +521,7 @@ const Sim = (() => {
         break;
       }
       case 'graze': {
+        if (isNight() && !c.moving) { c.anim = 'idle'; break; }   // nachts ruhen die Kühe und geben keine Milch
         c.milk = Math.min(BALANCE.milkMax, c.milk + dt / BALANCE.milkTime * SEASONS[S.season].milk);
         c.t -= dt;
         if (c.moving) {
@@ -502,8 +601,20 @@ const Sim = (() => {
   function sell(res, n) {
     const t = S.trader; if (!t || t.state !== 'waiting') return 0;
     n = Math.min(n, Math.floor(S.res[res] || 0)); if (n <= 0) return 0;
+    if (!(t.prices[res] > 0)) return 0;
     S.res[res] -= n; S.res.taler += n * t.prices[res]; addStat('sold.' + res, n); addStat('earned', n * t.prices[res]);
+    if (res === 'milch') trimMilk();
     Bus.emit('sold', res, n); return n;
+  }
+  // Die Milch in den Ställen kann nie mehr sein als der Gesamtvorrat (Rest steht im Almhaus)
+  function trimMilk() {
+    const st = S.buildings.filter(b => b.type === 'stall' && b.milk > 0);
+    let over = st.reduce((s, b) => s + b.milk, 0) - S.res.milch;
+    while (over > 0 && st.length) {
+      st.sort((a, b) => b.milk - a.milk);
+      const cut = Math.min(over, st[0].milk); st[0].milk -= cut; over -= cut;
+      if (st[0].milk <= 0) st.shift();
+    }
   }
   function buy(res, n) {
     const t = S.trader; if (!t || t.state !== 'waiting') return 0;
@@ -518,9 +629,10 @@ const Sim = (() => {
     if (S.eatT <= 0) {
       S.eatT = BALANCE.eatInterval;
       let need = pop * BALANCE.eatPerHead * BALANCE.rations[S.ration], want = need;
-      for (const [k, v] of [['proviant', 1], ['milch', 1], ['kaese', 2]]) {
+      for (const [k, v] of FOOD) {
         const take = Math.min(S.res[k], Math.ceil(need / v)); if (take > 0 && need > 0) { S.res[k] -= take; need -= take * v; }
       }
+      trimMilk();
       S.fed = clamp(1 - Math.max(0, need) / want, 0, 1);
       if (S.fed < 0.5) Bus.emit('toast', 'Die Vorräte sind aufgebraucht – deine Leute hungern!', 'warn');
     }
@@ -544,9 +656,9 @@ const Sim = (() => {
   function newGame(mission) {
     const st = mission.start;
     S = {
-      v: 1, mission: mission.id, mode: mission.id === 'menu' ? 'menu' : 'tutorial', season: mission.season || 'sommer',
+      v: SAVE_VERSION, mission: mission.id, mode: mission.mode || (mission.id === 'menu' ? 'menu' : 'tutorial'), season: mission.season || 'sommer',
       t: 0, day: 1, clock: st.clock, frozenClock: !!st.frozenClock, nextId: 1,
-      res: Object.assign({ taler: 0, bretter: 0, proviant: 0, milch: 0, kaese: 0, bergkaese: 0, holunder: 0, sirup: 0 }, st.res),
+      res: Object.assign(Object.fromEntries(RES_ORDER.map(k => [k, 0])), st.res),
       stats: {}, flags: {}, unlocked: [], buildings: [], agents: [], cows: [], trees: {}, holds: {},
       bushes: World.bushes.map(() => ({ n: BALANCE.bushMax, t: 0, hold: null })),
       weather: { type: st.weather, t: 1e9, then: null, thenDur: 0, cover: WEATHER[st.weather].cover, rain: 0, dark: 0, wind: 0.6, lt: 3 },
@@ -560,23 +672,50 @@ const Sim = (() => {
     for (const a of st.agents || []) addAgent(Object.assign({ home: alm && alm.id }, a));
     if (st.knechte) for (let i = 0; i < st.knechte; i++) {
       const h = housing().free.find(b => b.type === 'wohnhuette'); if (!h) break;
-      const d = doorOf(h); addAgent({ name: NAMES.knecht[i], look: 'knecht', x: d[0] + i % 2, z: d[1] + 1, home: h.id });
+      const d = doorOf(h); addAgent({ name: freshName(NAMES.knecht, S.agents.map(a => a.name), NAMES.hof), look: 'knecht', x: d[0] + i % 2, z: d[1] + 1, home: h.id });
     }
     assignJobs();
     if (st.cows) {
       const stall = S.buildings.find(b => b.type === 'stall');
       for (let i = 0; i < st.cows; i++) {
-        const c = { id: S.nextId++, name: NAMES.cow[i], x: 0, z: 0, hd: Math.random() * TAU, state: 'graze', next: 'graze', anim: 'graze', milk: Math.random(), t: Math.random() * 8, stall: stall.id, hold: null, pi: 0, hue: i % 3, path: [] };
+        const c = { id: S.nextId++, name: freshName(NAMES.cow, S.cows.map(c => c.name)), x: 0, z: 0, hd: Math.random() * TAU, state: 'graze', next: 'graze', anim: 'graze', milk: Math.random(), t: Math.random() * 8, stall: stall.id, hold: null, pi: 0, hue: i % 3, path: [] };
         const p = pasturePoint(c); c.x = p[0]; c.z = p[1]; S.cows.push(c);
       }
     }
+    for (const h of HOOKS.newGame) h(S, mission);
     stepNeeds(0.01);
     Bus.emit('state:new', S);
     return S;
   }
+  // Spielstände älterer Versionen werden Schritt für Schritt angehoben: MIGRATIONS[n] macht aus Version n die Version n + 1.
+  // Wer das Format des Kernzustands ändert, erhöht SAVE_VERSION und ergänzt hier den passenden Schritt.
+  const SAVE_VERSION = 2;
+  const MIGRATIONS = { 1: migrate1 };
+  function migrate() {
+    for (let v = S.v || 1; v < SAVE_VERSION; v++) {
+      if (!MIGRATIONS[v]) throw new Error(`Spielstand der Version ${v} wird nicht mehr unterstützt`);
+      MIGRATIONS[v](); S.v = v + 1;
+    }
+    for (const k of RES_ORDER) if (S.res[k] === undefined) S.res[k] = 0;
+    for (const h of HOOKS.migrate) h(S);   // jedes Modul ergänzt seine Felder selbst (muss mehrfach aufrufbar sein)
+  }
+  function migrate1() {
+    for (const b of S.buildings) if (b.type === 'stall' && b.milk === undefined) b.milk = 0;
+    if (S.trader) for (const k in BALANCE.prices) if (S.trader.prices[k] === undefined) S.trader.prices[k] = BALANCE.prices[k];
+    const seenA = [], seenC = [];   // doppelte Namen („Knecht“, „Kuh“) ersetzen
+    for (const a of S.agents) { if (seenA.includes(a.name)) a.name = freshName(NAMES.knecht, seenA.concat(S.agents.map(q => q.name)), NAMES.hof); seenA.push(a.name); }
+    for (const c of S.cows) { if (seenC.includes(c.name)) c.name = freshName(NAMES.cow, seenC.concat(S.cows.map(q => q.name))); seenC.push(c.name); }
+  }
   function load(json) {
-    S = typeof json === 'string' ? JSON.parse(json) : json;
-    rebuildNav();
+    // Scheitert das Laden (kaputt, zu neu, nicht migrierbar), bleibt der laufende Zustand unberührt und der Aufrufer bekommt den Fehler
+    const prev = S;
+    try {
+      S = typeof json === 'string' ? JSON.parse(json) : json;
+      if (!S || typeof S !== 'object' || !S.res || !Array.isArray(S.buildings) || !Array.isArray(S.agents)) throw new Error('Spielstand ist unvollständig');
+      if ((S.v || 1) > SAVE_VERSION) throw new Error('Spielstand stammt aus einer neueren Spielversion');
+      migrate();
+      rebuildNav();
+    } catch (e) { S = prev; if (S) rebuildNav(); throw e; }
     Bus.emit('state:new', S);
     return S;
   }
@@ -605,7 +744,7 @@ const Sim = (() => {
         }
       }
     }
-    S.jobT -= dt; if (S.jobT <= 0) { S.jobT = 1; assignJobs(); }
+    S.jobT -= dt; if (S.jobT <= 0) { S.jobT = 1; assignJobs(); adoptStrays(); }
     for (const a of S.agents) stepAgent(a, dt);
     for (const c of S.cows) stepCow(c, dt);
     stepTrader(dt);
@@ -614,6 +753,7 @@ const Sim = (() => {
     for (const b of S.bushes) if (b.n < BALANCE.bushMax) { b.t += dt; if (b.t >= BALANCE.bushRegrow) { b.t = 0; b.n++; } }
     for (const k in S.trees) if (S.trees[k] > 0) { S.trees[k] -= dt; if (S.trees[k] <= 0) { delete S.trees[k]; Bus.emit('tree:regrow', +k); } }
     // Zuzug aus dem Tal
+    for (const h of HOOKS.update) h(dt, S);
     const h = housing();
     if (S.agents.length < h.cap && h.free.length) { S.immT -= dt; if (S.immT <= 0) { S.immT = BALANCE.immigration; spawnKnecht(h.free[0]); } }
   }
@@ -621,7 +761,13 @@ const Sim = (() => {
   return {
     get S() { return S; }, newGame, load, serialize, update,
     canPlace, canAfford, place, demolish, rectOf, doorOf, localToWorld, getB, getA, builtOf,
-    buyCow, setShelter, cowsSheltered, cowsGrazing, setWeather, spawnTrader, sell, buy, setRation,
+    buyCow, cowBlock, adoptStrays, isNight, setShelter, cowsSheltered, cowsGrazing, setWeather, spawnTrader, sell, buy, setRation,
     stat, addStat, housing, findPath, MARKET,
+    damage, repair, repairCost, hpOf, usable, SAVE_VERSION,
+    hooks: HOOKS,
+    // Innenleben für Erweiterungsmodule (nicht für Oberfläche/Grafik gedacht)
+    X: { PLANNERS, ACTIONS, DUTIES, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley,
+      done, isNight, driveToStall, pasturePoint, freshName, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
+      blocked: (x, z) => { const c = cellOf(x, z); return c < 0 || !!nav[c]; } },
   };
 })();

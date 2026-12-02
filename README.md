@@ -38,6 +38,7 @@ Der Quelltext liegt getrennt nach Zuständigkeit in `src/` und wird von `build.m
 
 ```sh
 node build.mjs                      # index.html neu bauen
+node --test "tools/test/*.test.mjs" # Logiktests (Regressionen, fester Zufalls-Seed)
 node tools/simtest.mjs              # Spiellogik headless durchspielen
 cd tools && npm i && cd ..          # einmalig für die Browser-Tests (nutzt installiertes Chrome)
 node tools/play.mjs /tmp/shots      # Tutorial im Browser automatisch durchspielen (Screenshots)

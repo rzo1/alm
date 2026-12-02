@@ -346,8 +346,9 @@ const Models = (() => {
       b.woodpile(-2.85, 0, 1.2, Math.PI / 2, 5, 0.5);
     },
   };
+  const LOOKS = {};   // zusätzliche Figuren-Aussehen: LOOKS.name = rnd => ({ shirt, vest, pants, hair, sock, hat, beard, cape })
   function building(type, hAt) {
-    const b = new MB(); B[type](b, hAt || (() => 0));
+    const b = new MB(); (B[type] || B.heustadel)(b, hAt || (() => 0));
     return b.build();
   }
 
@@ -362,7 +363,7 @@ const Models = (() => {
       knecht: { shirt: [0xe9e4d8, 0x90a9c6, 0xb8554a, 0xd9c79a][Math.floor(r() * 4)], vest: 0, pants: 0x5a4330, hair: [0x4a3222, 0x2b2019, 0x8a5a2e][Math.floor(r() * 3)], sock: 0xe6dfcf, hat: r() < 0.6 ? 0x3d3027 : 0 },
       hirte: { shirt: 0x545b4b, vest: 0, pants: 0x3d3329, hair: 0x4a3222, sock: 0x6b6558, hat: 0x2b2722, cape: 0x4f5747 },
       haendler: { shirt: 0x2f4d80, vest: 0x24365a, pants: 0x2a2a30, hair: 0x2b2019, sock: 0x2a2a30, hat: 0x1d1d22, beard: 0x3a2a1f },
-    }[look] || {};
+    }[look] || (LOOKS[look] && LOOKS[look](r)) || {};
     const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
     const leg = sx => { const g = partMesh(b => {
       b.box('plain', 0.17, 0.42, 0.19, 0, -0.42, 0, { c: L.pants }); b.box('plain', 0.14, 0.34, 0.15, 0, -0.76, 0, { c: L.sock }); b.box('plain', 0.17, 0.1, 0.27, 0, -0.84, 0.04, { c: 0x2a1d14 });
@@ -519,5 +520,5 @@ const Models = (() => {
     g.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.material = M.ghostOk; o.renderOrder = 5; } });
     return g;
   }
-  return { initMaterials, building, human, animateHuman, quadruped, animateQuad, bush, cheeseWheel, ghost, MB, get M() { return M; } };
+  return { initMaterials, building, human, animateHuman, quadruped, animateQuad, bush, cheeseWheel, ghost, MB, B, LOOKS, C, partMesh, get M() { return M; } };
 })();

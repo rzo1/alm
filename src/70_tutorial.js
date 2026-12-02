@@ -27,7 +27,7 @@ const Tutorial = (() => {
     if (!m) return null;
     if (Array.isArray(m)) return () => ({ x: m[0], z: m[1] });
     if (m === 'trader') return () => Sim.S.trader && { x: Sim.S.trader.x, z: Sim.S.trader.z, h: 5 };
-    if (m === 'agent') return () => { const a = Sim.S.agents[0]; return a && { x: a.x, z: a.z, h: 4.5 }; };
+    if (m === 'agent') return () => { const a = Sim.S.agents.find(a => !a.asleep) || Sim.S.agents[0]; return a && { x: a.x, z: a.z, h: 4.5 }; };
     const type = m.split(':')[1];
     return () => { const b = Sim.S.buildings.find(b => b.type === type); return b && { x: b.x, z: b.z, h: BUILDINGS[type].h + 3 }; };
   }
@@ -80,5 +80,6 @@ const Tutorial = (() => {
       }
     }
   }
-  return { start, stop, update, get active() { return !!M; } };
+  // CHECK/ACT: eigene Zielarten und Aktionen ergänzen (Tutorial.CHECK.art = (g, S) => [erfüllt, 'Fortschritt'])
+  return { start, stop, update, CHECK, ACT, get active() { return !!M; } };
 })();

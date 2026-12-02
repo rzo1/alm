@@ -3,7 +3,7 @@
 // Speichern/Laden, Spielgeschwindigkeit, Abschluss-Sequenz, Hauptschleife
 // ---------------------------------------------------------------------------
 const Game = (() => {
-  const LS = { save: 'almsim.save.v1', settings: 'almsim.settings.v1', progress: 'almsim.progress.v1' };
+  const LS = { backup: 'almsim.save.backup', save: 'almsim.save.v1', settings: 'almsim.settings.v1', progress: 'almsim.progress.v1' };
   const canvas = document.getElementById('view'), Cam = Gfx.Cam;
   let state = 'boot', speed = 1, lastSpeed = 1, placing = null, saveT = 30, clockTween = null, audioStarted = false;
   let settings = { quality: 'high', master: 0.8, music: 0.6, sfx: 0.8, auto: true }, progress = { tutorialDone: false };
@@ -51,14 +51,21 @@ const Game = (() => {
   function continueGame() {
     const d = store.get(LS.save); if (!d || !d.sim) { UI.toast('Kein Spielstand gefunden.'); return; }
     transition(() => {
-      UI.reset(); Sim.load(d.sim); Cam.orbit = null; Cam.set(Object.assign({ tilt: 0 }, d.cam), true); enterGame();
+      UI.reset();
+      try { Sim.load(d.sim); } catch (e) {
+        // Nicht übernehmbarer Stand: beiseitelegen statt bei jedem Start erneut daran zu scheitern
+        store.set(LS.backup, d); store.del(LS.save); startMenu();
+        UI.toast(`Der alte Spielstand passt nicht zu dieser Version (${e.message}). Er wurde beiseitegelegt – bitte beginne ein neues Spiel.`, 'warn');
+        return;
+      }
+      Cam.orbit = null; Cam.set(Object.assign({ tilt: 0 }, d.cam), true); enterGame();
       if (Sim.S.mode === 'tutorial' && MISSIONS[Sim.S.mission]) Tutorial.start(MISSIONS[Sim.S.mission]);
       UI.toast('Spielstand geladen.');
     });
   }
   function save(manual) {
     if (state !== 'game' || !Sim.S || Sim.S.mode === 'menu') return;
-    const ok = store.set(LS.save, { sim: Sim.S, cam: { x: Cam.tx, z: Cam.tz, dist: Cam.tdist, az: Cam.taz } });
+    const ok = store.set(LS.save, { v: Sim.SAVE_VERSION, at: Date.now(), sim: Sim.S, cam: { x: Cam.tx, z: Cam.tz, dist: Cam.tdist, az: Cam.taz } });
     if (manual) UI.toast(ok ? 'Spiel gespeichert.' : 'Speichern nicht möglich (Browserspeicher gesperrt).', ok ? 'good' : 'warn');
   }
 
@@ -128,7 +135,10 @@ const Game = (() => {
   }
   function rotBy(d, tilt) { Cam.taz += d; Cam.ttilt += tilt || 0; rotAcc += Math.abs(d); if (rotAcc > (IS_TOUCH ? 0.2 : 0.5)) flag('camRot'); }
   function zoomBy(f) { Cam.tdist *= f; zoomAcc += Math.abs(Math.log(f)); if (zoomAcc > (IS_TOUCH ? 0.25 : 0.45)) flag('camZoom'); }
+  // Erweiterungspunkt: click(sx, sy, hit, touch) → true, wenn der Klick verarbeitet ist
+  const HOOKS = { click: [] };
   function onClick(sx, sy, touch) {
+    if (!placing && HOOKS.click.length) { const h = Gfx.pick(sx, sy); if (HOOKS.click.some(f => f(sx, sy, h, touch))) return; }
     if (placing) { if (touch) movePlacing(sx, sy); else { movePlacing(sx, sy); confirmPlacing(keys.has('shift')); } return; }
     const hit = Gfx.pick(sx, sy);
     if (!hit) { UI.select(null); return; }
@@ -254,6 +264,6 @@ const Game = (() => {
       if (settings.auto && fps < 27 && !document.hidden) { const order = Object.keys(QUALITY), i = order.indexOf(settings.quality); if (i > 0) { settings.quality = order[i - 1]; Gfx.setQuality(settings.quality); store.set(LS.settings, settings); fpsWarm = 3; if (state === 'game') UI.toast(`Grafikstufe automatisch auf „${QUALITY[settings.quality].name}“ gesenkt.`); } } } }
   }
   boot();
-  return { get state() { return state; }, startTutorial, startMenu, save, setSpeed, startPlacing, confirmPlacing, outro, get placing() { return placing; } };
+  return { hooks: HOOKS, canvas, get speed() { return speed; }, get state() { return state; }, startTutorial, startMenu, save, setSpeed, startPlacing, confirmPlacing, outro, get placing() { return placing; } };
 })();
 window.ALM = { Game, Sim, Gfx, UI, Tutorial, Sound, Terrain, World, MISSIONS, BUILDINGS, Bus };

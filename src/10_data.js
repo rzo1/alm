@@ -41,19 +41,22 @@ const BUILDINGS = {
   brennerei: { name: 'Brennerei', future: true }, wirtshaus: { name: 'Wirtshaus', future: true },
   markt: { name: 'Markt', future: true }, lager: { name: 'Lager', future: true }, wachturm: { name: 'Wachturm', future: true },
 };
+// Was gegessen wird, in dieser Reihenfolge: [Ware, Nährwert je Stück]
+const FOOD = [['proviant', 1], ['milch', 1], ['kaese', 2]];
 const BUILD_ORDER = ['holzfaeller', 'wohnhuette', 'weide', 'stall', 'sennerei', 'kaesekeller', 'sudhuette'];
 
 const BALANCE = {
   dayLength: 720,          // Sekunden pro Spieltag bei 1×
+  nightFrom: 21, nightTo: 5, // Feierabend: dazwischen wird geschlafen statt gearbeitet
   nightSpeed: 2.6,         // Nächte vergehen schneller
   walkSpeed: 3.6, cowSpeed: 1.5,
   boardsPerTree: 3, treeRegrow: 240,
-  milkTime: 20, milkMax: 2, cowPrice: 15,
+  milkTime: 20, milkMax: 2, cowPrice: 10,
   milkPerCheese: 2, ripenTime: 60,
   berriesPerTrip: 2, bushMax: 4, bushRegrow: 28,
   eatInterval: 45, eatPerHead: 0.4, rations: [0.5, 1, 2], rationNames: ['Karg', 'Normal', 'Üppig'], rationFood: [55, 85, 100],
   immigration: 14,
-  prices: { bergkaese: 12, sirup: 8, kaese: 4, milch: 1 },
+  prices: { bergkaese: 12, sirup: 8, kaese: 4, milch: 1, bretter: 1 },
   buy: { proviant: 2, bretter: 3 },
 };
 
@@ -72,7 +75,13 @@ const SEASONS = {
   winter:    { name: 'Winter',   grass: [1.6, 1.7, 1.9], snowLine: 20,  milk: 0.4 },
 };
 
-const NAMES = { knecht: ['Hias', 'Girgl', 'Wastl', 'Toni', 'Lenz', 'Flori', 'Korbi', 'Naz', 'Bertl', 'Schorsch'], cow: ['Liesl', 'Resi', 'Zenzi', 'Burgl', 'Mirl', 'Gretl'] };
+const NAMES = {
+  knecht: ['Hias', 'Girgl', 'Wastl', 'Toni', 'Lenz', 'Flori', 'Korbi', 'Naz', 'Bertl', 'Schorsch', 'Vinz', 'Luck', 'Kaspar', 'Blasi', 'Ferdl', 'Gustl', 'Hansl', 'Jackl', 'Loisl', 'Maxl',
+    'Michl', 'Peter', 'Quirin', 'Rupert', 'Simmerl', 'Steffl', 'Thomerl', 'Veit', 'Wiggerl', 'Xare', 'Anderl', 'Bene', 'Christl', 'Done', 'Franzl', 'Jörgl', 'Marti', 'Pauli', 'Sixt', 'Zacherl'],
+  hof: ['vom Moarhof', 'vom Bachlehen', 'vom Sonnberg', 'vom Kreuzbichl', 'vom Hinteregg', 'vom Oberlehen', 'vom Steinach', 'vom Waldhäusl'],
+  cow: ['Liesl', 'Resi', 'Zenzi', 'Burgl', 'Mirl', 'Gretl', 'Alma', 'Bella', 'Berta', 'Blümle', 'Bless', 'Cilli', 'Dirndl', 'Edelweiß', 'Fanny', 'Flecki', 'Gundl', 'Heidi', 'Kathl', 'Lotte',
+    'Mariandl', 'Nannerl', 'Olga', 'Rosl', 'Scheckl', 'Stern', 'Traudl', 'Urschl', 'Vevi', 'Walli'],
+};
 
 const PORTRAITS = { sepp: 'Sepp', vroni: 'Vroni', xaver: 'Händler Xaver' };
 

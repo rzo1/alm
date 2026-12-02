@@ -1,0 +1,63 @@
+# Erweitern ohne Umbau
+
+Neue Spielteile kommen als **eigene Dateien** in `src/` dazu. `build.mjs` hängt alle `src/*.js` in Namensreihenfolge
+aneinander (ein gemeinsamer Funktionsrumpf – alle `const` der früheren Dateien sind sichtbar).
+
+| Präfix | Inhalt | darf benutzen |
+|---|---|---|
+| `21_`–`29_` | Spiellogik + Daten eines Moduls. **Kein DOM, kein three.js**, Zustand nur als JSON in `Sim.S` | `Sim`, `Sim.X`, `Bus`, `Terrain`, `World`, Daten aus `10_data.js` |
+| `62_`–`69_` | Darstellung eines Moduls: Modelle, Szene, Oberfläche, Klang | zusätzlich `Models`, `Gfx`, `GfxWorld`, `UI`, `Icons`, `Sound`, `Tutorial` (erst zur Laufzeit, s. u.) |
+
+Dateien `62_`–`69_` werden **vor** `70_tutorial.js` und `80_main.js` ausgeführt: `Tutorial` und `Game` gibt es beim Laden noch
+nicht, in Funktionen/Callbacks (zur Laufzeit) aber schon. Initialisierung, die die Szene braucht, gehört in `Gfx.hooks.reset`.
+
+## Daten (in der eigenen `2x_`-Datei)
+
+```js
+RES.forelle = { name: 'Forelle' }; RES_ORDER.push('forelle');       // Ware (Startwert 0, alte Spielstände werden ergänzt)
+FOOD.push(['forelle', 2]);                                          // essbar: [Ware, Nährwert]
+BALANCE.prices.forelle = 5;                                         // beim Händler verkaufbar
+BALANCE.buy.gewehr = 25;                                            // beim Händler kaufbar
+BUILDINGS.fischer = { name: '…', size: [6, 5], h: 4, cost: { bretter: 8 }, buildTime: 8, worker: 'Fischer', look: 'knecht', desc: '…' };
+BUILD_ORDER.push('fischer');                                        // erscheint in der Bauleiste, sobald in S.unlocked
+```
+
+## Spiellogik – `Sim.hooks` und `Sim.X`
+
+- `Sim.hooks.newGame.push((S, mission) => …)` – eigene Felder in `S` anlegen (z. B. `S.wolves = []`).
+- `Sim.hooks.migrate.push(S => …)` – fehlende Felder in geladenen Ständen ergänzen. Läuft bei **jedem** Laden, muss mehrfach aufrufbar sein.
+- `Sim.hooks.update.push((dt, S) => …)` – jeder Simulationsschritt.
+- `Sim.hooks.demolish.push((b, destroyed) => …)` – kurz bevor ein Gebäude verschwindet.
+- `Sim.X.PLANNERS[typ] = (a, b) => [Schritte]` – Arbeitsablauf für den Arbeiter eines Gebäudes mit `worker`.
+  Schritte: `X.go(x, z, 'Status')`, `X.anim('work'|'chop'|'saw'|'milk'|'gather', sek, 'Status', { fx, fz, snd, busy })`, `X.wait(sek, 'Status')`, `X.act('name', {…})`.
+- `Sim.X.ACTIONS.name = (a, st) => …` – eigene Aktionen; `deliver` (`{ res, n }`) und `take` gibt es schon.
+- `Sim.X.DUTIES.k = a => [Schritte] | null` – Sonderauftrag. Ist `a.duty = { k, … }` gesetzt, geht er normaler Arbeit **und der Nachtruhe** vor
+  und der Bewohner bekommt keine neue Stelle. Aufheben mit `a.duty = null`. Vor dem Setzen ggf. `X.freeAgent(a)` (gibt Stelle und Vormerkungen frei) und `a.plan = []`.
+- Gebäudeschaden: `Sim.damage(id, anteil, ursache)` (0…1; unter 0.5 steht der Betrieb still, bei 0 zerstört → `building:destroyed`),
+  `Sim.repair(id)`, `Sim.hpOf(b)`, `Sim.usable(b)`. Die Oberfläche zeigt Zustand und „Reparieren“ schon an.
+- Wege: `Sim.findPath(ax, az, bx, bz)`, `X.follow(e, path, speed, dt)` (braucht `e.pi`), `X.blocked(x, z)`, `X.trailFromValley(tx, tz)`; Tal-Eingang `X.VALLEY`.
+- Sonst: `X.isNight()`, `X.nearestB(typ, x, z)`, `Sim.builtOf(typ)`, `X.addAgent`, `X.freshName`, `Sim.addStat/stat`.
+- Meldungen an den Spieler: `Bus.emit('toast', text, 'warn'|'good'|undefined)`. Eigene Ereignisse frei über `Bus.emit/on`.
+- **Zufällige Ereignisse nur bei `S.mode === 'endless'`.** Für Missionen und Tests braucht jedes Ereignis einen direkten Auslöser
+  als Funktion (z. B. `Sim.events.trigger('flood')`), anzuhängen über `Sim.name = { … }`.
+- `S.mode`: `'tutorial'` (Mission läuft), `'endless'`, `'menu'` (Titelbild – dort passiert nichts Schlimmes).
+
+## Darstellung
+
+- Gebäudemodell: `Models.B.typ = (b, hAt) => { b.base(…); b.house({…}); … }` (Baukasten `MB` in `34_models.js`, Beispiele dort).
+- Figuren-Aussehen: `Models.LOOKS.name = rnd => ({ shirt, vest, pants, hair, sock, hat, beard, cape })`; Wechsel über `a.look = '…'; Bus.emit('agent:look', a)`.
+- Eigene Szenenobjekte: `Gfx.hooks.reset.push(S => …)` (alles neu aufbauen), `Gfx.hooks.update.push((S, dt, night) => …)`,
+  `Gfx.hooks.pick.push((ray, test, sphereT, big) => test(sphereT(ray, x, y, z, radius) - 3, 'art', ref))`.
+  Zugriff: `Gfx.scene`, `Gfx.camera`, `Gfx.buildingObj(id)` (`.g` = Gruppe, `.y0`), `Gfx.agentObj(id)`, Partikel `Gfx.emit/smoke/dust`.
+- Oberfläche: `UI.ext.info.typ = (b, S) => html` (Zusatz im Gebäudefenster), `UI.ext.sel.art = (sel, S) => html|null` (eigene Auswahl-Art),
+  `UI.ext.act.name = (sel, S) => …` (Klick auf `data-act="name"`), `UI.ext.agent.push((a, S) => html)`. Helfer `UI.ic(ware)`, `UI.bar(prozent)`, `UI.toast`, `UI.openModal`.
+- Symbole: `Icons.D.name = g => { … }` (Canvas-2D, 64×64). Jede neue Ware braucht ein Symbol gleichen Namens.
+- Klänge: `Sound.FX.name = (a, b) => { … }` mit `Sound.kit` (`tone`, `noise`, `now`), abspielen mit `Sound.play/playAt`.
+- Eingabe: `Game.hooks.click.push((sx, sy, hit, touch) => true|false)`.
+- Missionen: `Tutorial.CHECK.art = (g, S) => [erfüllt, 'Fortschritt']`, `Tutorial.ACT.name = a => …`.
+
+## Tests
+
+`tools/test/<modul>.test.mjs` mit `boot()` aus `tools/test/harness.mjs` (lädt alle `src/[0-2]x_*.js`, fester Zufalls-Seed).
+`node --test "tools/test/*.test.mjs"` muss grün sein, ebenso `node tools/simtest.mjs` und – nach `node build.mjs` –
+`node tools/play.mjs <ordner> low` (Tutorial im Browser).

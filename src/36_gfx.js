@@ -9,6 +9,8 @@ const Gfx = (() => {
   const falling = [], bolts = [];
   let sel = null, hover = null;
   const v3 = new THREE.Vector3(), v3b = new THREE.Vector3();
+  // Erweiterungspunkte: reset(S) nach Laden/Neustart, update(S, dt, night) je Bild, pick(ray, test, sphereT, big) für eigene anklickbare Dinge
+  const HOOKS = { reset: [], update: [], pick: [] };
 
   // ------------------------------- Kamera ----------------------------------
   const Cam = {
@@ -182,6 +184,7 @@ const Gfx = (() => {
     for (const a of S.agents) addAgent(a);
     for (const c of S.cows) addCow(c);
     if (S.trader) addTrader(S.trader);
+    for (const h of HOOKS.reset) h(S);
   }
   function place(obj, x, z, hd, dt, lean) {
     const y = Terrain.h(x, z);
@@ -211,6 +214,8 @@ const Gfx = (() => {
     for (const a of S.agents) {
       let h = aObj.get(a.id); if (!h) { addAgent(a); h = aObj.get(a.id); }
       if (h.look !== a.look) { scene.remove(h.root); aObj.delete(a.id); addAgent(a); h = aObj.get(a.id); }
+      h.root.visible = !a.asleep;   // wer schläft, ist im Haus
+      if (!h.root.visible) continue;
       place(h.root, a.x, a.z, a.hd, dt);
       Models.animateHuman(h, a.anim, dt, a.carry, S.workSpeed);
       if (a.anim === 'walk' || a.anim === 'carry') { h.tr -= dt; if (h.tr <= 0) { h.tr = 0.45; GfxWorld.trample(a.x, a.z); } }
@@ -271,10 +276,11 @@ const Gfx = (() => {
     let best = null, bt = g ? g.t + 1.5 : 1e9;
     const test = (t, kind, ref) => { if (t > 0 && t < bt) { bt = t; best = { kind, ref }; } };
     const big = clamp(Cam.dist / 45, 1, 2.4);
-    for (const a of S.agents) test(sphereT(r, a.x, Terrain.h(a.x, a.z) + 1.1, a.z, 1.0 * big) - 3, 'agent', a);
+    for (const a of S.agents) if (!a.asleep) test(sphereT(r, a.x, Terrain.h(a.x, a.z) + 1.1, a.z, 1.0 * big) - 3, 'agent', a);
     for (const c of S.cows) if (c.state !== 'inStall') test(sphereT(r, c.x, Terrain.h(c.x, c.z) + 1.0, c.z, 1.3 * big) - 3, 'cow', c);
     if (S.trader) { test(sphereT(r, S.trader.x, Terrain.h(S.trader.x, S.trader.z) + 1.1, S.trader.z, 1.2 * big) - 3, 'trader', S.trader); if (mule) test(sphereT(r, mule.x, Terrain.h(mule.x, mule.z) + 1.1, mule.z, 1.4 * big) - 3, 'trader', S.trader); }
     World.bushes.forEach((b, i) => test(sphereT(r, b.x, Terrain.h(b.x, b.z) + 1.7, b.z, 1.9), 'bush', i));
+    for (const h of HOOKS.pick) h(r, test, sphereT, big);
     for (const b of S.buildings) {
       const rc = Sim.rectOf(b.type, b.x, b.z, b.rot), o = bObj.get(b.id); if (!o) continue;
       const lo = [rc.x0, o.y0 - 1, rc.z0], hi = [rc.x1, o.y0 + BUILDINGS[b.type].h, rc.z1], or = [r.origin.x, r.origin.y, r.origin.z], di = [r.direction.x, r.direction.y, r.direction.z];
@@ -346,12 +352,14 @@ const Gfx = (() => {
     GfxCore.updateEnvironment(S.clock, S.weather, focus, Cam.dist, dt);
     GfxWorld.update(dt, focus, S.weather.rain, Cam.dist);
     updateEntities(S, dt, GfxCore.env.night);
+    for (const h of HOOKS.update) h(S, dt, GfxCore.env.night);
     updateFx(dt); updateParticles(dt, S.weather.wind);
     ringOn(selRing, sel); ringOn(hoverRing, hover && (!sel || hover.ref !== sel.ref) ? hover : null);
     if (rainMat) { rainMat.uniforms.uRain.value = S.weather.rain; camera.getWorldDirection(v3b); rainMat.uniforms.uC.value.copy(camera.position).addScaledVector(v3b, 38); rainMesh.visible = S.weather.rain > 0.01; }
   }
   function render() { GfxCore.render(Cam.dist, clamp(smooth(75, 20, Cam.dist) * 0.9 + 0.12 + Cam.dofBoost, 0, 1.4), Cam.fade); }
-  return { init, update, render, Cam, pick, groundAt, toScreen, setGhost, setMarker, thumbnail, dust, smoke,
+  return { init, update, render, Cam, pick, groundAt, toScreen, setGhost, setMarker, thumbnail, dust, smoke, emit, chips, place, hooks: HOOKS,
+    get scene() { return scene; }, get camera() { return camera; }, buildingObj: id => bObj.get(id), agentObj: id => aObj.get(id),
     info() { const i = renderer.info; return { calls: i.render.calls, tris: i.render.triangles }; }, setSelection(s) { sel = s; }, setHover(h) { hover = h; }, get selection() { return sel; },
     resize: (w, h) => GfxCore.resize(w, h), setQuality: n => GfxCore.setQuality(n) };
 })();

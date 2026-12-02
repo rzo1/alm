@@ -1,0 +1,212 @@
+// Regressionstests zu den gemeldeten Fehlern (Phase 1 des Arbeitsplans).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { boot, ALM } from './harness.mjs';
+
+const WORK = /Fällt|Sägt|Melkt|Rührt|Pflückt|Kocht|Holt Milch|Geht zum Baum|Geht zum Holunder/;
+
+test('Nachtruhe: nachts arbeitet niemand, morgens geht es weiter', () => {
+  const g = boot(Object.assign({}, ALM, { clock: 20.5 }));
+  assert.equal(g.Sim.isNight(), false);
+  assert.ok(g.run(60, () => g.Sim.isNight()) >= 0, 'es wird Nacht');
+  // angefangene Arbeit darf zu Ende gebracht werden, danach ist Schluss
+  assert.ok(g.run(60, () => g.S().agents.every(a => a.asleep)) >= 0, 'alle schlafen: ' + g.S().agents.map(a => a.status).join(' | '));
+  assert.ok(g.Sim.isNight(), 'beim Einschlafen ist noch Nacht');
+  const before = JSON.stringify(g.S().stats), milk = g.S().cows.map(c => c.milk).join();
+  let worked = false, milkEnd = milk;
+  g.run(400, () => { if (!g.Sim.isNight()) return true; milkEnd = g.S().cows.map(c => c.milk).join(); if (g.S().agents.some(a => WORK.test(a.status) || !a.asleep)) worked = true; return false; });
+  assert.equal(worked, false, 'niemand arbeitet in der Nacht');
+  assert.equal(g.Sim.isNight(), false, 'die Nacht geht vorbei');
+  assert.equal(milkEnd, milk, 'Kühe geben nachts keine Milch');
+  const produced = k => (JSON.parse(before)[k] || 0);
+  assert.ok(g.run(200, () => g.Sim.stat('produced.bretter') > produced('produced.bretter') && g.Sim.stat('produced.milch') > produced('produced.milch')) >= 0, 'am Morgen wird wieder gearbeitet');
+  assert.ok(g.S().agents.every(a => !a.asleep || !a.job), 'Arbeiter sind wach');
+});
+
+test('Nachtruhe: bei angehaltener Uhr (Titelbild) gibt es keine Nacht', () => {
+  const g = boot(Object.assign({}, ALM, { clock: 23, frozenClock: true }));
+  assert.equal(g.Sim.isNight(), false);
+  g.run(30);
+  assert.ok(g.S().agents.every(a => !a.asleep));
+});
+
+test('Kühe: mit dem Startgeld des Tutorials lässt sich ein Stall ganz füllen', () => {
+  const g = boot();
+  g.put('weide', 28, -22); const stall = g.put('stall', 26, -6);
+  const cap = g.BUILDINGS.stall.cows;
+  for (let i = 0; i < cap; i++) assert.equal(g.Sim.buyCow(stall.id), true, `Kuh ${i + 1} von ${cap}`);
+  assert.equal(g.S().cows.length, cap);
+  assert.equal(new Set(g.S().cows.map(c => c.name)).size, cap, 'jede Kuh hat einen eigenen Namen');
+  assert.equal(g.Sim.buyCow(stall.id), false);
+  assert.match(g.Sim.cowBlock(stall.id), /voll/);
+});
+
+test('Kühe: ein zweiter Stall erlaubt weitere Kühe; ohne Geld nennt der Stall den Grund', () => {
+  const g = boot(Object.assign({}, ALM, { cows: 0, res: { taler: 125, proviant: 500 } }));
+  const s1 = g.S().buildings.find(b => b.type === 'stall'), s2 = g.put('stall', 50, -10);
+  for (let i = 0; i < 6; i++) assert.ok(g.Sim.buyCow(s1.id));
+  for (let i = 0; i < 6; i++) assert.ok(g.Sim.buyCow(s2.id));
+  assert.equal(g.S().cows.length, 12);
+  const s3 = g.put('stall', -30, 40);
+  assert.equal(g.Sim.buyCow(s3.id), false);
+  assert.match(g.Sim.cowBlock(s3.id), /Zu wenig Taler/);
+  const leer = boot(Object.assign({}, ALM, { cows: 0, buildings: ALM.buildings.filter(b => b.type !== 'weide') }));
+  assert.match(leer.Sim.cowBlock(leer.S().buildings.find(b => b.type === 'stall').id), /Weide/);
+});
+
+test('Zweiter Stall: die Sennerin holt die Milch dort ab, wo sie steht', () => {
+  // Stall 1 (bei der Sennerei) hat keine Kühe; alle Milch entsteht im weit entfernten Stall 2
+  const g = boot(Object.assign({}, ALM, { cows: 0, knechte: 4 }));
+  const s1 = g.S().buildings.find(b => b.type === 'stall');
+  g.put('wohnhuette', -20, 30); g.put('weide', 60, 20); const s2 = g.put('stall', 60, 2);
+  g.run(60);   // Zuzug, damit auch der zweite Stall einen Hirten bekommt
+  for (let i = 0; i < 4; i++) assert.ok(g.Sim.buyCow(s2.id));
+  let seenAtS2 = 0;
+  const d2 = g.Sim.doorOf(s2), vroni = g.S().agents.find(a => a.base === 'vroni');
+  const t = g.run(600, () => { if (Math.hypot(vroni.x - d2[0], vroni.z - d2[1]) < 1 && vroni.carry === 'milch') seenAtS2++; return g.Sim.stat('produced.kaese') >= 2; });
+  assert.ok(t >= 0, `aus der Milch von Stall 2 wird Käse (Milch: ${g.S().res.milch}, Stall 2: ${s2.milk})`);
+  assert.ok(seenAtS2 > 0, 'Vroni war zum Abholen am zweiten Stall');
+  assert.equal(s1.milk, 0);
+  const sum = g.S().buildings.filter(b => b.type === 'stall').reduce((s, b) => s + b.milk, 0);
+  assert.ok(sum <= g.S().res.milch + 1e-9, 'in den Ställen steht nie mehr Milch als insgesamt vorhanden');
+});
+
+test('Zweiter Stall: verkaufte oder gegessene Milch verschwindet auch aus den Ställen', () => {
+  const g = boot(ALM);
+  const s1 = g.S().buildings.find(b => b.type === 'stall');
+  s1.milk = 5; g.S().res.milch = 5;
+  g.Sim.spawnTrader(); assert.ok(g.run(300, () => g.S().flags.traderArrived) >= 0);
+  const have = Math.floor(g.S().res.milch); assert.ok(have >= 1);
+  assert.equal(g.Sim.sell('milch', 999), have);
+  assert.ok(s1.milk <= g.S().res.milch + 1e-9);
+});
+
+test('Stall abgerissen: Kühe ziehen in einen anderen Stall um und werden wieder gemolken', () => {
+  const g = boot(Object.assign({}, ALM, { knechte: 4 }));
+  const s1 = g.S().buildings.find(b => b.type === 'stall');
+  g.put('wohnhuette', -20, 30); const s2 = g.put('stall', 50, -10);
+  g.run(60);
+  assert.equal(g.Sim.demolish(s1.id), true);
+  assert.ok(g.S().cows.every(c => c.stall === s2.id), 'alle Kühe gehören zum verbliebenen Stall');
+  const before = g.Sim.stat('produced.milch');
+  assert.ok(g.run(300, () => g.Sim.stat('produced.milch') >= before + 3) >= 0, 'der Hirte von Stall 2 melkt sie');
+  g.Sim.setShelter(s2.id, true);
+  assert.ok(g.run(200, () => g.Sim.cowsSheltered()) >= 0, 'die Glocke ruft sie in den Stall');
+});
+
+test('Stall abgerissen: ohne freien Stall sind die Kühe herrenlos, ein neuer Stall fängt sie wieder ein', () => {
+  const g = boot(ALM);
+  const s1 = g.S().buildings.find(b => b.type === 'stall');
+  g.Sim.setShelter(s1.id, true); assert.ok(g.run(200, () => g.Sim.cowsSheltered()) >= 0);
+  g.Sim.demolish(s1.id);
+  assert.ok(g.S().cows.length === 5 && g.S().cows.every(c => c.stall === null && c.state !== 'inStall'), 'Kühe stehen draußen und sind herrenlos');
+  assert.ok(g.toasts.some(t => /herrenlos/.test(t)), 'der Spieler wird informiert');
+  assert.equal(g.Sim.cowsSheltered(), false);
+  g.run(20);
+  const neu = g.Sim.place('stall', ...g.findSpot('stall', 28, -8), 0);
+  assert.ok(neu, 'neuer Stall lässt sich bauen');
+  assert.ok(g.S().cows.every(c => c.stall === null), 'ein Stall im Bau nimmt noch keine Kühe auf');
+  assert.ok(g.run(60, () => g.S().cows.every(c => c.stall === neu.id)) >= 0, 'der fertige Stall nimmt alle auf');
+  const before = g.Sim.stat('produced.milch');
+  assert.ok(g.run(300, () => g.Sim.stat('produced.milch') > before) >= 0, 'sie werden wieder gemolken');
+  g.Sim.setShelter(neu.id, true);
+  assert.ok(g.run(200, () => g.Sim.cowsSheltered()) >= 0, 'und folgen der Glocke');
+});
+
+test('Stall abgerissen: mehr Kühe als freie Plätze – der Rest bleibt herrenlos, bis Platz ist', () => {
+  const g = boot(Object.assign({}, ALM, { cows: 5, res: { taler: 100, proviant: 500 } }));
+  const s1 = g.S().buildings.find(b => b.type === 'stall'), s2 = g.put('stall', 50, -10);
+  for (let i = 0; i < 3; i++) assert.ok(g.Sim.buyCow(s2.id));
+  g.Sim.demolish(s1.id);
+  const by = id => g.S().cows.filter(c => c.stall === id).length;
+  assert.equal(by(s2.id), 6); assert.equal(by(null), 2);
+  const s3 = g.put('stall', -30, 40); g.run(3);
+  assert.equal(by(null), 0); assert.equal(by(s3.id), 2);
+});
+
+test('Holz: Bretter lassen sich beim Händler verkaufen (billiger als im Einkauf)', () => {
+  const g = boot(ALM);
+  assert.equal(g.Sim.sell('bretter', 5), 0, 'ohne Händler kein Verkauf');
+  g.Sim.spawnTrader(); assert.ok(g.run(300, () => g.S().flags.traderArrived) >= 0);
+  const t0 = g.S().res.taler, b0 = g.S().res.bretter, price = g.S().trader.prices.bretter;
+  assert.ok(price >= 1 && price < g.BALANCE.buy.bretter, 'kein Gewinn durch Kaufen und Zurückverkaufen');
+  assert.equal(g.Sim.sell('bretter', 10), 10);
+  assert.equal(g.S().res.bretter, b0 - 10); assert.equal(g.S().res.taler, t0 + 10 * price);
+  assert.equal(g.Sim.stat('sold.bretter'), 10);
+  assert.equal(g.Sim.sell('proviant', 5), 0, 'Waren ohne Preis werden nicht angenommen');
+  assert.ok(Number.isFinite(g.S().res.taler));
+});
+
+test('Namen: auch in einer großen Siedlung heißt niemand „Knecht“ und keiner doppelt', () => {
+  const g = boot(Object.assign({}, ALM, { knechte: 0, cows: 0 }));
+  for (let i = 0; i < 30; i++) g.put('wohnhuette', (i % 6) * 14 - 40, Math.floor(i / 6) * 14 - 60);
+  const want = g.Sim.housing().cap;
+  assert.ok(want >= 60);
+  assert.ok(g.run(60 * 30, () => g.S().agents.length >= want) >= 0, 'alle Betten belegt');
+  const names = g.S().agents.map(a => a.name);
+  assert.equal(new Set(names).size, names.length, 'keine doppelten Namen');
+  assert.ok(!names.some(n => /^(Knecht|undefined)?$/.test(n)), 'kein Platzhaltername');
+});
+
+test('Namen: viele Kühe, alle verschieden', () => {
+  const g = boot(Object.assign({}, ALM, { cows: 0, res: { taler: 9999, proviant: 500 } }));
+  for (let i = 0; i < 7; i++) { const s = g.put('stall', i * 16 - 50, 40); for (let k = 0; k < 6; k++) assert.ok(g.Sim.buyCow(s.id)); }
+  const names = g.S().cows.map(c => c.name);
+  assert.equal(names.length, 42); assert.equal(new Set(names).size, 42);
+  assert.ok(!names.includes('Kuh'));
+});
+
+test('Spielstand: alte Stände (v1) werden beim Laden angepasst', () => {
+  const g = boot(ALM);
+  g.Sim.spawnTrader(); g.run(5);
+  const old = JSON.parse(g.Sim.serialize());
+  old.v = 1; delete old.trader.prices.bretter;
+  for (const b of old.buildings) delete b.milk;
+  for (const a of old.agents) { if (a.base === 'knecht') a.name = 'Knecht'; delete a.asleep; }
+  for (const c of old.cows) c.name = 'Kuh';
+  g.Sim.load(JSON.stringify(old));
+  const S = g.S();
+  assert.equal(S.v, 2);
+  assert.ok(S.trader.prices.bretter >= 1);
+  assert.ok(S.buildings.filter(b => b.type === 'stall').every(b => b.milk === 0));
+  assert.equal(new Set(S.agents.map(a => a.name)).size, S.agents.length);
+  assert.equal(new Set(S.cows.map(c => c.name)).size, S.cows.length);
+  g.run(120);   // läuft ohne Fehler weiter
+  const again = g.Sim.serialize(); g.Sim.load(again); assert.equal(g.S().v, 2);
+});
+
+test('Gebäudeschaden: beschädigte Betriebe stehen still, Reparatur kostet Bretter, Zerstörung räumt auf', () => {
+  const g = boot(ALM);
+  const S = g.S(), hf = S.buildings.find(b => b.type === 'holzfaeller'), stall = S.buildings.find(b => b.type === 'stall');
+  g.run(5); assert.ok(hf.worker);
+  g.Sim.damage(hf.id, 0.7, 'test');
+  assert.equal(g.Sim.usable(hf), false); assert.equal(hf.worker, null, 'der Arbeiter ist frei');
+  g.run(10); assert.equal(hf.worker, null, 'niemand fängt in der Ruine an');
+  const b0 = S.res.bretter, cost = g.Sim.repairCost(hf).bretter;
+  assert.ok(cost >= 1);
+  assert.equal(g.Sim.repair(hf.id), true);
+  assert.equal(S.res.bretter, b0 - cost); assert.equal(g.Sim.hpOf(hf), 1);
+  g.run(5); assert.ok(hf.worker, 'nach der Reparatur wird wieder gearbeitet');
+  S.res.bretter = 0; g.Sim.damage(hf.id, 0.3, 'test'); assert.equal(g.Sim.repair(hf.id), false, 'ohne Bretter keine Reparatur');
+  const r0 = JSON.stringify(S.res);
+  g.Sim.damage(stall.id, 1, 'test');
+  assert.ok(!S.buildings.includes(stall), 'zerstörtes Gebäude ist weg');
+  assert.equal(JSON.stringify(S.res), r0, 'keine Erstattung bei Zerstörung');
+  assert.ok(S.cows.every(c => c.stall === null));
+  const alm = S.buildings.find(b => b.type === 'almhaus'); g.Sim.damage(alm.id, 5, 'test');
+  assert.ok(S.buildings.includes(alm), 'das Almhaus bleibt als Ruine stehen');
+  g.run(30);
+});
+
+test('Spielstand: zu neue oder kaputte Stände werden abgelehnt, das laufende Spiel bleibt heil', () => {
+  const g = boot(ALM);
+  g.run(5);
+  const cur = g.S(), good = JSON.parse(g.Sim.serialize());
+  assert.throws(() => g.Sim.load(JSON.stringify(Object.assign({}, good, { v: g.Sim.SAVE_VERSION + 1 }))), /neueren/);
+  assert.throws(() => g.Sim.load('{"v":2}'), /unvollständig/);
+  assert.throws(() => g.Sim.load('kein json'));
+  assert.equal(g.S(), cur, 'der Zustand vor dem Ladeversuch gilt weiter');
+  g.run(5);
+  const lean = JSON.parse(JSON.stringify(good)); delete lean.res.sirup;
+  g.Sim.load(lean); assert.equal(g.S().res.sirup, 0, 'fehlende Waren werden ergänzt');
+});

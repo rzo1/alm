@@ -159,5 +159,6 @@ const Sound = (() => {
   Bus.on('building:add', b => { if (Sim.S && Sim.S.t > 0.1) play('place'); });
   Bus.on('building:done', b => { if (Sim.S && Sim.S.t > 0.5) playAt('produce', b.x, b.z, 200); });
   Bus.on('sold', () => play('coin')); Bus.on('bought', () => play('coin'));
-  return { init, play, playAt, update, setVolume, setMusic, get ready() { return !!ctx; } };
+  // FX: eigene Klänge ergänzen (Sound.FX.name = (a, b) => { … } mit Sound.kit)
+  return { init, play, playAt, update, setVolume, setMusic, get ready() { return !!ctx; }, FX, kit: { tone, noise, now, env, get ctx() { return ctx; }, get sfx() { return sfx; } } };
 })();
