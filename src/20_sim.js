@@ -909,8 +909,8 @@ const Sim = (() => {
     for (const b of S.buildings) if (b.type === 'stall' && b.milk === undefined) b.milk = 0;
     if (S.trader) for (const k in BALANCE.prices) if (S.trader.prices[k] === undefined) S.trader.prices[k] = BALANCE.prices[k];
     const seenA = [], seenC = [];   // doppelte Namen („Knecht“, „Kuh“) ersetzen
-    for (const a of S.agents) { if (seenA.includes(a.name)) a.name = freshName(NAMES.knecht, seenA.concat(S.agents.map(q => q.name)), NAMES.hof); seenA.push(a.name); }
-    for (const c of S.cows) { if (seenC.includes(c.name)) c.name = freshName(NAMES.cow, seenC.concat(S.cows.map(q => q.name))); seenC.push(c.name); }
+    for (const a of S.agents) { if (seenA.includes(a.name) || a.name === 'Knecht') a.name = freshName(NAMES.knecht, seenA.concat(S.agents.map(q => q.name)), NAMES.hof); seenA.push(a.name); }
+    for (const c of S.cows) { if (seenC.includes(c.name) || c.name === 'Kuh') c.name = freshName(NAMES.cow, seenC.concat(S.cows.map(q => q.name))); seenC.push(c.name); }
   }
   function load(json) {
     // Scheitert das Laden (kaputt, zu neu, nicht migrierbar), bleibt der laufende Zustand unberührt und der Aufrufer bekommt den Fehler

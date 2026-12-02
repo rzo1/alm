@@ -244,3 +244,22 @@ test('Selber melken: der Spieler kann eine volle Kuh auch ohne Hirten melken', (
   g.Sim.setShelter(stall.id, true); g.run(1);
   S.cows[1].milk = 2; assert.equal(g.Sim.milkCow(S.cows[1].id), false, 'auf dem Weg in den Stall nicht');
 });
+
+test('Spielstand: ein echter Stand der ersten veröffentlichten Fassung (v1) lädt und läuft weiter', async () => {
+  const { readFileSync } = await import('node:fs');
+  const saved = JSON.parse(readFileSync(new URL('./fixtures/stand-v1.json', import.meta.url), 'utf8'));
+  assert.equal(saved.sim.v, 1); assert.ok(saved.sim.agents.filter(a => a.name === 'Knecht').length >= 2, 'der alte Stand enthält den Namensfehler');
+  const g = boot(ALM);
+  g.Sim.load(saved.sim);
+  const S = g.S();
+  assert.equal(S.v, g.Sim.SAVE_VERSION);
+  assert.equal(new Set(S.agents.map(a => a.name)).size, S.agents.length, 'keine doppelten Namen mehr');
+  assert.ok(!S.agents.some(a => a.name === 'Knecht'), 'niemand heißt mehr „Knecht“');
+  assert.equal(S.cows.length, saved.sim.cows.length); assert.equal(S.buildings.length, saved.sim.buildings.length);
+  for (const k of g.RES_ORDER) assert.ok(Number.isFinite(S.res[k]), k);
+  const m0 = g.Sim.stat('produced.milch'), b0 = g.Sim.stat('produced.bretter');
+  S.clock = 8; g.run(600);
+  assert.ok(g.Sim.stat('produced.milch') > m0 && g.Sim.stat('produced.bretter') > b0, 'die Alm arbeitet weiter');
+  for (const k of g.RES_ORDER) assert.ok(Number.isFinite(S.res[k]) && S.res[k] >= -1e-9, k + ' = ' + S.res[k]);
+  g.Sim.load(g.Sim.serialize()); g.run(60);
+});
