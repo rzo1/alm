@@ -28,6 +28,7 @@ BUILD_ORDER.push('fischer');                                        // erscheint
 - `Sim.hooks.migrate.push(S => …)` – fehlende Felder in geladenen Ständen ergänzen. Läuft bei **jedem** Laden, muss mehrfach aufrufbar sein.
 - `Sim.hooks.update.push((dt, S) => …)` – jeder Simulationsschritt.
 - `Sim.hooks.demolish.push((b, destroyed) => …)` – kurz bevor ein Gebäude verschwindet.
+- `Sim.hooks.canPlace.push((typ, x, z, rot, rect) => { ok, why } | undefined)` – Platzierung entscheiden (endgültig, auch erlauben) oder mit `undefined` der Standardprüfung überlassen.
 - `Sim.X.PLANNERS[typ] = (a, b) => [Schritte]` – Arbeitsablauf für den Arbeiter eines Gebäudes mit `worker`.
   Schritte: `X.go(x, z, 'Status')`, `X.anim('work'|'chop'|'saw'|'milk'|'gather', sek, 'Status', { fx, fz, snd, busy })`, `X.wait(sek, 'Status')`, `X.act('name', {…})`.
 - `Sim.X.ACTIONS.name = (a, st) => …` – eigene Aktionen; `deliver` (`{ res, n }`) und `take` gibt es schon.
