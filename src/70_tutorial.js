@@ -46,6 +46,9 @@ const Tutorial = (() => {
     season: a => { const S = Sim.S, was = S.season; if (was === a.to) return; S.season = a.to; S.seasonDay = 0; Bus.emit('season', a.to, was); },
     // Kühe nach einem Handbefehl wieder freigeben: tagsüber auf die Weide, nachts bleibt es beim Abendtrieb des Hirten
     cowsOut: () => { const night = Sim.isNight(); for (const b of stalls()) if (b.shelter) { if (night && b.auto) b.shelter = false; else Sim.setShelter(b.id, false); } },
+    // Kampagne II: Schweine in den ersten Saustall mit Platz setzen ({ kg: [gewichte], sow? }) · Gäste erzeugen ({ n, opt, name?, flag? – merkt die Id in S.flags[flag] })
+    pigs: a => { if (!Sim.sau) return; for (const kg of a.kg) { const b = Sim.builtOf('saustall').find(q => Sim.sau.room(q.id) > 0); if (b) Sim.sau.addPig(b.id, { kg, sow: !!a.sow }); } },
+    guests: a => { if (!Sim.gaeste) return; const l = Sim.gaeste.spawn(a.n || 1, a.opt || {}); if (l[0] && a.name) l[0].name = a.name; if (a.flag) Sim.S.flags[a.flag] = l[0] ? l[0].id : -1; },
   };
   const act = list => { for (const a of list || []) ACT[a.do](a); };
   const cnt = (v, n) => `${Math.min(v, n)} / ${n}`;
@@ -79,6 +82,11 @@ const Tutorial = (() => {
     evDone: g => [!!Sim.events && Sim.stat('ev.' + g.ev) > 0 && !Sim.events.active(g.ev).length],
     fireGone: () => [!!Sim.events && Sim.stat('ev.fire') > 0 && !Sim.events.burning().length],
     allWell: () => [!!Sim.events && Sim.stat('ev.plague') > 0 && !Sim.events.sick().length && !Sim.events.active('plague').length],
+    // Kampagne II: Schweine im Stall · Ruf der Alm · Arbeitsmoral in Prozent (Kater, Schlendrian) · das letzte Fest der Art art ist vorbei und kam auf min Punkte
+    pigs: (g, S) => { const v = (S.pigs || []).length; return [v >= g.n, cnt(v, g.n)]; },
+    ruf: (g, S) => { const v = Sim.gaeste ? Math.floor(Sim.gaeste.reputation()) : 0; return [v >= g.n, `Ruf ${Math.min(v, g.n)} / ${g.n}`]; },
+    moral: g => { const v = Sim.gaudi ? Sim.gaudi.moral().wert : 100; return [v >= g.n, `${v} %`]; },
+    fest: (g, S) => { const l = S.gaudi && S.gaudi.last, f = S.gaudi && S.gaudi.fest, run = !!f && f.phase === 'fest' && f.art !== 'abend'; return [!!l && !run && (!g.art || l.art === g.art) && l.score >= (g.min || 0), run ? 'das Fest läuft' : l && (!g.art || l.art === g.art) ? `Wertung ${l.score}` : '']; },
   };
   function markFn(m) {
     if (!m) return null;

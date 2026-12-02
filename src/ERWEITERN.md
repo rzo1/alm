@@ -228,7 +228,7 @@ BUILD_ORDER.push('fischer');                                        // erscheint
 - Missionen: `Tutorial.CHECK.art = (g, S) => [erfüllt, 'Fortschritt']`, `Tutorial.ACT.name = a => …`. Vorhandene Zielarten: `flag`, `built`, `lvl`, `stat`, `res`,
   `cows`, `pop`, `sat`, `ration`, `sheltered` (`manual`), `grazing`, `weather`, `day`, `time`, `wehr`, `noFoes`, `repaired`, `almen`, `evDone`, `fireGone`, `allWell`, `fn`;
   Aktionen: `weather`, `trader`, `traderGo`, `focus`, `give`, `toast`, `dialog`, `unlock`, `flag`, `clock`, `season`, `spawn`, `event`, `cowsOut`, `call`.
-  Aufbau der Missionsdaten (Schritte, Zeitgeber, Stichtag, `setup`): Kopf von `70_tutorial.js`; Beispiele in `6c_missionen.js`.
+  Aufbau der Missionsdaten (Schritte, Zeitgeber, Stichtag, `setup`): Kopf von `70_tutorial.js`; Beispiele in `6c_missionen.js` (Kampagne I) und `6m_missionen2.js` (Kampagne II – dazu die Zielarten `pigs`, `ruf`, `moral`, `fest` und die Aktionen `pigs`, `guests`; Diebe mit Wunschware: `spawn … opt.res`). Neue Missionsdateien laden vor `70_tutorial.js` und stehen in der Liste `MISSION_SRC` in `tools/test/harness.mjs`.
 
 ## Tests
 

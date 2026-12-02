@@ -134,6 +134,91 @@ export const BOTS = {
     if (id === 'ueberfall') { A.shelter(); A.defend(6); }
     if (id === 'markttag' && A.trader()) for (const k of ['bergkaese', 'sirup', 'wildbret']) A.sell(k);
   },
+
+  // ------------------------------ Kampagne II „Speck und Gaudi“ ------------------------------
+  sauwetter(A) {
+    const S = A.S, Sim = A.Sim, id = A.stepId(); if (!id) return;
+    A.repairAll();
+    if (A.trader()) { A.sell('sirup'); A.sell('bergkaese', 2); if (S.res.proviant < 40) A.buyTo('proviant', 70); }
+    if (id === 'stall') A.need('saustall', 1, -50, 30, [0, 1, 2, 3]);
+    if (id === 'molke') for (const b of A.built('saustall')) while (Sim.stat('sau.gekauft') < 2 && Sim.sau.buyPig(b.id));
+    if (id === 'regen') for (const t of ['wirtshaus', 'almhuette']) for (const b of A.built(t)) if (!b.shore) Sim.events.shore(b.id);
+    if (id === 'futter') for (const b of A.built('sennerei')) if (Sim.staffOf(b) < 2) Sim.setStaff(b.id, 2);
+    if (id === 'rotlauf') {
+      const sick = S.pigs.filter(p => p.sick > 0);
+      if (A.trader() && S.res.medizin < 1 && (sick.length || !S.tut.done.m)) A.buyTo('medizin', 1);
+      for (const p of sick) Sim.sau.treat(p.id);
+    }
+    if (id === 'herbst') for (const b of A.built('saustall')) while (S.pigs.length < 5 && Sim.sau.buyPig(b.id));
+  },
+
+  rauch(A) {
+    const S = A.S, Sim = A.Sim, id = A.stepId(); if (!id) return;
+    A.repairAll();
+    if (A.trader() && S.res.proviant < 40) A.buyTo('proviant', 70);
+    // geschlachtet wird, solange für die Lieferung noch Fleisch fehlt
+    const hams = A.built('raeucherkammer').reduce((n, b) => n + Sim.sau.smokehouse(b.id).hams.length, 0);
+    if (Sim.stat('sold.speck') + S.res.speck + hams + S.res.fleisch < 27) Sim.sau.slaughter('ripe');
+    if (id !== 'schlachten') {
+      A.annex('almhaus', 'raeucherkammer');
+      const w = A.built('wirtshaus')[0];   // eine zweite Kammer im Gasthaus verdoppelt den Durchsatz
+      if (id === 'liefern' && w && A.any('raeucherkammer').length < 2) Sim.addAnnex(w.id, 'raeucherkammer');
+    }
+    if (id === 'holz') { const h = A.built('holzfaeller')[0]; if (h && h.area) Sim.wald.clearArea(h.id); }
+    if (id === 'funken') for (const b of A.built('raeucherkammer')) if (!b.safe) Sim.sau.setSafe(b.id, true);
+    if (id === 'dieb') { A.shelter(); A.defend(3); }
+    if (id === 'liefern' && A.trader()) A.sell('speck');
+  },
+
+  wirt(A) {
+    const S = A.S, Sim = A.Sim, id = A.stepId(); if (!id) return;
+    A.repairAll();
+    if (A.trader()) { if (S.res.proviant < 40) A.buyTo('proviant', 70); if (S.res.mehl < 6) A.buyTo('mehl', 12); }
+    const inn = A.built('wirtshaus')[0], far = b => !inn || Math.hypot(b.x - inn.x, b.z - inn.z) >= 36;
+    if (id === 'jause' && !Sim.gaeste.serves('speck')) Sim.gaeste.setServe('speck', true);
+    if (id === 'geruch') {
+      if (!A.any('saustall').some(far)) A.build('saustall', -50, 30, [0, 1, 2, 3]);
+      else if (A.built('saustall').some(far)) for (const b of A.any('saustall')) if (!far(b)) Sim.demolish(b.id);
+    }
+    if (id !== 'jause' && id !== 'geruch') {
+      if (S.res.fleisch < 4) Sim.sau.slaughter('ripe');
+      const ku = A.built('kueche')[0]; if (ku) for (const r of ['kuchen', 'nocken']) if (Sim.hof.recipeOn(ku, r)) Sim.hof.setRecipe(ku.id, r, false);
+      for (const b of A.built('saustall')) while (S.pigs.length < 4 && Sim.sau.buyPig(b.id));
+    }
+    if (id === 'konkurrent') A.need('lager_gaeste', 1, 84, 56, [0, 1, 2, 3]);
+  },
+
+  musikanten(A) {
+    const S = A.S, Sim = A.Sim, G = Sim.gaudi, id = A.stepId(); if (!id) return;
+    A.repairAll();
+    if (A.trader() && S.res.proviant < 40) A.buyTo('proviant', 70);
+    // Speck und Schnaps gehören dem Xaver: nichts davon ins Gasthaus
+    for (const k of ['speck', 'schnaps']) if (Sim.gaeste.serves(k)) Sim.gaeste.setServe(k, false);
+    if (S.res.fleisch < 4) Sim.sau.slaughter('ripe');
+    const tanz = () => { const f = G.fest(); return f && f.art === 'tanz' ? f : null; };
+    if (id === 'tanzboden') { A.need('tanzboden', 1, 0, 14, [0, 1]); A.annex('almhaus', 'brennerei'); }
+    if (id === 'schnaps') for (const b of A.built('tanzboden')) if (!b.musi) G.setEvening(b.id, true);
+    if (id === 'feierabend' && Sim.stat('gaudi.abende') > 0) for (const b of A.built('tanzboden')) if (b.musi) G.setEvening(b.id, false);   // ein Abend genügt
+    if (id === 'kapelle' && !tanz()) G.plan('tanz', { in: 0, tafel: 1, schnaps: false, musi: 2 });
+    if (id === 'gewitter') { const f = tanz(); if (f && f.day <= S.flags.k2sturm) G.cancel(); if (!tanz()) G.plan('tanz', { in: 1, tafel: 1, schnaps: false, musi: 2 }); }
+    if ((id === 'arbeit' || id === 'tanzabend') && !tanz() && !Sim.stat('gaudi.feste.tanz')) G.plan('tanz', { in: 0, tafel: 1, schnaps: false, musi: 2 });
+    if (id === 'liefertag' && A.trader()) { A.sell('schnaps'); A.sell('speck'); }
+  },
+
+  almfest(A) {
+    const S = A.S, Sim = A.Sim, G = Sim.gaudi, id = A.stepId(); if (!id) return;
+    A.repairAll();
+    if (A.trader()) { if (S.res.proviant < 50) A.buyTo('proviant', 90); if (S.res.mehl < 8) A.buyTo('mehl', 14); }
+    // was aufs Fest gehört, bleibt im Gasthaus gesperrt
+    for (const k of ['speck', 'bergkaese', 'schnaps', 'sirup', 'knoedel', 'braten', 'kuchen']) if (Sim.gaeste.serves(k)) Sim.gaeste.setServe(k, false);
+    if (S.res.fleisch < 6) Sim.sau.slaughter('ripe');
+    const kw = () => { const f = G.fest(); return f && f.art === 'kirchweih' ? f : null; };
+    if (!kw() && !Sim.stat('gaudi.feste.kirchweih')) G.plan('kirchweih', { day: Math.max(3, S.day), tafel: 2, schnaps: true, musi: 4 });
+    if (id === 'woelfe') { for (const b of A.built('saustall')) if (!b.shut) Sim.sau.setShut(b.id, true); A.shelter(); A.defend(3); }
+    if (id === 'fieber') { if (A.trader() && S.res.medizin < 1 && (Sim.events.sick().some(a => !a.med) || !S.tut.done.m)) A.buyTo('medizin', 2); Sim.setRation(Sim.events.sick().length ? 2 : 1); }
+    else if (S.ration > 1) Sim.setRation(1);   // üppig nur, solange jemand krank ist
+    if (id === 'diebe') { A.shelter(); A.defend(4); }
+  },
 };
 
 // Spielt eine Mission ohne Browser bis zum Sieg (oder bis max Sekunden Spielzeit): g = boot(id, seed, { missions: true }) aus dem Test-Harness.
@@ -146,7 +231,7 @@ export function playHeadless(g, id, max = 6000, log) {
     for (let i = 0; i < 60; i++) { g.Sim.update(1 / 30); g.Tutorial.update(1 / 30, false); if (g.ui.won || g.ui.lost) break; }
     t += 2;
     const st = g.MISSIONS[id].steps[g.Sim.S.tut.step], cur = st ? st.id : 'ende';
-    if (cur !== last) { if (last) { steps.push([last, t - t0]); if (log) log(`${last.padEnd(14)} ${String(t - t0).padStart(5)} s   Tag ${g.Sim.S.day}, ${g.Sim.S.clock.toFixed(1)} Uhr · ${['taler', 'bretter', 'proviant', 'bergkaese', 'sirup', 'wildbret'].map(k => k.slice(0, 4) + ' ' + Math.floor(g.Sim.S.res[k])).join(' ')} · ${g.Sim.S.agents.length} Leute, ${g.Sim.S.cows.length} Kühe`); } last = cur; t0 = t; }
+    if (cur !== last) { if (last) { steps.push([last, t - t0]); if (log) log(`${last.padEnd(14)} ${String(t - t0).padStart(5)} s   Tag ${g.Sim.S.day}, ${g.Sim.S.clock.toFixed(1)} Uhr · ${['taler', 'bretter', 'proviant', 'bergkaese', 'sirup', 'wildbret', 'speck', 'schnaps'].map(k => k.slice(0, 4) + ' ' + Math.floor(g.Sim.S.res[k])).join(' ')} · ${g.Sim.S.agents.length} Leute, ${g.Sim.S.cows.length} Kühe`); } last = cur; t0 = t; }
   }
   if (!g.ui.won && last) steps.push([last + ' (offen)', t - t0]);
   return { won: g.ui.won, lost: g.ui.lost, t, steps };

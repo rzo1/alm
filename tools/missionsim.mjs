@@ -1,11 +1,11 @@
 // Spielt Missionen ohne Browser durch (Spiellogik + Missionssteuerung, Oberfläche als Attrappe) und nennt die Spielzeit je Schritt.
 //   node tools/missionsim.mjs [mission …] [--seed=n] [--toasts]
-// Ohne Angabe laufen alle Missionen der Kampagne I. Endet mit Fehlercode, wenn eine Mission nicht gewonnen wird.
+// Ohne Angabe laufen alle Missionen der Kampagnen I und II. Endet mit Fehlercode, wenn eine Mission nicht gewonnen wird.
 import { boot } from './test/harness.mjs';
 import { playHeadless } from './missionbot.mjs';
 const args = process.argv.slice(2), opt = Object.fromEntries(args.filter(a => a.startsWith('--')).map(a => a.slice(2).split('=')));
 const ids = args.filter(a => !a.startsWith('--'));
-for (const id of ids.length ? ids : ['tutorial', 'sommer', 'bluete', 'schulden', 'markttag']) {
+for (const id of ids.length ? ids : ['tutorial', 'sommer', 'bluete', 'schulden', 'markttag', 'sauwetter', 'rauch', 'wirt', 'musikanten', 'almfest']) {
   const g = boot(id, +(opt.seed || 1), { missions: true });
   if ('toasts' in opt) { g.Bus.on('toast', t => console.log('    ·', t)); }
   console.log(`\n== ${id}: ${g.MISSIONS[id].title}`);

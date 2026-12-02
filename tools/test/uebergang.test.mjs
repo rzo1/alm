@@ -25,7 +25,7 @@ function player(g) {
   for (const c of Sim.events.sickCows()) if (!c.iso) Sim.events.isolate(c.id, true);
 }
 
-for (const id of ['tutorial', 'sommer', 'bluete', 'schulden', 'markttag']) {
+for (const id of ['tutorial', 'sommer', 'bluete', 'schulden', 'markttag', 'sauwetter', 'rauch', 'wirt', 'musikanten', 'almfest']) {
   test(`Nach dem Sieg in „${id}“ führt „Hier weiterspielen“ in ein überlebensfähiges Endlosspiel`, () => {
     const g = boot(id, 1, { missions: true }), { Sim } = g;
     const r = playHeadless(g, id, 9000);
