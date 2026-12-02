@@ -258,3 +258,29 @@ BUILD_ORDER.push('fischer');                                        // erscheint
 `node --test "tools/test/*.test.mjs"` muss grün sein, ebenso `node tools/simtest.mjs` und – nach `node build.mjs` –
 `node tools/play.mjs <ordner> low` (Tutorial im Browser). Missionstests: `boot('missionsId', seed, { missions: true })` lädt zusätzlich
 `6c_missionen.js` und `70_tutorial.js` mit Attrappen für Oberfläche und Grafik; `g.tick(sek)` spielt Simulation und Missionssteuerung weiter.
+
+## Krise – `Sim.krise` (`2j_krise.js`, vollständige Liste im Dateikopf)
+
+- **Nur aktiv, wenn eingeschaltet:** `Sim.krise.enable({ jahre, obrigkeit, nachbarn })`; Missionen mit `mission.krise = true | { jahre: 'schlecht' | ['schlecht', 'hart'],
+  obrigkeit, nachbarn: true | ['sonnberg'], rel }`; im Endlosspiel die Option „Unsichere Zeiten“ (`startMission('endlos', { krise: true })`). `Sim.krise.active()`.
+- **Jahrgang als zentraler Faktor:** `Sim.krise.faktor(key)` (1 = unverändert, ohne Einschalten immer 1) – wie `Sim.diff(key)` dort einsetzen, wo ein Ertrag oder
+  Verbrauch entsteht: `'milch'` (Kern, Euter), `'heu'` (`2a_jahr.js`, Mahd), `'fisch'`/`'wild'` (`24_nahrung.js`, Nachwachsen), `'wege'` (Kern, Gehtempo bei tiefem
+  Schnee); Holunder, Heizen, Händlerpreise (`'kauf'`/`'verkauf'`) und ausbleibender Händler (`'markt'`) setzt das Modul selbst um. Neue Jahrgänge und Schlüssel sind
+  Daten: `BALANCE.krise.jahre.art = { name, w, hart, f: { key: zahl | { jahreszeit: zahl } }, not, winter: { frueh, laenger, last, wege, sperre, wolf }, omen, jetzt }`.
+  Festlegen: `setJahr(art, nächste?)`; Abfragen: `jahr()`, `vorzeichen()`, `winterbericht()` (rechnet Essen Mahlzeit für Mahlzeit, Heu und Brennholz gegen die Winterlänge).
+- **Vorratsspeicher** (`BUILDINGS.speicher`, ersetzt den Platzhalter `lager`): ein gemeinsamer Bestand `S.krise.lager` außerhalb von `S.res` – deshalb verdirbt dort nichts,
+  und Diebe, Söldner, Marodeure, Mäuse und Hochwasser erreichen ihn nicht. `einlagern(ware, ±n)`, `reserve(ware, soll)`, `speicher()`; Platzbedarf je Ware `RES.x.platz`
+  (Vorgabe 1, Heu 0,5). Wer Waren „im Besitz“ zählt (Missionsziele), nimmt `S.res[k] + (Sim.krise.speicher().lager[k] || 0)`.
+- **Schnee:** `b.schnee` (Schneelast 0…1), `schaufeln(id | 'all')`, `wegeRaeumen()`, `raeumen(an)`; Gebäude ohne Dach kennzeichnen mit `BUILDINGS.x.noSnow = true`.
+- **Obrigkeit:** `obrigkeit(delta, grund)` führt die Beziehung (−100…+100) – auch ohne eingeschaltete Requirierung (z. B. Gefechte mit Zöllnern). `fordere({ art:
+  'abgabe' | 'quartier' | 'aushebung', liste, frist, n, tage, sofort })`, Antworten `liefern()`, `verhandeln()`, `verstecken()`, `widersetzen()` → `{ ok, text }`;
+  `schutz()` = Tage Schutzbrief. Soldaten sind die Feindart `soldat` mit Dienstkarabiner (`BALANCE.kampf.foes.soldat`, wird nur angelegt, wenn sie noch fehlt).
+- **Nachbarn:** Daten in `BALANCE.krise.nachbarn.id` (`wo` = Richtung, `bietet`, `braucht`, `geiz`, `bund`, `gibt`, `wehr`, `zaeh`); `bote(id, anliegen, opt)` mit
+  `'tausch' | 'hilfe' | 'bitte' | 'wehr' | 'buendnis' | 'beistand' | 'aufnahme'`, `not(id, wert)`, `verbuendete(id, n)`, `fluechtlinge()`/`aufnehmen(n)`/`abweisen()`,
+  `bettler(n)`/`almosen(wahl)`, `streit(id)`/`schlichten(wahl)`. Verbündete Kämpfer sind Bewohner mit `a.gast` (zählen nicht als eigene Leute).
+- **Enden:** `kennzahlen()` und `ende()` → `{ id, titel, text, grund, kennzahlen }`; Varianten als Daten in `BALANCE.krise.enden` (erste zutreffende gewinnt, `wenn: k => …`).
+  Eigene Kennzahlen einer Mission: `merke(key, wert)`. Missionsübergreifend: `fortschritt.abschluss(missionsId)` beim Sieg (Speicher `almsim.krise.v1`).
+- Bus (höchstens drei Argumente je Ereignis): `krise:jahr`, `krise:omen`, `krise:bericht`, `krise:schneelast`, `krise:forderung (f, was)`, `krise:frage (art)`,
+  `krise:bote (a, nachbarId, ergebnis)`, `krise:bund`, `krise:untergang`, `krise:fluechtlinge`, `krise:bettler`, `krise:obrigkeit`. Statistik: `krise.*` (Dateikopf).
+- Oberfläche (`6l_krise_view.js`): `UI.entscheid({ titel, text, wer, antworten: [{ label, hint, gold, aus, tun }] })` – kurzes Entscheidungsfenster mit zwei bis vier
+  Antworten, auch für Missionen; `UI.lage()` öffnet das Fenster „Lage“; die Leiste `#krise-hud` hängt in `dock-left`.

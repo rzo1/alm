@@ -110,7 +110,7 @@ SEASONS.herbst.buy = { proviant: 1.5, mehl: 1.5 };
   X.PLANNERS.heustadel = mowPlan; X.PLANNERS.heuschober = mowPlan;
   X.ACTIONS.hayTake = a => { a.carry = 'heu'; };
   X.ACTIONS.hayStore = (a, st) => {
-    const S = Sim.S, n = Math.max(0, Math.min(st.n, hayCap(S) - S.res.heu)); a.carry = null;
+    const S = Sim.S, n = Math.max(0, Math.min(st.n * (Sim.krise ? Sim.krise.faktor('heu') : 1), hayCap(S) - S.res.heu)); a.carry = null;   // Jahrgang (2j_krise.js)
     if (n <= 0) return;
     S.res.heu += n; Sim.addStat('produced.heu', n); Bus.emit('produced', 'heu', n, a);
   };

@@ -529,12 +529,13 @@ const UI = (() => {
     let season = MISSIONS.endlos.season, diff = 'normal';
     let map = 'klein';   // Kartengröße (Terrain.SIZES)
     let schmuggel = false;   // Grenzgebiet (2i_schmuggel.js): nur wenn hier eingeschaltet, gibt es Grenze, Zöllner und Schmuggelware
+    let krise = false;   // Option „Unsichere Zeiten“ (2j_krise.js), ab Schwierigkeit „Normal“
     const DIFFS = (BALANCE.diffOrder || []).filter(k => BALANCE.diff && BALANCE.diff[k]);   // Schwierigkeitsgrade (2c_schwierigkeit.js)
     const html = () => `<button class="close">✕</button><h2>Endlosspiel</h2>
       <div class="row"><span>Beginn im</span><div class="seg">${SEASON_ORDER.map(k => `<button class="${season === k ? 'on' : ''}" data-s="${k}">${SEASONS[k].name}</button>`).join('')}</div></div>
       <div class="hint">${HINT[season]}</div>
       <div class="row"><span>Karte</span><div class="seg">${Object.keys(Terrain.SIZES).map(k => `<button class="${map === k ? 'on' : ''}" data-map="${k}">${Terrain.SIZES[k].name}</button>`).join('')}</div></div>
-      <div class="hint">${Terrain.SIZES[map].hint}</div>${DIFFS.length ? `<div class="row"><span>Schwierigkeit</span><div class="seg">${DIFFS.map(k => `<button class="${diff === k ? 'on' : ''}" data-d="${k}">${BALANCE.diff[k].name}</button>`).join('')}</div></div><div class="hint">${BALANCE.diff[diff].desc}</div>` : ''}${Sim.schmuggel ? `<div class="row"><span>Grenzgebiet</span><div class="seg"><button class="${schmuggel ? '' : 'on'}" data-g="0">Aus</button><button class="${schmuggel ? 'on' : ''}" data-g="1">Schmuggel</button></div></div>${schmuggel ? '<div class="hint">Die Alm liegt an der Grenze: Schwärzerpfade, Zöllner, Razzien – mit dem Gewinn steigt das Risiko.</div>' : ''}` : ''}${hasSave ? '<div class="hint">Dein gespeicherter Spielstand wird dabei überschrieben.</div>' : ''}
+      <div class="hint">${Terrain.SIZES[map].hint}</div>${DIFFS.length ? `<div class="row"><span>Schwierigkeit</span><div class="seg">${DIFFS.map(k => `<button class="${diff === k ? 'on' : ''}" data-d="${k}">${BALANCE.diff[k].name}</button>`).join('')}</div></div><div class="hint">${BALANCE.diff[diff].desc}</div>` : ''}${Sim.schmuggel ? `<div class="row"><span>Grenzgebiet</span><div class="seg"><button class="${schmuggel ? '' : 'on'}" data-g="0">Aus</button><button class="${schmuggel ? 'on' : ''}" data-g="1">Schmuggel</button></div></div>${schmuggel ? '<div class="hint">Die Alm liegt an der Grenze: Schwärzerpfade, Zöllner, Razzien – mit dem Gewinn steigt das Risiko.</div>' : ''}` : ''}${Sim.krise && diff !== 'friedlich' ? `<div class="row"><span>Unsichere Zeiten</span><div class="seg"><button class="${krise ? '' : 'on'}" data-k="0">Aus</button><button class="${krise ? 'on' : ''}" data-k="1">An</button></div></div><div class="hint">${krise ? 'Missernten und harte Winter, Soldaten im Tal, Nachbarn in Not, Bettler und Marodeure – Vorräte, Palisaden und Bündnisse entscheiden.' : 'Jedes Jahr gleicht dem anderen, niemand fordert Abgaben.'}</div>` : ''}${hasSave ? '<div class="hint">Dein gespeicherter Spielstand wird dabei überschrieben.</div>' : ''}
       <button class="btn gold wide" data-x="go">Alm beziehen</button><button class="btn wide" data-x="no">Abbrechen</button>`;
     openModal('confirm', html());
     const box = $('#modal-box');
@@ -542,9 +543,10 @@ const UI = (() => {
       const s = e.target.closest('[data-s]'), d = e.target.closest('[data-d]'), x = e.target.closest('[data-x],.close');
       const mp = e.target.closest('[data-map]'); if (mp) { click(); map = mp.dataset.map; box.innerHTML = html(); return; }
       const gz = e.target.closest('[data-g]'); if (gz) { click(); schmuggel = gz.dataset.g === '1'; box.innerHTML = html(); return; }
+      const kr = e.target.closest('[data-k]'); if (kr) { click(); krise = kr.dataset.k === '1'; box.innerHTML = html(); return; }
       if (s) { click(); season = s.dataset.s; box.innerHTML = html(); }
       else if (d) { click(); diff = d.dataset.d; box.innerHTML = html(); }
-      else if (x) { click(); closeModal(); if (x.dataset && x.dataset.x === 'go') onStart(schmuggel ? { season, diff, map, schmuggel: true } : { season, diff, map }); }
+      else if (x) { click(); closeModal(); if (x.dataset && x.dataset.x === 'go') { const o = { season, diff, map }; if (schmuggel) o.schmuggel = true; if (krise && diff !== 'friedlich') o.krise = true; onStart(o); } }
     };
   }
   function defeat(title, text) {

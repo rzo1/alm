@@ -28,6 +28,7 @@
 //   sauFeed     Futterbedarf der Schweine (Rotlauf folgt „plague“, Funkenflug der Räucherkammer „events“)   2e_sau.js
 //   schafe      Verluste der Schafherde (Streuner, Spalten/Steinschlag/Wettersturz beim Trieb), verstiegene Wanderer   2h_schafe.js
 //   zoll        Schärfe der Zollwache: Verdachtszuwachs, Razzien, Stärke von Streifen und Soldaten  2i_schmuggel.js
+//   krise       Gewicht der schlechten Jahrgänge, Häufigkeit von Forderungen und Bettlern · fordern  Höhe der Requirierung   2j_krise.js
 // Der Zombie-Modus (2b_zombie.js) bremst Überfälle und Katastrophen, indem er deren laufende Zähler streckt – das verträgt sich
 // mit den Faktoren hier, weil diese nur beim Auswürfeln (Chance) bzw. beim Neusetzen eines Zählers (Abstand) wirken.
 //
@@ -42,13 +43,13 @@ BALANCE.diffOrder = ['friedlich', 'normal', 'hart'];
 BALANCE.diff = {
   friedlich: { name: 'Friedlich', desc: 'Aufbauen ohne Druck: keine Überfälle, keine Katastrophen und Seuchen von selbst, nichts verdirbt. Winter, Brennholz und Heu bleiben – aber mild.',
     grace: 1, raids: 0, raidSize: 1, thieves: 0, soldiers: 0, wolfKills: 1, wolfDusk: 0, wolves: 0.5, thiefCows: 1,
-    events: 0, plague: 0, corpse: 0, spoil: 0, hay: 0.5, heat: 0.5, eagle: 0, sauFeed: 0.75 },
+    events: 0, plague: 0, corpse: 0, spoil: 0, hay: 0.5, heat: 0.5, eagle: 0, sauFeed: 0.75, krise: 0, fordern: 0.6 },
   normal: { name: 'Normal', desc: 'Fordernd, aber gerecht: Wölfe, Diebe und Unwetter kommen – wer abends eintreibt, ein Feuer schürt und ein paar Wehrleute stellt, kommt gut durch.',
     grace: 1.5, raids: 0.7, raidSize: 0.8, thieves: 0.6, soldiers: 0.7, wolfKills: 1, wolfDusk: 0.5, wolves: 0.5, thiefCows: 1,
-    events: 0.7, plague: 0.35, corpse: 1, spoil: 1, hay: 1, heat: 1, eagle: 1, sauFeed: 1 },
+    events: 0.7, plague: 0.35, corpse: 1, spoil: 1, hay: 1, heat: 1, eagle: 1, sauFeed: 1, krise: 1, fordern: 1 },
   hart: { name: 'Hart', desc: 'Für Hartgesottene: Rudel jagen schon in der Dämmerung und reißen, bis sie satt sind, Diebe kommen zu mehreren, Seuchen und Unwetter häufen sich.',
     grace: 1, raids: 1.1, raidSize: 1, thieves: 1, soldiers: 1, wolfKills: 99, wolfDusk: 1, wolves: 1, thiefCows: 99,
-    events: 1.2, plague: 1.2, corpse: 1.3, spoil: 1.2, hay: 1.15, heat: 1.25, eagle: 1.3, sauFeed: 1.2 },
+    events: 1.2, plague: 1.2, corpse: 1.3, spoil: 1.2, hay: 1.15, heat: 1.25, eagle: 1.3, sauFeed: 1.2, krise: 1.5, fordern: 1.3 },
 };
 // Tutorial und Titelbild: dort passiert ohnehin nichts von selbst; mild wie „Friedlich“
 BALANCE.diff.sanft = Object.assign({}, BALANCE.diff.friedlich, { name: 'Sanft', desc: 'Lernspiel: Es passiert nur, was die Aufgabe verlangt.', hidden: true });

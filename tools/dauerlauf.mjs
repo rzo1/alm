@@ -87,6 +87,8 @@ if (bridge && have('almhuette')) {
 let inn = S.buildings.find(b => b.type === 'wirtshaus');
 for (const [host, t] of [[alm, 'sennerei'], [alm, 'kaesekeller'], [alm, 'waffenkammer'], [inn, 'kueche'], [hut, 'sennerei']]) if (host && have(t) && !Sim.addAnnex(host.id, t)) console.log('  (Einbau nicht möglich:', t, 'in', host.type + ')');
 if (flag('zombie') && Sim.zombie) Sim.zombie.enable(true);
+// Krise (2j_krise.js): Vorratsspeicher, Jahrgänge, Obrigkeit und Nachbarn laufen mit
+if (Sim.krise && have('speicher')) { const sp = put('speicher', -24, 4); Sim.setStaff(sp.id, 1); Sim.krise.enable(); Sim.krise.reserve('proviant', 30); }
 // Personal: wo es geht, mehrere Leute je Betrieb (Kollegen in b.crew)
 if (Sim.setStaff) for (const b of S.buildings) if (Sim.maxStaff(b) > 1 && (b.type === 'holzfaeller' || b.type === 'stall' || b.type === 'jagdhuette')) Sim.setStaff(b.id, 2);
 const stalls = S.buildings.filter(b => b.type === 'stall');
@@ -148,6 +150,15 @@ function player() {
   // Schweine: Ferkel nachkaufen, kranke behandeln, nach einem Abriss die Automatik wieder einschalten
   if (Sim.sau && Math.floor(S.t) % 90 === 0) for (const st of S.buildings) if (st.type === 'saustall' && st.prog >= 1) { if (!Sim.sau.auto(st.id).on) Sim.sau.setAuto(st.id, { on: true, kg: 100, keep: 1 }); if (Sim.sau.pigsOf(st.id).length < 4 && S.res.taler > 60 && !Sim.sau.pigBlock(st.id)) Sim.sau.buyPig(st.id); for (const p of Sim.sau.pigsOf(st.id)) if (p.sick > 0 && S.res.medizin >= 2) Sim.sau.treat(p.id); }
   if (hs && Sim.hof && Math.floor(S.t) % 120 === 0 && !Sim.hof.henBlock(hs.id) && S.hens.filter(h => h.stall === hs.id).length < 4) Sim.hof.buyHen(hs.id);
+  // Krise: Forderungen reihum beantworten, Flüchtlinge und Bettler abwechselnd behandeln, Schnee räumen, Nachbarn helfen
+  const KR = Sim.krise;
+  if (KR && KR.active()) {
+    const f = KR.forderung(); if (f && f.st === 'da') { const r = [KR.liefern, KR.verhandeln, KR.verstecken, KR.widersetzen][S.day % 4](); if (!r.ok && f.frist < 60) KR.verstecken(); }
+    const fl = KR.fluechtlinge(); if (fl && fl.st === 'da') { if (S.day % 2) KR.aufnehmen(Math.max(1, fl.betten)); else KR.abweisen(); }
+    const be = KR.bettelzug(); if (be && be.st === 'da') KR.almosen(['geben', 'arbeit', 'weg'][S.day % 3]);
+    if (S.krise.streit) KR.schlichten('teilen');
+    if (Math.floor(S.t) % 60 === 0) { KR.schaufeln('all'); KR.wegeRaeumen(); for (const n of KR.nachbarn()) if (n.bitte && !n.bote && S.res.proviant > 60) KR.bote(n.id, n.bitte.was === 'wehr' ? 'beistand' : 'hilfe', { gib: { proviant: 10 } }); }
+  }
   // Gaudi (2f_gaudi.js): alle vier Tage ein Fest (reihum Tanzabend/Kirchweih, mal mit Schnaps und Musikanten aus dem Tal), dazwischen ab und zu
   // Musikanten für einen Abend; im zweiten Jahr eine Woche lang jeden Abend (Schlendrian, Hocker im Gasthaus)
   const GA = Sim.gaudi;
@@ -216,6 +227,19 @@ const FORCED = [
   [9, 11, () => Sim.schmuggel && Sim.schmuggel.active() && !!Sim.schmuggel.raid({ warn: 40 })],
   [14, 10, () => { const M = Sim.schmuggel; if (!M || !M.active() || !M.trigger('streife')) return false; return M.attack(S.zoll[S.zoll.length - 1].id).length > 0; }],
   [24, 9, () => Sim.schmuggel && Sim.schmuggel.active() && Sim.schmuggel.stormPost().length > 0],
+  // Krise (2j_krise.js)
+  [3, 9, () => Sim.krise && Sim.krise.bettler(3)],
+  [5, 12, () => Sim.krise && Sim.krise.fordere({ art: 'abgabe' })],
+  [8, 10, () => Sim.krise && Sim.krise.not('schwaig', 0.7)],
+  [9, 9, () => Sim.krise && Sim.krise.bote('sonnberg', 'tausch', { gib: { bretter: 10 }, nimm: 'proviant' })],
+  [11, 10, () => Sim.krise && Sim.krise.setJahr('hart')],
+  [12, 11, () => Sim.krise && Sim.krise.fordere({ art: 'quartier' })],
+  [14, 9, () => Sim.krise && Sim.krise.not('moar')],
+  [20, 10, () => Sim.krise && Sim.krise.fordere({ art: 'aushebung' })],
+  [22, 9, () => Sim.krise && Sim.krise.verbuendete('sonnberg', 2).length],
+  [24, 10, () => Sim.krise && Sim.krise.setJahr('schlecht')],
+  [26, 12, () => Sim.krise && Sim.krise.fordere({ art: 'abgabe' })],
+  [28, 9, () => Sim.krise && Sim.krise.bettler(4)],
 ];
 // Modul schmuggel: der „Spieler“ schickt jede Nacht eine Partie, versteckt die Ware, verkauft beim Hehler und zahlt Sühnegeld, wenn Blut geflossen ist
 let schmNacht = 0;
@@ -246,7 +270,7 @@ const HEN_STATES = ['in', 'out', 'home'];
 const SHEEP_STATES = ['g', 's', 'd'];
 const GUEST_STATES = ['walk', 'eat', 'rest', 'away', 'sleep'];
 // Höchstdauer eines Sonderauftrags in Spielsekunden (ein Spieltag = 720 s Tag + kurze Nacht)
-const DUTY_MAX = { eier: 500, kadaver: 1200, feuer: 900, loeschen: 1200, krank: 4 * 720, leave: 600, wegbau: 2200, down: 300, wehr: 1e9, turm: 1e9, mahd: 1e9, fest: 700, kater: 200, fuehrer: 1e9, trieb: 3600, schwarz: 6 * 720 };
+const DUTY_MAX = { eier: 500, kadaver: 1200, feuer: 900, loeschen: 1200, krank: 4 * 720, leave: 600, wegbau: 2200, down: 300, wehr: 1e9, turm: 1e9, mahd: 1e9, fest: 700, kater: 200, fuehrer: 1e9, trieb: 3600, schwarz: 6 * 720, dach: 600, weg: 600, bote: 1500, heimzug: 900 };
 const fin = v => typeof v === 'number' && Number.isFinite(v);
 const STATUS = flag('status'), statusT = new Map();
 const track = new Map();      // Bewohner-Id → { duty, dutyT, step, stepT, empty, pos, posT }

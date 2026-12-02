@@ -403,12 +403,12 @@ Sim.nahrung = (() => {
     const n = st.nahrung;
     if (n.seed > 0) { const k = n.seed; n.seed = 0; spawnGame(k); }
     // Forellen wachsen nach – in leergefischten Abschnitten deutlich langsamer
-    for (const f of st.fish) if (f.n < N.fishMax) { f.t += dt * (f.n >= 1 ? 1 : 0.5); if (f.t >= N.fishRegrow) { f.t = 0; f.n++; } }
+    for (const f of st.fish) if (f.n < N.fishMax) { f.t += dt * (f.n >= 1 ? 1 : 0.5) * (Sim.krise ? Sim.krise.faktor('fisch') : 1); if (f.t >= N.fishRegrow) { f.t = 0; f.n++; } }
     for (let i = st.game.length - 1; i >= 0; i--) stepGame(st.game[i], dt);
     // Nachwuchs: ab zwei Tieren vermehrt sich das Rudel, sonst wandert selten eines aus den Bergen zu
     const live = alive();
     if (live.length < N.gameMax) {
-      n.breedT -= dt * (live.length >= 2 ? 1 : 0.5);
+      n.breedT -= dt * (live.length >= 2 ? 1 : 0.5) * (Sim.krise ? Sim.krise.faktor('wild') : 1);
       if (n.breedT <= 0) {
         n.breedT = N.gameBreed;
         if (live.length >= 2 && Math.random() < 0.5) { const p = pick(live); spawnGame(1, { x: p.hx, z: p.hz, rad: 6, kind: p.kind }); }   // Kitz beim Rudel …

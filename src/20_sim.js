@@ -632,7 +632,7 @@ const Sim = (() => {
       case 'go':
         if (!st.path) { st.path = st.trail ? trailFromValley(st.x, st.z) : findPath(a.x, a.z, st.x, st.z); a.pi = 0; }
         a.anim = a.carry ? 'carry' : 'walk';
-        if (follow(a, st.path, BALANCE.walkSpeed * (0.85 + S.workSpeed * 0.15), dt)) a.plan.shift();
+        if (follow(a, st.path, BALANCE.walkSpeed * (0.85 + S.workSpeed * 0.15) * (Sim.krise ? Sim.krise.faktor('wege') : 1), dt)) a.plan.shift();   // tiefer Schnee (2j_krise.js)
         break;
       case 'anim':
         a.anim = st.a;
@@ -815,7 +815,7 @@ const Sim = (() => {
       }
       case 'graze': {
         if (isNight() && !c.moving) { c.anim = 'idle'; break; }   // nachts ruhen die Kühe und geben keine Milch
-        c.milk = Math.min(BALANCE.milkMax, c.milk + dt / BALANCE.milkTime * SEASONS[S.season].milk);
+        c.milk = Math.min(BALANCE.milkMax, c.milk + dt / BALANCE.milkTime * SEASONS[S.season].milk * (Sim.krise ? Sim.krise.faktor('milch') : 1));   // Jahrgang (2j_krise.js)
         c.t -= dt;
         if (c.moving) {
           c.anim = 'walk';
@@ -972,7 +972,7 @@ const Sim = (() => {
       trimMilk();
       Bus.emit('eaten', eaten, want);   // Mahlzeit: { ware: menge } und der Bedarf in Nährwert (Module: Schmankerl, Statistik)
       S.fed = clamp(1 - Math.max(0, need) / want, 0, 1);
-      if (S.fed < 0.5) Bus.emit('toast', 'Die Vorräte sind aufgebraucht – deine Leute hungern!', 'warn');
+      if (S.fed < 0.5 && S.hungerDay !== S.day) { S.hungerDay = S.day; Bus.emit('toast', 'Die Vorräte sind aufgebraucht – deine Leute hungern!', 'warn'); }   // einmal am Tag genügt
     }
     // Heizen: im Winter braucht jedes bewohnte Haus Brennholz, sonst frieren die Leute
     const heat = SEASONS[S.season].heat || 0;

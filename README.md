@@ -35,6 +35,7 @@ auf derselben Alm im Endlosspiel weiterspielen. Die Kampagnen „Speck und Gaudi
 - **Tote** bleiben liegen, bis sie auf dem Friedhof bei der Kapelle bestattet oder verscharrt sind.
 - **Schafe:** Schäferei mit frei weidender Herde (keine Weide nötig), Schur im Frühsommer und Herbst, Spinn- und Webstube für Loden (ein Lodenjanker je Bewohner spart Brennholz), Hirtenhund mit Namen und Befehlen, Bergführer für Wanderer – und der Schaftrieb über den Pass oder ins Tal mit Unterstand, Wettersturz-Entscheidung, Sommerweide und Winterquartier.
 - **Grenzgebiet (Schmuggel)** – nur wenn eingeschaltet (Schalter im Startdialog des Endlosspiels, später Xavers Vorschlag, in Missionen `mission.schmuggel`): Grenzlinie mit Schwärzerpfaden und Grenzposten, Träger mit Kraxe holen Salz, Kaffee, Tabak und Saccharin von drüben; Zöllner auf Streife mit Sichtkegel, Kundschafter und Ausguck, Lockvogel; Verdacht in vier Stufen, Hausdurchsuchungen, Verstecke (doppelter Boden, Hohlraum im Keller, Almkreuz, Felsnische am Steig), Hehler, Bestechung, doppeltes Spiel, Helfer und Konkurrenz. Zöllner lassen sich auch bekämpfen (Bedeckung, Hinterhalt, Sturm auf den Posten) – das ruft Soldaten bis zur Strafexpedition. Bedienung im **Schwärzerbuch** (Kraxenkammer, Taste `K`).
+- **Unsichere Zeiten** (Option im Endlosspiel ab „Normal“, Grundlage der Kampagne V): Jahrgänge mit Vorzeichen (gutes Jahr, Missernte, Dürre, harter Winter mit Schneelast und zugeschneiten Wegen), Vorratsspeicher mit Notreserve und Dörren, Winterbericht mit Ampel, Requirierung, Einquartierung und Aushebung durch die Obrigkeit (liefern, verhandeln, verstecken, widersetzen), drei Nachbaralmen mit Boten, Tausch, Hilfe, Bündnis und Flüchtlingen, Bettler und Marodeure, Alarmplan – und mehrere Enden (`Sim.krise.ende()`).
 - Im Spiel erklärt der **Almanach** (`F1`) alle Regeln mit den aktuellen Zahlen.
 
 ## Steuerung
@@ -68,6 +69,7 @@ Der Quelltext liegt getrennt nach Zuständigkeit in `src/` und wird von `build.m
 | `50_audio.js` | Web-Audio: Atmosphäre, Glocken, Jodler, Ländler |
 | `60_ui.js`, `style.css` | Oberfläche |
 | `21_`–`2d_` (Logik) und `61_`–`6e_` (Darstellung) | Module: Komfort, Kampf, Ereignisse, Nahrung, Kadaver, Almen, Gäste, Hof, Jahr, Schwierigkeit, Wald, Almanach – Aufbau und Erweiterungspunkte in `src/ERWEITERN.md` |
+| `2j_krise.js`, `6l_krise_view.js` | Krise („Unsichere Zeiten“): Jahrgänge, Vorratsspeicher, Winterbericht, Obrigkeit, Nachbarn, Bettler und Marodeure, Enden; Leiste und Fenster „Lage“, Entscheidungsfenster `UI.entscheid` |
 | `6c_missionen.js` | Missionen 2–5 der Kampagne I (Daten: Startaufstellung, Schritte, Dialoge, Ziele, Zeitgeber) |
 | `70_tutorial.js` | Missionssteuerung (arbeitet die Missionsdaten ab; Aufbau der Daten im Dateikopf) |
 | `80_main.js` | Spielablauf, Eingabe, Speichern, Hauptschleife |

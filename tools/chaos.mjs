@@ -90,6 +90,21 @@ for (const seed of SEEDS) {
       if (r < 0.92) return 'schm militaer ' + M.trigger('militaer');
       if (r < 0.97) { S.res.taler += 30; return 'schm suehne ' + M.atone(20) + M.surrender(ag.id) + M.bribe(10) + M.informant() + M.rival(pick(['verraten', 'partner'])) + M.dismissHelpers(); }
       return 'schm aus ' + M.enable(false); }],
+    // Krise (2j_krise.js): einschalten, Jahrgänge, Forderungen samt Antworten, Boten, Not, Flüchtlinge, Bettler, Speicher, Schnee
+    [3, () => { const K = Sim.krise; if (!K) return 'x'; const r = R(), nb = pick(['moar', 'sonnberg', 'schwaig']), w = pick(Object.keys(S.res));
+      if (r < 0.08) return 'krise on ' + JSON.stringify(K.enable(R() < 0.8 ? undefined : false));
+      if (r < 0.16) return 'krise jahr ' + K.setJahr(pick(Object.keys(BALANCE.krise.jahre)));
+      if (r < 0.26) return 'krise fordere ' + !!K.fordere({ art: pick(['abgabe', 'quartier', 'aushebung']), sofort: R() < 0.5 });
+      if (r < 0.40) return 'krise antwort ' + JSON.stringify(pick([K.liefern, K.verhandeln, K.verstecken, K.widersetzen])().ok);
+      if (r < 0.50) return 'krise bote ' + K.bote(nb, pick(['tausch', 'hilfe', 'bitte', 'wehr', 'buendnis', 'beistand', 'aufnahme']), { gib: { [w]: 1 + Math.floor(R() * 6) }, nimm: pick(Object.keys(S.res)), was: pick(['essen', 'heu', 'holz']) });
+      if (r < 0.56) return 'krise not ' + K.not(nb, R() < 0.4 ? 1 : R());
+      if (r < 0.64) return 'krise flucht ' + (R() < 0.5 ? K.aufnehmen(1 + Math.floor(R() * 4)) : K.abweisen());
+      if (r < 0.72) return 'krise bettler ' + !!K.bettler(1 + Math.floor(R() * 5), { sofort: R() < 0.5 }) + ' ' + K.almosen(pick(['geben', 'arbeit', 'weg'])).ok;
+      if (r < 0.82) return 'krise lager ' + K.einlagern(w, Math.round((R() - 0.4) * 30)) + ' ' + K.reserve(w, Math.floor(R() * 30));
+      if (r < 0.88) return 'krise schnee ' + (S.krise.schnee = R()) + ' ' + K.schaufeln('all') + K.wegeRaeumen() + K.raeumen(R() < 0.5);
+      if (r < 0.92) return 'krise wehr ' + K.verbuendete(nb, 1 + Math.floor(R() * 2)).length;
+      if (r < 0.96) return 'krise streit ' + K.streit(nb) + ' ' + K.schlichten(pick(['nachgeben', 'teilen', 'hart'])).ok;
+      return 'krise ende ' + K.ende().id + ' ' + K.winterbericht().ampel + ' ' + K.obrigkeit((R() - 0.5) * 40, 'test').rel + K.alarmplan(R() < 0.5).ring; }],
     [2, () => { if (NOLOAD) return 'x'; const j = JSON.stringify(S); const b = bad(S); if (b.length) note('json:' + b[0].replace(/\d+/g, '#'), 'nicht serialisierbar: ' + b.slice(0, 4)); Sim.load(JSON.parse(j)); S = Sim.S; return 'saveload'; }],
   ];
   const total = ACT.reduce((s, a) => s + a[0], 0);
