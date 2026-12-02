@@ -21,6 +21,18 @@ Eine Mission wird frei, sobald die vorige gemeistert ist (`?alle` an der Adresse
 auf derselben Alm im Endlosspiel weiterspielen. Die Kampagnen „Speck und Gaudi“, „Schafe und Gletscher“, „Schmugglerwaren“ und
 „Unsichere Zeiten“ sind im Hauptmenü als „Demnächst“ sichtbar.
 
+### Was im Spiel steckt
+
+- **Endlosspiel** direkt aus dem Menü, mit Wahl von Jahreszeit, Kartengröße (Klein, Mittel, Groß mit bis zu fünf Almen) und Schwierigkeit (Friedlich, Normal, Hart).
+- **Almen:** höchstens 8 Hauptgebäude und 2 Weiden je Alm; Wohnhäuser, Almhaus und Almhütte lassen sich ausbauen, Betriebe wie Sennerei, Käsekeller, Küche oder Waffenkammer ins Haus einbauen. Weitere Almen gründet man jenseits einer Brücke.
+- **Wirtschaft:** Milch, Käse, Bergkäse, Holunder und Sirup, Fischen, Jagd, Hühner und Eier, Küche mit Kaiserschmarrn, Kuchen und Kasnocken, Berggasthaus für Wanderer; Betrieben lässt sich mehr Personal zuteilen.
+- **Jahr:** Tag und Nacht mit Feierabend, vier Jahreszeiten mit eigener Tageslänge, Markttag alle drei Tage (im Winter keiner), Brennholz, Heu und Winterfütterung, Almabtrieb, Verderb frischer Waren.
+- **Wald:** Arbeitsgebiete für Holzknechte, Rodung vor dem Bauen im Wald, dichter Wald bremst, Schutzwald gegen Muren.
+- **Gefahren:** Gewitter, Hochwasser, Mure und Lawine, Steinschlag, Feuer mit Löschtrupp, Krankheit und Viehseuche, Hunger, ausbleibender Händler (ein Knecht kann den Weg freiräumen), Adler.
+- **Wehr:** Knechte aufbieten (mit Gewehr oder mit Axt, Mistgabel, Knüppel), auswählen und befehligen; Wölfe, Viehdiebe, Söldner; Wachturm, Palisade und Tor, Sturmläuten.
+- **Tote** bleiben liegen, bis sie auf dem Friedhof bei der Kapelle bestattet oder verscharrt sind.
+- Im Spiel erklärt der **Almanach** (`F1`) alle Regeln mit den aktuellen Zahlen.
+
 ## Steuerung
 
 | Aktion | Maus / Tastatur | Touch |
@@ -31,6 +43,7 @@ auf derselben Alm im Endlosspiel weiterspielen. Die Kampagnen „Speck und Gaudi
 | Bauen | Gebäude in der Bauleiste wählen, klicken; `R` dreht, Rechtsklick / `Esc` bricht ab | tippen, dann „Bauen“ |
 | Geschwindigkeit | Leertaste (Pause), `1` `2` `3` | Knöpfe oben rechts |
 | Speichern | automatisch, `Strg+S` | automatisch |
+| Vorrat · Meldungen · Almanach | `V` · `M` · `F1`; `Tab` wechselt die Kategorie der Bauleiste | Knöpfe oben |
 | Wehrleute aufbieten | Bewohner anklicken → „Aufbieten“ (oder Waffenkammer → „Alle aufbieten“) | ebenso |
 | Sturm läuten / Entwarnung | Knopf „Sturm läuten“ unten links oder `L`: weckt alle Wehrfähigen und bietet sie auf – auch nachts, auch ohne Waffenkammer; noch einmal = Entwarnung. Einzeln (auch Schlafende): „Wehr-Übersicht“ | Knopf „Sturm läuten“ |
 | Palisade ziehen | „Palisade“ wählen, mit gedrückter linker Maustaste eine Linie ziehen (Klick = ein Stück); Tor nicht vergessen | Stück für Stück antippen, „Bauen“ |
@@ -50,6 +63,7 @@ Der Quelltext liegt getrennt nach Zuständigkeit in `src/` und wird von `build.m
 | `30_gfx_core.js` – `36_gfx.js` | Renderer, Himmel, Tag/Nacht, Post-Processing; prozedurale PBR-Texturen, Gelände, Bach, Gras, Wald (Jahreszeiten, Nässe, Schnee); Modelle, Szene |
 | `50_audio.js` | Web-Audio: Atmosphäre, Glocken, Jodler, Ländler |
 | `60_ui.js`, `style.css` | Oberfläche |
+| `21_`–`2d_` (Logik) und `61_`–`6e_` (Darstellung) | Module: Komfort, Kampf, Ereignisse, Nahrung, Kadaver, Almen, Gäste, Hof, Jahr, Schwierigkeit, Wald, Almanach – Aufbau und Erweiterungspunkte in `src/ERWEITERN.md` |
 | `6c_missionen.js` | Missionen 2–5 der Kampagne I (Daten: Startaufstellung, Schritte, Dialoge, Ziele, Zeitgeber) |
 | `70_tutorial.js` | Missionssteuerung (arbeitet die Missionsdaten ab; Aufbau der Daten im Dateikopf) |
 | `80_main.js` | Spielablauf, Eingabe, Speichern, Hauptschleife |
