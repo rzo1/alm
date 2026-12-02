@@ -80,6 +80,11 @@ BUILD_ORDER.push('fischer');                                        // erscheint
 ## Darstellung
 
 - Gebäudemodell: `Models.B.typ = (b, hAt) => { b.base(…); b.house({…}); … }` (Baukasten `MB` in `34_models.js`, Beispiele dort).
+- Materialien: `wood`, `stone`, `roof`, `plaster` sind PBR-Materialien (Farb-, Normalen-, Rauheits-/Verdeckungskarte aus `Tex.pbr(name)`);
+  die Flächenfarbe kommt wie bisher aus `c`. Alle Baukasten-Materialien werden bei Regen nass, die vier genannten tragen im Winter Schnee.
+  Eigene `MeshStandardMaterial` bekommen dasselbe mit `Tex.weather(material, schnee)`. Gemeinsame Shader-Uniforms liegen in `GfxCore.U`
+  (`uTime`, `uWind`, `uSunDir`, `uSunCol`, `uAmbCol`, `uNight`, `uWet` = Nässe 0…1, `uSnowAmt` = Winter 0…1, `uSkyRefl` = Himmelsfarbe für Spiegelungen).
+  Teure Effekte an die Grafikstufe hängen (`GfxCore.quality`, Felder in `QUALITY`; neu aufbauen bei `Bus.on('quality', q => …)`).
 - Figuren-Aussehen: `Models.LOOKS.name = rnd => ({ shirt, vest, pants, hair, sock, hat, beard, cape })`; Wechsel über `a.look = '…'; Bus.emit('agent:look', a)`.
 - Eigene Szenenobjekte: `Gfx.hooks.reset.push(S => …)` (alles neu aufbauen), `Gfx.hooks.update.push((S, dt, night) => …)`,
   `Gfx.hooks.pick.push((ray, test, sphereT, big) => test(sphereT(ray, x, y, z, radius) - 3, 'art', ref))`.
@@ -92,10 +97,14 @@ BUILD_ORDER.push('fischer');                                        // erscheint
 - Klänge: `Sound.FX.name = (a, b) => { … }` mit `Sound.kit` (`tone`, `noise`, `now`), abspielen mit `Sound.play/playAt`.
 - Eingabe: `Game.hooks.click.push((sx, sy, hit, touch) => true|false)`; `Game.hooks.rclick.push((sx, sy) => true|false)` (Rechtsklick ohne Ziehen, `true` = war ein Befehl);
   `Game.hooks.drag.push(pointerdownEreignis => null | { move(x, y), end(x, y), cancel() })` (ein Modul übernimmt das Ziehen, z. B. Auswahlrahmen – sonst Karte verschieben/drehen wie gewohnt).
-- Missionen: `Tutorial.CHECK.art = (g, S) => [erfüllt, 'Fortschritt']`, `Tutorial.ACT.name = a => …`.
+- Missionen: `Tutorial.CHECK.art = (g, S) => [erfüllt, 'Fortschritt']`, `Tutorial.ACT.name = a => …`. Vorhandene Zielarten: `flag`, `built`, `lvl`, `stat`, `res`,
+  `cows`, `pop`, `sat`, `ration`, `sheltered` (`manual`), `grazing`, `weather`, `day`, `time`, `wehr`, `noFoes`, `repaired`, `almen`, `evDone`, `fireGone`, `allWell`, `fn`;
+  Aktionen: `weather`, `trader`, `traderGo`, `focus`, `give`, `toast`, `dialog`, `unlock`, `flag`, `clock`, `season`, `spawn`, `event`, `cowsOut`, `call`.
+  Aufbau der Missionsdaten (Schritte, Zeitgeber, Stichtag, `setup`): Kopf von `70_tutorial.js`; Beispiele in `6c_missionen.js`.
 
 ## Tests
 
 `tools/test/<modul>.test.mjs` mit `boot()` aus `tools/test/harness.mjs` (lädt alle `src/[0-2]x_*.js`, fester Zufalls-Seed).
 `node --test "tools/test/*.test.mjs"` muss grün sein, ebenso `node tools/simtest.mjs` und – nach `node build.mjs` –
-`node tools/play.mjs <ordner> low` (Tutorial im Browser).
+`node tools/play.mjs <ordner> low` (Tutorial im Browser). Missionstests: `boot('missionsId', seed, { missions: true })` lädt zusätzlich
+`6c_missionen.js` und `70_tutorial.js` mit Attrappen für Oberfläche und Grafik; `g.tick(sek)` spielt Simulation und Missionssteuerung weiter.

@@ -1,12 +1,15 @@
 // ---------------------------------------------------------------------------
 // RENDERING – KERN: Renderer, Grafikstufen, Himmel, Tag/Nacht, Licht,
-// Post-Processing (SSAO, Höhen-/Volumennebel, Bloom, Tiefenunschärfe, Farbkorrektur, FXAA)
+// Post-Processing (SSAO, Wolkenschatten, Höhen-/Volumennebel, Bloom, Tiefenunschärfe, Farbkorrektur, FXAA)
 // ---------------------------------------------------------------------------
+// det = Detailgrad der Shader: 0 = schlank (wie die frühere Fassung, Bäume ohne Alpha-Test), 1 = Detailnormalen am Boden, Wolkenschatten,
+// 2 = zusätzlich volle Himmelsqualität. tree = Detailstufe der Nadelbäume in der Nähe (0 = fein … 2 = grob), ab treeFar Metern
+// Abstand eine Stufe gröber, ab dem 2,7-Fachen zwei; blades = Halme je Grasbüschel; rock = fein unterteilte Felsen. Teure Effekte hängen an ao/dof/bloom/fxaa/det – „Niedrig“ bleibt billig.
 const QUALITY = {
-  low:    { name: 'Niedrig', px: 1,    shadow: 1024, grass: 9000,  grassW: 90,  flowers: 1200, trees: 0.4, ao: 0, dof: 0, bloom: 0, fxaa: 0, rain: 1200 },
-  medium: { name: 'Mittel',  px: 1,    shadow: 2048, grass: 26000, grassW: 120, flowers: 3500, trees: 0.7, ao: 0, dof: 0, bloom: 1, fxaa: 1, rain: 2500 },
-  high:   { name: 'Hoch',    px: 1.5,  shadow: 2048, grass: 52000, grassW: 150, flowers: 6500, trees: 1,   ao: 1, dof: 1, bloom: 1, fxaa: 1, rain: 4000 },
-  ultra:  { name: 'Ultra',   px: 2,    shadow: 4096, grass: 90000, grassW: 170, flowers: 11000, trees: 1,  ao: 1, dof: 1, bloom: 1, fxaa: 1, rain: 6000 },
+  low:    { name: 'Niedrig', px: 1,    shadow: 1024, grass: 9000,  grassW: 90,  flowers: 1200, trees: 0.4, ao: 0, dof: 0, bloom: 0, fxaa: 0, rain: 1200, det: 0, tree: 2, treeFar: 0,   blades: 6, rock: 0 },
+  medium: { name: 'Mittel',  px: 1,    shadow: 2048, grass: 26000, grassW: 120, flowers: 3500, trees: 0.7, ao: 0, dof: 0, bloom: 1, fxaa: 1, rain: 2500, det: 1, tree: 1, treeFar: 20,  blades: 6, rock: 0 },
+  high:   { name: 'Hoch',    px: 1.5,  shadow: 2048, grass: 52000, grassW: 150, flowers: 6500, trees: 1,   ao: 1, dof: 1, bloom: 1, fxaa: 1, rain: 4000, det: 2, tree: 1, treeFar: 40,  blades: 7, rock: 0 },
+  ultra:  { name: 'Ultra',   px: 2,    shadow: 4096, grass: 90000, grassW: 170, flowers: 11000, trees: 1,  ao: 1, dof: 1, bloom: 1, fxaa: 1, rain: 6000, det: 2, tree: 0, treeFar: 110, blades: 8, rock: 1 },
 };
 
 const GLSL_NOISE = `
@@ -14,6 +17,19 @@ float hash12(vec2 p){ vec3 p3=fract(vec3(p.xyx)*.1031); p3+=dot(p3,p3.yzx+33.33)
 float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
   return mix(mix(hash12(i),hash12(i+vec2(1,0)),f.x), mix(hash12(i+vec2(0,1)),hash12(i+vec2(1,1)),f.x), f.y); }
 float fbm(vec2 p){ float a=.5,s=0.; for(int i=0;i<5;i++){ s+=a*vnoise(p); p=p*2.03+vec2(17.3,9.1); a*=.5; } return s; }
+`;
+// Wolkendecke: dieselbe Funktion für den Himmel und für die Wolkenschatten am Boden (uv = Welt-xz in Wolkenhöhe)
+const CLOUD_H = 700, CLOUD_S = 0.55 / CLOUD_H;
+const GLSL_CLOUD = `
+#ifndef CL_OCT
+#define CL_OCT 5
+#endif
+float fbmc(vec2 p){ float a=.5,s=0.; for(int i=0;i<CL_OCT;i++){ s+=a*vnoise(p); p=p*2.03+vec2(17.3,9.1); a*=.5; } return s; }
+#ifdef CL_FAST
+float cloudN(vec2 uv){ return fbmc(uv*1.6); }
+#else
+float cloudN(vec2 uv){ vec2 w = vec2(vnoise(uv*0.7+3.1), vnoise(uv*0.7+7.7))-0.5; return fbmc(uv*1.6 + w*0.55); }
+#endif
 `;
 
 const GfxCore = (() => {
@@ -23,6 +39,9 @@ const GfxCore = (() => {
     uTime: { value: 0 }, uWind: { value: 0.6 },
     uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) },
     uAmbCol: { value: new THREE.Color(0.5, 0.6, 0.7) }, uNight: { value: 0 },
+    uWet: { value: 0 },                                    // Nässe 0…1 (Regen, geglättet): Flächen werden dunkler und glänzender
+    uSkyRefl: { value: new THREE.Color(0.5, 0.6, 0.7) },   // Himmelsfarbe für billige Spiegelungen (Bach, Pfützen, nasse Dächer)
+    uSnowAmt: { value: 0 },                                // Winter 0…1: Schnee auf Dächern, Bäumen und Felsen
   };
   const env = { sunDir: new THREE.Vector3(), elev: 1, night: 0, flash: 0, fogCol: new THREE.Color(), zen: new THREE.Color(), hor: new THREE.Color(), exposure: 1 };
   let sun, hemi, sky, skyMat;
@@ -45,40 +64,57 @@ const GfxCore = (() => {
 
     // Himmel
     skyMat = new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false, depthTest: false,
-      uniforms: { uTime: U.uTime, uSunDir: U.uSunDir, uZen: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uSunCol: { value: new THREE.Color() },
-        uCover: { value: 0.2 }, uDark: { value: 0 }, uNight: U.uNight, uCloudLit: { value: new THREE.Color() }, uCloudShade: { value: new THREE.Color() },
-        uMoonDir: { value: new THREE.Vector3(0, 1, 0) }, uFlash: { value: 0 } },
+      side: THREE.BackSide, depthWrite: false, depthTest: false, defines: { CL_OCT: 5, SKY_HI: 1 },
+      uniforms: { uTime: U.uTime, uSunDir: U.uSunDir, uSunPos: { value: new THREE.Vector3(0, 1, 0) }, uZen: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uSunCol: { value: new THREE.Color() },
+        uCover: { value: 0.2 }, uDark: { value: 0 }, uNight: U.uNight, uCloudLit: { value: new THREE.Color() }, uCloudShade: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() },
+        uMoonDir: { value: new THREE.Vector3(0, 1, 0) }, uFlash: { value: 0 }, uCloudOff: { value: new THREE.Vector2() } },
       vertexShader: `varying vec3 vDir; void main(){ vDir = position; vec4 p = modelViewMatrix*vec4(position,1.); gl_Position = projectionMatrix*p; gl_Position.z = gl_Position.w; }`,
       fragmentShader: `
-        uniform float uTime,uCover,uDark,uNight,uFlash; uniform vec3 uSunDir,uMoonDir,uZen,uHor,uSunCol,uCloudLit,uCloudShade; varying vec3 vDir;
-        ${GLSL_NOISE}
+        uniform float uTime,uCover,uDark,uNight,uFlash; uniform vec3 uSunDir,uSunPos,uMoonDir,uZen,uHor,uSunCol,uCloudLit,uCloudShade,uGlow; uniform vec2 uCloudOff; varying vec3 vDir;
+        ${GLSL_NOISE} ${GLSL_CLOUD}
         void main(){
           vec3 d = normalize(vDir); float y = max(d.y, 0.);
-          vec3 col = mix(uHor, uZen, pow(y, 0.48));
-          float sd = max(dot(d, uSunDir), 0.);
-          col += uSunCol * (pow(sd, 7.)*0.22 + pow(sd, 90.)*0.6) * (1.-uDark);
-          col += uSunCol * smoothstep(0.9993, 0.9997, sd) * 30. * (1.-uDark);
-          // Sterne & Mond
+          float sd = dot(d, uSunPos), sdp = max(sd, 0.);
+          // Verlauf: am Horizont hell und milchig (lange Luftwege), zum Zenit tief – gegenüber der Sonne etwas dunkler
+          vec3 col = mix(uHor, uZen, 1.-exp(-y*2.9));
+          col *= 0.9 + 0.16*sd*(1.-y);
+          // Vorwärtsstreuung um die Sonne (Henyey-Greenstein) und Abendrot am Horizont
+          float mie = 0.4224/pow(1.5776-1.52*sd, 1.5);
+          col += uSunCol*(mie*0.016 + pow(sdp, 6.)*0.10)*(1.-uDark);
+          col += uGlow*(pow(sdp, 2.5)*0.75 + 0.25)*exp(-y*5.5);
+          col += uSunCol*smoothstep(0.99935, 0.99975, sd)*28.*(1.-uDark);
+          // Sterne, Milchstraße & Mond
           if (uNight > 0.01) {
-            vec2 sp = d.xz/(abs(d.y)+0.35)*90.; vec2 si = floor(sp); float h = hash12(si);
-            float st = step(0.985, h) * smoothstep(0.35, 0.05, length(fract(sp)-.5)) * (0.5+0.5*sin(uTime*2.+h*90.));
-            col += vec3(0.9,0.95,1.)*st*uNight*1.6*smoothstep(0.,0.2,d.y);
+            vec2 sp = d.xz/(abs(d.y)+0.35)*110.; vec2 si = floor(sp); float h = hash12(si), h2 = hash12(si+7.3);
+            float st = step(0.972, h)*smoothstep(0.22+0.2*h2, 0.02, length(fract(sp)-.5-(vec2(h2, fract(h*91.))-.5)*0.5))*(0.55+0.45*sin(uTime*(1.5+h2*2.)+h*90.))*(0.25+h2*h2*1.4);
+            float mw = exp(-pow(dot(d, vec3(0.42,0.38,0.82))*3.2, 2.));
+            col += mix(vec3(1.,0.86,0.7), vec3(0.75,0.87,1.), h2)*st*uNight*1.7*smoothstep(0.,0.2,d.y);
+            col += vec3(0.5,0.58,0.8)*mw*(0.25+0.75*fbm(d.xz*9.+d.y*5.))*0.035*uNight*smoothstep(0.,0.25,d.y);
             float md = dot(d, uMoonDir);
-            col += vec3(0.9,0.95,1.1) * (smoothstep(0.9990,0.9994,md)*2.2 + pow(max(md,0.),300.)*0.25) * uNight;
+            float disc = smoothstep(0.99905, 0.9994, md);
+            col += vec3(0.92,0.95,1.05)*(disc*(1.5+0.9*vnoise(d.xy*70.)+0.5*vnoise(d.zy*190.)) + pow(max(md,0.),350.)*0.22 + pow(max(md,0.),30.)*0.035)*uNight;
           }
-          // Wolken
+          // Wolken: Schicht in fester Höhe, an der Welt verankert (passt zu den Wolkenschatten am Boden)
           float dy = d.y + 0.06;
           if (dy > 0.) {
-            vec2 uv = d.xz/dy*0.55 + vec2(uTime*0.006, uTime*0.0025);
-            float n = fbm(uv*1.6), n2 = fbm(uv*1.6 + normalize(uSunDir.xz+1e-4)*0.12);
+            vec2 uv = d.xz/dy*0.55 + uCloudOff;
+            #ifdef SKY_HI
+            float ci = fbmc(uv*vec2(0.35, 1.5) + 11.3);
+            col = mix(col, mix(uCloudLit, uHor, 0.35), smoothstep(0.5, 0.85, ci)*0.3*(1.-uCover)*smoothstep(0.04, 0.3, dy));
+            #endif
+            float n = cloudN(uv), n2 = cloudN(uv + normalize(uSunDir.xz+1e-4)*0.07);
+            #ifdef SKY_HI
+            n -= (vnoise(uv*13.)-0.5)*0.07 + (vnoise(uv*29.)-0.5)*0.035;
+            #endif
             float thr = mix(0.78, 0.22, uCover);
-            float dens = smoothstep(thr, thr+0.28, n) * smoothstep(0.0, 0.16, dy);
-            float shade = clamp(0.55 + (n-n2)*3.2, 0., 1.);
+            float dens = smoothstep(thr, thr+0.26, n) * smoothstep(0.0, 0.16, dy);
+            float core = smoothstep(thr+0.12, thr+0.5, n);
+            float shade = clamp(0.55 + (n-n2)*5.5, 0., 1.) * (1.-core*0.42);
             vec3 cc = mix(uCloudShade, uCloudLit, shade*(1.-uDark*0.75));
-            cc += uSunCol * pow(sd, 12.) * 0.35 * (1.-dens) * (1.-uDark);
+            cc += uSunCol * pow(sdp, 10.) * 0.45 * (1.-dens) * (1.-uDark);
             cc += vec3(0.8,0.85,1.)*uFlash*2.5*smoothstep(0.3,0.9,n);
-            col = mix(col, cc, dens*0.96);
+            cc = mix(cc, uHor, smoothstep(0.34, 0.02, dy)*0.55);
+            col = mix(col, cc, dens*0.97);
           }
           col = mix(col, uHor, smoothstep(0.12, -0.02, d.y)*0.9);
           gl_FragColor = vec4(col, 1.);
@@ -119,10 +155,10 @@ const GfxCore = (() => {
         gl_FragColor = vec4(ao, ao, ao, 1.);
       }`, { tDepth: { value: null }, uProjInv: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2() }, uProjY: { value: 1 } });
 
-    // Auflösen: AO + Höhen-/Talnebel mit Lichtstreuung
+    // Auflösen: AO + Wolkenschatten + Dunst (Luftperspektive) + Höhen-/Talnebel mit Lichtstreuung
     mResolve = sm(`
-      varying vec2 vUv; uniform sampler2D tColor, tAO; uniform vec2 uAOTexel; uniform float uAO, uTime, uFogDens, uMist, uRain;
-      uniform mat4 uCamWorld; uniform vec3 uCamPos, uFogCol, uSunDir, uSunCol; ${DEPTH_FN} ${GLSL_NOISE}
+      varying vec2 vUv; uniform sampler2D tColor, tAO; uniform vec2 uAOTexel, uCloudOff; uniform float uAO, uTime, uFogDens, uMist, uRain, uCover, uCloudSh;
+      uniform mat4 uCamWorld; uniform vec3 uCamPos, uFogCol, uFogFar, uSunDir, uSunCol; ${DEPTH_FN} ${GLSL_NOISE} ${GLSL_CLOUD}
       void main(){
         vec3 col = texture2D(tColor, vUv).rgb;
         float d = texture2D(tDepth, vUv).x;
@@ -135,7 +171,14 @@ const GfxCore = (() => {
           }
           vec3 vp = viewPos(vUv); vec3 wp = (uCamWorld*vec4(vp,1.)).xyz;
           vec3 ray = wp - uCamPos; float dist = length(ray); vec3 rd = ray/dist;
-          // Dunst mit der Entfernung
+          #ifdef CLOUD_SH
+          if (uCloudSh > 0.001) {       // Wolkenschatten wandern über die Alm
+            vec2 cuv = (wp.xz + uSunDir.xz/max(uSunDir.y, 0.22)*${CLOUD_H.toFixed(1)})*${CLOUD_S.toFixed(7)} + uCloudOff;
+            float thr = mix(0.78, 0.22, uCover);
+            col *= 1. - smoothstep(thr-0.02, thr+0.3, cloudN(cuv))*uCloudSh;
+          }
+          #endif
+          // Dunst mit der Entfernung – in der Ferne bläulicher und heller (Luftperspektive)
           float haze = 1. - exp(-dist*uFogDens);
           // Talnebel: exponentiell mit der Höhe abnehmende Dichte, analytisch entlang des Sehstrahls integriert
           float b = 0.055, y0 = -62.;
@@ -145,13 +188,14 @@ const GfxCore = (() => {
           mist *= 0.55 + 0.9*nz;
           float f = 1. - (1.-haze)*exp(-mist);
           float sc = pow(max(dot(rd, uSunDir), 0.), 6.);
-          vec3 fc = uFogCol + uSunCol*sc*0.22;
+          vec3 fc = mix(uFogCol, uFogFar, 1.-exp(-dist*0.0016)) + uSunCol*sc*0.22;
           col = mix(col, fc, clamp(f, 0., 1.));
         }
         gl_FragColor = vec4(col, 1.);
       }`, { tColor: { value: null }, tAO: { value: null }, tDepth: { value: null }, uProjInv: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() },
-        uCamPos: { value: new THREE.Vector3() }, uFogCol: { value: new THREE.Color() }, uSunDir: U.uSunDir, uSunCol: { value: new THREE.Color() },
-        uAOTexel: { value: new THREE.Vector2() }, uAO: { value: 1 }, uTime: U.uTime, uFogDens: { value: 0.0006 }, uMist: { value: 0.02 }, uRain: { value: 0 } });
+        uCamPos: { value: new THREE.Vector3() }, uFogCol: { value: new THREE.Color() }, uFogFar: { value: new THREE.Color() }, uSunDir: U.uSunDir, uSunCol: { value: new THREE.Color() },
+        uAOTexel: { value: new THREE.Vector2() }, uAO: { value: 1 }, uTime: U.uTime, uFogDens: { value: 0.0006 }, uMist: { value: 0.02 }, uRain: { value: 0 },
+        uCloudOff: { value: new THREE.Vector2() }, uCover: { value: 0.2 }, uCloudSh: { value: 0 } });
 
     mDown = sm(`
       varying vec2 vUv; uniform sampler2D tColor; uniform vec2 uTexel; uniform float uThresh;
@@ -197,19 +241,22 @@ const GfxCore = (() => {
         col += texture2D(tBloom, vUv).rgb*uBloom;
         col += vec3(0.75,0.82,1.)*uFlash;
         col *= uExposure;
-        col = aces(col);
-        // Farbkorrektur: Sättigung, warme Lichter / kühle Schatten, sanfter Kontrast
+        // Filmisch: sehr helle, gesättigte Töne laufen ins Weiße statt ins Bunte (wie Filmmaterial), dann ACES
+        float l0 = dot(col, vec3(0.2126,0.7152,0.0722));
+        col = mix(col, vec3(l0), smoothstep(0.6, 4.5, l0)*0.5);
+        col = aces(col*0.94);
+        // Farbkorrektur: zurückhaltende Sättigung, warme Lichter / kühle Schatten, sanfter Kontrast
         float l = dot(col, vec3(0.2126,0.7152,0.0722));
         col = mix(vec3(l), col, uSat);
-        col *= mix(vec3(0.96,0.99,1.06), uTint, smoothstep(0.1, 0.8, l));
-        col = mix(col, col*col*(3.-2.*col), 0.22);
+        col *= mix(vec3(0.95,0.99,1.07), uTint, smoothstep(0.06, 0.75, l));
+        col = mix(col, col*col*(3.-2.*col), 0.10);
         vec2 q = vUv-0.5; col *= 1. - dot(q,q)*uVig;
         col = pow(col, vec3(1./2.2));
         col += (hash12(gl_FragCoord.xy + fract(uTime)*91.7)-0.5)/255.*1.5;
         gl_FragColor = vec4(col*uFade, 1.);
       }`, { tColor: { value: null }, tBloom: { value: null }, tDepth: { value: null }, uProjInv: { value: new THREE.Matrix4() }, uTexel: { value: new THREE.Vector2() },
-        uBloom: { value: 0.5 }, uDof: { value: 1 }, uFocus: { value: 50 }, uFocusRange: { value: 20 }, uExposure: { value: 1 }, uSat: { value: 1.12 }, uVig: { value: 0.55 },
-        uTime: U.uTime, uTint: { value: new THREE.Color(1.04, 1.0, 0.94) }, uFlash: { value: 0 }, uFade: { value: 1 } });
+        uBloom: { value: 0.5 }, uDof: { value: 1 }, uFocus: { value: 50 }, uFocusRange: { value: 20 }, uExposure: { value: 1 }, uSat: { value: 0.97 }, uVig: { value: 0.38 },
+        uTime: U.uTime, uTint: { value: new THREE.Color(1.035, 1.0, 0.95) }, uFlash: { value: 0 }, uFade: { value: 1 } });
 
     mFXAA = sm(`
       varying vec2 vUv; uniform sampler2D tColor; uniform vec2 uTexel;
@@ -255,12 +302,16 @@ const GfxCore = (() => {
     qname = QUALITY[name] ? name : 'high'; quality = QUALITY[qname];
     sun.shadow.mapSize.set(quality.shadow, quality.shadow);
     if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+    // Shader-Varianten: auf „Niedrig“ so schlank wie zuvor (weniger Oktaven, keine Wolkenschatten)
+    skyMat.defines = quality.det ? { CL_OCT: 5, SKY_HI: 1 } : { CL_OCT: 5, CL_FAST: 1 }; skyMat.needsUpdate = true;
+    mResolve.defines = quality.det ? { CL_OCT: 3, CLOUD_SH: 1 } : {}; mResolve.needsUpdate = true;
     resize(W, H);
     Bus.emit('quality', quality);
   }
 
   // --------------------------- Tageszeit & Wetter --------------------------
   const cA = new THREE.Color(), cB = new THREE.Color(), cC = new THREE.Color(), moonDir = new THREE.Vector3();
+  const vR = new THREE.Vector3(), vU = new THREE.Vector3(), vY = new THREE.Vector3(0, 1, 0);
   const mix3 = (out, a, b, t) => out.setRGB(lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t));
   function updateEnvironment(clock, weather, focus, camDist, dt) {
     // Sonnenstand: Aufgang 5 Uhr (Osten), Untergang 21 Uhr (Westen), mittags im Süden
@@ -277,48 +328,62 @@ const GfxCore = (() => {
     env.night = night; env.elev = sy;
     env.flash = Math.max(0, env.flash - dt * 4.5);
 
-    // Licht
-    const sunCol = mix3(cA, [1.0, 0.40, 0.16], [1.0, 0.95, 0.86], smooth(0.02, 0.5, sy));
-    let sunInt = 3.6 * smooth(-0.03, 0.14, sy) * (1 - 0.88 * cover * (0.4 + 0.6 * dark)) * (1 - dark * 0.5);
+    // Licht: tief stehende Sonne rötlich (langer Weg durch die Luft), mittags fast weiß
+    const sunCol = mix3(cA, [1.0, 0.43, 0.17], [1.0, 0.955, 0.87], smooth(0.02, 0.5, sy));
+    let sunInt = 3.9 * smooth(-0.03, 0.14, sy) * (1 - 0.88 * cover * (0.4 + 0.6 * dark)) * (1 - dark * 0.5);
     const moonInt = 0.62 * (1 - smooth(-0.16, -0.03, sy)) * (1 - 0.7 * cover);
     const useMoon = sy < -0.03;
     moonDir.set(-env.sunDir.x * 0.6, Math.max(0.45, -env.sunDir.y), 0.5).normalize();
     const ld = useMoon ? moonDir : env.sunDir;
     if (useMoon) { sun.color.setRGB(0.55, 0.68, 1.0); sun.intensity = moonInt; } else { sun.color.copy(sunCol); sun.intensity = sunInt; }
-    const sz = clamp(camDist * 0.95, 34, 170);
-    sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(ld, 420);
+    // Schattenkamera: Ausschnitt in Stufen, Mittelpunkt aufs Texelraster gerundet – so flimmern die Schattenkanten beim Schwenken nicht
+    const sz = clamp(Math.ceil(camDist * 0.95 / 4) * 4, 34, 172);
+    const texel = 2 * sz / quality.shadow;
+    vR.crossVectors(vY, ld).normalize(); vU.crossVectors(ld, vR);
+    const fr = focus.dot(vR), fu = focus.dot(vU);
+    sun.target.position.copy(focus).addScaledVector(vR, Math.round(fr / texel) * texel - fr).addScaledVector(vU, Math.round(fu / texel) * texel - fu);
+    sun.position.copy(sun.target.position).addScaledVector(ld, 420);
     const sc = sun.shadow.camera;
     if (sc.right !== sz) { sc.left = -sz; sc.right = sz; sc.top = sz; sc.bottom = -sz; sc.near = 50; sc.far = 900; sc.updateProjectionMatrix(); }
     U.uSunDir.value.copy(ld);
     skyMat.uniforms.uMoonDir.value.copy(moonDir);
 
     // Himmel
-    const zen = mix3(env.zen, [0.012, 0.022, 0.06], [0.15, 0.34, 0.80], day);
-    const hor = mix3(env.hor, [0.03, 0.05, 0.11], [0.60, 0.76, 0.95], day);
-    hor.lerp(cB.setRGB(1.0, 0.50, 0.22), golden * 0.8); zen.lerp(cB.setRGB(0.30, 0.27, 0.52), golden * 0.4);
+    const zen = mix3(env.zen, [0.012, 0.022, 0.06], [0.115, 0.285, 0.74], day);
+    const hor = mix3(env.hor, [0.03, 0.05, 0.11], [0.58, 0.73, 0.93], day);
+    hor.lerp(cB.setRGB(1.0, 0.52, 0.24), golden * 0.72); zen.lerp(cB.setRGB(0.28, 0.27, 0.54), golden * 0.42);
     const lum = 0.1 + 0.55 * day;
     cC.setRGB(lum * 0.72, lum * 0.76, lum * 0.82); zen.lerp(cC, cover * (0.5 + dark * 0.45)); hor.lerp(cC, cover * (0.5 + dark * 0.45));
     zen.multiplyScalar(1 - dark * 0.55); hor.multiplyScalar(1 - dark * 0.5);
     const su = skyMat.uniforms;
+    su.uSunPos.value.copy(env.sunDir);
     su.uZen.value.copy(zen); su.uHor.value.copy(hor); su.uSunCol.value.copy(sunCol).multiplyScalar(smooth(-0.08, 0.1, sy) * 2.2);
+    su.uGlow.value.setRGB(1.0, 0.40, 0.13).multiplyScalar(golden * 0.55 * (1 - cover * 0.7) * (1 - dark));
     su.uCover.value = weather.cover; su.uDark.value = dark; su.uFlash.value = env.flash;
     su.uCloudLit.value.copy(sunCol).multiplyScalar(0.25 + 1.3 * day).lerp(hor, 0.25); su.uCloudLit.value.addScalar(night * 0.05);
-    su.uCloudShade.value.copy(zen).lerp(hor, 0.5).multiplyScalar(0.75);
+    su.uCloudShade.value.copy(zen).lerp(hor, 0.5).multiplyScalar(0.72);
     U.uNight.value = night;
     // Umgebungslicht
     hemi.color.copy(zen).lerp(hor, 0.5).multiplyScalar(1.25).addScalar(0.02 + night * 0.055);
     hemi.groundColor.setRGB(0.20, 0.24, 0.12).multiplyScalar(0.25 + day * 0.9);
-    hemi.intensity = 1.25 + cover * 0.5 + env.flash * 6;
+    hemi.intensity = 1.35 + cover * 0.5 + env.flash * 6;
     U.uSunCol.value.copy(sun.color).multiplyScalar(sun.intensity);
     U.uAmbCol.value.copy(hemi.color).multiplyScalar(hemi.intensity);
+    U.uSkyRefl.value.copy(zen).lerp(hor, 0.55).addScalar(night * 0.02 + env.flash * 0.5);
     U.uWind.value = weather.wind;
+    // Wolkenzug (an der Welt verankert) und Wolkenschatten
+    const ru = mResolve.uniforms, t = U.uTime.value;
+    ru.uCloudOff.value.set(t * 0.006, t * 0.0025);
+    su.uCloudOff.value.set(t * 0.006 + camera.position.x * CLOUD_S, t * 0.0025 + camera.position.z * CLOUD_S);
+    ru.uCover.value = weather.cover;
+    ru.uCloudSh.value = 0.5 * (useMoon ? 0.35 * (1 - smooth(-0.16, -0.03, sy)) : smooth(0.0, 0.16, sy)) * (1 - smooth(0.6, 0.97, weather.cover)) * (1 - dark);
     // Nebel
     env.fogCol.copy(hor).lerp(zen, 0.25);
-    const ru = mResolve.uniforms;
-    ru.uFogCol.value.copy(env.fogCol); ru.uSunCol.value.copy(sunCol).multiplyScalar(sunInt);
+    ru.uFogCol.value.copy(env.fogCol); ru.uFogFar.value.copy(hor).lerp(zen, 0.42).multiplyScalar(1.06);
+    ru.uSunCol.value.copy(sunCol).multiplyScalar(sunInt);
     ru.uFogDens.value = 0.00055 + weather.rain * 0.0013 + dark * 0.0005 + golden * 0.0005;
     ru.uMist.value = 0.012 + golden * 0.012 + night * 0.01 + weather.rain * 0.03;
-    env.exposure = 1.0 + night * 0.75 + dark * 0.15;
+    env.exposure = 1.08 + night * 0.75 + dark * 0.15;
     sky.position.copy(camera.position);
   }
   function lightningFlash() { env.flash = 1; }
@@ -356,7 +421,8 @@ const GfxCore = (() => {
     }
     const fu = mFinal.uniforms;
     fu.tColor.value = rtComp.texture; fu.tBloom.value = bloomTex; fu.uBloom.value = q.bloom ? 0.42 : 0; fu.tDepth.value = rtScene.depthTexture; fu.uProjInv.value.copy(pInv);
-    fu.uTexel.value.set(1 / rtComp.width, 1 / rtComp.height); fu.uDof.value = q.dof ? dofAmount : 0; fu.uFocus.value = focusDist; fu.uFocusRange.value = Math.max(6, focusDist * 0.42);
+    // Tiefenunschärfe nur dezent – starke Unschärfe lässt die Alm wie ein Spielzeugmodell wirken
+    fu.uTexel.value.set(1 / rtComp.width, 1 / rtComp.height); fu.uDof.value = q.dof ? dofAmount * 0.42 : 0; fu.uFocus.value = focusDist; fu.uFocusRange.value = Math.max(8, focusDist * 0.5);
     fu.uExposure.value = env.exposure; fu.uFlash.value = env.flash * 0.18; fu.uFade.value = fade;
     if (q.fxaa) {
       pass(mFinal, rtLDR);
