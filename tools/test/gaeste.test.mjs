@@ -1,0 +1,406 @@
+// Berggasthaus, Matratzenlager, Wanderer und Ruf der Alm.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { boot } from './harness.mjs';
+
+// Kleine Alm ohne eigene Erzeugung: Vroni und Sepp, Almhaus und Kapelle – so bleiben die Vorräte nachvollziehbar
+const HOF = {
+  clock: 9, weather: 'clear', res: { taler: 0, bretter: 100, proviant: 500 }, ration: 1,
+  buildings: [{ type: 'almhaus', x: -8, z: -3, rot: 0 }, { type: 'kapelle', x: -40, z: -36, rot: 0 }],
+  agents: [{ name: 'Vroni', look: 'vroni', x: -5, z: 6 }, { name: 'Sepp', look: 'sepp', x: -1, z: 5 }],
+};
+const hof = extra => { const o = Object.assign({}, HOF, extra); o.res = Object.assign({}, HOF.res, extra && extra.res); return boot(o); };
+// Gasthaus hinstellen und warten, bis der Wirt seine Stelle angetreten hat
+function withInn(g) {
+  const inn = g.put('wirtshaus', 14, 34);
+  assert.ok(g.run(30, () => !!inn.worker) >= 0, 'das Gasthaus bekommt einen Wirt');
+  return inn;
+}
+const count = (g, ev) => { const c = { n: 0, args: [] }; g.Bus.on(ev, (a, b, d) => { c.n++; c.args.push([a, b, d]); }); return c; };
+const gone = g => g.S().guests.length === 0;
+
+test('Zustrom: im Sommer kommen tagsüber Wanderer herauf und kehren ein', () => {
+  const g = hof({ mode: 'endless', res: { kaese: 30, sirup: 30 } });
+  const inn = withInn(g), added = count(g, 'guest:add'), arrived = count(g, 'guest:arrived'), paid = count(g, 'guest:paid');
+  assert.ok(g.Sim.gaeste.enabled());
+  assert.ok(g.Sim.gaeste.rate() > 0);
+  assert.ok(g.run(400, () => added.n > 0) >= 0, 'eine Gruppe bricht im Tal auf');
+  const w = g.Sim.gaeste.list()[0];
+  assert.ok(w.z > 100, 'sie startet unten am Saumpfad');
+  assert.ok(g.run(200, () => arrived.n > 0) >= 0, 'und kommt am Gasthaus an');
+  assert.equal(arrived.args[0][1].id, inn.id);
+  assert.ok(g.run(120, () => paid.n > 0) >= 0, 'der Wirt bewirtet sie');
+  assert.ok(g.S().res.taler > 0);
+  assert.equal(g.Sim.stat('earned.gaeste'), g.S().res.taler);
+  assert.equal(g.Sim.gaeste.income().today, g.S().res.taler);
+});
+
+test('Zustrom: nachts, im Winter und bei Gewitter kommt niemand', () => {
+  const night = hof({ mode: 'endless', clock: 21.5 });
+  withInn(night); const n1 = count(night, 'guest:add');
+  assert.equal(night.Sim.gaeste.rate(), 0);
+  assert.ok(night.run(400, () => !night.Sim.isNight()) >= 0, 'die Nacht geht vorbei');
+  assert.equal(n1.n, 0, 'in der Nacht steigt niemand auf');
+  assert.ok(night.run(400, () => n1.n > 0) >= 0, 'am Vormittag kommen wieder Wanderer');
+
+  const winter = hof({ mode: 'endless', clock: 7 });
+  withInn(winter); winter.S().season = 'winter';
+  const n2 = count(winter, 'guest:add');
+  assert.equal(winter.Sim.gaeste.rate(), 0);
+  assert.ok(winter.run(600, () => winter.S().clock >= 17) >= 0);
+  assert.equal(n2.n, 0, 'im Winter ist der Pfad verschneit');
+
+  const storm = hof({ mode: 'endless', clock: 8 });
+  withInn(storm); storm.Sim.setWeather('storm', 1e6);
+  const n3 = count(storm, 'guest:add');
+  assert.equal(storm.Sim.gaeste.rate(), 0);
+  storm.run(150); assert.ok(storm.S().clock < 14);
+  assert.equal(n3.n, 0, 'bei Gewitter bricht niemand auf');
+  storm.Sim.setWeather('rain', 1e6);
+  const rainy = storm.Sim.gaeste.rate();
+  storm.Sim.setWeather('clear', 1e6);
+  assert.ok(rainy > 0 && rainy < storm.Sim.gaeste.rate() / 2, 'bei Regen kommen deutlich weniger');
+});
+
+test('Zustrom: zufällige Wanderer nur im Endlosspiel oder wenn die Mission es einschaltet', () => {
+  const g = hof({ clock: 7.5, res: { kaese: 10 } });
+  withInn(g); const added = count(g, 'guest:add');
+  assert.equal(g.Sim.gaeste.enabled(), false);
+  g.run(120);
+  assert.equal(added.n, 0, 'in einer Mission kommt von selbst niemand');
+  g.Sim.gaeste.enable(true);
+  assert.ok(g.run(120, () => added.n > 0) >= 0, 'nach enable(true) schon');
+  g.Sim.gaeste.enable(false); const n = added.n;
+  g.run(60); assert.ok(g.S().clock < g.BALANCE.gaeste.to, 'noch mitten am Tag');
+  assert.equal(added.n, n);
+});
+
+test('Ohne Gasthaus: nur vereinzelte Durchwanderer, die nichts einbringen', () => {
+  const g = hof({ mode: 'endless', clock: 7.5, res: { kaese: 20, sirup: 20, taler: 5 } });
+  const added = count(g, 'guest:add'), left = count(g, 'guest:left');
+  const rep = g.Sim.gaeste.reputation(), day = g.S().day;
+  g.run(1200, () => g.S().day > day && gone(g));
+  assert.ok(added.n >= 1 && added.n <= 6, `vereinzelt: ${added.n}`);
+  assert.ok(added.args.every(a => a[0].goal === 'durch'));
+  assert.equal(left.n, added.n, 'alle sind weitergezogen');
+  assert.equal(g.S().res.taler, 5); assert.equal(g.S().res.kaese, 20); assert.equal(g.S().res.sirup, 20);
+  assert.equal(g.Sim.gaeste.reputation(), rep);
+  // mit Gasthaus (gleicher Ruf) wären es deutlich mehr
+  const h = hof({ mode: 'endless', clock: 9 }); const without = h.Sim.gaeste.rate(); withInn(h);
+  assert.ok(h.Sim.gaeste.rate() > without * 2);
+});
+
+test('Bewirtung: nur freigegebene Waren gehen über den Tresen und bringen mehr als beim Händler', () => {
+  const g = hof({ res: { kaese: 5, bergkaese: 5 } });
+  withInn(g);
+  const G = g.Sim.gaeste, paid = count(g, 'guest:paid');
+  assert.equal(G.serves('bergkaese'), false, 'Bergkäse ist anfangs dem Händler vorbehalten');
+  assert.equal(G.serves('kaese'), true);
+  const [a] = G.spawn(1, { arrived: true, goal: 'einkehr' });
+  assert.equal(a.state, 'eat');
+  assert.ok(g.run(60, () => paid.n > 0) >= 0, 'der Gast wird bedient');
+  assert.equal(g.S().res.bergkaese, 5, 'gesperrter Bergkäse bleibt liegen');
+  assert.equal(g.S().res.kaese, 4);
+  assert.equal(g.S().res.taler, G.price('kaese'));
+  assert.ok(G.price('kaese') > g.BALANCE.prices.kaese, 'Jungkäse bringt im Gasthaus mehr als beim Händler');
+  assert.equal(paid.args[0][1], G.price('kaese')); assert.equal(paid.args[0][2], 'bewirtung');
+  assert.equal(g.Sim.stat('ausgeschenkt.kaese'), 1);
+  // umgekehrt freigeben
+  G.setServe('bergkaese', true); G.setServe('kaese', false);
+  G.spawn(1, { arrived: true, goal: 'einkehr' });
+  assert.ok(g.run(60, () => paid.n > 1) >= 0);
+  assert.equal(g.S().res.bergkaese, 4); assert.equal(g.S().res.kaese, 4);
+  assert.equal(paid.args[1][1], G.price('bergkaese'));
+  for (const k of ['bergkaese', 'kaese', 'sirup', 'milch']) assert.ok(G.price(k) > g.BALANCE.prices[k], k + ' ist im Gasthaus veredelt');
+  // Forelle und Wildbret kommen dazu, sobald das Nahrungsmodul geladen ist
+  assert.deepEqual(G.menu().map(m => m.res).filter(k => !['forelle', 'wildbret'].includes(k)).sort(), ['bergkaese', 'kaese', 'milch', 'sirup']);
+});
+
+test('Bewirtung: Speise und Getränk je Gast, Milch verschwindet auch aus dem Stall', () => {
+  const g = hof({ res: { kaese: 3, milch: 3 } });
+  withInn(g);
+  const stall = g.put('stall', 40, -10); stall.milk = 3;
+  const paid = count(g, 'guest:paid'), G = g.Sim.gaeste;
+  const guests = G.spawn(2, { arrived: true, goal: 'einkehr' });
+  assert.ok(g.run(120, () => paid.n >= 2) >= 0);
+  assert.equal(g.S().res.kaese, 1); assert.equal(g.S().res.milch, 1);
+  assert.equal(g.S().res.taler, 2 * (G.price('kaese') + G.price('milch')));
+  assert.ok(stall.milk <= g.S().res.milch, 'im Stall steht nicht mehr Milch als insgesamt da ist');
+  assert.ok(guests.every(q => q.mood > 50), 'gut bewirtete Gäste sind zufrieden');
+  assert.equal(g.Sim.stat('guests.served'), 2);
+});
+
+test('Ohne Vorräte: kein Umsatz, die Gäste ziehen enttäuscht ab und der Ruf sinkt', () => {
+  const g = hof({});
+  withInn(g);
+  const G = g.Sim.gaeste, hungry = count(g, 'guest:hungry'), rated = count(g, 'guest:rated'), paid = count(g, 'guest:paid');
+  const rep = G.reputation();
+  G.spawn(2, { arrived: true, goal: 'einkehr' });
+  assert.ok(g.run(200, () => rated.n >= 2) >= 0, 'beide gehen wieder');
+  assert.equal(hungry.n, 2); assert.equal(paid.n, 0);
+  assert.equal(g.S().res.taler, 0); assert.equal(G.income().today, 0);
+  assert.ok(G.reputation() < rep, `Ruf ${G.reputation()} < ${rep}`);
+  assert.ok(rated.args.every(a => a[1] < 0));
+  assert.ok(g.toasts.some(t => /nichts zu essen/.test(t)), 'der Spieler erfährt es');
+  assert.ok(g.run(300, () => gone(g)) >= 0, 'sie steigen ins Tal ab');
+});
+
+test('Zufriedene Gäste heben den Ruf; eine reiche Karte und die Kapelle helfen', () => {
+  const g = hof({ res: { kaese: 9, bergkaese: 9, sirup: 9, milch: 9 } });
+  withInn(g);
+  const G = g.Sim.gaeste, rated = count(g, 'guest:rated'); G.setServe('bergkaese', true);
+  const rep = G.reputation();
+  const [a] = G.spawn(1, { arrived: true, goal: 'einkehr' });
+  assert.ok(g.run(300, () => rated.n >= 1) >= 0);
+  assert.ok(G.reputation() > rep);
+  // karge Karte, keine Kapelle: derselbe Gast ist weniger angetan
+  const k = boot(Object.assign({}, HOF, { buildings: HOF.buildings.slice(0, 1), res: { proviant: 500, kaese: 9 } }));
+  withInn(k);
+  const r2 = count(k, 'guest:rated'), [b] = k.Sim.gaeste.spawn(1, { arrived: true, goal: 'einkehr' });
+  assert.ok(k.run(300, () => r2.n >= 1) >= 0);
+  assert.ok(b.mood < a.mood, `${b.mood} < ${a.mood}`);
+});
+
+test('Ohne Wirt wird niemand bedient', () => {
+  const g = hof({ res: { kaese: 9 } });
+  const holz = g.put('holzfaeller', -36, -6);   // Sepp ist als Holzknecht gebunden, Vroni bleibt der Sennerei vorbehalten
+  assert.ok(g.run(10, () => !!holz.worker) >= 0);
+  const inn = g.put('wirtshaus', 14, 34);
+  g.run(5); assert.equal(inn.worker, null);
+  const G = g.Sim.gaeste, rated = count(g, 'guest:rated'), rep = G.reputation();
+  assert.equal(G.beds().cap, 0, 'ohne Wirt auch keine Betten');
+  G.spawn(1, { arrived: true, goal: 'einkehr' });
+  assert.ok(g.run(200, () => rated.n > 0) >= 0);
+  assert.equal(g.S().res.kaese, 9); assert.equal(g.S().res.taler, 0);
+  assert.ok(G.reputation() < rep);
+});
+
+test('Übernachtung: wer spät kommt, nimmt ein Bett, zahlt dafür und geht am Morgen', () => {
+  const g = hof({ clock: 16.5, res: { kaese: 20, sirup: 20 } });
+  withInn(g);
+  const G = g.Sim.gaeste, paid = count(g, 'guest:paid'), left = count(g, 'guest:left');
+  assert.deepEqual(G.beds(), { cap: g.BUILDINGS.wirtshaus.beds, used: 0, free: g.BUILDINGS.wirtshaus.beds });
+  const [a] = G.spawn(1, { arrived: true, goal: 'einkehr' });
+  assert.ok(g.run(200, () => !!a.bed) >= 0, 'er bucht ein Bett');
+  assert.equal(G.beds().used, 1);
+  assert.ok(paid.args.some(p => p[2] === 'bett' && p[1] === g.BALANCE.gaeste.bedPrice), 'und zahlt dafür');
+  assert.equal(a.paid, g.S().res.taler);
+  assert.ok(g.run(300, () => a.state === 'sleep') >= 0, 'am Abend legt er sich schlafen');
+  assert.ok(a.asleep); assert.equal(g.Sim.stat('guests.nights'), 1);
+  assert.ok(g.run(400, () => !g.Sim.isNight()) >= 0);
+  assert.equal(a.state, 'sleep', 'er schläft die Nacht durch');
+  assert.ok(g.run(200, () => a.state === 'walk') >= 0, 'am Morgen bricht er auf');
+  assert.ok(g.S().clock >= g.BALANCE.gaeste.wakeFrom && g.S().clock < 9);
+  assert.equal(G.beds().used, 0, 'das Bett ist wieder frei');
+  assert.ok(g.run(300, () => left.n === 1) >= 0, 'und steigt ins Tal ab');
+  assert.ok(gone(g));
+});
+
+test('Übernachtung: ohne freies Bett steigt der Gast wieder ab; das Matratzenlager schafft Platz', () => {
+  const g = hof({ clock: 16.5, res: { kaese: 40, sirup: 40 } });
+  withInn(g);
+  const G = g.Sim.gaeste, nobed = count(g, 'guest:nobed'), cap = g.BUILDINGS.wirtshaus.beds, rep = G.reputation();
+  const guests = [...G.spawn(3, { arrived: true, goal: 'einkehr' }), ...G.spawn(3, { arrived: true, goal: 'einkehr' })];
+  assert.ok(g.run(400, () => guests.every(q => q.bed || q.rated)) >= 0);
+  assert.equal(guests.filter(q => q.bed).length, cap);
+  assert.equal(nobed.n, guests.length - cap);
+  assert.equal(G.beds().free, 0);
+  const out = guests.filter(q => !q.bed);
+  assert.ok(out.every(q => q.state === 'walk' && q.then === 'exitS'), 'wer kein Bett bekommt, steigt ab');
+  assert.ok(g.toasts.some(t => /kein Bett/.test(t)));
+  assert.ok(g.S().res.taler >= cap * g.BALANCE.gaeste.bedPrice);
+  // Matratzenlager: mehr Betten
+  g.put('lager_gaeste', 30, 40);
+  assert.equal(G.beds().cap, cap + g.BUILDINGS.lager_gaeste.beds);
+  const more = G.spawn(2, { arrived: true, goal: 'einkehr' });
+  assert.ok(g.run(300, () => more.every(q => q.bed)) >= 0, 'jetzt finden auch sie ein Bett');
+  assert.ok(more.every(q => g.Sim.getB(q.bed).type === 'lager_gaeste'));
+  assert.ok(rep !== G.reputation());
+});
+
+test('Gipfel: Bergsteiger buchen ein Bett, steigen zum Hausberg, kommen zurück und bleiben über Nacht', () => {
+  const g = hof({ clock: 9, res: { kaese: 20, sirup: 20 } });
+  withInn(g);
+  const G = g.Sim.gaeste, left = count(g, 'guest:left');
+  const [a] = G.spawn(1, { arrived: true, goal: 'gipfel' });
+  assert.ok(g.run(300, () => a.state === 'away') >= 0, 'er verlässt die Alm Richtung Hausberg');
+  assert.ok(a.z < -55, `am Nordrand (z=${a.z.toFixed(0)})`);
+  assert.ok(a.bed, 'das Bett ist reserviert');
+  assert.ok(g.run(300, () => a.state === 'walk' && a.summited) >= 0, 'er kommt zurück');
+  assert.ok(g.run(300, () => a.state === 'eat') >= 0, 'und kehrt noch einmal ein');
+  assert.ok(g.run(500, () => a.state === 'sleep') >= 0, 'dann übernachtet er');
+  assert.ok(g.run(900, () => left.n === 1) >= 0, 'und steigt am nächsten Morgen ab');
+  assert.equal(g.S().day, 2);
+  assert.ok(a.paid >= g.BALANCE.gaeste.bedPrice + G.price('kaese'));
+  // ohne Bett kein Gipfel
+  const h = hof({ clock: 9, res: { kaese: 20 } }); withInn(h);
+  h.BUILDINGS.wirtshaus.beds = 0;
+  const [b] = h.Sim.gaeste.spawn(1, { arrived: true, goal: 'gipfel' });
+  assert.ok(h.run(300, () => b.rated) >= 0);
+  assert.equal(b.then, 'exitS'); assert.ok(!b.summited);
+});
+
+test('Ruf beeinflusst den Zustrom', () => {
+  const day = rep => {
+    const g = hof({ mode: 'endless', clock: 7, res: { kaese: 99, sirup: 99 } });
+    withInn(g); g.Sim.gaeste.setReputation(rep);
+    const added = count(g, 'guest:add'), r = g.S().clock < 8 ? 0 : g.Sim.gaeste.rate();
+    g.run(60, () => g.S().clock >= 9); const rate = g.Sim.gaeste.rate();
+    g.run(600, () => g.S().clock >= 17);
+    return { n: added.n, rate, r };
+  };
+  const low = day(5), high = day(95);
+  assert.ok(high.rate > low.rate * 2, `${high.rate} > 2 × ${low.rate}`);
+  assert.ok(high.n > low.n, `bei gutem Ruf kommen mehr Wanderer: ${high.n} > ${low.n}`);
+  assert.ok(low.n >= 1, 'auch bei schlechtem Ruf verirrt sich jemand herauf');
+});
+
+test('Wanderer sind keine Bewohner und essen nicht aus der Vorratskammer mit', () => {
+  const play = guests => {
+    const g = hof({ res: { kaese: 6, milch: 6 } });
+    withInn(g);
+    for (const k of ['kaese', 'milch', 'bergkaese', 'sirup']) g.Sim.gaeste.setServe(k, false);
+    if (guests) g.Sim.gaeste.spawn(3, { arrived: true, goal: 'einkehr' });
+    const pop = g.S().agents.length, cap = g.Sim.housing().cap;
+    g.run(100);
+    assert.equal(g.S().agents.length, pop); assert.equal(g.Sim.housing().cap, cap);
+    return g;
+  };
+  const a = play(false), b = play(true);
+  assert.ok(b.Sim.stat('guests.hungry') > 0, 'die Gäste waren da (und bekamen nichts)');
+  assert.ok(a.S().res.proviant < 500, 'die Bewohner haben gegessen');
+  assert.deepEqual(b.S().res, a.S().res, 'mit Gästen ist genau so viel im Vorrat wie ohne');
+  assert.equal(b.S().sat, a.S().sat);
+});
+
+test('Gewitter: wer oben ist, sucht Schutz im Gasthaus', () => {
+  const g = hof({ res: { kaese: 20, sirup: 20 } });
+  withInn(g);
+  const G = g.Sim.gaeste, guests = G.spawn(2, { arrived: true, goal: 'einkehr' });
+  g.run(1);
+  g.Sim.setWeather('storm', 40, 'clear');
+  g.run(2);
+  assert.ok(guests.every(q => q.inside), 'beide sind im Haus');
+  assert.match(guests[0].status, /Schutz/);
+  const state = guests.map(q => q.state);
+  g.run(20);
+  assert.deepEqual(guests.map(q => q.state), state, 'drinnen wartet man ab');
+  assert.ok(g.run(100, () => g.S().weather.type !== 'storm') >= 0);
+  g.run(2);
+  assert.ok(guests.every(q => !q.inside), 'danach kommen sie wieder heraus');
+  assert.ok(g.run(400, () => gone(g)) >= 0);
+});
+
+test('Unglück auf der Alm (Brand, Feinde, Seuche) verdirbt den Gästen die Stimmung', () => {
+  for (const make of [S => { S.buildings[0].fire = 1; }, S => { S.foes = [{ id: 999, kind: 'wolf', x: 0, z: 0, hp: 1 }]; }, S => { S.agents[0].sick = 30; }]) {
+    const g = hof({ res: { kaese: 20, sirup: 20 } });
+    withInn(g);
+    const [a] = g.Sim.gaeste.spawn(1, { arrived: true, goal: 'einkehr' });
+    g.run(3); const before = a.mood;
+    make(g.S()); g.run(4);
+    assert.ok(a.mood < before, `${a.mood} < ${before}`);
+  }
+});
+
+test('Abriss des Gasthauses mit Gästen darin räumt sauber auf', () => {
+  const g = hof({ clock: 16.5, res: { kaese: 40, sirup: 40 } });
+  const inn = withInn(g), wirt = g.Sim.getA(inn.worker);
+  const G = g.Sim.gaeste, left = count(g, 'guest:left');
+  const sleeper = G.spawn(1, { arrived: true, goal: 'einkehr' })[0];
+  assert.ok(g.run(600, () => sleeper.state === 'sleep') >= 0);
+  const up = G.spawn(2, { goal: 'einkehr' }), sitting = G.spawn(2, { arrived: true, goal: 'einkehr' });
+  g.run(5);
+  const all = [sleeper, ...up, ...sitting];
+  assert.equal(g.Sim.demolish(inn.id), true);
+  assert.equal(wirt.job, null, 'der Wirt ist wieder frei');
+  for (const q of all) { assert.equal(q.inn, null); assert.equal(q.bed, null); assert.equal(q.seat, null); assert.ok(!q.asleep && !q.inside); assert.equal(q.then, 'exitS', q.status); }
+  assert.deepEqual(G.beds(), { cap: 0, used: 0, free: 0 });
+  assert.ok(g.run(600, () => left.n === all.length) >= 0, 'alle steigen ab');
+  assert.ok(gone(g));
+  g.run(60);   // der Wirt plant danach ohne Fehler weiter
+});
+
+test('Abriss: mit einem zweiten Gasthaus ziehen die Gäste um; Abriss des Matratzenlagers weckt die Schläfer', () => {
+  const g = hof({ clock: 10, res: { kaese: 40, sirup: 40 }, agents: HOF.agents.concat([{ name: 'Hias', look: 'knecht', x: 2, z: 8 }]) });
+  const a = g.put('wirtshaus', 14, 34), b = g.put('wirtshaus', -30, 40);
+  assert.ok(g.run(40, () => a.worker && b.worker) >= 0);
+  const G = g.Sim.gaeste, q = G.spawn(1, { arrived: true, goal: 'einkehr' })[0], first = g.Sim.getB(q.inn), other = first === a ? b : a;
+  assert.equal(g.Sim.demolish(first.id), true);
+  assert.equal(q.inn, other.id, 'er geht ins andere Gasthaus');
+  assert.ok(g.run(300, () => q.state === 'eat') >= 0);
+  // Matratzenlager
+  const h = hof({ clock: 16.5, res: { kaese: 40, sirup: 40 } });
+  withInn(h); h.BUILDINGS.wirtshaus.beds = 0;
+  const lager = h.put('lager_gaeste', 30, 40), s = h.Sim.gaeste.spawn(1, { arrived: true, goal: 'einkehr' })[0];
+  assert.ok(h.run(600, () => s.state === 'sleep') >= 0);
+  assert.equal(s.bed, lager.id);
+  assert.equal(h.Sim.demolish(lager.id), true);
+  assert.equal(s.bed, null); assert.ok(!s.asleep); assert.equal(s.then, 'exitS');
+  assert.equal(h.Sim.gaeste.beds().cap, 0);
+});
+
+test('Speichern/Laden mit Gästen unterwegs', () => {
+  const g = hof({ clock: 15, res: { kaese: 40, sirup: 40 } });
+  withInn(g);
+  const G = g.Sim.gaeste;
+  G.setServe('sirup', false); G.setReputation(61);
+  G.spawn(2, { goal: 'einkehr' }); G.spawn(1, { arrived: true, goal: 'gipfel' }); G.spawn(1, { arrived: true, goal: 'einkehr' });
+  g.run(25);
+  const json = g.Sim.serialize(), before = JSON.parse(json);
+  assert.equal(before.guests.length, 4);
+  g.Sim.load(json);
+  const S = g.S();
+  // (andere Module dürfen beim Laden z. B. Wege neu berechnen lassen – verglichen wird der Zustand dieses Moduls)
+  const after = JSON.parse(g.Sim.serialize());
+  assert.deepEqual(after.guests, before.guests, 'die Gäste überstehen das Laden unverändert'); assert.deepEqual(after.inn, before.inn);
+  assert.equal(S.guests.length, 4); assert.equal(G.reputation(), 61); assert.equal(G.serves('sirup'), false);
+  const left = count(g, 'guest:left'), taler = S.res.taler;
+  assert.ok(g.run(250, () => S.guests.every(q => q.meals > 0 || q.rated)) >= 0, 'nach dem Laden werden alle bewirtet');
+  assert.ok(S.res.taler > taler);
+  assert.equal(S.res.sirup, 40, 'die Sperre gilt weiter');
+  assert.ok(g.run(1500, () => left.n === 4) >= 0, 'und alle gehen irgendwann wieder (' + S.guests.map(q => q.state + ':' + q.status).join(' | ') + ')');
+});
+
+test('Alte Spielstände ohne Gäste-Felder werden ergänzt', () => {
+  const g = hof({});
+  const old = JSON.parse(g.Sim.serialize()); delete old.guests; delete old.inn;
+  g.Sim.load(old);
+  assert.deepEqual(g.S().guests, []);
+  assert.equal(g.Sim.gaeste.reputation(), g.BALANCE.gaeste.repStart);
+  assert.equal(g.Sim.gaeste.serves('bergkaese'), false);
+  g.Sim.load(g.Sim.serialize()); g.run(5);
+});
+
+test('Tageseinnahmen: heute und gestern werden getrennt geführt', () => {
+  const g = hof({ clock: 10, res: { kaese: 40, sirup: 40 } });
+  withInn(g);
+  const G = g.Sim.gaeste, paid = count(g, 'guest:paid');
+  G.spawn(1, { arrived: true, goal: 'einkehr' });
+  assert.ok(g.run(100, () => paid.n > 0) >= 0);
+  const today = G.income().today; assert.ok(today > 0);
+  const day = g.S().day; assert.ok(g.run(1500, () => g.S().day > day) >= 0); g.run(1);
+  assert.deepEqual(G.income(), { today: 0, yesterday: today, total: today });
+});
+
+test('Titelbild: ein paar Wanderer beleben die Alm, ohne etwas zu verändern', () => {
+  const g = boot();
+  g.Sim.newGame(g.MISSIONS.menu);
+  const res = JSON.stringify(g.S().res.taler), added = count(g, 'guest:add');
+  let max = 0;
+  g.run(400, () => { max = Math.max(max, g.S().guests.length); return false; });
+  assert.ok(added.n >= 2, 'es laufen Wanderer');
+  assert.ok(max <= g.BALANCE.gaeste.menuHikers + 1);
+  assert.ok(added.args.every(a => a[0].cos));
+  assert.equal(JSON.stringify(g.S().res.taler), res);
+  assert.equal(g.Sim.stat('earned.gaeste'), 0);
+  assert.equal(g.Sim.gaeste.reputation(), g.BALANCE.gaeste.repStart);
+});
+
+test('Tutorial bleibt unberührt: keine Wanderer, Gasthaus ist baubar angelegt', () => {
+  const g = boot();
+  g.run(120);
+  assert.equal(g.S().guests.length, 0);
+  assert.ok(g.BUILD_ORDER.includes('wirtshaus') && g.BUILD_ORDER.includes('lager_gaeste'));
+  assert.ok(g.BUILDINGS.wirtshaus.cost && g.BUILDINGS.wirtshaus.desc && !g.BUILDINGS.wirtshaus.future);
+  assert.equal(g.BUILDINGS.lager_gaeste.small, true);
+});

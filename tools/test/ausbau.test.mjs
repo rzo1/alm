@@ -64,3 +64,16 @@ test('Ausbau: Speichern und Laden mitten im Umbau', () => {
   const h2 = g.S().buildings.find(b => b.id === hut.id);
   assert.ok(h2.up > 0); g.run(30); assert.equal(h2.lvl, 1);
 });
+
+test('Einbau: Küche und Waffenkammer lassen sich ins Almhaus einbauen, die Küche auch ins Gasthaus', () => {
+  const g = rich({ unlocked: ['kueche', 'waffenkammer', 'sennerei', 'kaesekeller', 'wirtshaus'] }), S = g.S();
+  const alm = S.buildings.find(b => b.type === 'almhaus');
+  const opts = g.Sim.annexOptions(alm).map(o => o.type);
+  assert.ok(opts.includes('kueche') && opts.includes('waffenkammer'), opts.join());
+  const n0 = g.Sim.almen ? g.Sim.almen.count(alm.alm).main : 0;
+  const k = g.Sim.addAnnex(alm.id, 'kueche'); assert.ok(k);
+  if (g.Sim.almen) assert.equal(g.Sim.almen.count(alm.alm).main, n0, 'ein Einbau zählt nicht als Gebäude der Alm');
+  assert.ok(g.run(60, () => !!k.worker) >= 0, 'die eingebaute Küche bekommt eine Köchin');
+  const inn = g.put('wirtshaus', -30, 40);
+  assert.deepEqual(g.Sim.annexOptions(inn).map(o => o.type).sort(), ['kaesekeller', 'kueche']);
+});
