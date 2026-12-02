@@ -772,8 +772,9 @@ const CAMPAIGNS = [
 const Sim = (() => {
   let S = null;
   // Erweiterungspunkte für Module in eigenen Dateien (siehe src/ERWEITERN.md)
-  const HOOKS = { newGame: [], migrate: [], update: [], demolish: [], canPlace: [], market: [] };
+  const HOOKS = { newGame: [], migrate: [], update: [], demolish: [], canPlace: [], market: [], marketSkip: [] };
   const DUTIES = {};   // Sonderaufträge: a.duty = { k, … } → DUTIES[k](a) liefert den Plan, geht Arbeit und Nachtruhe vor
+  const NIGHT = {};    // Nachtarbeit: NIGHT[typ](a, b) === true → der Arbeiter dieses Gebäudes plant auch nachts wie am Tag (z. B. Jäger bei Wolfsalarm)
   const CELL = 2, NH = 112, NN = NH;           // Wegegitter: 112×112 Zellen à 2 m
   const navStatic = new Uint8Array(NN * NN), navWater = new Uint8Array(NN * NN);
   let nav = new Uint8Array(NN * NN);
@@ -908,6 +909,16 @@ const Sim = (() => {
     for (const b of S.buildings) if (b.type === type && b.prog >= 1) { const d = dist2(b.x, b.z, x, z); if (d < bd) { bd = d; best = b; } }
     return best;
   }
+  // Lagerstelle: der nächstgelegene Almmittelpunkt (Almhaus oder Almhütte – BUILDINGS.x.almCenter). Die Waren sind ein gemeinsamer
+  // Vorrat, geholt und geschlafen wird aber dort, wo es am nächsten ist; das eigene Bachufer geht vor (der Weg über die Brücke ist weit).
+  function depot(x, z) {
+    let best = null, bd = 1e9; const west = x < Terrain.streamX(z);
+    for (const b of S.buildings) {
+      if (b.prog < 1 || !(BUILDINGS[b.type].almCenter || b.type === 'almhaus')) continue;
+      const d = dist2(b.x, b.z, x, z) + ((b.x < Terrain.streamX(b.z)) === west ? 0 : 60); if (d < bd) { bd = d; best = b; }
+    }
+    return best;
+  }
   function rebuildNav() {
     nav.set(navStatic);
     for (const b of S.buildings) {
@@ -1004,12 +1015,13 @@ const Sim = (() => {
   }
   // Zustand eines Gebäudes: b.hp fehlt oder 1 = heil; unter 0.5 steht der Betrieb still; bei 0 ist es zerstört
   const hpOf = b => b.hp === undefined ? 1 : b.hp;
-  const usable = b => !!b && b.prog >= 1 && hpOf(b) >= 0.5;
+  // Ein eingebauter Betrieb (b.host) steht mit seinem Haus still: in einer Ruine wird weder gekäst noch gekocht
+  const usable = b => !!b && b.prog >= 1 && hpOf(b) >= 0.5 && (!b.host || usable(getB(b.host)));
   function damage(id, amount, cause) {
     const b = getB(id); if (!b || amount <= 0) return false;
     b.hp = Math.max(0, hpOf(b) - amount);
     Bus.emit('building:damaged', b, cause);
-    if (b.hp > 0) { if (b.hp < 0.5) for (const a of crewOf(b)) freeAgent(a); return true; }
+    if (b.hp > 0) { if (b.hp < 0.5) for (const q of [b].concat(annexesOf(b))) for (const a of crewOf(q)) freeAgent(a); return true; }   // auch die Leute in den Einbauten
     if (BUILDINGS[b.type].fixed) { b.hp = 0.05; return true; }   // Almhaus, Kapelle und Stadel bleiben als Ruine stehen
     Bus.emit('building:destroyed', b, cause);
     demolish(id, true);
@@ -1174,7 +1186,7 @@ const Sim = (() => {
         const m = Math.min(q.milk, BALANCE.milkPerCheese), dd = dist2(q.x, q.z, b.x, b.z);
         if (m > bm || (m === bm && dd < bd)) { bm = m; bd = dd; src = q; }
       }
-      if (!src) src = nearestB('almhaus', b.x, b.z) || nearestB('stall', b.x, b.z);
+      if (!src) src = depot(b.x, b.z) || nearestB('stall', b.x, b.z);
       const sd = src ? doorOf(src) : d;
       const kel = nearestB('kaesekeller', b.x, b.z);
       const plan = [go(sd[0], sd[1], 'Holt Milch'), act('take', { res: 'milch', n: BALANCE.milkPerCheese, from: src && src.id }),
@@ -1237,8 +1249,8 @@ const Sim = (() => {
       if (p && p.length) { a.asleep = false; a.plan = p; return; }
       if (!f) a.duty = null;
     }
-    if (isNight()) {
-      const home = (a.home && getB(a.home)) || nearestB('almhaus', a.x, a.z), d = home ? doorOf(home) : [a.x, a.z];
+    if (isNight() && !(b && NIGHT[b.type] && usable(b) && NIGHT[b.type](a, b))) {
+      const home = (a.home && getB(a.home)) || depot(a.x, a.z), d = home ? doorOf(home) : [a.x, a.z];
       if (dist2(a.x, a.z, d[0], d[1]) > 1.5) { a.plan = [go(d[0], d[1], 'Geht schlafen')]; return; }
       a.asleep = true; a.plan = [wait(2, 'Schläft')]; return;
     }
@@ -1246,7 +1258,7 @@ const Sim = (() => {
     if (b && !usable(b)) { freeAgent(a); }
     else if (b && PLANNERS[b.type]) { a.plan = PLANNERS[b.type](a, b); return; }
     // ohne Arbeit: gemütlich ums Haus schlendern
-    const home = (a.home && getB(a.home)) || nearestB('almhaus', a.x, a.z);
+    const home = (a.home && getB(a.home)) || depot(a.x, a.z);
     const d = home ? doorOf(home) : [a.x, a.z];
     const ang = Math.random() * TAU, r = 2 + Math.random() * 6;
     a.plan = [wait(3 + Math.random() * 5, a.base === 'vroni' ? 'Sieht sich auf der Alm um' : 'Wartet auf Arbeit'), go(d[0] + Math.sin(ang) * r, d[1] + 2 + Math.abs(Math.cos(ang)) * r, 'Schlendert umher')];
@@ -1296,13 +1308,15 @@ const Sim = (() => {
     const r = rectOf(p.type, p.x, p.z, p.rot), m = 2;
     return [lerp(r.x0 + m, r.x1 - m, Math.random()), lerp(r.z0 + m, r.z1 - m, Math.random())];
   }
-  const stallRoom = b => BUILDINGS.stall.cows - S.cows.filter(c => c.stall === b.id).length;
+  // Kühe, die im Tal überwintern (Almabtrieb, 2a_jahr.js), behalten ihren Platz im Stall
+  const awayCows = b => ((S.jahr && S.jahr.tal) || []).filter(o => o.stall === b.id).length;
+  const stallRoom = b => BUILDINGS.stall.cows - S.cows.filter(c => c.stall === b.id).length - awayCows(b);
   // Warum in diesem Stall gerade keine Kuh gekauft werden kann ('' = Kauf möglich)
   function cowBlock(stallId) {
     const b = getB(stallId);
     if (!done(b)) return 'Der Stall ist noch nicht fertig.';
     if (!builtOf('weide').length) return 'Erst eine Weide anlegen!';
-    if (stallRoom(b) <= 0) return `Der Stall ist voll (${BUILDINGS.stall.cows} Kühe) – baue einen weiteren Kuhstall.`;
+    if (stallRoom(b) <= 0) return awayCows(b) ? `Der Stall ist voll (${BUILDINGS.stall.cows} Plätze, ${awayCows(b)} davon hält die Herde im Tal besetzt) – baue einen weiteren Kuhstall.` : `Der Stall ist voll (${BUILDINGS.stall.cows} Kühe) – baue einen weiteren Kuhstall.`;
     if (S.res.taler < BALANCE.cowPrice) return `Zu wenig Taler (${Math.floor(S.res.taler)} von ${BALANCE.cowPrice}).`;
     return '';
   }
@@ -1472,12 +1486,15 @@ const Sim = (() => {
   // Tage bis zum nächsten Markttag (0 = heute), -1 = vorerst keiner (Winter) bzw. außerhalb des Endlosspiels unbestimmt
   function marketIn() {
     if (S.mode !== 'endless') return -1;
-    let d = Math.max(0, S.nextMarket - S.day), season = S.season, left = SEASONS[season].days - S.seasonDay;
-    if (SEASONS[season].trader && d < left) return d;
-    if (!S.seasons) return SEASONS[season].trader ? d : -1;
-    // der Markttag fällt in eine spätere Jahreszeit: bis zur nächsten mit offenem Pfad zählen
-    let skip = 0;
-    for (let i = 0; i < 8; i++) { if (SEASONS[season].trader && d < skip + left) return Math.max(d, skip); skip += left; season = SEASON_ORDER[(SEASON_ORDER.indexOf(season) + 1) % 4]; left = SEASONS[season].days; }
+    // Markttage, die sicher ausfallen (marketSkip-Haken, z. B. „Händler bleibt aus“) – gezählt werden nur Termine bei offenem Saumpfad
+    let skip = 0; for (const h of HOOKS.marketSkip) skip += Math.max(0, h(S) || 0);
+    let season = S.season, left = SEASONS[season].days - S.seasonDay, off = 0;   // off = Tage bis zum Beginn von „season“
+    for (let d = Math.max(0, S.nextMarket - S.day), i = 0; i < 40; i++, d += BALANCE.marketEvery) {
+      if (S.seasons) while (d >= off + left) { off += left; season = SEASON_ORDER[(SEASON_ORDER.indexOf(season) + 1) % 4]; left = SEASONS[season].days; }
+      if (!SEASONS[season].trader) { if (!S.seasons) return -1; continue; }   // im Winter verstreichen die Termine ungenutzt
+      if (skip > 0) { skip--; continue; }
+      return d;
+    }
     return -1;
   }
   // Jahreslauf: nach days Tagen beginnt die nächste Jahreszeit
@@ -1528,11 +1545,12 @@ const Sim = (() => {
     if (S.eatT <= 0) {
       S.eatT = BALANCE.eatInterval;
       let need = pop * BALANCE.eatPerHead * BALANCE.rations[S.ration], want = need;
-      const worth = f => (BALANCE.prices[f[0]] || 0) / f[1];
+      const worth = f => (BALANCE.prices[f[0]] || 0) / f[1], eaten = {};
       for (const [k, v] of FOOD.slice().sort((a, b) => worth(a) - worth(b))) {
-        const take = Math.min(S.res[k], Math.ceil(need / v)); if (take > 0 && need > 0) { S.res[k] -= take; need -= take * v; }
+        const take = Math.min(S.res[k], Math.ceil(need / v)); if (take > 0 && need > 0) { S.res[k] -= take; need -= take * v; eaten[k] = take; }
       }
       trimMilk();
+      Bus.emit('eaten', eaten, want);   // Mahlzeit: { ware: menge } und der Bedarf in Nährwert (Module: Schmankerl, Statistik)
       S.fed = clamp(1 - Math.max(0, need) / want, 0, 1);
       if (S.fed < 0.5) Bus.emit('toast', 'Die Vorräte sind aufgebraucht – deine Leute hungern!', 'warn');
     }
@@ -1684,7 +1702,7 @@ const Sim = (() => {
     get S() { return S; }, newGame, load, serialize, update,
     canPlace, canAfford, place, demolish, rectOf, doorOf, localToWorld, getB, getA, builtOf,
     buyCow, cowBlock, milkCow, milkBlock, adoptStrays, isNight, setShelter, cowsSheltered, cowsGrazing, setWeather, spawnTrader, sell, buy, setRation,
-    stat, addStat, housing, findPath, MARKET, marketIn, buyPrice, nightFrom, nightTo,
+    stat, addStat, housing, findPath, MARKET, marketIn, buyPrice, nightFrom, nightTo, depot,
     // Übergang ins Endlosspiel (nach einer Mission): Jahreslauf und Markttage beginnen
     unlockAll,
     goEndless() { S.mode = 'endless'; unlockAll(); S.seasons = true; S.nextMarket = Math.max(S.nextMarket || 0, S.day + 1); },
@@ -1693,11 +1711,13 @@ const Sim = (() => {
     prop, upgrade, nextLevel, annexesOf, annexOptions, addAnnex,
     hooks: HOOKS,
     // Innenleben für Erweiterungsmodule (nicht für Oberfläche/Grafik gedacht)
-    X: { PLANNERS, ACTIONS, DUTIES, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley,
+    X: { PLANNERS, ACTIONS, DUTIES, NIGHT, depot, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley,
       done, isNight, driveToStall, trimMilk, navWater, cellX, cellZ, pasturePoint, freshName, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
       blocked: (x, z) => { const c = cellOf(x, z); return c < 0 || !!nav[c]; } },
   };
 })();
+// „Händler bleibt aus“ (23_ereignisse.js): Solange die Sperre läuft, fallen ihre restlichen Markttage aus – Sim.marketIn() zählt sie mit.
+Sim.hooks.marketSkip.push(() => { const e = Sim.events && Sim.events.blockade && Sim.events.blockade(); return e && !e.cleared ? e.left || 0 : 0; });
 
 
 /* ===================== 21_komfort.js ===================== */
@@ -3453,11 +3473,21 @@ BALANCE.events = {
 //   sections()           Bachabschnitte [{ x, z }]
 //   waterDist(x, z)      Entfernung zum Bachufer in Metern
 //   reach(b)             was eine Hütte erreicht: { sections, fish, max } bzw. { game }
-//   hunters(), fishers() Bewohner, die gerade als Jäger/Fischer arbeiten (für das Kampf-Modul: Jäger gegen Wölfe)
-//   flood()              true bei Hochwasser (Gewitter)
+//   hunters(), fishers() Bewohner, die gerade als Jäger/Fischer arbeiten
+//   flood()              true bei Hochwasser (Gewitter oder Ereignis „Hochwasser“)
+//   season()             { hunt, fish, ice, huntText, fishText } – Jagd- und Fangzeit der laufenden Jahreszeit (1 = volle Zeit; ohne Jahreslauf immer 1)
+//   wolfAlarm()          true, solange Wölfe auf der Alm sind oder ein Rudel angekündigt ist (dann jagen die Jäger Wölfe statt Wild)
+//
+// Jäger gegen Wölfe: Bei einem Wolfsüberfall (Sim.kampf.foes()/pending()) lassen die Jäger das Wild stehen und stellen den Wölfen nach –
+//   von selbst, auch nachts (Sim.X.NIGHT.jagdhuette), ohne aufgeboten zu sein und ohne ihre Stelle zu verlieren. Das Gewehr gehört zum
+//   Beruf (keine Munition aus dem Vorrat). Getroffen wird über Sim.kampf.hurtFoe; Diebe und Söldner gehen sie nichts an.
+// Jagd- und Schonzeiten (nur bei laufendem Jahr, S.seasons): SEASONS[k].hunt / .fish = Anteil der vollen Jagd- bzw. Fangzeit,
+//   SEASONS[k].ice = der Bach ist zugefroren (Eisfischen). Im Frühling ist Schonzeit: Der Jäger hegt (Hochsitz, Salzlecke, hält Raubzeug
+//   von Hühnern und Herde fern – das Wild erholt sich dabei schneller) und holt nur selten ein Stück; im Herbst ist Jagdzeit.
+//   An der Jagdhütte: b.hege (Sekunden Hegearbeit bis zur nächsten Pirsch), b.hegeS (Jahreszeit, für die das gilt).
 //
 // Bus-Ereignisse: 'game:add' (g), 'game:remove' (g), 'game:flee' (g), 'nahrung:catch' (agent, n, abschnitt),
-//                 'nahrung:shot' (agent, tier, getroffen)
+//                 'nahrung:shot' (agent, tier oder wolf, getroffen), 'nahrung:wolf' (agent, wolf) – ein Jäger hat einen Wolf erlegt
 // Schritt-Animationen der Bewohner: 'fish' (angeln), 'aim' (anlegen) – die Darstellung liegt in 65_nahrung_view.js.
 // ---------------------------------------------------------------------------
 RES.forelle = { name: 'Forelle' }; RES.wildbret = { name: 'Wildbret' };
@@ -3469,7 +3499,15 @@ BALANCE.nahrung = {
   gameStart: 5, gameMax: 8, gameHard: 24, gameKeep: 2, gameBreed: 150, huntRange: 250,   // Reichweite deckt die ganze Alm – weite Wege kosten den Jäger Zeit
   stalkDist: 13, shotRange: 20, alertDist: 7.5, miss: 0.15, meat: 2, carcass: 90,
   kost: 2,                 // Zufriedenheits-Bonus je vorrätiger Sorte (Forelle, Wildbret)
+  hegeTime: 60, hegeBreed: 10,   // Schonzeit: Hegearbeit zwischen zwei Abschüssen = hegeTime × (1 / hunt − 1) Sekunden; jeder Hegegang bringt den Nachwuchs um so viele Sekunden näher
+  iceTime: 6,              // Eisfischen: so lange hackt der Fischer am Eisloch
+  wolfRange: 22, wolfDmg: 30, wolfMiss: 0.25, wolfAim: 1.8, wolfRetreat: 0.35,   // Jäger gegen Wölfe: Schussweite, Schaden, Fehlschüsse, Anlegen (s); unter diesem Lebensanteil zieht er sich zurück
 };
+// Jagd- und Fangzeiten im Jahreslauf (gelten nur bei S.seasons): Anteil der vollen Zeit
+Object.assign(SEASONS.fruehling, { hunt: 0.2, fish: 1 });    // Schonzeit – das Wild setzt
+Object.assign(SEASONS.sommer, { hunt: 0.6, fish: 1 });
+Object.assign(SEASONS.herbst, { hunt: 1, fish: 0.7 });       // Jagdzeit; die Forellen laichen und beißen schlecht
+Object.assign(SEASONS.winter, { hunt: 0.5, fish: 0.3, ice: true });   // tiefer Schnee; der Bach ist zugefroren – nur Eisfischen
 BUILDINGS.fischer = { name: 'Fischerhütte', size: [6, 5], h: 4.2, cost: { bretter: 8 }, buildTime: 8, worker: 'Fischer', look: 'fischer',
   desc: 'Der Fischer angelt Forellen im Bergbach. Muss nah am Wasser stehen – der Bestand ist begrenzt und erholt sich nur langsam.' };
 BUILDINGS.jagdhuette = { name: 'Jagdhütte', size: [6, 5], h: 4.4, cost: { bretter: 10 }, buildTime: 9, worker: 'Jäger', look: 'jaeger',
@@ -3491,7 +3529,14 @@ Sim.nahrung = (() => {
     for (let dz = -16; dz <= 16; dz += 1) { const d = Math.hypot(x - Terrain.streamX(z + dz), dz); if (d < best) best = d; }
     return Math.max(0, best - 2.4);
   }
-  const flood = () => S().weather.type === 'storm';
+  // Hochwasser: bei Gewitter – und solange der Bach über die Ufer getreten ist (Ereignis „flood“, 23_ereignisse.js)
+  const flood = () => S().weather.type === 'storm' || !!(Sim.events && Sim.events.floodLevel && Sim.events.floodLevel() > 0);
+  // Jahreslauf: Anteil der vollen Jagd- bzw. Fangzeit (ohne laufendes Jahr immer 1)
+  const seasonK = key => { const v = S().seasons ? SEASONS[S().season][key] : 1; return v === undefined ? 1 : v; };
+  const iced = () => !!(S().seasons && SEASONS[S().season].ice);
+  const HUNT_TEXT = k => k >= 1 ? 'Jagdzeit' : k >= 0.55 ? 'mäßige Jagd' : k >= 0.35 ? 'tiefer Schnee – die Pirsch ist mühsam' : k > 0 ? 'Schonzeit – der Jäger hegt und holt nur selten ein Stück' : 'Schonzeit – es wird nicht gejagt';
+  const FISH_TEXT = k => iced() ? (k > 0 ? 'der Bach ist zugefroren – Eisfischen bringt wenig' : 'der Bach ist zugefroren') : k >= 1 ? 'die Forellen beißen' : k > 0 ? 'Laichzeit – die Forellen beißen schlecht' : 'Schonzeit – es wird nicht gefischt';
+  const season = () => { const hunt = seasonK('hunt'), fish = seasonK('fish'); return { hunt, fish, ice: iced(), huntText: HUNT_TEXT(hunt), fishText: FISH_TEXT(fish) }; };
   const rainy = () => S().weather.type === 'rain' || S().weather.rain > 0.3;
   const dusk = () => { const c = S().clock; return (c >= 5 && c < 8) || (c >= 18 && c < 21); };
   // Wie lange es dauert, bis einer anbeißt: dünner Bestand → langes Warten
@@ -3616,6 +3661,8 @@ Sim.nahrung = (() => {
   X.PLANNERS.fischer = (a, b) => {
     const d = Sim.doorOf(b), st = S();
     if (flood()) return atHome(a, d, 3, 'Hochwasser – der Bach ist zu wild zum Angeln');
+    const fk = seasonK('fish'), ice = iced();
+    if (fk <= 0) return atHome(a, d, 4, ice ? 'Der Bach ist zugefroren – flickt die Netze' : 'Schonzeit – flickt die Netze');
     let best = -1, bn = 0, bd = 1e9, any = false;
     SECTIONS.forEach((s, i) => {
       const dd = dist2(s.x, s.z, b.x, b.z); if (dd > N.fishRange) return;
@@ -3627,13 +3674,16 @@ Sim.nahrung = (() => {
     if (best < 0) return atHome(a, d, 4, 'Wartet, bis sich der Fischbestand erholt');
     const p = bankSpot(SECTIONS[best], b.x, b.z);
     if (!p) return atHome(a, d, 4, 'Kommt nicht ans Ufer');
-    return [X.go(p[0], p[1], 'Geht zum Bach'), X.anim('fish', biteTime(best), 'Angelt Forellen', { fx: p[2], fz: p[3], sec: best }), X.act('catch', { sec: best }),
-      X.go(d[0], d[1], 'Trägt den Fang zur Fischerhütte'), X.act('deliver', { res: 'forelle', n: 1 })];
+    const plan = [X.go(p[0], p[1], ice ? 'Geht zum zugefrorenen Bach' : 'Geht zum Bach')];
+    if (ice) plan.push(X.anim('chop', N.iceTime, 'Hackt ein Loch ins Eis', { fx: p[2], fz: p[3], snd: 'chop' }));
+    plan.push(X.anim('fish', biteTime(best) / fk, ice ? 'Fischt am Eisloch' : fk < 1 ? 'Angelt Forellen (Laichzeit – sie beißen schlecht)' : 'Angelt Forellen', { fx: p[2], fz: p[3], sec: best }), X.act('catch', { sec: best }),
+      X.go(d[0], d[1], 'Trägt den Fang zur Fischerhütte'), X.act('deliver', { res: 'forelle', n: 1 }));
+    return plan;
   };
   X.ACTIONS.catch = (a, st) => {
     const f = S().fish[st.sec];
     if (!f || f.n <= N.fishKeep || flood()) { a.plan = [X.wait(1.5, 'Nichts gefangen')]; return; }
-    const n = rainy() && f.n >= N.fishKeep + 2 && Math.random() < 0.35 ? 2 : 1;
+    const n = rainy() && !iced() && f.n >= N.fishKeep + 2 && Math.random() < 0.35 ? 2 : 1;
     f.n -= n; a.carry = 'forelle';
     const del = a.plan.find(s => s.k === 'do' && s.f === 'deliver'); if (del) del.n = n;
     Sim.addStat('caught.forelle', n); Bus.emit('nahrung:catch', a, n, st.sec);
@@ -3650,8 +3700,76 @@ Sim.nahrung = (() => {
       X.anim('gather', 3.5, 'Bricht das Wild auf', { fx: g.x, fz: g.z, game: g.id }), X.act('dress', { game: g.id }),
       X.go(d[0], d[1], 'Trägt Wildbret zur Jagdhütte'), X.act('deliver', { res: 'wildbret', n: N.meat })];
   }
+  // ---- Jäger gegen Wölfe (öffentliche Kampf-API: foes(), pending(), hurtFoe()) ----
+  const wolvesNow = () => Sim.kampf && S().foes && S().foes.length ? Sim.kampf.foes().filter(f => f.kind === 'wolf' && !f.dead && !f.gone) : [];
+  const wolfPending = () => { const p = Sim.kampf && Sim.kampf.pending && Sim.kampf.pending(); return !!p && p.kind === 'wolf'; };
+  const wolfAlarm = () => wolvesNow().length > 0 || wolfPending();
+  const getWolf = id => wolvesNow().find(f => f.id === id) || null;
+  function wolfPlan(a, b, d) {
+    const ws = wolvesNow();
+    if (!ws.length) {
+      if (!wolfPending()) return null;
+      // Wolfsgeheul im Wald: zur Herde eilen und dort lauern (ohne Herde: an der Hütte)
+      let cow = null, bd = 1e9;
+      for (const c of S().cows) if (c.state !== 'inStall' && c.state !== 'gone' && c.state !== 'tal') { const dd = dist2(c.x, c.z, a.x, a.z); if (dd < bd) { bd = dd; cow = c; } }
+      const ang = cow ? Math.atan2(a.x - cow.x, a.z - cow.z) : 0, p = cow ? [cow.x + Math.sin(ang) * 5, cow.z + Math.cos(ang) * 5] : d;
+      const spot = cow && !X.blocked(p[0], p[1]) && !Terrain.isWater(p[0], p[1]) ? p : d;
+      return dist2(a.x, a.z, spot[0], spot[1]) > 3 ? [X.go(spot[0], spot[1], cow ? 'Eilt zur Herde – Wolfsgeheul im Wald' : 'Eilt zur Jagdhütte – Wolfsgeheul im Wald'), X.wait(1.5, 'Lauert den Wölfen auf')] : [X.wait(1.5, 'Lauert den Wölfen auf')];
+    }
+    for (const g of S().game) if (g.hold === a.id) g.hold = null;   // das Wild kann warten
+    if (a.carry === 'wildbret') a.carry = null;
+    if (a.hp !== undefined && a.hp < N.wolfRetreat) return atHome(a, d, 2, 'Zieht sich verwundet zur Jagdhütte zurück');
+    let f = null, bd = 1e9;
+    for (const q of ws) { const dd = dist2(q.x, q.z, a.x, a.z) + (q.state === 'flee' ? 30 : 0); if (dd < bd) { bd = dd; f = q; } }
+    const dist = dist2(f.x, f.z, a.x, a.z);
+    if (dist <= N.wolfRange) return [X.anim('aim', N.wolfAim, 'Legt auf einen Wolf an', { fx: f.x, fz: f.z, wolf: f.id }), X.act('wolfShot', { wolf: f.id })];
+    if (f.state === 'flee') return [X.wait(2, 'Sieht den flüchtenden Wölfen nach')];
+    const k = N.wolfRange * 0.75 / dist;
+    return [Object.assign(X.go(f.x + (a.x - f.x) * k, f.z + (a.z - f.z) * k, 'Stellt den Wölfen nach'), { wolf: f.id, wx: f.x, wz: f.z })];
+  }
+  X.ACTIONS.wolfShot = (a, st) => {
+    const f = getWolf(st.wolf); if (!f) return;
+    const hit = dist2(a.x, a.z, f.x, f.z) <= N.wolfRange * 1.3 && Math.random() >= N.wolfMiss;
+    a.hd = Math.atan2(f.x - a.x, f.z - a.z);
+    for (const o of S().game) if (o.state !== 'dead' && dist2(o.x, o.z, a.x, a.z) < 38) flee(o, a.x, a.z);
+    Bus.emit('nahrung:shot', a, f, hit);
+    if (!hit) return;
+    Sim.kampf.hurtFoe(f, N.wolfDmg, a);
+    if (f.dead) { Sim.addStat('hunted.wolf', 1); a.status = 'Hat einen Wolf erlegt'; Bus.emit('nahrung:wolf', a, f); }
+  };
+  // Bei Wolfsalarm bleibt der Jäger auch nachts auf den Beinen
+  X.NIGHT.jagdhuette = () => wolfAlarm();
+
+  // ---- Schonzeit: Hege statt Jagd ----
+  function hegePlan(a, b, d) {
+    const st = S(), note = seasonK('hunt') < 0.35 ? 'Schonzeit: ' : '', done = X.act('hege', { b: b.id, t: 20 });
+    const near = (x, z) => dist2(x, z, b.x, b.z) < 90;
+    const r = Math.random();
+    // Raubzeug von den Hühnern fernhalten (wer bei den Hennen steht, schützt sie auch vor dem Adler)
+    const hen = r < 0.4 && st.hens ? st.hens.find(h => h.st === 'out' && near(h.x, h.z)) : null;
+    if (hen && !X.blocked(hen.x + 1.5, hen.z + 1.5)) return [X.go(hen.x + 1.5, hen.z + 1.5, note + 'Geht zu den Hühnern'), X.wait(12, note + 'Hält Fuchs und Marder von den Hühnern fern'), done];
+    const cow = r < 0.7 ? st.cows.find(c => c.state === 'graze' && near(c.x, c.z)) : null;
+    if (cow) {
+      const ang = Math.atan2(a.x - cow.x, a.z - cow.z), x = cow.x + Math.sin(ang) * 6, z = cow.z + Math.cos(ang) * 6;
+      if (!X.blocked(x, z) && !Terrain.isWater(x, z)) return [X.go(x, z, note + 'Sieht bei der Herde nach dem Rechten'), X.wait(10, note + 'Hält Raubzeug von der Herde fern'), done];
+    }
+    // Reviergang: Hochsitz ausbessern, Salzlecke anlegen, im Winter das Wild füttern
+    let tree = null;
+    for (let i = 0; i < 12 && !tree; i++) {
+      const k = Math.floor(Math.random() * World.playTreeCount), t = World.trees[k];
+      if (st.trees[k] === undefined && dist2(t.x, t.z, b.x, b.z) < 45 && !X.blocked(t.x + 1.4, t.z + 1.4) && !Terrain.isWater(t.x + 1.4, t.z + 1.4)) tree = t;
+    }
+    if (!tree) return dist2(a.x, a.z, d[0], d[1]) > 2.5 ? [X.go(d[0], d[1], note + 'Geht zur Jagdhütte')] : [X.anim('work', 8, note + 'Pflegt Gewehr und Gerät', { busy: b.id, fx: b.x, fz: b.z }), done];
+    const what = iced() ? 'Füttert das Wild an der Raufe' : pick(['Bessert den Hochsitz aus', 'Legt eine Salzlecke an', 'Sieht im Revier nach dem Rechten']);
+    return [X.go(tree.x + 1.4, tree.z + 1.4, note + 'Geht ins Revier'), X.anim('work', 9, note + what, { fx: tree.x, fz: tree.z }), done];
+  }
+  X.ACTIONS.hege = (a, st) => {
+    const b = Sim.getB(st.b); if (b) b.hege = Math.max(0, (b.hege || 0) - st.t);
+    S().nahrung.breedT -= N.hegeBreed;   // gehegtes Wild vermehrt sich besser
+  };
   X.PLANNERS.jagdhuette = (a, b) => {
     const d = Sim.doorOf(b);
+    const wp = wolfPlan(a, b, d); if (wp) return wp;
     let best = null, bd = 1e9, dead = null;
     const live = alive().length;
     for (const g of S().game) {
@@ -3661,6 +3779,13 @@ Sim.nahrung = (() => {
       const da = dist2(g.x, g.z, a.x, a.z); if (da < bd) { bd = da; best = g; }
     }
     if (dead) { dead.hold = a.id; return fetchPlan(a, dead); }
+    // Jagd- und Schonzeit: zwischen zwei Abschüssen liegt Hegearbeit – im Frühling viel, im Herbst keine
+    const hk = seasonK('hunt');
+    if (hk >= 1) { b.hege = 0; b.hegeS = S().season; }
+    else {
+      if (b.hegeS !== S().season) { b.hegeS = S().season; b.hege = Math.max(b.hege || 0, hk > 0 ? N.hegeTime * (1 / hk - 1) * (0.3 + 0.5 * Math.random()) : 0); }
+      if (hk <= 0 || b.hege > 0) return hegePlan(a, b, d);
+    }
     if (live > 0 && live <= N.gameKeep) return atHome(a, d, 4, 'Schont den Bestand – zu wenig Wild auf der Alm');
     if (!best) return atHome(a, d, 4, 'Wartet auf Wild');
     best.hold = a.id;
@@ -3681,6 +3806,7 @@ Sim.nahrung = (() => {
     Bus.emit('nahrung:shot', a, g, hit);
     if (!hit) { g.hold = null; a.plan = [X.wait(2, 'Daneben! Das Wild ist auf und davon')]; return; }
     g.state = 'dead'; g.anim = 'dead'; g.t = N.carcass; Sim.addStat('hunted', 1);
+    { const b = a.job && Sim.getB(a.job), hk = seasonK('hunt'); if (b && hk < 1) { b.hegeS = S().season; b.hege = hk > 0 ? N.hegeTime * (1 / hk - 1) : 0; } }
     a.plan = fetchPlan(a, g);
   };
   X.ACTIONS.dress = (a, st) => {
@@ -3733,10 +3859,24 @@ Sim.nahrung = (() => {
       n.chk = 1;
       for (const g of st.game) if (g.hold) { const a = Sim.getA(g.hold); if (!a || !a.plan.some(s => s.game === g.id)) g.hold = null; }
     }
+    // Wolfsalarm: Jäger brechen ab, was sie gerade tun (Pirsch, Hege, Schlaf); Wölfe laufen – der Anmarsch wird laufend neu ausgerichtet
+    n.wolfT = (n.wolfT || 0) - dt;
+    if (n.wolfT <= 0) {
+      n.wolfT = 0.5;
+      const alarm = wolfAlarm();
+      if (alarm || n.alarm) for (const a of workersOf('jagdhuette')) {
+        if (a.duty || !a.plan.length) continue;
+        const p = a.plan[0];
+        if (alarm && !n.alarm) { if (!a.plan.some(q => q.wolf)) { if (a.carry !== 'wildbret') a.plan = []; } }   // wer Wildbret trägt, liefert noch ab
+        else if (p.wolf !== undefined && p.k === 'go') { const f = getWolf(p.wolf); if (!f || dist2(f.x, f.z, a.x, a.z) <= N.wolfRange * 0.9 || dist2(f.x, f.z, p.wx, p.wz) > 8) a.plan = []; }
+      }
+      n.alarm = alarm;
+    }
     // Abwechslungsreiche Kost hebt die Stimmung ein wenig
     const want = st.fed >= 0.5 ? N.kost * ((st.res.forelle >= 1 ? 1 : 0) + (st.res.wildbret >= 1 ? 1 : 0)) : 0;
     n.kost = lerp(n.kost, want, Math.min(1, dt * 0.2));
-    if (n.kost > 0.01) { st.sat = Math.min(100, st.sat + n.kost); st.workSpeed = 0.7 + 0.5 * st.sat / 100; }
+    // (das Arbeitstempo anteilig anheben – Winter- und Kältebremse des Kerns bleiben erhalten)
+    if (n.kost > 0.01) { const was = st.sat; st.sat = Math.min(100, st.sat + n.kost); st.workSpeed *= (0.7 + 0.5 * st.sat / 100) / (0.7 + 0.5 * was / 100); }
   });
 
   function reach(b) {
@@ -3747,7 +3887,7 @@ Sim.nahrung = (() => {
     }
     return { game: alive().filter(g => dist2(g.x, g.z, b.x, b.z) <= N.huntRange).length };
   }
-  return { game: alive, spawnGame, clearGame, fishStock, setFish, sections: () => SECTIONS, waterDist, reach, flood,
+  return { game: alive, spawnGame, clearGame, fishStock, setFish, sections: () => SECTIONS, waterDist, reach, flood, season, wolfAlarm,
     hunters: () => workersOf('jagdhuette'), fishers: () => workersOf('fischer') };
 })();
 
@@ -3801,6 +3941,7 @@ BALANCE.kadaver = {
   plague: 0.05, cattle: 0.07,                // Ansteckungschance je Spielstunde und verwesendem Kadaver (steigt mit der Liegezeit)
   radius: 16, cowRadius: 18,                 // Umkreis, in dem Leute bzw. Vieh gefährdet sind
   wolfChance: 0.3, wolves: [2, 3],           // je verwesendem Kadaver und Nacht; Größe des Rudels
+  lure: [10, 18],                            // so weit vom Kadaver entfernt taucht das angelockte Rudel auf (m)
   loot: { dieb: { taler: [3, 8] }, soeldner: { taler: [8, 20], gewehr: 0.2, gewehrGun: 0.6, munition: 0.5, munitionN: [3, 8] } },
   graveRow: 4, graveGap: 1.8,                // Friedhof: Gräber je Reihe, Abstand
 };
@@ -4057,6 +4198,17 @@ Sim.kadaver = (() => {
       }
     }
   }
+  // Stelle in Witterungsweite des Kadavers, an der das Rudel aus dem Dunkel tritt: abseits der Häuser, möglichst zum Waldrand hin
+  function lureSpot(c) {
+    const out = Math.atan2(c.x, c.z);
+    for (const r of [K.lure[1], (K.lure[0] + K.lure[1]) / 2, K.lure[0]]) for (const k of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3, Math.PI]) {
+      const x = c.x + Math.sin(out + k) * r, z = c.z + Math.cos(out + k) * r;
+      if (!spotFree(x, z) || Math.hypot(x, z) > Terrain.PLAY_R - 4) continue;
+      if (Sim.S.buildings.some(b => !BUILDINGS[b.type].open && dist2(b.x, b.z, x, z) < 9)) continue;
+      return [x, z];
+    }
+    return null;
+  }
   function wolves(S) {
     if (!X.isNight()) return;
     const id = S.clock >= BALANCE.nightFrom ? S.day : S.day - 1;
@@ -4067,7 +4219,9 @@ Sim.kadaver = (() => {
     const c = S.corpses.find(q => q.rot);
     toast(`Der Aasgeruch lockt Wölfe an: ${der(c).replace(/^Der |^Ein /, m => m.toLowerCase())} liegt noch immer ${where(c)}!`, 'warn');
     Sim.addStat('kadaver.woelfe', 1);
-    Sim.kampf.spawn('wolf', rnd(K.wolves), { warn: (BALANCE.kampf && BALANCE.kampf.warn.wolf) || 12 });
+    // Das Rudel taucht beim Kadaver auf (Sim.kampf.spawn nimmt einen Ort, aber kein Ziel „Aas“ – danach jagt es wie jedes Rudel)
+    const p = lureSpot(c);
+    Sim.kampf.spawn('wolf', rnd(K.wolves), Object.assign({ warn: (BALANCE.kampf && BALANCE.kampf.warn.wolf) || 12 }, p ? { x: p[0], z: p[1] } : {}));
   }
 
   // --------------------------------- Takt ----------------------------------
@@ -4131,7 +4285,9 @@ Sim.kadaver = (() => {
 // Jede Alm hat einen Mittelpunkt (Heimalm: das feste Almhaus, weitere Almen: eine gebaute „Almhütte“), einen
 // Einzugsradius und eine Höchstzahl an Hauptgebäuden und Weiden (BALANCE.alm). Gebaut wird nur im Einzugsgebiet
 // einer Alm; jenseits des Bachs erst, wenn eine Brücke steht und dort mit einer Almhütte eine zweite Alm
-// gegründet ist. Waren bleiben ein gemeinsamer Vorrat.
+// gegründet ist. Waren bleiben ein gemeinsamer Vorrat (kein Transport zwischen den Almen) – aber jeder Almmittelpunkt ist
+// Lagerstelle: Sennerin, Köchin und Eiersammler holen und bringen am nächstgelegenen (Sim.depot(x, z) im Kern, das eigene Bachufer
+// geht vor), Bewohner ohne Bett schlafen dort. Der Händler steht am Almhaus (Sim.MARKET); gehandelt wird auch vom Fenster der Almhütte aus.
 //
 // Zustand (JSON in Sim.S):
 //   S.almen = [{ id, name, x, z, hut, site, founded, est }]   hut = Gebäude-ID des Mittelpunkts (null = Almhütte
@@ -4421,8 +4577,12 @@ BUILDINGS.weide.pasture = true;
 //   income()              { today, yesterday, total } in Talern
 //   enable(on)            zufälligen Zustrom schalten (true/false; null = Vorgabe: nur im Endlosspiel);  enabled()
 //   rate()                erwartete Wandergruppen je Tag unter den jetzigen Bedingungen (0 = es kommt niemand)
-//   menu()                [{ res, price, on, stock }] – was ausgeschenkt werden kann;  price(res)
+//   menu()                [{ res, price, on, stock, dish }] – was ausgeschenkt werden kann;  price(res)
 //   setServe(res, on), serves(res)   Ausschank je Ware freigeben oder sperren
+//   dishes()              Gerichte auf der Karte: alle Waren mit RES.x.dish = true (Almküche, 28_hof.js) – das Beste, was es gibt
+//   demand()              Gerichte, nach denen gerade Gäste fragen und die knapp sind ([Ware, …], knappste zuerst) – danach
+//                         richtet sich die Köchin der Almküche; leer, wenn kein Gast da oder unterwegs ist
+//   MENU                  die ganze Karte (wächst um Gerichte, sobald ein Modul welche kennzeichnet)
 //   seatOf(b, i), open(b), guestsAt(id), goalText(g)
 // Bus:  guest:add (g) · guest:arrived (g, gasthaus) · guest:paid (g, taler, 'bewirtung'|'bett') · guest:hungry (g)
 //       guest:nobed (g) · guest:rated (g, rufÄnderung) · guest:left (g) · guest:rep (ruf)
@@ -4430,7 +4590,7 @@ BUILDINGS.weide.pasture = true;
 // Missionen:  mission.gaeste = true schaltet den Zustrom ein, mission.start.ruf setzt den Anfangsruf.
 // ---------------------------------------------------------------------------
 BUILDINGS.wirtshaus = { name: 'Berggasthaus', size: [11, 9], h: 6.5, cost: { bretter: 30 }, buildTime: 14, worker: 'Wirt', look: 'knecht', beds: 4, seats: 8, terrace: 0.3,
-  desc: 'Wanderer kehren ein und zahlen gut für Käse, Milch und Sirup von der Alm. Vier Betten für Übernachtungsgäste. Braucht einen Wirt – und Vorräte.' };
+  desc: 'Wanderer kehren ein und zahlen gut für Käse, Milch und Sirup von der Alm – am besten für frisch Gekochtes aus der Almküche. Vier Betten für Übernachtungsgäste. Braucht einen Wirt – und Vorräte.' };
 BUILDINGS.lager_gaeste = { name: 'Matratzenlager', size: [6, 5], h: 4, cost: { bretter: 12 }, buildTime: 8, beds: 6, small: true,
   desc: 'Sechs einfache Schlafplätze für Wanderer. Gehört zum Berggasthaus – ohne Wirt bleibt es leer.' };
 BUILD_ORDER.push('wirtshaus', 'lager_gaeste');
@@ -4446,13 +4606,15 @@ BALANCE.gaeste = {
   group: [0.45, 0.8],        // Anteil Einzelwanderer, bis hierher Paare, darüber zu dritt
   speed: 2.7,
   markup: 1.6,               // Aufschlag auf den Händlerpreis für Waren ohne eigenen Gasthauspreis
+  dishMarkup: 2,             // … und für Gerichte aus der Almküche (RES.x.dish): frisch gekocht ist am meisten wert
+  dishShare: 0.75,           // so oft bestellt ein Gast ein Gericht, wenn eines auf der Karte steht (sonst Käse, Fisch, Wild)
   prices: { milch: 3, sirup: 13, kaese: 10, bergkaese: 28 },
   bedPrice: 10,
   patience: 60, serveTime: 2.5, eatTime: 32, restTime: 16,
   summitShare: 0.35, summitUntil: 13, awayTime: 70,   // wer bis 13 Uhr oben ist, kann noch auf den Hausberg
   lateFrom: 15.5, bedtime: 20.3, wakeFrom: 6,
-  choice: 3,                 // ab so vielen verschiedenen Waren im Ausschank gilt die Karte als reichhaltig
-  mood: { full: 25, half: 10, nothing: -30, unserved: -30, choice: 8, bed: 12, noBed: -35, chapel: 5, fire: 8, summit: 5, shelter: 5, trouble: -25, closed: -15 },
+  choice: 3, choiceRich: 6,  // ab so vielen verschiedenen Waren im Ausschank gilt die Karte als reichhaltig bzw. als üppig (halber Bonus obendrauf)
+  mood: { full: 25, half: 10, nothing: -30, unserved: -30, choice: 8, dish: 10, bed: 12, noBed: -35, chapel: 5, fire: 8, summit: 5, shelter: 5, trouble: -25, closed: -15 },
   repGain: 0.012, repDrop: 0.04, repWin: 1, repLoss: 2.5,   // Ruf-Änderung je Gast = (Stimmung − 50) × repGain (Ärger wiegt schwerer: × repDrop), begrenzt
   standing: 6,               // Stehplätze auf der Terrasse zusätzlich zu den Sitzplätzen
   menuHikers: 3,             // Wanderer im Titelbild (nur Belebung)
@@ -4463,8 +4625,15 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
 (() => {
   const X = Sim.X, G = BALANCE.gaeste;
   const st = () => Sim.S;
-  const FOODS = ['bergkaese', 'kaese', 'forelle', 'wildbret'], DRINKS = ['sirup', 'milch'], MENU = FOODS.concat(DRINKS);
-  const price = k => G.prices[k] || Math.max(2, Math.round((BALANCE.prices[k] || 5) * G.markup));
+  const FOODS = ['bergkaese', 'kaese', 'forelle', 'wildbret'], DRINKS = ['sirup', 'milch'], MENU = FOODS.concat(DRINKS), DISHES = [];
+  // Gerichte kennzeichnet das Hof-Modul (RES.x.dish) – es wird erst nach dieser Datei geladen, darum wird die Karte bei Bedarf ergänzt.
+  // Rohe Eier und Mehl kommen nicht auf den Tisch: Eierspeisen gibt es nur gekocht (Kaiserschmarrn, Kuchen).
+  function syncMenu() {
+    for (const k of RES_ORDER) if (RES[k].dish && !DISHES.includes(k)) { DISHES.push(k); FOODS.unshift(k); MENU.unshift(k); }
+    return MENU;
+  }
+  const isDish = k => !!RES[k] && !!RES[k].dish;
+  const price = k => G.prices[k] || Math.max(2, Math.round((BALANCE.prices[k] || 5) * (isDish(k) ? G.dishMarkup : G.markup)));
   const serves = k => st().inn.serve[k] !== false;
   const offered = k => !!RES[k] && serves(k) && st().res[k] >= 1;
   const isInn = b => !!b && b.type === 'wirtshaus';
@@ -4473,7 +4642,16 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
   const mood = (g, d) => { g.mood = clamp(g.mood + d, 0, 100); };
   const warnOnce = (key, text, kind) => { const I = st().inn; if (I.warned[key]) return; I.warned[key] = 1; Bus.emit('toast', text, kind || 'warn'); };
   // Milch steht auch in den Ställen: über die Kernaktion entnehmen, damit die Stallbestände mitgekürzt werden
-  const takeRes = k => { if (k === 'milch') X.ACTIONS.take({ plan: [] }, { res: 'milch', n: 1 }); else st().res[k] -= 1; };
+  const takeRes = k => { st().res[k] -= 1; if (k === 'milch') X.trimMilk(); };
+  // Wonach gefragt wird: Solange Gäste da oder im Anstieg sind, soll von jedem freigegebenen Gericht genug für die Hungrigen bereitstehen
+  function demand() {
+    const S = st(); syncMenu();
+    if (!DISHES.length || !S.buildings.some(open)) return [];
+    const hungry = S.guests.filter(g => !g.cos && g.goal !== 'durch' && g.inn && !g.meals && (g.state === 'walk' || g.state === 'eat')).length;
+    if (!hungry) return [];
+    return DISHES.filter(k => serves(k) && (S.res[k] || 0) < Math.max(1, Math.ceil(hungry / DISHES.length)))
+      .sort((p, q) => (S.res[p] || 0) - (S.res[q] || 0));
+  }
 
   // ------------------------------- Plätze ----------------------------------
   // Terrasse vor dem Haus (im Grundriss): zwei Tische mit je vier Sitzplätzen, dazu Stehplätze am Geländer
@@ -4632,8 +4810,11 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
   function serve(g) {
     const S = st();
     g.served = true;
+    syncMenu();
     const foods = FOODS.filter(offered), drinks = DRINKS.filter(offered), order = [];
-    if (foods.length && !g.meals) order.push(pick(foods));
+    // Frisch Gekochtes aus der Almküche geht vor Käse, Fisch und Wild
+    const hot = foods.filter(isDish), plain = foods.filter(k => !isDish(k));
+    if (foods.length && !g.meals) order.push(hot.length && (!plain.length || Math.random() < G.dishShare) ? pick(hot) : pick(plain));
     if (drinks.length) order.push(pick(drinks));
     if (!order.length && foods.length) order.push(pick(foods));
     if (!order.length) {
@@ -4643,10 +4824,11 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
       return 0;
     }
     let sum = 0;
-    const rich = MENU.filter(offered).length >= G.choice;
+    const kinds = MENU.filter(offered).length;   // Vielfalt der Karte (vor dem Auftragen gezählt), Gerichte zählen mit
     for (const k of order) { takeRes(k); sum += price(k); Sim.addStat('ausgeschenkt.' + k, 1); }
     mood(g, order.length > 1 || g.meals ? G.mood.full : G.mood.half);
-    if (rich) mood(g, G.mood.choice);
+    if (kinds >= G.choice) mood(g, G.mood.choice * (kinds >= G.choiceRich ? 1.5 : 1));
+    if (order.some(isDish)) { mood(g, G.mood.dish); Sim.addStat('guests.dishes', 1); }
     g.meals++; g.t = G.eatTime * (0.8 + 0.4 * Math.random()); g.anim = 'eat';
     g.status = 'Lässt sich ' + order.map(k => RES[k].name.replace(/ \(.*/, '')).join(' und ') + ' schmecken';
     Sim.addStat('guests.served', 1);
@@ -4768,9 +4950,9 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
       plan.push(X.act('gaestePi'), walkTo(home[0], home[1], 'Geht zur Schank'), X.wait(2.5, n ? 'Schaut nach den Gästen' : SEASONS[S.season].trader === false ? 'Wartet auf den Frühling – im Winter kommt niemand herauf' : 'Wartet auf Gäste'));
       return plan;
     }
-    const food = FOODS.some(offered), any = food || DRINKS.some(offered);
+    const dish = syncMenu() && DISHES.find(offered), food = FOODS.some(offered), any = food || DRINKS.some(offered);
     plan.push(X.act('gaestePi'), walkTo(home[0], home[1], 'Holt die Brotzeit aus der Küche'), X.anim('work', 1.5, 'Richtet die Brotzeit her', { busy: b.id, fx: b.x, fz: b.z }));
-    if (any) plan.push(X.act('carry', { what: food ? 'kaese' : 'milch' }));
+    if (any) plan.push(X.act('carry', { what: dish ? 'korb' : food ? 'kaese' : 'milch' }));
     plan.push(X.act('gaestePi'), walkTo(g.x - Math.sin(g.hd) * 0.8, g.z - Math.cos(g.hd) * 0.8, any ? 'Trägt auf' : 'Muss die Gäste vertrösten'),
       X.anim('idle', G.serveTime, 'Bewirtet ' + g.name, { fx: g.x, fz: g.z, busy: b.id }), X.act('bewirten', { guest: g.id }));
     return plan;
@@ -4829,12 +5011,13 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     enable(on) { st().inn.on = on === null || on === undefined ? null : !!on; },
     enabled: () => active(st()),
     rate: () => factor() * (G.to - G.from) / 24 * BALANCE.dayLength / G.interval,
-    menu: () => MENU.filter(k => RES[k]).map(k => ({ res: k, price: price(k), on: serves(k), stock: Math.floor(st().res[k] || 0) })),
+    menu: () => syncMenu().filter(k => RES[k]).map(k => ({ res: k, price: price(k), on: serves(k), stock: Math.floor(st().res[k] || 0), dish: isDish(k) })),
+    dishes: () => { syncMenu(); return DISHES.slice(); }, demand,
     price, serves,
     setServe(res, on) { st().inn.serve[res] = !!on; },
     seatOf, open, guestsAt,
     goalText: g => g.cos || g.goal === 'durch' ? 'Wandert nur durch' : g.goal === 'gipfel' ? (g.summited ? 'War auf dem Hausberg, bleibt über Nacht' : 'Will auf den Hausberg und über Nacht bleiben') : g.bed ? 'Bleibt über Nacht' : 'Will einkehren und wieder absteigen',
-    MENU,
+    get MENU() { return syncMenu(); },
   };
 })();
 
@@ -4856,9 +5039,15 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
 //   setRecipe(buildingId, recipe, on)   Rezeptschalter einer Almküche
 //   recipeOn(building, recipe) → bool
 //   missing(recipe) → [Waren]       was für ein Rezept gerade im Vorrat fehlt
+//   wanted(building) → Rezept|null  was die Köchin als Nächstes kocht: zuerst, wonach im Gasthaus gefragt wird (Sim.gaeste.demand()), sonst reihum
+//
+// Zusammenspiel: Gerichte (RES.x.dish) stehen im Berggasthaus auf der Karte (27_gaeste.js). Die Mahlzeiten der Bewohner meldet der Kern
+//   über Bus 'eaten' ({ ware: menge }, bedarf) – daraus entsteht der Stimmungsbonus; was das Gasthaus ausschenkt, zählt nicht mit.
+//   Zutaten und Eier werden am nächstgelegenen Almmittelpunkt geholt bzw. abgegeben (Sim.depot). Wölfe (22_kampf.js) reißen frei laufende
+//   Hühner, wenn keine Kuh draußen ist; die Hennen flüchten vor ihnen in den Stall.
 //
 // Bus-Ereignisse:
-//   'hen:add' (huhn) · 'hen:lost' (huhn, ursache: 'adler' | 'abriss') · 'hen:cluck' (huhn)
+//   'hen:add' (huhn) · 'hen:lost' (huhn, ursache: 'adler' | 'abriss' | 'wolf') · 'hen:cluck' (huhn) · 'hen:wolf' (huhn, wolf)
 //   'eagle:warn' (adler) · 'eagle:cry' (adler) · 'eagle:strike' (adler, huhn) · 'eagle:scared' (adler, bewohner) · 'eagle:gone' (hatBeute)
 //   'cooked' (rezeptId, gebäude, bewohner) · 'dish:eaten' (anzahl) · 'produced' ('ei' | Gericht, n, bewohner) wie im Kern
 //
@@ -4889,6 +5078,8 @@ BALANCE.hof = {
   fetchIdle: 2, fetchBusy: 6,                            // ab so vielen Eiern holt sie ein freier Bewohner bzw. notfalls jemand mit Arbeit
   eagleEvery: [300, 700], eagleWarn: 14, eagleGuard: 6,  // Adler: Abstand in Sekunden, Vorwarnzeit, Schutzradius eines Bewohners
   dishFest: 6, dishFestMax: 12,                          // Schmankerl auf dem Tisch heben die Stimmung ein wenig
+  dishStock: 6,                                          // liegt von einem Gericht so viel im Vorrat, kocht die Köchin es nicht weiter (es verdürbe nur) – außer das Gasthaus fragt danach
+  wolfScare: 16, wolfSnap: 3.2, wolfBite: 0.5,           // Wölfe: ab dieser Nähe flüchten die Hennen in den Stall; so nah schnappt ein Wolf zu (Chance je Sekunde)
 };
 // Legeleistung je Jahreszeit (im Winter kaum)
 SEASONS.fruehling.lay = 1; SEASONS.sommer.lay = 1; SEASONS.herbst.lay = 0.7; SEASONS.winter.lay = 0.12;
@@ -4948,7 +5139,7 @@ const RECIPES = [
   }
   function stepHen(h, dt, night, wantInAll) {
     const b = stallOf(h); if (!b) return;
-    const wantIn = wantInAll || !!b.shut;
+    const wantIn = wantInAll || !!b.shut || wolfNear(h, H.wolfScare);
     // Legen: nur am Tag; draußen beim Scharren am besten, eingesperrt deutlich weniger, im Winter kaum
     if (!night && Sim.usable(b) && (b.eggs || 0) < H.eggCap) {
       const lay = SEASONS[S().season].lay;
@@ -4982,6 +5173,24 @@ const RECIPES = [
     } else if (Math.random() < dt * 0.03) Bus.emit('hen:cluck', h);
   }
 
+  // --------------------------------- Wölfe ---------------------------------
+  // Das Kampf-Modul kennt Hühner nicht und lässt sich von außen kein Ziel geben: Wölfe jagen Kühe, sonst streifen sie ums Gehöft.
+  // Hier (nur über die öffentliche Abfrage Sim.kampf.foes()): Kommt ein Wolf den Hennen nahe, flüchten sie in den Stall; erwischt er
+  // eine draußen – und ist keine Kuh auf der Weide, an die er sich halten könnte –, reißt er sie. Ein Bewohner in der Nähe schützt wie beim Adler.
+  let wolves = [];
+  const wolfNear = (h, r) => { for (const f of wolves) if (dist2(f.x, f.z, h.x, h.z) < r) return f; return null; };
+  function stepWolves(dt, s) {
+    wolves = Sim.kampf && s.foes && s.foes.length ? Sim.kampf.foes().filter(f => f.kind === 'wolf' && !f.dead && !f.gone && f.state !== 'flee' && f.state !== 'eat') : [];
+    if (!wolves.length || s.mode === 'menu') return;
+    if (s.cows.some(c => c.state !== 'inStall' && c.state !== 'gone' && c.state !== 'tal')) return;   // die Kuh ist die fettere Beute
+    for (let i = s.hens.length - 1; i >= 0; i--) {
+      const h = s.hens[i]; if (h.st === 'in') continue;
+      const f = wolfNear(h, H.wolfSnap); if (!f || guardOf(h) || Math.random() >= dt * H.wolfBite) continue;
+      removeHen(h, 'wolf'); Sim.addStat('hof.wolfHens', 1); Bus.emit('hen:wolf', h, f);
+      Bus.emit('toast', 'Ein Wolf hat ein Huhn gerissen! Sperr die Hennen ein, solange das Rudel ums Gehöft streicht.', 'warn');
+    }
+  }
+
   // ----------------------------- Eier einsammeln ---------------------------
   // Kein eigener Arbeiter: Liegen genug Eier im Nest, bekommt ein Bewohner den Sonderauftrag „eier“ – zuerst wer gerade
   // keine Arbeit hat, dann die Köchin, und erst wenn das Nest fast voll ist, der nächstbeste Arbeiter. Der Auftrag greift
@@ -5001,7 +5210,8 @@ const RECIPES = [
     const d = a.duty, b = Sim.getB(d.stall);
     if (d.s || !b || !(b.eggs > 0) || X.isNight()) { endDuty(a); return null; }
     d.s = 1;
-    const g = gate(b), store = ['kueche', 'almhaus'].map(t => X.nearestB(t, b.x, b.z)).filter(Boolean)
+    // abgeliefert wird in der nächsten Küche oder am nächsten Almmittelpunkt (Almhaus, Almhütte)
+    const g = gate(b), store = [X.nearestB('kueche', b.x, b.z), X.depot(b.x, b.z)].filter(Boolean)
       .sort((p, q) => dist2(p.x, p.z, b.x, b.z) - dist2(q.x, q.z, b.x, b.z))[0];
     const plan = [X.go(g[0], g[1], 'Geht zum Hühnerstall'), X.anim('gather', 2.5, 'Sammelt Eier ein', { fx: b.x, fz: b.z, snd: 'rustle' }), X.act('eggsTake', { stall: b.id })];
     if (store) { const sd = Sim.doorOf(store); plan.push(X.go(sd[0], sd[1], 'Trägt die Eier heim')); }
@@ -5102,10 +5312,13 @@ const RECIPES = [
     (b.rec || (b.rec = {}))[id] = !!on; return true;
   }
   // Reihum: nach jedem Gericht kommt zuerst das nächste Rezept dran – so frisst kein Rezept dauerhaft die gemeinsamen Zutaten weg
+  // Sind Gäste im Berggasthaus (oder im Anstieg), geht vor, wonach dort gefragt wird – die Küche im Gasthaus kocht für die Terrasse.
   function nextRecipe(b) {
+    const ask = Sim.gaeste && Sim.gaeste.demand ? Sim.gaeste.demand() : [];
+    for (const k of ask) { const r = RECIPES.find(q => q.id === k); if (r && recipeOn(b, r.id) && !missing(r).length) return r; }
     for (let i = 0; i < RECIPES.length; i++) {
       const r = RECIPES[((b.ri || 0) + i) % RECIPES.length];
-      if (recipeOn(b, r.id) && !missing(r).length) return r;
+      if (recipeOn(b, r.id) && !missing(r).length && (S().res[r.id] || 0) < H.dishStock) return r;   // nicht auf Halde kochen: Gerichte verderben
     }
     return null;
   }
@@ -5121,49 +5334,34 @@ const RECIPES = [
       }
       if (dist2(a.x, a.z, d[0], d[1]) > 2.5) return [X.go(d[0], d[1], 'Geht zur Almküche')];
       const miss = [...new Set(on.flatMap(missing))].map(k => RES[k].name);
-      return [X.wait(3, on.length ? 'Wartet auf Zutaten: ' + miss.join(', ') : 'Kein Rezept erlaubt')];
+      return [X.wait(3, !on.length ? 'Kein Rezept erlaubt' : miss.length ? 'Wartet auf Zutaten: ' + miss.join(', ') : 'Die Speis ist voll – gekocht wird wieder, wenn gegessen ist')];
     }
-    const store = X.nearestB('almhaus', b.x, b.z), sd = store ? Sim.doorOf(store) : d;
+    const store = X.depot(b.x, b.z), sd = store ? Sim.doorOf(store) : d;   // Zutaten liegen am nächsten Almmittelpunkt (ist die Küche dort eingebaut: im Haus)
     return [X.go(sd[0], sd[1], 'Holt Zutaten'), X.act('cookTake', { r: r.id, b: b.id }), X.go(d[0], d[1], 'Trägt die Zutaten in die Küche'),
       X.anim('work', r.time, r.verb, { busy: b.id, fx: b.x, fz: b.z, snd: 'stir' }), X.act('cookDone', { r: r.id, b: b.id })];
   };
   X.ACTIONS.cookTake = (a, st) => {
     const r = RECIPES.find(q => q.id === st.r), b = Sim.getB(st.b);
     if (!r || !b || !recipeOn(b, r.id) || missing(r).length) { a.plan = [X.wait(2, 'Wartet auf Zutaten')]; return; }
-    for (const k in r.in) {
-      if (k === 'milch') X.ACTIONS.take(a, { res: 'milch', n: r.in[k] });   // der Kern gleicht dabei die Milch in den Ställen ab
-      else S().res[k] -= r.in[k];
-    }
+    for (const k in r.in) S().res[k] -= r.in[k];
+    if (r.in.milch) X.trimMilk();   // die Milch in den Ställen kann nie mehr sein als der Gesamtvorrat
     a.carry = 'korb'; b.ri = (RECIPES.indexOf(r) + 1) % RECIPES.length;
   };
   X.ACTIONS.cookDone = (a, st) => {
     const r = RECIPES.find(q => q.id === st.r), b = Sim.getB(st.b); a.carry = null; if (!r) return;
     S().res[r.id] = (S().res[r.id] || 0) + r.n; Sim.addStat('produced.' + r.id, r.n); Sim.addStat('cooked', r.n);
-    if (snap) snap[r.id] = (snap[r.id] || 0) + r.n;
     Bus.emit('produced', r.id, r.n, a); Bus.emit('cooked', r.id, b, a);
   };
 
-  // Schmankerl heben die Stimmung: Bei jeder Mahlzeit wird geschaut, wie viele Gerichte vom Tisch verschwunden sind.
-  // (Merkzettel nur im Speicher – nach dem Laden zählt schlimmstenfalls eine Mahlzeit nicht mit.)
-  const DISHES = RES_ORDER.filter(k => RES[k].dish && FOOD.some(f => f[0] === k));
-  let snap = null, lastEat = 0;
-  Bus.on('state:new', () => { snap = null; });
-  Bus.on('sold', (res, n) => { if (snap && snap[res] !== undefined) snap[res] -= n; });
-  function stepDishes() {
-    const s = S();
-    if (snap && s.eatT > lastEat + 1) {
-      let eaten = 0, nutr = 0;
-      for (const k of DISHES) { const d = snap[k] - s.res[k]; if (d > 0) { eaten += d; nutr += d * FOOD.find(f => f[0] === k)[1]; } }
-      if (eaten > 0) {
-        const pop = s.agents.filter(a => !a.arriving).length || 1, need = pop * BALANCE.eatPerHead * BALANCE.rations[s.ration];
-        s.festBoost = Math.max(s.festBoost, Math.min(H.dishFestMax, s.festBoost + H.dishFest * Math.min(1, nutr / need)));
-        Sim.addStat('eaten.dish', eaten); Bus.emit('dish:eaten', eaten);
-      }
-    }
-    if (!snap) snap = {};
-    for (const k of DISHES) snap[k] = s.res[k];
-    lastEat = s.eatT;
-  }
+  // Schmankerl heben die Stimmung: Der Kern meldet jede Mahlzeit der Bewohner (Bus 'eaten': { ware: menge }, Bedarf in Nährwert).
+  // Gezählt wird nur, was wirklich gegessen wurde – nicht, was das Gasthaus ausschenkt, der Händler kauft oder verdirbt.
+  Bus.on('eaten', (ate, need) => {
+    const s = S(); let n = 0, nutr = 0;
+    for (const k in ate) if (RES[k] && RES[k].dish) { n += ate[k]; nutr += ate[k] * (FOOD.find(f => f[0] === k) || [k, 0])[1]; }
+    if (!n || !s) return;
+    s.festBoost = Math.max(s.festBoost, Math.min(H.dishFestMax, s.festBoost + H.dishFest * Math.min(1, nutr / (need || 1))));
+    Sim.addStat('eaten.dish', n); Bus.emit('dish:eaten', n);
+  });
 
   // ------------------------------ Einhängen --------------------------------
   const init = s => {
@@ -5177,6 +5375,7 @@ const RECIPES = [
   Sim.hooks.migrate.push(init);
   Sim.hooks.update.push((dt, s) => {
     if (s.hens.length) {
+      stepWolves(dt, s);
       const night = X.isNight(), wantIn = dusk() || s.weather.rain > 0.5;
       for (let i = s.hens.length - 1; i >= 0; i--) stepHen(s.hens[i], dt, night, wantIn);
       s.hofT -= dt; if (s.hofT <= 0) { s.hofT = 2; assignCollectors(); }
@@ -5187,7 +5386,6 @@ const RECIPES = [
       s.eagleT -= dt;
       if (s.eagleT <= 0) { s.eagleT = H.eagleEvery[0] + Math.random() * (H.eagleEvery[1] - H.eagleEvery[0]); eagle(); }
     }
-    stepDishes();
   });
   Sim.hooks.demolish.push((b, destroyed) => {
     if (b.type !== 'huehnerstall') return;
@@ -5208,7 +5406,7 @@ const RECIPES = [
     if (s.eagle && s.eagle.hen && !s.hens.some(h => h.id === s.eagle.hen)) leave(s.eagle);
   });
 
-  Sim.hof = { hens: () => S().hens, buyHen, henBlock, addHen, setShut, eagle, recipes: () => RECIPES, setRecipe, recipeOn, missing, RECIPES };
+  Sim.hof = { hens: () => S().hens, buyHen, henBlock, addHen, setShut, eagle, recipes: () => RECIPES, setRecipe, recipeOn, missing, wanted: nextRecipe, RECIPES };
 })();
 
 
@@ -5477,6 +5675,10 @@ SEASONS.herbst.buy = { proviant: 1.5, mehl: 1.5 };
   function auftrieb() {
     const S = Sim.S, Y = S.jahr, list = Y.tal; if (!list.length || winter(S)) return 0;
     Y.tal = [];
+    // Der Kern hält den Tal-Kühen ihren Stallplatz frei (cowBlock). Wer seinen Stall noch hat, kommt zuerst dran –
+    // sonst nähme ihm eine Kuh, deren Stall inzwischen fehlt, den Platz weg.
+    const hasStall = o => { const b = o.stall && Sim.getB(o.stall); return b && b.type === 'stall' ? 0 : 1; };
+    list.sort((p, q) => hasStall(p) - hasStall(q));
     list.forEach((o, i) => comeUp(S, o, i));
     // Lohn fürs gute Überwintern: ein Kalb, wenn im Stall noch Platz ist
     let calf = null;
@@ -10414,13 +10616,16 @@ const KampfView = (() => {
     return `<div class="row"><span>${UI.ic('forelle')} Forellen im Bach</span>${UI.bar(r.fish / r.max * 100, r.fish <= r.sections * N.fishKeep ? 'low' : '')}</div>
       <div class="row"><span>Bestand in Reichweite</span><b>${r.fish} / ${r.max}</b></div>
       ${Sim.nahrung.flood() ? '<div class="status bad">Hochwasser – bei Gewitter wird nicht geangelt.</div>' : ''}
-      <div class="hint">Bei Regen und in der Dämmerung beißen die Forellen besser. In jedem Bachabschnitt bleibt ein Fisch stehen, damit sich der Bestand erholt – eine zweite Hütte am selben Bachstück bringt kaum mehr Fang.</div>`;
+      ${S.seasons ? `<div class="row"><span>${SEASONS[S.season].name}</span><b class="${Sim.nahrung.season().fish < 0.5 ? 'bad' : ''}">${Sim.nahrung.season().fishText}</b></div>` : ''}
+      <div class="hint">Bei Regen und in der Dämmerung beißen die Forellen besser. In jedem Bachabschnitt bleibt ein Fisch stehen, damit sich der Bestand erholt – eine zweite Hütte am selben Bachstück bringt kaum mehr Fang. Im Herbst laichen die Forellen, im Winter bleibt nur das Eisloch.</div>`;
   };
   UI.ext.info.jagdhuette = (b, S) => {
     const n = Sim.nahrung.game().length;
     return `<div class="row"><span>${UI.ic('wildbret')} Wild auf der Alm</span>${UI.bar(n / N.gameMax * 100, n <= N.gameKeep ? 'low' : '')}</div>
       <div class="row"><span>Rehe und Gämsen</span><b>${n} / ${N.gameMax}</b></div>
-      <div class="hint">Jedes erlegte Stück gibt ${N.meat} ${UI.ic('wildbret')}. Das Wild vermehrt sich langsam; die letzten ${N.gameKeep} Tiere schont der Jäger. Weite Wege zum Waldrand kosten Zeit.</div>`;
+      ${Sim.nahrung.wolfAlarm() ? '<div class="status bad">Wölfe auf der Alm – der Jäger stellt ihnen nach.</div>' : ''}
+      ${S.seasons ? `<div class="row"><span>${SEASONS[S.season].name}</span><b class="${Sim.nahrung.season().hunt < 0.35 ? 'bad' : ''}">${Sim.nahrung.season().huntText}</b></div>` : ''}
+      <div class="hint">Jedes erlegte Stück gibt ${N.meat} ${UI.ic('wildbret')}. Das Wild vermehrt sich langsam; die letzten ${N.gameKeep} Tiere schont der Jäger. Weite Wege zum Waldrand kosten Zeit. Gejagt wird vor allem im Herbst, im Frühling ist Schonzeit. Kommen Wölfe, geht der Jäger von selbst mit dem Gewehr gegen sie vor.</div>`;
   };
   const GAME_STATE = { graze: 'Äst am Waldrand', walk: 'Zieht umher', flee: 'Flüchtet!', dead: 'Erlegt' };
   UI.ext.sel.game = (sel, S) => {
@@ -10716,6 +10921,12 @@ const KadaverView = (() => {
       <div class="row"><span>Hauptgebäude</span><b>${a.main} / ${a.mainMax}</b></div>
       <div class="row"><span>Weiden</span><b>${a.pastures} / ${a.pastureMax}</b></div>`;
     if (a.main > a.mainMax) h += `<div class="status bad">Mehr Gebäude, als eine Alm trägt – Bestehendes bleibt, Neues ist gesperrt.</div>`;
+    // Die Almhütte ist Lagerstelle wie das Almhaus: gemeinsamer Vorrat, und gehandelt wird auch von hier aus (der Händler selbst steht am Almhaus)
+    if (!a.home) {
+      if (S.mode === 'endless') { const m = Sim.marketIn(); h += `<div class="row"><span>Nächster Markttag</span><b>${S.trader ? 'heute' : m < 0 ? 'erst nach dem Winter' : m === 0 ? 'heute' : m === 1 ? 'morgen' : 'in ' + m + ' Tagen'}</b></div>`; }
+      if (S.trader && S.trader.state === 'waiting') h += `<button class="btn gold wide" data-act="trade">${UI.ic('taler')} Handeln (der Händler steht am Almhaus)</button>`;
+      h += `<div class="hint">Lagerstelle der ${a.name}: Sennerin, Köchin und Eiersammler holen und bringen ihre Ware hier statt drüben am Almhaus – der Vorrat ist für alle Almen derselbe.</div>`;
+    }
     const second = Sim.almen.list().length > 1, hint = Sim.almen.foundHint();
     h += `<div class="hint">Gebaut wird nur im Umkreis von ${a.radius} m um ${a.home ? 'das Almhaus' : 'die Almhütte'}. Brücken und andere Kleinbauten zählen nicht mit.${
       second ? '' : hint ? (/Brücke/.test(hint) ? ' Für eine zweite Alm: eine Brücke über den Bach schlagen und drüben eine Almhütte bauen.' : '') : ' Am anderen Ufer ist Platz für eine zweite Alm – baue dort eine Almhütte.'}</div>`;
@@ -10937,7 +11148,7 @@ const KadaverView = (() => {
       <div class="row big"><span>Ausschank</span><small>Vorrat · Preis</small></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px">${G.menu().map(m => `<div class="seg"><button style="flex:1;padding:5px 6px;white-space:nowrap${m.on ? '' : ';opacity:.6'}" class="${m.on ? 'on' : ''}" data-act="ausschank_${m.res}" title="${short(m.res)}: ${m.on ? 'wird ausgeschenkt – zum Sperren klicken' : 'gesperrt – zum Freigeben klicken'}">${m.on ? '✔' : '✕'} ${UI.ic(m.res)} ${m.stock} · ${m.price} T</button></div>`).join('')}</div>
       <div class="row sm"><span>${G.menu().filter(m => !m.on).map(m => short(m.res)).join(', ') || 'Alles'} ${G.menu().some(m => !m.on) ? 'gesperrt' : 'freigegeben'}</span></div>
-      <div class="hint">Jeder Gast bestellt eine Speise und ein Getränk aus dem Vorrat der Alm – zu besseren Preisen als beim Händler (Bergkäse ${G.price('bergkaese')} statt ${BALANCE.prices.bergkaese}). Ein Bett kostet ${BALANCE.gaeste.bedPrice} Taler. Zufriedene Gäste mehren den Ruf, und der lockt mehr Wanderer herauf.</div>`;
+      <div class="hint">Jeder Gast bestellt eine Speise und ein Getränk aus dem Vorrat der Alm – zu besseren Preisen als beim Händler (Bergkäse ${G.price('bergkaese')} statt ${BALANCE.prices.bergkaese}). Ein Bett kostet ${BALANCE.gaeste.bedPrice} Taler. Am liebsten ist ihnen frisch Gekochtes aus der Almküche – es bringt am meisten ein, und die Köchin kocht vor, wonach gefragt wird. Zufriedene Gäste mehren den Ruf, und der lockt mehr Wanderer herauf.</div>`;
   };
   UI.ext.info.lager_gaeste = (b, S) => {
     if (!S.inn) return '';
@@ -11127,6 +11338,7 @@ const KadaverView = (() => {
   Gfx.hooks.update.push((S, dt) => { if (!henMesh || !S.hens) return; updateHens(S, dt); updateEagle(S, dt); });
   Bus.on('hen:lost', h => henView.delete(h.id));
   Bus.on('eagle:strike', (e, h) => { feathers(h.x, h.z, 14); Sound.playAt('cluck', h.x, h.z, 160, 1); });
+  Bus.on('hen:wolf', h => { feathers(h.x, h.z, 14); Sound.playAt('cluck', h.x, h.z, 160, 1); });
   Bus.on('eagle:scared', (e, a) => { Sound.playAt('cluck', a.x, a.z, 140, 1); });
 
   // --------------------------------- Klänge --------------------------------
@@ -11201,7 +11413,7 @@ const KadaverView = (() => {
     h += `<button class="btn gold wide" data-act="buyhen" ${block ? 'disabled' : ''}>Huhn kaufen (${ic('taler')} ${BALANCE.hof.henPrice})</button>`;
     if (block) h += `<div class="status bad">${block}</div>`;
     if (hens.length) h += `<button class="btn wide" data-act="henshut">${b.shut ? 'Hühner herauslassen' : 'Hühner einsperren'}</button>`;
-    return h + `<div class="hint">Die Eier holt jemand ab, sobald er Zeit hat. Im Winter legen die Hennen kaum. Kreist ein Adler, hilft Einsperren – oder ein Bewohner, der bei den Hühnern steht.</div>`;
+    return h + `<div class="hint">Die Eier holt jemand ab, sobald er Zeit hat. Im Winter legen die Hennen kaum. Kreist ein Adler, hilft Einsperren – oder ein Bewohner, der bei den Hühnern steht. Vor Wölfen flüchten die Hennen von selbst in den Stall.</div>`;
   };
   UI.ext.act.buyhen = sel => { if (Sim.hof.buyHen(sel.ref.id)) Sound.play('cluck', 0.9); else Sound.play('error'); };
   UI.ext.act.henshut = sel => { Sim.hof.setShut(sel.ref.id, !sel.ref.shut); Sound.play('cluck', 0.7, !sel.ref.shut ? 0 : 1); };
@@ -11212,7 +11424,7 @@ const KadaverView = (() => {
       h += `<div class="row"><span>${ic(r.id)} ${RES[r.id].name}</span><div class="seg"><button class="${on ? 'on' : ''}" data-act="rec_${r.id}">${on ? 'wird gekocht' : 'aus'}</button></div></div>
         <div class="row sm"><span>${Object.keys(r.in).map(k => `<span${miss.includes(k) ? ' class="bad"' : ''} title="${RES[k].name}">${r.in[k]} ${ic(k)}</span>`).join(' ')}</span><b>Vorrat ${Math.floor(S.res[r.id])}</b></div>`;
     }
-    return h + `<div class="hint">Die Köchin kocht reihum, wofür alle Zutaten da sind. ${ic('mehl')} Mehl bringt der Händler mit. Gerichte sättigen viel besser als ihre Zutaten und heben die Stimmung.</div>`;
+    return h + `<div class="hint">Die Köchin kocht reihum, wofür alle Zutaten da sind – sind Gäste im Berggasthaus, zuerst das, wonach dort gefragt wird. Auf Halde kocht sie nicht (höchstens ${BALANCE.hof.dishStock} je Gericht) – Gekochtes verdirbt. ${ic('mehl')} Mehl bringt der Händler mit. Gerichte sättigen viel besser als ihre Zutaten und heben die Stimmung.</div>`;
   };
   for (const r of Sim.hof.recipes()) UI.ext.act['rec_' + r.id] = sel => Sim.hof.setRecipe(sel.ref.id, r.id, !Sim.hof.recipeOn(sel.ref, r.id));
 })();
