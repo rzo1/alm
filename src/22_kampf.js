@@ -46,10 +46,11 @@ for (const k of ['gewehr', 'munition']) if (!RES_ORDER.includes(k)) RES_ORDER.pu
 BALANCE.buy.gewehr = 25; BALANCE.buy.munition = 1;
 
 BALANCE.kampf = {
-  grace: 900,                    // Schonfrist im Endlosspiel in Sekunden, bevor der erste Überfall kommen kann
-  interval: [540, 960],          // Abstand zwischen zwei Überfällen (Sekunden, von – bis)
-  chance: { wolf: 5, dieb: 3, soeldner: 2 },   // Gewichte der Überfallarten
-  soeldnerFromDay: 5,            // Söldner frühestens ab diesem Spieltag
+  grace: 1500,                   // Schonfrist im Endlosspiel in Sekunden, bevor der erste Überfall kommen kann
+  interval: [1300, 2300],        // Abstand zwischen zwei Überfällen (Sekunden, von – bis)
+  afterEvent: 240,               // Atempause nach einer Katastrophe (Hochwasser, Brand, Seuche …), bevor ein Überfall kommen kann
+  chance: { wolf: 5, dieb: 3, soeldner: 1 },   // Gewichte der Überfallarten
+  soeldnerFromDay: 12,           // Söldner frühestens ab diesem Spieltag
   warn: { wolf: 12, dieb: 0, soeldner: 25 },   // Vorwarnzeit in Sekunden
   towerWarn: 30,                 // zusätzliche Vorwarnzeit mit besetztem Wachturm
   hpAgent: 100,                  // Lebenspunkte eines Bewohners (a.hp ist der Anteil davon)
@@ -60,8 +61,8 @@ BALANCE.kampf = {
   fireRadius: 20,                // Wölfe meiden brennende Feuerstellen in diesem Umkreis
   panicRadius: 14, cowBite: 0.2, eatTime: 22, wolfStay: 150,   // nach einem Riss frisst das Rudel; ist es satt (ein Riss je zwei Wölfe), zieht es ab
   scare: 8, lootTime: 5,         // Diebe fliehen, wenn ein Wehrmann so nah ist
-  raidTime: 110, plunder: 0.35,  // Söldner: Dauer des Überfalls, Anteil der geraubten Taler
-  buildDmg: 0.04, buildCd: 2, razeTo: 0.45, igniteChance: 0.3,
+  raidTime: 75, plunder: 0.35,   // Söldner: Dauer des Überfalls, Anteil der geraubten Taler
+  buildDmg: 0.04, buildCd: 2, razeTo: 0.6, igniteChance: 0.1,
   weapons: {
     knueppel: { name: 'Knüppel', dmg: 9, range: 1.8, cd: 1.1 },
     gabel:    { name: 'Mistgabel', dmg: 12, range: 2.3, cd: 1.3 },
@@ -71,9 +72,9 @@ BALANCE.kampf = {
     steine:   { name: 'Steine', dmg: 5, range: 15, cd: 2.2, ranged: true, free: true },
   },
   foes: {
-    wolf:     { name: 'Wolf', hp: 40, dmg: 9, range: 1.9, cd: 1.2, speed: 6.2, flee: 0.35 },
+    wolf:     { name: 'Wolf', hp: 40, dmg: 6, range: 1.9, cd: 1.2, speed: 6.2, flee: 0.35 },
     dieb:     { name: 'Viehdieb', hp: 55, dmg: 7, range: 1.8, cd: 1.3, speed: 4.0, fleeK: 1.3 },
-    soeldner: { name: 'Söldner', hp: 110, dmg: 14, range: 1.9, cd: 1.4, speed: 3.4, flee: 0.25, aggro: 12, gun: { dmg: 16, range: 18, cd: 5, hit: 0.5 } },
+    soeldner: { name: 'Söldner', hp: 110, dmg: 14, range: 1.9, cd: 1.4, speed: 3.4, flee: 0.25, aggro: 8, gun: { dmg: 16, range: 18, cd: 5, hit: 0.5 } },
   },
 };
 
@@ -521,6 +522,8 @@ Sim.kampf = (() => {
     const k = S.kampf; if (!k || !S.foes) return;
     // Zufällige Überfälle: nur im Endlosspiel, nach der Schonfrist, nie zwei zugleich
     if (S.mode === 'endless' && !k.pending && !S.foes.length) {
+      // kein Überfall, solange eine Katastrophe des Ereignismoduls läuft oder droht – und danach erst eine Atempause
+      if (Sim.events && Sim.events.busy && Sim.events.busy()) k.next = Math.max(k.next, K.afterEvent);
       k.next -= dt;
       if (k.next <= 0) {
         if (!k.kind) k.kind = rollKind(S);

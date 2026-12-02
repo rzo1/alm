@@ -81,6 +81,21 @@ if (rows.length) { const before = await ev(() => [ALM.Gfx.Cam.tx, ALM.Gfx.Cam.tz
 await ev(() => { ALM.Sim.S.ev.hunger = 235; }); await ff(20);
 await ev(() => { const a = ALM.Sim.S.agents.find(a => a.duty && a.duty.k === 'leave'); if (a) { ALM.UI.select({ kind: 'agent', ref: a }); ALM.Gfx.Cam.set({ x: a.x, z: a.z, dist: 20 }, true); } });
 await wait(1500); await shot('hunger-abwanderung');
+// ---- Steinschlag, Brücke im Sturm, Händler bleibt aus (Entsendung) ----
+await ev(() => { const S = ALM.Sim.S; ALM.UI.select(null); S.clock = 13; S.res.proviant = 300; for (const a of S.agents) if (a.duty && a.duty.k === 'leave') a.duty = null;
+  const b = S.buildings.find(b => b.type === 'wohnhuette' && b.z < -80) || ALM.Sim.builtOf('wohnhuette')[0]; ALM.Sim.events.trigger('rockfall', { id: b.id, warn: 3 }); ALM.Gfx.Cam.set({ x: b.x, z: b.z - 6, dist: 48, az: 0.5 }, true); });
+await wait(4600); await shot('steinschlag-1'); await wait(2200); await shot('steinschlag-2');
+await ev(() => { const x = ALM.Terrain.streamX(-40); let b = null; for (const r of [0, 1]) for (let d = 0; d < 8 && !b; d++) for (const zz of [-40 + d * 3, -40 - d * 3]) { const xx = Math.round(ALM.Terrain.streamX(zz)); if (!b && ALM.Sim.canPlace('bruecke', xx, zz, r, { ignoreAlm: true }).ok) b = ALM.Sim.place('bruecke', xx, zz, r, { free: true, instant: true }); }
+  window.__br = b && b.id; if (b) { ALM.Sim.setWeather('storm', 60); ALM.Sim.events.trigger('bridge', { id: b.id, power: 0.6, warn: 4 }); ALM.UI.select({ kind: 'building', ref: b }); ALM.Gfx.Cam.set({ x: b.x, z: b.z, dist: 40, az: 0.6 }, true); } });
+await wait(6500); await shot('bruecke-sturm');
+console.log('Brücke:', await ev(() => { const b = ALM.Sim.getB(window.__br); return b ? 'Zustand ' + b.hp + ', begehbar ' + ALM.Sim.almen.bridged() : 'keine Brücke gebaut'; }));
+await ev(() => { ALM.UI.select(null); ALM.Sim.setWeather('clear', 1e9); const w = ALM.Sim.S.weather; w.cover = 0.2; w.rain = 0; w.dark = 0; ALM.Sim.events.trigger('blockade', { reason: 1 }); const h = ALM.Sim.S.buildings.find(b => b.type === 'almhaus'); ALM.UI.select({ kind: 'building', ref: h }); ALM.Gfx.Cam.set({ x: h.x, z: h.z + 6, dist: 40, az: 0.3 }, true); });
+await wait(900); await shot('haendler-bleibt-aus');
+const send = await page.$('#ev-panel [data-ev="send"]'); console.log('Knopf „Knecht entsenden“ im Gefahren-Fenster:', !!send);
+if (send) { if (mobile) await ev(() => document.querySelector('#ev-panel [data-ev="send"]').click()); else await send.click(); await wait(400); }
+console.log('entsandt:', await ev(() => { const a = ALM.Sim.S.agents.find(a => a.duty && a.duty.k === 'wegbau'); return a ? a.name + ' · ' + a.status + ' [' + a.carry + ']' : 'niemand'; }));
+await ff(25); await ev(() => { const a = ALM.Sim.S.agents.find(a => a.duty && a.duty.k === 'wegbau'); if (a) { ALM.UI.select({ kind: 'agent', ref: a }); ALM.Gfx.Cam.set({ x: a.x, z: a.z, dist: 18 }, true); } }); await wait(1200); await shot('entsendung-unterwegs');
+await ev(() => { for (let i = 0; i < 900 * 30 && ALM.Sim.events.blockade(); i++) ALM.Sim.update(1 / 30); }); console.log('Sperre nach der Rückkehr:', await ev(() => JSON.stringify(ALM.Sim.events.blockade())), '· nächster Markt Tag', await ev(() => ALM.Sim.S.nextMarket + ' (heute ' + ALM.Sim.S.day + ')'));
 // Handel: Medizin kaufbar
 await ev(() => { ALM.UI.select(null); ALM.Sim.S.res.taler = 80; ALM.Sim.spawnTrader(); for (let i = 0; i < 120 * 30 && !(ALM.Sim.S.trader && ALM.Sim.S.trader.state === 'waiting'); i++) ALM.Sim.update(1 / 30); ALM.UI.openTrade(); });
 await wait(800); await shot('handel-medizin');

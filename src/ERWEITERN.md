@@ -31,6 +31,8 @@ BUILD_ORDER.push('fischer');                                        // erscheint
 - `Sim.hooks.canPlace.push((typ, x, z, rot, rect) => 'Grund' | { ok, why } | undefined)` – Platzierungsregel: ein Text verbietet den Bauplatz (erscheint in der Bauleiste), `{ ok: true }` erlaubt ihn endgültig (z. B. Brücke im Bach), `undefined`/`null` überlässt es der Standardprüfung.
   `Sim.canPlace(typ, x, z, rot, opt)` reicht `opt` als sechstes Argument an die Hooks durch; `{ ignoreAlm: true }` prüft ohne die Alm-Regeln (Einzugsgebiet, Gebäudegrenze, Brücke) – für Tests und Missionsaufbau.
 - Almen (`26_almen.js`): Gebaut wird nur im Einzugsgebiet einer Alm, je Alm höchstens `BALANCE.alm.main` Hauptgebäude. Kleinbauten, die nicht mitzählen sollen, bekommen `BUILDINGS.x.small = true`. Abfragen über `Sim.almen` (`list()`, `of(x, z)`, `count(id)`, `bridged()`, `canFound()`).
+- `Sim.hooks.market.push(S => false | undefined)` – Markttag im Endlosspiel: liefert ein Haken `false`, kommt der Händler an diesem Markttag nicht
+  (der nächste Termin `S.nextMarket` ist dann schon gesetzt; wer ihn vorziehen will, setzt `S.nextMarket = S.day + 1`).
 - `Sim.X.PLANNERS[typ] = (a, b) => [Schritte]` – Arbeitsablauf für den Arbeiter eines Gebäudes mit `worker`.
   Schritte: `X.go(x, z, 'Status')`, `X.anim('work'|'chop'|'saw'|'milk'|'gather', sek, 'Status', { fx, fz, snd, busy })`, `X.wait(sek, 'Status')`, `X.act('name', {…})`.
 - `Sim.X.ACTIONS.name = (a, st) => …` – eigene Aktionen; `deliver` (`{ res, n }`) und `take` gibt es schon.
@@ -45,6 +47,21 @@ BUILD_ORDER.push('fischer');                                        // erscheint
   als Funktion (z. B. `Sim.events.trigger('flood')`), anzuhängen über `Sim.name = { … }`.
 - `S.mode`: `'tutorial'` (Mission läuft), `'endless'`, `'menu'` (Titelbild – dort passiert nichts Schlimmes).
 
+## Ereignisse – `Sim.events` (`23_ereignisse.js`, vollständige Liste im Dateikopf)
+
+- Auslösen (Missionen, Tests, andere Module): `Sim.events.trigger(name, opt)` mit `'flood' | 'avalanche' | 'rockfall' | 'fire' | 'bridge' |
+  'plague' | 'cattlePlague' | 'famine' | 'blockade'`; `opt.warn` = Vorwarnzeit in Sekunden (0 = sofort). Liefert das Ereignis oder `null`.
+  Brand legen: `Sim.events.ignite(gebäudeId, ursache)` (`b.fire > 0` = brennt), löschen: `extinguish(id)`.
+- Abfragen: `active(k?)` (laufende Ereignisse mit `name`, `text`, `phase: 'warn'|'run'`, Ort `x/z`), `is(k)`, `busy()` (Katastrophe läuft oder droht –
+  eigene Zufallsgefahren sollten dann warten), `burning()`, `sick()`, `sickCows()`, `hunger()`, `hazard(id)`, `flooded(x, z)`, `blockade()`.
+- Spieleraktionen: `shore(id)` (Uferverbau), `isolate/cull/treatCow(kuhId)`, `dispatch(bewohnerId?)` (Knecht ins Tal schicken, wenn der Händler ausbleibt).
+- Bus: `event:warn` / `event:start` / `event:end` (Ereignis), `fire:start` / `fire:douse` / `fire:out`, `avalanche:hit`, `rockfall:hit`, `bridge:hit`,
+  `flood:loss`, `agent:sick|cured|died|left`, `cow:sick|cured|died`, `trader:blocked`, `dispatch:start|back`, `hunger:stage`.
+- Zustand: `S.ev`, an Gebäuden `b.fire`, `b.soot`, `b.shore`; an Bewohnern `a.sick`, Sonderaufträge `a.duty.k = 'loeschen' | 'krank' | 'leave' | 'wegbau'`; an Kühen `c.sick`, `c.iso`.
+- Zufall nur im Endlosspiel: Schonfrist, nie zwei Katastrophen zugleich, nicht während eines Überfalls (`Sim.kampf.threat()/pending()`); Häufigkeiten in
+  `BALANCE.events.chance`, Einfluss der Jahreszeit in `BALANCE.events.season`. Für Missionen: `Tutorial.ACT.event { ev, … }`,
+  `Tutorial.CHECK.evOver { ev }`, `fireOut { n }`, `healthy`, `traderFree`.
+
 ## Darstellung
 
 - Gebäudemodell: `Models.B.typ = (b, hAt) => { b.base(…); b.house({…}); … }` (Baukasten `MB` in `34_models.js`, Beispiele dort).
@@ -53,7 +70,7 @@ BUILD_ORDER.push('fischer');                                        // erscheint
   `Gfx.hooks.pick.push((ray, test, sphereT, big) => test(sphereT(ray, x, y, z, radius) - 3, 'art', ref))`.
   Zugriff: `Gfx.scene`, `Gfx.camera`, `Gfx.buildingObj(id)` (`.g` = Gruppe, `.y0`), `Gfx.agentObj(id)`, `Gfx.cowObj(id)`, Partikel `Gfx.emit/smoke/dust`.
 - Oberfläche: `UI.ext.info.typ = (b, S) => html` (Zusatz im Gebäudefenster), `UI.ext.sel.art = (sel, S) => html|null` (eigene Auswahl-Art),
-  `UI.ext.act.name = (sel, S) => …` (Klick auf `data-act="name"`), `UI.ext.agent.push((a, S) => html)`. Helfer `UI.ic(ware)`, `UI.bar(prozent)`, `UI.toast`, `UI.openModal`.
+  `UI.ext.act.name = (sel, S) => …` (Klick auf `data-act="name"`), `UI.ext.agent.push((a, S) => html)`, `UI.ext.cow.push((c, S) => html)` (Zusatz im Kuhfenster). Helfer `UI.ic(ware)`, `UI.bar(prozent)`, `UI.toast`, `UI.openModal`.
 - Symbole: `Icons.D.name = g => { … }` (Canvas-2D, 64×64). Jede neue Ware braucht ein Symbol gleichen Namens.
 - Klänge: `Sound.FX.name = (a, b) => { … }` mit `Sound.kit` (`tone`, `noise`, `now`), abspielen mit `Sound.play/playAt`.
 - Eingabe: `Game.hooks.click.push((sx, sy, hit, touch) => true|false)`; `Game.hooks.rclick.push((sx, sy) => true|false)` (Rechtsklick ohne Ziehen, `true` = war ein Befehl);
