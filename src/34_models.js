@@ -558,7 +558,7 @@ const Models = (() => {
     for (const x of lv === 2 ? [-3.4, 3.4] : [-3, 0, 3]) b.window(x, 1.6, -3.2, Math.PI, F);
     // Heuluke im Giebel mit Aufzugbalken
     const hy = y1 + U - 0.75;
-    b.box('wood', 2.0, 1.6, 0.08, 0, hy, 3.42, { c: 0x2c2018 }); b.box('plain', 1.8, 1.0, 0.34, 0, hy, 3.46, { c: HAYC });
+    b.box('wood', 2.0, 1.6, 0.08, 0, hy, 3.42, { c: 0x2c2018 }); b.box('plain', 1.8, 0.9, 0.12, 0, hy, 3.44, { c: 0xb89c4a });
     for (const sx of [-1, 1]) b.box('wood', 0.95, 1.5, 0.06, sx * 1.5, hy + 0.05, 3.46, { c: 0x5c3d24 });
     hoist(b, r.ridge - 0.35, 3.3, lv === 2 ? 1.1 : 0);
     ridgeVent(b, r.ridge + 0.2, lv === 2 ? -1.7 : 0); if (lv === 2) ridgeVent(b, r.ridge + 0.2, 1.3);
@@ -1020,7 +1020,7 @@ const Models = (() => {
   const ANNEX_SLOTS = {
     almhaus: [[4.8, -1.2, Math.PI / 2], [-4.8, -1.9, -Math.PI / 2], [0.5, -3.8, Math.PI]],
     almhuette: [[-3.6, -0.9, -Math.PI / 2], [0.4, -2.6, Math.PI]],
-    wirtshaus: [[5.1, -2.5, Math.PI / 2], [-5.1, -2.5, -Math.PI / 2], [0, -4.45, Math.PI]],
+    wirtshaus: [[4.95, -2.5, Math.PI / 2], [-4.95, -2.5, -Math.PI / 2], [0, -4.32, Math.PI]],
     heustadel: [[2.75, -0.3, Math.PI / 2]],
     sennerei: [[0, -2.72, Math.PI]],
     heuschober: [[2.55, -0.2, Math.PI / 2], [-2.55, -0.2, -Math.PI / 2]],

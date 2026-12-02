@@ -59,6 +59,8 @@ BUILD_ORDER.push('fischer');                                        // erscheint
   (nicht verkauft, ausgeschenkt oder verdorben).
 - Markttag-Anzeige: `Sim.hooks.marketSkip.push(S => anzahl)` – so viele kommende Markttage fallen sicher aus (z. B. Wegsperre); `Sim.marketIn()` rechnet sie ein.
 - Einbauten (`b.host`): `Sim.usable(b)` ist für einen Einbau nur wahr, solange auch sein Wirtsgebäude benutzbar ist.
+- **Kennwerte eines Gebäudes immer über `Sim.prop(b, 'kennwert')` lesen**, nie direkt aus `BUILDINGS.typ.kennwert` – sonst greifen weder Ausbaustufen
+  noch die Größe als Einbau (siehe „Ausbaustufen und Einbauten“).
 - Gasthaus-Karte: Waren mit `RES.x.dish = true` (und einem Händlerpreis) stehen von selbst als Gericht auf der Karte des Berggasthauses (`Sim.gaeste.menu()`, Preis × `BALANCE.gaeste.dishMarkup`);
   `Sim.gaeste.demand()` nennt, wonach gerade gefragt wird.
 - Jagd- und Fangzeiten: `SEASONS[k].hunt` / `.fish` (Anteil der vollen Zeit, nur bei laufendem Jahr), `SEASONS[k].ice` (Bach zugefroren); Abfrage `Sim.nahrung.season()`.
@@ -81,6 +83,42 @@ BUILD_ORDER.push('fischer');                                        // erscheint
 - **Zufällige Ereignisse nur bei `S.mode === 'endless'`.** Für Missionen und Tests braucht jedes Ereignis einen direkten Auslöser
   als Funktion (z. B. `Sim.events.trigger('flood')`), anzuhängen über `Sim.name = { … }`.
 - `S.mode`: `'tutorial'` (Mission läuft), `'endless'`, `'menu'` (Titelbild – dort passiert nichts Schlimmes).
+
+## Ausbaustufen und Einbauten – `Sim.ausbau` (`29_einbauten.js`), Kern `Sim.prop/upgrade/addAnnex`
+
+Ausbauen ist der Weg, auf wenig Platz mehr zu leisten: Stufen und Einbauten zählen nicht gegen die Gebäudegrenze der Alm.
+
+**Eine Ausbaustufe für das eigene Gebäude = eine Zeile Daten plus ein Modell:**
+
+```js
+BUILDINGS.saustall.levels = [{ name: 'Großer Saustall', cost: { bretter: 16, taler: 20 }, time: 12, pigs: 9, notes: ['Suhle'] }];   // im eigenen Modul
+Models.LV.saustall = [(b, hAt, opt) => { … }];                 // Modell der Stufe im selben Grundriss (opt.ref = das Gebäude, fehlt im Vorschaubild)
+Sim.ausbau.PERKS.pigs = (neu, alt) => `${neu} statt ${alt} Schweine`;   // Wortlaut des Stichpunkts im Infofenster (sonst bleibt der Kennwert stumm)
+```
+
+und überall im Modul `Sim.prop(b, 'pigs')` statt `BUILDINGS.saustall.pigs`. Mehr braucht es nicht: Knopf, Kosten, Umbauzeit, Gerüst, Modelltausch,
+Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach und das ▲ in der Bauleiste kommen von selbst.
+- Der Betrieb läuft während des Umbaus weiter (`b.up` = Restzeit); danach `b.lvl + 1`, Bus `building:upgraded`. Alte Stände: Stufe 0.
+- Kennwerte, die der Kern für **jedes** Gebäude versteht: `speed` (Faktor auf alle Arbeitsschritte mit `busy: b.id`), `maxWorkers`, `staff` (Kopfzahl ohne
+  eigene Zuteilung), `tough` (Faktor auf jeden Schaden über `Sim.damage`), `housing`, `comfort`, `faith`, `hay`, `annexSlots`, `annexNoise`.
+  Ein Kennwert darf eine Funktion des Gebäudes sein (`speed: b => Sim.ausbau.nearWater(b) ? 2 : 1.4`).
+- `Sim.ausbau.perks(typ, stufe)` liefert die Stichpunkte („9 statt 6 Kühe · Heuboden für 20 Heu“) aus den Daten; `notes` hängt freie Stichpunkte an.
+
+**Einbauten** (Betrieb im Haus statt eigenes Gebäude): Was sich plausibel unter ein Dach bringen lässt, ist einbaubar.
+- Anmelden: `annexOf: [wirtstypen]` am eigenen Datensatz oder `Sim.ausbau.into(typ, wirte, { noise, size })` – die Tabelle `ANNEX` in `29_einbauten.js`
+  merkt Typen auch per Namen vor (fehlende werden übersprungen und greifen, sobald ihr Modul geladen ist; `wire()` läuft bei Spielstart und Laden).
+- Wirtsgebäude: `annexSlots` am Datensatz bzw. an der Stufe (wächst mit dem Ausbau: Wohnhaus 0/1/2, Almhaus 1/2/3, Gasthaus 1/2/3, Stall 0/1/2 …).
+- Grenzen, damit es eine Entscheidung bleibt – alles Daten am Einbau-Typ: `annex: { kennwert: wert }` = Größe als Einbau (gilt, bis das Wirtsgebäude voll
+  ausgebaut ist; `annexFixed: true` = bleibt immer klein), `annexCost` (Kostenfaktor, sonst 1,25), `noise` (Störfaktor × `annexNoise` des Wohnhauses →
+  `Sim.comfortOf(haus)`), `annexFrom: { wirt: stufe }` (erst ab dieser Stufe), `annexOnly: true` (gibt es nur als Einbau: nicht in der Bauleiste,
+  `Sim.place` lehnt ab), `unlockWith: 'typ'` (gilt als freigeschaltet mit einem anderen Gebäude). Einbauten lassen sich nicht ausbauen und teilen das
+  Schicksal des Hauses. Abfragen: `Sim.annexBlock(wirtId, typ)` (Grund oder ''), `Sim.annexCost(typ)`, `Sim.annexOptions(b)`,
+  `Sim.ausbau.annexNotes(typ, wirt)` (Stichpunkte vor dem Einbau), `hosts(typ)`, `guests(typ, stufe)`.
+- Ein Einbau ist ein normaler Gebäudeeintrag mit `b.host` (Ort und Eingang = Wirtsgebäude, `Sim.doorOf`). Module, die Orte am eigenen Gebäude berechnen
+  (Auslauf, Sitzplätze) oder `Gfx.buildingObj(b.id)` benutzen, müssen damit rechnen, dass es für einen Einbau kein eigenes Szenenobjekt gibt.
+- Wohnen unter fremdem Dach: Einbauten mit `housing` (die `kammer`) sind Wohnstätten wie jede andere; das Wirtsgebäude bestimmt über `roomComfort`
+  (Zuschlag/Abzug), `roomHeat` (Anteil Brennholz) und `roomWarn` (Sekunden Vorwarnung bei Nacht), wie es sich dort lebt. Wer eine Stelle antritt, zieht
+  in ein freies Bett im selben Haus (`X.liveIn`, Bus `agent:moved`); wer sein Dach verliert, nimmt das nächste freie Bett (`X.rehome`).
 
 ## Karte – `Terrain`, `World` (wählbare Größe)
 
@@ -191,12 +229,13 @@ BUILD_ORDER.push('fischer');                                        // erscheint
 
 - Gebäudemodell: `Models.B.typ = (b, hAt) => { b.base(…); b.house({…}); … }` (Baukasten `MB` in `34_models.js`, Beispiele dort).
 - Ausbaustufen: `Models.LV.typ = [b => …, b => …]` – je Stufe ein eigenes Modell im selben Grundriss (gleiche Signatur wie `Models.B.typ`).
-  `Models.building(typ, hAt, { lvl })` wählt es aus; fehlt ein Eintrag, bleibt das Grundmodell. Beim Abschluss des Umbaus tauscht `36_gfx.js`
+  `Models.building(typ, hAt, { lvl, ref })` wählt es aus (`ref` = das Gebäude, für Stufen, deren Aussehen vom Standort abhängt); fehlt ein Eintrag, bleibt das Grundmodell. Beim Abschluss des Umbaus tauscht `36_gfx.js`
   die Meshes in der bestehenden Gruppe `Gfx.buildingObj(id).g` aus (eigene, dort angehängte Teile bleiben), während `b.up > 0` steht ein Gerüst.
 - Einbauten: `Models.ANNEX.typ = (b, platz, hAt) => …` zeichnet das Anbauteil eines Einbaus im Platz-Koordinatensystem (Ursprung am Boden an der
   Hauswand, x entlang der Wand, +z von der Wand weg, höchstens etwa 2,9 m breit und 1,3 m tief; Rauch über `b.ud.smoke`, Reifeplätze über `b.ud.cheese`).
   Plätze je Wirtsgebäude: `Models.ANNEX_SLOTS.wirtstyp = [[x, z, Drehung], …]` (Reihenfolge = Reihenfolge der Einbauten; fehlen Plätze, werden
-  Seiten- und Rückwand benutzt). Unbekannte Einbautypen bekommen ein Zunftschild, Einbauten im Bau ein Gerüst.
+  Seiten- und Rückwand benutzt); hat eine Ausbaustufe andere Wände, eigene Plätze unter `ANNEX_SLOTS['wirtstyp:stufe']` (gilt auch für höhere Stufen).
+  `platz.host` nennt dem Anbauteil den Wirtstyp. Unbekannte Einbautypen bekommen ein Zunftschild, Einbauten im Bau ein Gerüst.
 - Materialien: zusätzlich `ground` für bewachsenen Boden am Gebäude (Erdhügel; im Winter verschneit, `plain` bleibt schneefrei).
 - Materialien: `wood`, `stone`, `roof`, `plaster` sind PBR-Materialien (Farb-, Normalen-, Rauheits-/Verdeckungskarte aus `Tex.pbr(name)`);
   die Flächenfarbe kommt wie bisher aus `c`. Alle Baukasten-Materialien werden bei Regen nass, die vier genannten tragen im Winter Schnee.

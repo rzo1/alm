@@ -410,24 +410,30 @@ test('Einbau im Wohnhaus: ab der ersten Stufe, arbeitet wie ein eigenes Gebäude
   g.run(30);
 });
 
-test('Einbauten der späteren Module werden angemeldet, sobald es sie gibt; fehlende Typen stören nicht', () => {
+test('Einbauten und Stufen späterer Module greifen von selbst: vorgemerkte Typen werden angemeldet, sobald es sie gibt; fehlende stören nicht', () => {
   const g = big(), S = g.S(), A = g.Sim.ausbau;
-  const neu = t => { if (g.BUILDINGS[t] && !g.BUILDINGS[t].future) return false; g.BUILD_ORDER.push(t); return true; };
-  if (neu('webstube')) g.BUILDINGS.webstube = { name: 'Webstube', size: [6, 5], h: 4, cost: { bretter: 9 }, buildTime: 5, worker: 'Weberin', look: 'knecht', desc: 'Test' };
-  if (neu('brennerei')) g.BUILDINGS.brennerei = { name: 'Brennerei', size: [6, 5], h: 4, cost: { bretter: 9 }, buildTime: 5, desc: 'Test', levels: [{ name: 'Große Brennerei', cost: { bretter: 5 }, time: 5, speed: 1.2 }] };
+  // die inzwischen eingegliederten Module: Räucherkammer, Brennerei, Webstube lassen sich auch ins Wohnhaus und (Selch, Brennkessel) in den Käsekeller einbauen
+  for (const [t, hosts] of [['raeucherkammer', ['wohnhuette', 'kaesekeller', 'almhaus', 'wirtshaus']], ['brennerei', ['wohnhuette', 'kaesekeller', 'wirtshaus']], ['webstube', ['wohnhuette', 'almhaus']]])
+    if (g.BUILDINGS[t] && !g.BUILDINGS[t].future) for (const h of hosts) assert.ok(g.BUILDINGS[t].annexOf.includes(h), `${t} in ${h}`);
+  for (const t of ['saustall', 'tanzboden', 'schaeferei', 'unterstand']) if (g.BUILDINGS[t]) assert.ok(!g.BUILDINGS[t].annexOf, `${t} braucht Platz im Freien`);
+  // ein Modul, das es noch nicht gibt: vorgemerkt (speicher) bzw. per into() selbst angemeldet – mit einer Stufe aus einer Zeile Daten
+  assert.ok(!g.BUILDINGS.speicher || g.BUILDINGS.speicher.future || g.BUILDINGS.speicher.annexOf);
+  if (!g.BUILDINGS.speicher || g.BUILDINGS.speicher.future) { g.BUILDINGS.speicher = { name: 'Speicher', size: [6, 5], h: 4, cost: { bretter: 9 }, buildTime: 5, desc: 'Test' }; g.BUILD_ORDER.push('speicher'); }
+  g.BUILDINGS.testwerk = { name: 'Testwerk', size: [6, 5], h: 4, cost: { bretter: 9 }, buildTime: 5, worker: 'Werker', look: 'knecht', desc: 'Test', levels: [{ name: 'Großes Testwerk', cost: { bretter: 5 }, time: 5, speed: 1.2, maxWorkers: 2 }] }; g.BUILD_ORDER.push('testwerk');
   A.wire(); A.wire();   // mehrfach aufrufbar
-  for (const h of ['wohnhuette', 'almhaus', 'almhuette']) assert.ok(g.BUILDINGS.webstube.annexOf.includes(h));
-  assert.equal(new Set(g.BUILDINGS.webstube.annexOf).size, g.BUILDINGS.webstube.annexOf.length, 'kein Wirt doppelt');
-  assert.ok(g.BUILDINGS.brennerei.annexOf.includes('wohnhuette') && g.BUILDINGS.brennerei.annexOf.includes('wirtshaus'));
-  assert.ok(A.perks('brennerei', 0).length >= 1, 'neue Stufen erklären sich aus den Daten');
-  for (const t of ['webstube', 'brennerei']) if (!S.unlocked.includes(t)) S.unlocked.push(t);
+  for (const h of ['wohnhuette', 'almhaus', 'heustadel', 'kaesekeller', 'kapelle']) assert.ok(g.BUILDINGS.speicher.annexOf.includes(h), h);
+  assert.equal(new Set(g.BUILDINGS.speicher.annexOf).size, g.BUILDINGS.speicher.annexOf.length, 'kein Wirt doppelt');
+  assert.ok(A.into('testwerk', ['wohnhuette', 'gibtsnicht'], { noise: 2, size: { maxWorkers: 1 } })); assert.deepEqual(g.BUILDINGS.testwerk.annexOf, ['wohnhuette']);
+  assert.equal(A.into('gibtsnicht', ['wohnhuette']), false);
+  assert.deepEqual(A.perks('testwerk', 0), ['arbeitet 20 % schneller', 'bis zu 2 Arbeitskräfte'], 'neue Stufen erklären sich aus den Daten');
+  for (const t of ['speicher', 'testwerk']) if (!S.unlocked.includes(t)) S.unlocked.push(t);
   const hut = S.buildings.find(b => b.type === 'wohnhuette'); hut.lvl = 2;
-  const w = g.Sim.addAnnex(hut.id, 'webstube'), br = g.Sim.addAnnex(hut.id, 'brennerei'); assert.ok(w && br);
-  w.prog = 1; br.prog = 1;
-  assert.equal(g.Sim.comfortOf(hut), 100 - 8 * g.BUILDINGS.webstube.noise - 8 * g.BUILDINGS.brennerei.noise);
-  assert.ok(g.Sim.comfortOf(hut) < 100);
+  const w = g.Sim.addAnnex(hut.id, 'speicher'), tw = g.Sim.addAnnex(hut.id, 'testwerk'); assert.ok(w && tw);
+  w.prog = 1; tw.prog = 1;
+  assert.equal(g.Sim.comfortOf(hut), 100 - 8 * 0.25 - 8 * 2);
+  const own = g.put('testwerk', 0, 40); assert.ok(g.Sim.upgrade(own.id)); g.run(6); assert.equal(g.Sim.maxStaff(own), 2); assert.equal(g.Sim.prop(own, 'speed'), 1.2);
   // beim Laden läuft die Zuordnung von selbst
-  g.BUILDINGS.webstube.annexOf = g.BUILDINGS.webstube.annexOf.filter(h => h !== 'wohnhuette'); g.Sim.load(g.Sim.serialize()); assert.ok(g.BUILDINGS.webstube.annexOf.includes('wohnhuette'));
+  g.BUILDINGS.speicher.annexOf = g.BUILDINGS.speicher.annexOf.filter(h => h !== 'wohnhuette'); g.Sim.load(g.Sim.serialize()); assert.ok(g.BUILDINGS.speicher.annexOf.includes('wohnhuette'));
 });
 
 test('Ausbau der Betriebe: Speichern/Laden mitten im Umbau; alte Stände ohne die neuen Felder laden als Stufe 0', () => {

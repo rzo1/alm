@@ -144,7 +144,7 @@ for (const size of Object.keys(SIZES)) {
     for (let i = 0; i < 1500; i++) Sim.update(1 / 30);
   });
   await wait(1200);
-  const bar = await ev(() => ({ cats: [...document.querySelectorAll('.bb-tab')].map(e => e.dataset.cat), on: (document.querySelector('.bb-tab.on') || { dataset: {} }).dataset.cat, shown: [...document.querySelectorAll('#buildbar [data-build]')].filter(e => e.offsetParent).map(e => e.dataset.build), all: ALM.Sim.S.unlocked.length, alm: (document.querySelector('.bb-alm') || {}).textContent, h: document.querySelector('#buildbar').getBoundingClientRect().height }));
+  const bar = await ev(() => ({ cats: [...document.querySelectorAll('.bb-tab')].map(e => e.dataset.cat), on: (document.querySelector('.bb-tab.on') || { dataset: {} }).dataset.cat, shown: [...document.querySelectorAll('#buildbar [data-build]')].filter(e => e.offsetParent).map(e => e.dataset.build), all: ALM.Sim.S.unlocked.filter(t => !ALM.BUILDINGS[t].annexOnly).length, alm: (document.querySelector('.bb-alm') || {}).textContent, h: document.querySelector('#buildbar').getBoundingClientRect().height }));
   console.log('   Bauleiste:', JSON.stringify(bar));
   check(bar.cats.length >= 4, 'Endlos: Bauleiste ohne Kategorien');
   check(/\d+ \/ \d+/.test(bar.alm || ''), 'Endlos: Zähler der Alm-Grenze fehlt (' + bar.alm + ')');

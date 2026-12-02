@@ -134,6 +134,7 @@ BUILD_ORDER.push('kammer');
     const d = BUILDINGS[type], lv = d && d.levels && d.levels[i], out = []; if (!lv) return out;
     for (const key in lv) {
       if (SKIP[key] || !PERKS[key]) continue;
+      if ((key === 'annexSlots' || key === 'annexNoise') && !guests(type, i + 1).length) continue;   // Platz, für den es (noch) keinen Betrieb gibt, wird nicht beworben
       const o = before(d, i, key), t = PERKS[key](lv[key], typeof o === 'function' ? undefined : o, type);
       if (t) out.push(t);
     }

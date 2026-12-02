@@ -103,7 +103,7 @@ if (mode === 'ausbau' || mode === 'all') {
   await look('einbau-almhaus-nacht', 'almhaus', 1.25, 24, { clock: 23.5, wait: 2500 }); await look('einbau-almhuette-nacht', 'almhuette', -1.2, 20, { clock: 23.5 }); await look('stufe2-wohnhuette-nacht', 'wohnhuette', 0.6, 20, { clock: 23.5 });
   // Ausbaustufen aller Betriebe (jede Stufe von vorn) und die Einbauten der weiteren Wirtsgebäude (Wohnhaus, Stall, Stadel, Keller, Sägewerk, Turm, Gasthaus, Sennerei)
   if (!onlyRe || /betrieb|wirt|fenster/.test(only)) {
-    const types = await ev(() => { const { Sim, BUILDINGS, Terrain } = ALM, S = Sim.S, out = []; S.unlocked = ALM.BUILD_ORDER.filter(t => BUILDINGS[t].cost);
+    const types = await ev(() => { const { Sim, BUILDINGS, Terrain } = ALM, S = Sim.S, out = []; S.unlocked = Object.keys(BUILDINGS).filter(t => BUILDINGS[t].cost && !BUILDINGS[t].future);
       for (const t in BUILDINGS) { const d = BUILDINGS[t]; if (!d.levels || !d.size) continue;
         if (!S.buildings.some(b => b.type === t && !b.host)) { let done = false;
           if (t === 'bruecke') { for (let z = -30; z <= 60 && !done; z += 2) for (const rot of [0, 1]) { const x = Math.round(Terrain.streamX(z)); if (!done && Sim.canPlace(t, x, z, rot).ok) done = !!Sim.place(t, x, z, rot, { free: true, instant: true }); } }
@@ -145,7 +145,7 @@ if (mode === 'ausbau' || mode === 'all') {
 if (mode === 'hang' || mode === 'all') {
   const has = await ev(() => !!ALM.Gfx.floaters);
   await ev(() => { ALM.Sim.S.mode = 'tutorial'; });
-  const types = await ev(() => { const B = ALM.BUILDINGS, out = []; for (const t of ['almhaus', 'kapelle', 'heustadel'].concat(Object.keys(B))) if (B[t] && !B[t].future && B[t].size && !out.includes(t)) out.push(t); return out; });
+  const types = await ev(() => { const B = ALM.BUILDINGS, out = []; for (const t of ['almhaus', 'kapelle', 'heustadel'].concat(Object.keys(B))) if (B[t] && !B[t].future && !B[t].annexOnly && B[t].size && !out.includes(t)) out.push(t); return out; });
   const put = (o) => ev(o => {
     const { Sim, Terrain, BUILDINGS, Gfx, Bus } = ALM, S = Sim.S, def = BUILDINGS[o.type], lim = def.open ? 5 : 2.6;
     const diff = (x, z) => { const r = Sim.rectOf(o.type, x, z, o.rot); let lo = 1e9, hi = -1e9; for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) { const px = r.x0 + (r.x1 - r.x0) * i / 4, pz = r.z0 + (r.z1 - r.z0) * j / 4; if (Terrain.isWater(px, pz) || !Terrain.inPlay(px, pz)) return -1; const h = Terrain.h(px, pz); lo = Math.min(lo, h); hi = Math.max(hi, h); } return hi - lo; };
