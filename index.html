@@ -286,15 +286,40 @@ const IS_TOUCH = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
 // ---------------------------------------------------------------------------
 // GELÄNDE: prozedurale Höhenfunktion (Alm-Plateau, Tal, Felsgrate, Gletscher, Bach)
 // Wird von Spiellogik (Platzierung, Wege) und Rendering gemeinsam genutzt.
+//
+// Die Karte ist wählbar: Terrain.configure({ size: 'klein' | 'mittel' | 'gross', seed }) baut Höhenraster, Spielfläche und
+// Bachläufe neu auf und meldet das über Bus 'map:build' (Welt, Wegegitter, Module und Darstellung bauen sich darauf neu).
+// „klein“ ist die ursprüngliche Karte (Tutorial, Kampagne, Titelbild) und bleibt unverändert bis aufs Bit.
+// Alle Abfragen (h, inPlay, PLAY_R, HALF, streamX …) liefern stets die Werte der aktiven Karte – nichts davon zwischenspeichern,
+// ohne auf 'map:build' zu hören.
+//   Terrain.map          { size, seed, name } der aktiven Karte
+//   Terrain.SIZES        Kartengrößen (Daten), Terrain.sizeOf(karte) normalisiert eine Angabe ('gross' | { size, seed } | nichts)
+//   Terrain.PLAY_R/HALF  Spielradius / halbe Kantenlänge des Detailgitters; Terrain.playZ = Südgrenze der Spielfläche,
+//                        Terrain.valleyZ = Tal-Eingang des Saumpfads
+//   Terrain.streams      Bachläufe [{ id, name, x(z), y(z) }] – der Hauptbach ('bach') ist immer der erste;
+//                        Terrain.streamNear(x, z) liefert den nächstgelegenen Lauf
+//   Terrain.region(x, z) Landschaftsteil: 'west' | 'ost' | 'hoch' (Hochleger über der Geländestufe) | 'wald' (jenseits des Waldbachs)
+//   Terrain.spots        Lichtungen/Almböden der Landschaftsteile { region: [[x, z, radius], …] }
 // ---------------------------------------------------------------------------
 const Terrain = (() => {
-  const N = makeNoise(4711);
-  const HALF = 128, G = HALF * 2 + 1;      // Detailgitter der Spielfläche (1 m Auflösung)
-  const PLAY_R = 102;                       // bebaubarer / begehbarer Radius
+  // R = Spielradius; terrace = z der Geländestufe zum Hochleger (Norden); wald = Waldbach im Westen mit der Waldalm dahinter
+  const SIZES = {
+    klein: { name: 'Klein', R: 102, hint: 'Die vertraute Alm zwischen Bach und Kapellenhügel.' },
+    mittel: { name: 'Mittel', R: 150, terrace: -88, hint: 'Mehr Wald und Weide, dazu der Hochleger über der Geländestufe im Norden – Platz für drei Almen.',
+      spots: { ost: [[96, -8, 24]], hoch: [[-22, -121, 22]] } },
+    gross: { name: 'Groß', R: 198, terrace: -114, wald: true, hint: 'Weites Almgebiet: Hochleger unter dem Hausberg, die Waldalm jenseits des Waldbachs und zwei Böden am Ostufer – Platz für fünf Almen.',
+      spots: { ost: [[108, -22, 26], [118, 96, 24]], hoch: [[-28, -156, 26]], wald: [[-154, 6, 25]] } },
+  };
+  const DEFAULT_SEED = 4711, TER_H = 7, TER_W = 12;
   const KNOLL = { x: -40, z: -36 };         // Kapellenhügel
 
   const streamX = z => 47 + 13 * Math.sin(z * 0.033 + 0.6) + 5 * Math.sin(z * 0.081 + 2.1);
   const pathX = z => -5 + 9 * Math.sin(z * 0.028 + 1.0) + 3 * Math.sin(z * 0.07);
+  const waldX = z => -114 + 10 * Math.sin(z * 0.027 + 2.0) + 4 * Math.sin(z * 0.075 + 0.5);
+
+  // Aktive Karte (alle Maße hängen am Spielradius; bei „klein“ ergeben sich exakt die früheren festen Zahlen)
+  let map, N, HALF, G, PLAY_R, PLAY_Z, grid, TER, WALD, streams;
+  let E0, E1, TV0, TV1, TV2, TV3, FAR0, FAR1, HBZ, BED0, BEDR, WATR, PATH_Z;
 
   function raw(x, z) {
     const r = Math.hypot(x, z);
@@ -303,26 +328,26 @@ const Terrain = (() => {
     // Kapellenhügel
     const kd = Math.hypot(x - KNOLL.x, z - KNOLL.z);
     h += 3.2 * (1 - smooth(5, 19, kd));
+    // Geländestufe: der Hochleger im Norden liegt eine Stufe über der Heimalm
+    if (TER !== null) h += TER_H * (1 - smooth(TER - TER_W, TER + TER_W, z));
     // Tal im Süden, Berge ringsum
-    const tv = smooth(104, 235, z) * (1 - smooth(430, 640, z));
-    const edge = smooth(92, 240, r);
+    const tv = smooth(TV0, TV1, z) * (1 - smooth(TV2, TV3, z));
+    const edge = smooth(E0, E1, r);
     const rid = N.ridged(x * 0.0031 + 11, z * 0.0031 + 3, 5);
     const big = 0.55 + 0.45 * N.fbm(x * 0.0011, z * 0.0011, 2);
-    h += edge * (1 - tv) * (14 + rid * rid * 260 * big + smooth(240, 800, r) * 70);
+    h += edge * (1 - tv) * (14 + rid * rid * 260 * big + smooth(FAR0, FAR1, r) * 70);
     h -= tv * (120 - N.fbm(x * 0.01, z * 0.01, 3) * 10);
     // Hausberg im Norden
-    const hb = Math.exp(-((x + 30) * (x + 30) + (z + 430) * (z + 430)) / (2 * 150 * 150));
+    const hb = Math.exp(-((x + 30) * (x + 30) + (z + HBZ) * (z + HBZ)) / (2 * 150 * 150));
     h += hb * 210 * (0.55 + 0.6 * rid);
     // Bachbett
-    if (r < 270) {
+    if (r < BEDR) {
       const d = Math.abs(x - streamX(z));
-      h -= (1 - smooth(0.6, 5.0, d)) * 1.5 * (1 - smooth(210, 270, r));
+      h -= (1 - smooth(0.6, 5.0, d)) * 1.5 * (1 - smooth(BED0, BEDR, r));
+      if (WALD) h -= (1 - smooth(0.6, 5.0, Math.abs(x - waldX(z)))) * 1.5 * (1 - smooth(BED0, BEDR, r));
     }
     return h;
   }
-
-  const grid = new Float32Array(G * G);
-  for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) grid[j * G + i] = raw(i - HALF, j - HALF);
 
   function h(x, z) {
     const fx = x + HALF, fz = z + HALF;
@@ -334,10 +359,50 @@ const Terrain = (() => {
     const e = 1.2;
     return Math.hypot(h(x + e, z) - h(x - e, z), h(x, z + e) - h(x, z - e)) / (2 * e);
   }
-  const isWater = (x, z) => Math.abs(x - streamX(z)) < 2.4 && Math.hypot(x, z) < 262;
-  const onPath = (x, z) => z > 9 && z < 240 && Math.abs(x - pathX(z)) < 1.7;
-  const inPlay = (x, z) => Math.hypot(x, z) < PLAY_R && z < 108;
+  const isWater = (x, z) => (Math.abs(x - streamX(z)) < 2.4 && Math.hypot(x, z) < WATR) || (WALD && Math.abs(x - waldX(z)) < 2.4 && Math.hypot(x, z) < WATR);
+  const onPath = (x, z) => z > 9 && z < PATH_Z && Math.abs(x - pathX(z)) < 1.7;
+  const inPlay = (x, z) => Math.hypot(x, z) < PLAY_R && z < PLAY_Z;
   const waterY = z => h(streamX(z), z) + 0.55;
+  function streamNear(x, z) {
+    let best = streams[0], bd = Math.abs(x - best.x(z));
+    for (let i = 1; i < streams.length; i++) { const d = Math.abs(x - streams[i].x(z)); if (d < bd) { bd = d; best = streams[i]; } }
+    return best;
+  }
+  function region(x, z) {
+    if (WALD && x < waldX(z)) return 'wald';
+    const s = streamX(z);
+    if (x > s) return 'ost';
+    if (!(x < s)) return null;
+    return TER !== null && z < TER - TER_W ? 'hoch' : 'west';
+  }
+
+  // Karte auswählen: 'gross' | { size, seed } | nichts (= klein)
+  function sizeOf(o) {
+    const size = typeof o === 'string' ? o : o && o.size, seed = o && typeof o === 'object' && Number.isFinite(o.seed) ? o.seed : DEFAULT_SEED;
+    return { size: SIZES[size] ? size : 'klein', seed };
+  }
+  function build(m) {
+    const c = SIZES[m.size], D = c.R - 102;
+    map = { size: m.size, seed: m.seed, name: c.name };
+    N = makeNoise(m.seed);
+    PLAY_R = c.R; HALF = 128 + D; G = HALF * 2 + 1; PLAY_Z = 108 + D; PATH_Z = 240 + D;
+    E0 = 92 + D; E1 = 240 + D; TV0 = 104 + D; TV1 = 235 + D; TV2 = 430 + D; TV3 = 640 + D; FAR0 = 240 + D; FAR1 = 800 + D; HBZ = 430 + D;
+    BED0 = 210 + D; BEDR = 270 + D; WATR = 262 + D;
+    TER = c.terrace === undefined ? null : c.terrace; WALD = !!c.wald;
+    streams = [{ id: 'bach', name: 'Bergbach', x: streamX, y: waterY }];
+    if (WALD) streams.push({ id: 'wald', name: 'Waldbach', x: waldX, y: z => h(waldX(z), z) + 0.55 });
+    grid = new Float32Array(G * G);
+    for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) grid[j * G + i] = raw(i - HALF, j - HALF);
+  }
+  // Baut die Karte neu auf, wenn sie sich von der aktiven unterscheidet. Liefert true, wenn neu gebaut wurde.
+  function configure(o) {
+    const m = sizeOf(o);
+    if (map && m.size === map.size && m.seed === map.seed) return false;
+    build(m);
+    Bus.emit('map:build', map);
+    return true;
+  }
+  build(sizeOf(null));
 
   // Strahl gegen Höhenfeld (für Maus-Picking)
   function raycast(ox, oy, oz, dx, dy, dz, maxT = 900) {
@@ -353,72 +418,114 @@ const Terrain = (() => {
     }
     return null;
   }
-  return { h, raw, slope, streamX, pathX, isWater, onPath, inPlay, waterY, raycast, HALF, PLAY_R, KNOLL, noise: N };
+  return { h, raw, slope, streamX, pathX, isWater, onPath, inPlay, waterY, raycast, KNOLL, configure, sizeOf, SIZES, streamNear, region,
+    get HALF() { return HALF; }, get PLAY_R() { return PLAY_R; }, get noise() { return N; }, get map() { return map; },
+    get playZ() { return PLAY_Z; }, get valleyZ() { return PLAY_R + 26; }, get streams() { return streams; },
+    get terrace() { return TER; }, get spots() { return SIZES[map.size].spots || {}; } };
 })();
 
 
 /* ===================== 06_world.js ===================== */
 // ---------------------------------------------------------------------------
-// WELT: statische Kartenmerkmale (Bäume, Felsen, Holundersträucher) – deterministisch
+// WELT: statische Kartenmerkmale (Bäume, Felsen, Holundersträucher) – deterministisch je Karte.
+// World.rebuild() streut neu (läuft von selbst bei Bus 'map:build'); die Felder trees/rocks/bushes bleiben dieselben
+// Arrays und werden nur neu gefüllt. Auf der Karte „klein“ entsteht exakt die ursprüngliche Welt.
 // ---------------------------------------------------------------------------
 const World = (() => {
-  const rnd = mulberry32(20261), N = Terrain.noise;
   const trees = [];   // {x,z,s,type,rot,play}
   const rocks = [];   // {x,z,s,rot}
   const bushes = [];  // {x,z,s}
   const BUSH_C = { x: 29, z: 30 };
-  const clearings = [[-8, -3, 24], [Terrain.KNOLL.x, Terrain.KNOLL.z, 13], [BUSH_C.x, BUSH_C.z, 15], [-27, 17, 9]];
+  // Holunderplätze je Karte: [x, z, Anzahl] – der erste ist immer der am Bach bei der Heimalm
+  const BUSH_SPOTS = {
+    klein: [[BUSH_C.x, BUSH_C.z, 9]],
+    mittel: [[BUSH_C.x, BUSH_C.z, 9], [22, -58, 7], [80, 54, 7]],
+    gross: [[BUSH_C.x, BUSH_C.z, 9], [22, -58, 7], [80, 54, 7], [-90, 62, 7], [74, -150, 6], [-142, -48, 6]],
+  };
+  let playTreeCount = 0;
 
-  function okSpot(x, z, margin) {
-    if (Math.abs(x - Terrain.streamX(z)) < 4.5 + margin) return false;
-    if (z > 4 && Math.abs(x - Terrain.pathX(z)) < 4.5 + margin) return false;
-    for (const c of clearings) if (dist2(x, z, c[0], c[1]) < c[2]) return false;
-    return true;
+  function rebuild() {
+    const map = Terrain.map, small = map.size === 'klein', R = Terrain.PLAY_R, H = Terrain.HALF, D = R - 102;
+    const rnd = mulberry32(20261 + (map.seed - 4711)), N = Terrain.noise, streams = Terrain.streams;
+    const spots = BUSH_SPOTS[map.size] || BUSH_SPOTS.klein;
+    trees.length = 0; rocks.length = 0; bushes.length = 0;
+    const clearings = [[-8, -3, 24], [Terrain.KNOLL.x, Terrain.KNOLL.z, 13], [BUSH_C.x, BUSH_C.z, 15], [-27, 17, 9]];
+    for (let i = 1; i < spots.length; i++) clearings.push([spots[i][0], spots[i][1], 12]);
+    // Almböden der weiteren Standorte: lichte Wiesen im Wald (weicher Rand)
+    const meadows = []; for (const k in Terrain.spots) for (const s of Terrain.spots[k]) meadows.push(s);
+
+    function okSpot(x, z, margin) {
+      if (Math.abs(x - Terrain.streamX(z)) < 4.5 + margin) return false;
+      for (let i = 1; i < streams.length; i++) if (Math.abs(x - streams[i].x(z)) < 4.5 + margin) return false;
+      if (z > 4 && Math.abs(x - Terrain.pathX(z)) < 4.5 + margin) return false;
+      for (const c of clearings) if (dist2(x, z, c[0], c[1]) < c[2]) return false;
+      return true;
+    }
+    // Waldgrenze des Rauschens: klein = Almwiese in der Mitte, nach außen immer dichter. Größere Karten: Wald und Wiesen im
+    // Wechsel, dichter Saum am Rand, dichter Forst jenseits des Waldbachs, lichte Almböden an den Standorten.
+    function forestThr(x, z, r) {
+      if (small) return lerp(0.42, -0.5, smooth(34, 104, r)) + (z > 20 && z < 95 && Math.abs(x) < 34 ? 0.5 : 0);
+      let thr = lerp(0.42, 0.03, smooth(34, 100, r));
+      thr = lerp(thr, -0.5, smooth(R - 50, R + 2, r));
+      if (Terrain.region(x, z) === 'wald') thr = Math.min(thr, -0.22);
+      for (const c of meadows) thr += 0.75 * (1 - smooth(c[2] * 0.6, c[2] * 1.2, dist2(x, z, c[0], c[1])));
+      if (z > 20 && z < R - 7 && Math.abs(x) < 34) thr += 0.5;
+      return thr;
+    }
+    // Wald auf der Spielfläche (fällbar)
+    const L = 124 + D;
+    for (let gz = -L; gz <= L; gz += 3.3) for (let gx = -L; gx <= L; gx += 3.3) {
+      const x = gx + (rnd() - 0.5) * 2.8, z = gz + (rnd() - 0.5) * 2.8, r = Math.hypot(x, z);
+      const f = N.fbm(x * 0.016 + 40, z * 0.016 + 7, 3);
+      const thr = forestThr(x, z, r);
+      const keep = rnd();
+      if (f < thr || keep < 0.12) continue;
+      if (!okSpot(x, z, 0) || Terrain.slope(x, z) > 0.85) continue;
+      trees.push({ x, z, s: 0.75 + rnd() * 0.65, type: rnd() < 0.3 ? 1 : 0, rot: rnd() * TAU, play: Terrain.inPlay(x, z) });
+    }
+    // ein paar frei stehende Lärchen auf der Almwiese
+    [[-19, 24], [17, -24], [-30, -9], [25, 9], [-14, -26], [3, 33], [-46, 14], [40, -30]].forEach(p =>
+      trees.push({ x: p[0], z: p[1], s: 1.1 + rnd() * 0.4, type: 1, rot: rnd() * TAU, play: true }));
+    playTreeCount = trees.length;
+    // Bergwald außerhalb (nur Kulisse)
+    const far = 5200;
+    for (let i = 0; i < far; i++) {
+      const a = rnd() * TAU, r = H + Math.pow(rnd(), 0.8) * 470, x = Math.cos(a) * r, z = Math.sin(a) * r * 1.25 + 60;
+      if (Math.abs(x) < H && Math.abs(z) < H) continue;
+      const h = Terrain.raw(x, z);
+      if (h > 150 + N.n2(x * 0.02, z * 0.02) * 30) continue;
+      const sl = Math.hypot(Terrain.raw(x + 3, z) - h, Terrain.raw(x, z + 3) - h) / 3;
+      if (sl > 1.15 || N.fbm(x * 0.006, z * 0.006, 2) < -0.28) continue;
+      if (Math.abs(x - Terrain.streamX(z)) < 5 && r < 262 + D) continue;
+      if (streams.length > 1 && Math.abs(x - streams[1].x(z)) < 5 && r < 262 + D) continue;
+      trees.push({ x, z, s: 1.0 + rnd() * 0.9, type: rnd() < 0.22 ? 1 : 0, rot: rnd() * TAU, play: false });
+    }
+    // Felsen
+    const nRocks = small ? 900 : Math.round(900 * (0.5 + 0.5 * R / 102));
+    for (let i = 0; i < nRocks; i++) {
+      const a = rnd() * TAU, r = 30 + Math.pow(rnd(), 0.7) * (380 + D), x = Math.cos(a) * r, z = Math.sin(a) * r;
+      const inner = r < 110 + D;
+      if (inner && (!okSpot(x, z, -2) || rnd() < 0.55)) continue;
+      rocks.push({ x, z, s: inner ? 0.4 + rnd() * 1.0 : 1.2 + rnd() * 4.5, rot: rnd() * TAU, tilt: rnd() * 0.6 });
+    }
+    // Bachsteine
+    for (const st of streams) for (let z = -120 - D; z < 200 + D; z += 2.6) if (rnd() < 0.8)
+      rocks.push({ x: st.x(z) + (rnd() - 0.5) * 6, z: z + rnd() * 2, s: 0.25 + rnd() * 0.55, rot: rnd() * TAU, tilt: rnd() });
+    // Holundersträucher: am Bach bei der Heimalm, auf größeren Karten weitere Plätze
+    for (const sp of spots) {
+      let tries = 0; const want = bushes.length + sp[2];
+      while (bushes.length < want && tries++ < 400) {
+        const a = rnd() * TAU, r = 2 + rnd() * 11, x = sp[0] + Math.cos(a) * r, z = sp[1] + Math.sin(a) * r * 1.2;
+        if (Math.abs(x - Terrain.streamNear(x, z).x(z)) < 6) continue;
+        if (bushes.some(b => dist2(b.x, b.z, x, z) < 5)) continue;
+        if (!small && (!Terrain.inPlay(x, z) || Math.hypot(x, z) > R - 6 || Terrain.slope(x, z) > 0.5)) continue;
+        bushes.push({ x, z, s: 0.9 + rnd() * 0.4, rot: rnd() * TAU });
+      }
+    }
   }
-  // Wald auf der Spielfläche (fällbar)
-  for (let gz = -124; gz <= 124; gz += 3.3) for (let gx = -124; gx <= 124; gx += 3.3) {
-    const x = gx + (rnd() - 0.5) * 2.8, z = gz + (rnd() - 0.5) * 2.8, r = Math.hypot(x, z);
-    const f = N.fbm(x * 0.016 + 40, z * 0.016 + 7, 3);
-    const thr = lerp(0.42, -0.5, smooth(34, 104, r)) + (z > 20 && z < 95 && Math.abs(x) < 34 ? 0.5 : 0);
-    const keep = rnd();
-    if (f < thr || keep < 0.12) continue;
-    if (!okSpot(x, z, 0) || Terrain.slope(x, z) > 0.85) continue;
-    trees.push({ x, z, s: 0.75 + rnd() * 0.65, type: rnd() < 0.3 ? 1 : 0, rot: rnd() * TAU, play: Terrain.inPlay(x, z) });
-  }
-  // ein paar frei stehende Lärchen auf der Almwiese
-  [[-19, 24], [17, -24], [-30, -9], [25, 9], [-14, -26], [3, 33], [-46, 14], [40, -30]].forEach(p =>
-    trees.push({ x: p[0], z: p[1], s: 1.1 + rnd() * 0.4, type: 1, rot: rnd() * TAU, play: true }));
-  const playTreeCount = trees.length;
-  // Bergwald außerhalb (nur Kulisse)
-  for (let i = 0; i < 5200; i++) {
-    const a = rnd() * TAU, r = 128 + Math.pow(rnd(), 0.8) * 470, x = Math.cos(a) * r, z = Math.sin(a) * r * 1.25 + 60;
-    if (Math.abs(x) < 128 && Math.abs(z) < 128) continue;
-    const h = Terrain.raw(x, z);
-    if (h > 150 + N.n2(x * 0.02, z * 0.02) * 30) continue;
-    const sl = Math.hypot(Terrain.raw(x + 3, z) - h, Terrain.raw(x, z + 3) - h) / 3;
-    if (sl > 1.15 || N.fbm(x * 0.006, z * 0.006, 2) < -0.28) continue;
-    if (Math.abs(x - Terrain.streamX(z)) < 5 && r < 262) continue;
-    trees.push({ x, z, s: 1.0 + rnd() * 0.9, type: rnd() < 0.22 ? 1 : 0, rot: rnd() * TAU, play: false });
-  }
-  // Felsen
-  for (let i = 0; i < 900; i++) {
-    const a = rnd() * TAU, r = 30 + Math.pow(rnd(), 0.7) * 380, x = Math.cos(a) * r, z = Math.sin(a) * r;
-    const inner = r < 110;
-    if (inner && (!okSpot(x, z, -2) || rnd() < 0.55)) continue;
-    rocks.push({ x, z, s: inner ? 0.4 + rnd() * 1.0 : 1.2 + rnd() * 4.5, rot: rnd() * TAU, tilt: rnd() * 0.6 });
-  }
-  // Bachsteine
-  for (let z = -120; z < 200; z += 2.6) if (rnd() < 0.8)
-    rocks.push({ x: Terrain.streamX(z) + (rnd() - 0.5) * 6, z: z + rnd() * 2, s: 0.25 + rnd() * 0.55, rot: rnd() * TAU, tilt: rnd() });
-  // Holundersträucher am Bach
-  let tries = 0;
-  while (bushes.length < 9 && tries++ < 400) {
-    const a = rnd() * TAU, r = 2 + rnd() * 11, x = BUSH_C.x + Math.cos(a) * r, z = BUSH_C.z + Math.sin(a) * r * 1.2;
-    if (Math.abs(x - Terrain.streamX(z)) < 6) continue;
-    if (bushes.some(b => dist2(b.x, b.z, x, z) < 5)) continue;
-    bushes.push({ x, z, s: 0.9 + rnd() * 0.4, rot: rnd() * TAU });
-  }
-  return { trees, rocks, bushes, playTreeCount, BUSH_C };
+  rebuild();
+  Bus.on('map:build', rebuild);
+  return { trees, rocks, bushes, BUSH_C, BUSH_SPOTS, rebuild, get playTreeCount() { return playTreeCount; } };
 })();
 
 
@@ -778,18 +885,27 @@ const Sim = (() => {
   const HOOKS = { newGame: [], migrate: [], update: [], demolish: [], canPlace: [], market: [], marketSkip: [] };
   const DUTIES = {};   // Sonderaufträge: a.duty = { k, … } → DUTIES[k](a) liefert den Plan, geht Arbeit und Nachtruhe vor
   const NIGHT = {};    // Nachtarbeit: NIGHT[typ](a, b) === true → der Arbeiter dieses Gebäudes plant auch nachts wie am Tag (z. B. Jäger bei Wolfsalarm)
-  const CELL = 2, NH = 112, NN = NH;           // Wegegitter: 112×112 Zellen à 2 m
-  const navStatic = new Uint8Array(NN * NN), navWater = new Uint8Array(NN * NN);
-  let nav = new Uint8Array(NN * NN);
+  // Wegegitter: Zellen à 2 m über die Spielfläche der aktiven Karte (klein: 112×112). Wird bei jedem Kartenwechsel
+  // ('map:build') neu angelegt – samt der Arbeitsfelder der Wegsuche.
   // Palisaden: navFoe = Wegegitter der Feinde (wie nav, dazu sind Tore gesperrt), navOpen = Gitter ohne Wandstücke und Tore (Weg zum Durchbrechen),
   // wallId = Gebäude-Id des Wandstücks/Tors je Zelle (0 = keines), wallN = Zahl der Wandstücke und Tore
-  const navFoe = new Uint8Array(NN * NN), navOpen = new Uint8Array(NN * NN), wallId = new Int32Array(NN * NN);
+  const CELL = 2;
+  let NH, NN, navStatic, navWater, nav, navFoe, navOpen, wallId, gS, fS, from, mark, pathGuard;
   let wallN = 0;
   const gridSnap = v => Math.floor(v / CELL) * CELL + CELL / 2;   // Mitte der Gitterzelle (für Bauten mit grid: true)
-  for (let j = 0; j < NN; j++) for (let i = 0; i < NN; i++) {
-    const x = -NH + (i + 0.5) * CELL, z = -NH + (j + 0.5) * CELL;
-    navStatic[j * NN + i] = (!Terrain.inPlay(x, z) || Terrain.slope(x, z) > 0.62) ? 1 : 0;
-    navWater[j * NN + i] = Terrain.isWater(x, z) ? 1 : 0;
+  const VALLEY = { z: 128 };                   // Tal-Eingang des Saumpfads (wandert mit der Kartengröße)
+  function buildNav() {
+    NH = NN = Terrain.PLAY_R + 10; VALLEY.z = Terrain.valleyZ;
+    navStatic = new Uint8Array(NN * NN); navWater = new Uint8Array(NN * NN); nav = new Uint8Array(NN * NN);
+    navFoe = new Uint8Array(NN * NN); navOpen = new Uint8Array(NN * NN); wallId = new Int32Array(NN * NN); wallN = 0;
+    gS = new Float32Array(NN * NN); fS = new Float32Array(NN * NN); from = new Int32Array(NN * NN); mark = new Uint32Array(NN * NN); markId = 0;
+    pathGuard = Math.max(20000, NN * NN);      // Abbruchgrenze der Wegsuche: auf großen Karten darf sie jede Zelle einmal besuchen
+    for (let j = 0; j < NN; j++) for (let i = 0; i < NN; i++) {
+      const x = -NH + (i + 0.5) * CELL, z = -NH + (j + 0.5) * CELL;
+      navStatic[j * NN + i] = (!Terrain.inPlay(x, z) || Terrain.slope(x, z) > 0.62) ? 1 : 0;
+      navWater[j * NN + i] = Terrain.isWater(x, z) ? 1 : 0;
+    }
+    nav.set(navStatic); navFoe.set(navStatic); navOpen.set(navStatic);
   }
   const cellOf = (x, z) => {
     const i = Math.floor((x + NH) / CELL), j = Math.floor((z + NH) / CELL);
@@ -798,8 +914,9 @@ const Sim = (() => {
   const cellX = c => -NH + ((c % NN) + 0.5) * CELL, cellZ = c => -NH + (Math.floor(c / NN) + 0.5) * CELL;
 
   // ----------------------------- Wegfindung (A*) ---------------------------
-  const gS = new Float32Array(NN * NN), fS = new Float32Array(NN * NN), from = new Int32Array(NN * NN), mark = new Uint32Array(NN * NN);
   let markId = 0;
+  buildNav();
+  Bus.on('map:build', buildNav);
   function freeCell(x, z) {
     const c = cellOf(clamp(x, -NH + 1, NH - 1), clamp(z, -NH + 1, NH - 1));
     if (c >= 0 && !nav[c]) return c;
@@ -835,7 +952,7 @@ const Sim = (() => {
     const heap = [s]; gS[s] = 0; fS[s] = 0; from[s] = -1; mark[s] = markId;
     const gx = g % NN, gj = Math.floor(g / NN);
     let found = false, guard = 0;
-    while (heap.length && guard++ < 20000) {
+    while (heap.length && guard++ < pathGuard) {
       // kleinstes f entnehmen (binärer Heap)
       const cur = heap[0], last = heap.pop();
       if (heap.length) {
@@ -887,7 +1004,6 @@ const Sim = (() => {
     return e.pi >= path.length;
   }
   // Saumpfad vom Tal herauf, danach normaler Weg zum Ziel
-  const VALLEY = { z: 128 };
   function trailFromValley(tx, tz) {
     const pts = [];
     for (let z = VALLEY.z - 5; z > 15; z -= 5) pts.push([Terrain.pathX(z), z]);
@@ -1614,8 +1730,9 @@ const Sim = (() => {
   // ------------------------------ Spielstart -------------------------------
   function newGame(mission) {
     const st = mission.start;
+    Terrain.configure(mission.map);   // Karte der Mission (fehlt = klein); baut Gelände, Welt und Wegegitter bei Bedarf neu
     S = {
-      v: SAVE_VERSION, mission: mission.id, mode: mission.mode || (mission.id === 'menu' ? 'menu' : 'tutorial'), season: mission.season || 'sommer', diff: mission.diff || 'normal',
+      v: SAVE_VERSION, map: { size: Terrain.map.size, seed: Terrain.map.seed }, mission: mission.id, mode: mission.mode || (mission.id === 'menu' ? 'menu' : 'tutorial'), season: mission.season || 'sommer', diff: mission.diff || 'normal',
       t: 0, day: 1, clock: st.clock, frozenClock: !!st.frozenClock, nextId: 1,
       res: Object.assign(Object.fromEntries(RES_ORDER.map(k => [k, 0])), st.res),
       stats: {}, flags: {}, unlocked: (st.unlocked || []).slice(), buildings: [], agents: [], cows: [], trees: {}, holds: {},
@@ -1679,9 +1796,16 @@ const Sim = (() => {
       S = typeof json === 'string' ? JSON.parse(json) : json;
       if (!S || typeof S !== 'object' || !S.res || !Array.isArray(S.buildings) || !Array.isArray(S.agents)) throw new Error('Spielstand ist unvollständig');
       if ((S.v || 1) > SAVE_VERSION) throw new Error('Spielstand stammt aus einer neueren Spielversion');
+      // Zuerst die Welt dieses Stands aufbauen (alte Stände: klein) – alles Weitere rechnet schon mit Gelände und Wegegitter
+      const m = Terrain.sizeOf(S.map); S.map = { size: m.size, seed: m.seed };
+      Terrain.configure(S.map);
       migrate();
       rebuildNav();
-    } catch (e) { S = prev; if (S) rebuildNav(); throw e; }
+    } catch (e) {
+      // zurück zum vorigen Stand – samt seiner Karte (die Module richten ihre kartenabhängigen Zwischenspeicher über migrate wieder ein)
+      S = prev; if (S) { if (Terrain.configure(S.map)) for (const h of HOOKS.migrate) h(S); rebuildNav(); }
+      throw e;
+    }
     Bus.emit('state:new', S);
     return S;
   }
@@ -1742,12 +1866,12 @@ const Sim = (() => {
     hooks: HOOKS,
     // Innenleben für Erweiterungsmodule (nicht für Oberfläche/Grafik gedacht)
     X: { PLANNERS, ACTIONS, DUTIES, NIGHT, depot, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley,
-      done, isNight, driveToStall, trimMilk, navWater, cellX, cellZ, pasturePoint, freshName, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
+      done, isNight, driveToStall, trimMilk, get navWater() { return navWater; }, cellX, cellZ, pasturePoint, freshName, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
       blocked: (x, z) => { const c = cellOf(x, z); return c < 0 || !!nav[c]; },
       // Palisaden: Wege der Feinde (null = nicht erreichbar), Weg ohne Wände (zum Durchbrechen), Wandstück an einer Stelle, Raster-Einrasten
       pathFoe: (ax, az, bx, bz) => pathOn(navFoe, ax, az, bx, bz), pathOpen: (ax, az, bx, bz) => pathOn(navOpen, ax, az, bx, bz),
       blockedFoe: (x, z) => { const c = cellOf(x, z); return c < 0 || !!navFoe[c]; }, wallAt: (x, z) => { const c = cellOf(x, z); return c < 0 ? 0 : wallId[c]; },
-      wallCount: () => wallN, snap: gridSnap, NN },
+      wallCount: () => wallN, snap: gridSnap, get NN() { return NN; } },
   };
 })();
 // „Händler bleibt aus“ (23_ereignisse.js): Solange die Sperre läuft, fallen ihre restlichen Markttage aus – Sim.marketIn() zählt sie mit.
@@ -2186,7 +2310,7 @@ Sim.kampf = (() => {
   function edgePoint(ang) {
     for (let k = 0; k < 24; k++) {
       const a = ang + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.26;
-      for (let r = 99; r > 50; r -= 3) { const x = Math.sin(a) * r, z = Math.cos(a) * r; if (Terrain.inPlay(x, z) && !Terrain.isWater(x, z) && !X.blocked(x, z)) return [x, z]; }
+      for (let r = Terrain.PLAY_R - 3; r > 50; r -= 3) { const x = Math.sin(a) * r, z = Math.cos(a) * r; if (Terrain.inPlay(x, z) && !Terrain.isWater(x, z) && !X.blocked(x, z)) return [x, z]; }
     }
     return [0, 60];
   }
@@ -3173,7 +3297,7 @@ BALANCE.events = {
   // ------------------------------- Hochwasser ------------------------------
   // Wassertiefe an einer Stelle beim Pegel lvl (0…1): das Wasser steigt im Bachbett und breitet sich auf tiefem Ufergelände aus
   function flooded(x, z, lvl = 1) {
-    if (lvl <= 0 || Math.hypot(x, z) > 250) return 0;
+    if (lvl <= 0 || Math.hypot(x, z) > Terrain.PLAY_R + 148) return 0;
     const d = Math.abs(x - Terrain.streamX(z));
     if (d > 2.4 + lvl * E.flood.reach) return 0;
     return Math.max(0, Terrain.waterY(z) + lvl * E.flood.height - d * E.flood.slope - Terrain.h(x, z));
@@ -3214,6 +3338,7 @@ BALANCE.events = {
   // ------------------------------ Lawine / Mure ----------------------------
   // Sturzbahn: vom Gebäude dem steilsten Anstieg nach bergauf. Gefährdet ist, wer unterhalb eines Steilhangs steht.
   const hazCache = {}; let hazN = 0;
+  Bus.on('map:build', () => { hazN = 0; for (const k in hazCache) delete hazCache[k]; });   // die Sturzbahnen gehören zum Gelände der Karte
   function slopePath(x, z) {
     const key = Math.round(x) + '|' + Math.round(z); if (hazCache[key]) return hazCache[key];
     if (++hazN > 5000) { hazN = 0; for (const k in hazCache) delete hazCache[k]; }
@@ -3276,8 +3401,9 @@ BALANCE.events = {
   // Nächste begehbare Uferstelle (auf der Seite des Gebäudes)
   function bankPoint(x, z) {
     let best = null, bd = 1e9;
-    for (let zz = Math.max(-100, z - 70); zz <= Math.min(104, z + 70); zz += 2) {
-      const sx = Terrain.streamX(zz), px = sx + (x < sx ? -3.3 : 3.3);
+    const st = Terrain.streamNear(x, z);   // der nächstgelegene Bachlauf (große Karte: auch der Waldbach)
+    for (let zz = Math.max(-(Terrain.PLAY_R - 2), z - 70); zz <= Math.min(Terrain.PLAY_R + 2, z + 70); zz += 2) {
+      const sx = st.x(zz), px = sx + (x < sx ? -3.3 : 3.3);
       if (!Terrain.inPlay(px, zz) || X.blocked(px, zz)) continue;
       const d = dist2(x, z, px, zz); if (d < bd) { bd = d; best = [px, zz, sx]; }
     }
@@ -3986,14 +4112,21 @@ Sim.nahrung = (() => {
   const S = () => Sim.S;
 
   // ------------------------------- Bergbach --------------------------------
+  // Abschnitte entlang aller Bachläufe der aktiven Karte (s = Lauf-Index, fehlt beim Hauptbach); wird bei Kartenwechsel neu angelegt
   const SECTIONS = [];
-  for (let z = -98; z <= 104; z += N.sectionLen) {
-    const x = Terrain.streamX(z);
-    if (Terrain.inPlay(x, z) && Math.hypot(x, z) < Terrain.PLAY_R - 4) SECTIONS.push({ x, z });
+  function buildSections() {
+    SECTIONS.length = 0;
+    Terrain.streams.forEach((st, si) => {
+      for (let z = -(Terrain.PLAY_R - 4); z <= Terrain.PLAY_R + 2; z += N.sectionLen) {
+        const x = st.x(z);
+        if (Terrain.inPlay(x, z) && Math.hypot(x, z) < Terrain.PLAY_R - 4) SECTIONS.push(si ? { x, z, s: si } : { x, z });
+      }
+    });
   }
+  buildSections();
   function waterDist(x, z) {
     let best = 1e9;
-    for (let dz = -16; dz <= 16; dz += 1) { const d = Math.hypot(x - Terrain.streamX(z + dz), dz); if (d < best) best = d; }
+    for (const st of Terrain.streams) for (let dz = -16; dz <= 16; dz += 1) { const d = Math.hypot(x - st.x(z + dz), dz); if (d < best) best = d; }
     return Math.max(0, best - 2.4);
   }
   // Hochwasser: bei Gewitter – und solange der Bach über die Ufer getreten ist (Ereignis „flood“, 23_ereignisse.js)
@@ -4015,7 +4148,7 @@ Sim.nahrung = (() => {
   function bankSpot(sec, fromX, fromZ) {
     let best = null, bd = 1e9;
     for (const dz of [0, -3, 3, -5.5, 5.5]) for (const side of [-1, 1]) {
-      const z = sec.z + dz, wx = Terrain.streamX(z), x = wx + side * 3.5;
+      const z = sec.z + dz, wx = Terrain.streams[sec.s || 0].x(z), x = wx + side * 3.5;
       if (Terrain.isWater(x, z) || !Terrain.inPlay(x, z) || X.blocked(x, z)) continue;
       const d = dist2(x, z, fromX, fromZ) + Math.abs(dz) * 0.5; if (d < bd) { bd = d; best = [x, z, wx, z]; }
     }
@@ -4029,15 +4162,20 @@ Sim.nahrung = (() => {
 
   // --------------------------------- Wild ----------------------------------
   const alive = () => S().game.filter(g => g.state !== 'dead');
-  const passable = (x, z) => Terrain.inPlay(x, z) && Math.hypot(x, z) < Terrain.PLAY_R - 3 && z < 102 && !Terrain.isWater(x, z) && !X.blocked(x, z);
+  const passable = (x, z) => Terrain.inPlay(x, z) && Math.hypot(x, z) < Terrain.PLAY_R - 3 && z < Terrain.PLAY_R && !Terrain.isWater(x, z) && !X.blocked(x, z);
   // Baumdichte (4-m-Raster): das Wild hält sich auf Lichtungen und am Waldsaum auf – dort sieht man es auch
-  const TG = 4, TN = 64, treeGrid = new Uint8Array(TN * TN);
-  for (let i = 0; i < World.playTreeCount; i++) {
-    const t = World.trees[i], gi = Math.floor((t.x + 128) / TG), gj = Math.floor((t.z + 128) / TG);
-    if (gi >= 0 && gj >= 0 && gi < TN && gj < TN) treeGrid[gj * TN + gi]++;
+  const TG = 4; let TN, TH, treeGrid;
+  function buildTreeGrid() {
+    TH = Terrain.HALF; TN = Math.ceil(TH * 2 / TG); treeGrid = new Uint8Array(TN * TN);
+    for (let i = 0; i < World.playTreeCount; i++) {
+      const t = World.trees[i], gi = Math.floor((t.x + TH) / TG), gj = Math.floor((t.z + TH) / TG);
+      if (gi >= 0 && gj >= 0 && gi < TN && gj < TN) treeGrid[gj * TN + gi]++;
+    }
   }
+  buildTreeGrid();
+  Bus.on('map:build', () => { buildSections(); buildTreeGrid(); });
   function treesNear(x, z) {
-    const gi = Math.floor((x + 128) / TG), gj = Math.floor((z + 128) / TG); let n = 0;
+    const gi = Math.floor((x + TH) / TG), gj = Math.floor((z + TH) / TG); let n = 0;
     for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const i = gi + di, j = gj + dj; if (i >= 0 && j >= 0 && i < TN && j < TN) n += treeGrid[j * TN + i]; }
     return n;
   }
@@ -4045,7 +4183,7 @@ Sim.nahrung = (() => {
     for (let i = 0; i < 160; i++) {
       const a = Math.random() * TAU; let x, z;
       if (cx !== undefined) { const r = Math.random() * rad; x = cx + Math.sin(a) * r; z = cz + Math.cos(a) * r; }
-      else { const r = 56 + Math.random() * 38; x = Math.sin(a) * r; z = Math.cos(a) * r; }
+      else { const r = 56 + Math.random() * (Terrain.PLAY_R - 64); x = Math.sin(a) * r; z = Math.cos(a) * r; }
       if (!passable(x, z) || Terrain.onPath(x, z)) continue;
       if (treesNear(x, z) > (i < 110 ? 2 : 6)) continue;   // erst lichte Stellen suchen, dann nehmen, was da ist
       if (cx === undefined && S().buildings.some(b => dist2(b.x, b.z, x, z) < 22)) continue;
@@ -4772,11 +4910,13 @@ Sim.kadaver = (() => {
 //                     pastures, pastureMax, small, full }
 //   of(x, z)          zuständige Alm (Ansicht wie oben) oder null: gleicher Standort (Bachufer) und im Einzugsradius
 //   count(almId)      { main, pastures, small } – Gebäude im Bau zählen mit
-//   bridged()         gibt es eine fertige, benutzbare Brücke?
+//   bridged()         gibt es eine fertige, benutzbare Brücke? bridgedOver('bach' | 'wald'): … über diesen Bachlauf?
 //   canFound()        kann jetzt eine weitere Alm gegründet werden (freier, erreichbarer Standort)?
 //   foundHint()       '' oder der Grund, warum gerade keine Alm gegründet werden kann
 //   kindOf(typ)       'haupt' | 'weide' | 'klein' | 'fest' – wie ein Gebäudetyp gegen die Grenzen zählt
 //   siteOf(x, z)      Standort (Eintrag aus SITES) oder null
+//                     Die Standorte hängen an der aktiven Karte: klein = 'west' | 'ost'; mittel zusätzlich 'hoch' (Hochleger über der
+//                     Geländestufe, ohne Brücke gründbar); groß zusätzlich 'wald' (Waldalm jenseits des Waldbachs) und zwei Almen am Ostufer.
 //   deckY(x, z)       Höhe des Brückenbelags an dieser Stelle oder null (für die Darstellung von Leuten und Vieh)
 //   SITES, SMALL, NAMES, DECK, ARCH   Daten: Standorte, Liste der Kleinbauten (erweiterbar), Almnamen, Belaghöhe über Ufer, Wölbung
 // Kleinbauten zählen nicht mit: BUILDINGS.x.small = true setzen (oder den Typ in Sim.almen.SMALL eintragen).
@@ -4803,12 +4943,21 @@ BUILDINGS.weide.pasture = true;
 (() => {
   const X = Sim.X, CFG = BALANCE.alm, DECK = 0.3, ARCH = 0.4;   // Belag: so hoch über den Ufern, in der Mitte leicht gewölbt
   // Standorte: Wo Almen liegen können. „needs“ nennt, was den Standort erst erschließt.
-  const SITES = [
-    { id: 'west', name: 'Westufer', has: (x, z) => x < Terrain.streamX(z), almen: 1 },
-    { id: 'ost', name: 'Ostufer', has: (x, z) => x > Terrain.streamX(z), almen: 1, needs: 'bruecke' },
-  ];
+  // Die Liste richtet sich nach der aktiven Karte (Terrain.region): klein = West- und Ostufer; größere Karten kennen zusätzlich den
+  // Hochleger über der Geländestufe im Norden und (groß) den Waldboden jenseits des Waldbachs. „stream“ = Bachlauf, den die Brücke
+  // überspannen muss; „alm“ = fester Name der Alm an diesem Standort; Terrain.spots[id] nennt die Almböden (Lichtungen) dazu.
+  const SITES = [];
+  function buildSites() {
+    const big = Terrain.map.size !== 'klein', has = id => (x, z) => Terrain.region(x, z) === id;
+    SITES.length = 0;
+    if (big && Terrain.streams.length > 1) SITES.push({ id: 'wald', name: 'Waldboden', has: has('wald'), almen: 1, needs: 'bruecke', stream: 'wald', alm: 'Waldalm' });
+    if (big && Terrain.terrace !== null) SITES.push({ id: 'hoch', name: 'Hochleger', has: has('hoch'), almen: 1, alm: 'Hochleger' });
+    SITES.push({ id: 'west', name: 'Westufer', has: has('west'), almen: 1 },
+      { id: 'ost', name: 'Ostufer', has: has('ost'), almen: (Terrain.spots.ost || [0]).length, needs: 'bruecke', stream: 'bach' });
+  }
+  buildSites();
   const SMALL = ['bruecke', 'feuerstelle', 'wetterhahn', 'palisade'];   // Kleinbauten anderer Module, falls dort das Kennzeichen fehlt
-  const NAMES_ALM = ['Bachalm', 'Hochleger', 'Sonnalm', 'Niederleger', 'Hinteralm', 'Steinalm'];
+  const NAMES_ALM = ['Bachalm', 'Hochleger', 'Sonnalm', 'Niederleger', 'Hinteralm', 'Steinalm', 'Waldalm'];
   const def = t => BUILDINGS[t] || {};
   const kindOf = t => { const d = def(t); return d.fixed || d.almCenter ? 'fest' : d.pasture ? 'weide' : d.small || SMALL.includes(t) ? 'klein' : 'haupt'; };
   const siteOf = (x, z) => SITES.find(s => s.has(x, z)) || null;
@@ -4818,7 +4967,10 @@ BUILDINGS.weide.pasture = true;
   function nameFor(S, b) {
     const used = S.almen.map(a => a.name);
     if (def(b.type).fixed && !used.includes('Heimalm')) return 'Heimalm';
-    return X.freshName(NAMES_ALM, used);
+    // Standorte mit festem Namen (Hochleger, Waldalm) behalten ihn; die übrigen Almen bekommen keinen dieser Namen
+    const site = siteOf(b.x, b.z);
+    if (site && site.alm && !used.includes(site.alm)) return site.alm;
+    return X.freshName(NAMES_ALM, used.concat(SITES.filter(q => q.alm).map(q => q.alm)));
   }
   // Mittelpunkt b bekommt seine Alm (eine ruhende Alm am selben Standort lebt dabei wieder auf)
   function adopt(S, b, live) {
@@ -4867,7 +5019,9 @@ BUILDINGS.weide.pasture = true;
   const list = () => (Sim.S.almen || []).map(view);
   const of = (x, z) => { const a = Sim.S.almen && ofRaw(Sim.S, x, z); return a ? view(a) : null; };
   const bridged = () => Sim.S.buildings.some(b => b.type === 'bruecke' && Sim.usable(b));
-  const open = site => !site.needs || bridged();
+  // Brücke über einen bestimmten Bachlauf ('bach' = Bergbach, 'wald' = Waldbach)
+  const bridgedOver = id => Sim.S.buildings.some(b => b.type === 'bruecke' && Sim.usable(b) && Terrain.streamNear(b.x, b.z).id === id);
+  const open = site => !site.needs || bridgedOver(site.stream || 'bach');
   const room = site => Sim.S.almen.filter(a => a.site === site.id && a.hut).length < site.almen;
   const canFound = () => SITES.some(s => open(s) && room(s));
   const foundHint = () => canFound() ? '' : SITES.some(s => room(s)) ? 'Erst eine Brücke über den Bach bauen' : 'Es gibt keinen freien Standort für eine weitere Alm';
@@ -4875,7 +5029,7 @@ BUILDINGS.weide.pasture = true;
   // --------------------------------- Brücke --------------------------------
   // Liegt entlang ihrer lokalen x-Achse: beide Enden trocken auf verschiedenen Ufern, dazwischen der Bach.
   function bridgeCheck(x, z, rot, r) {
-    const L = BUILDINGS.bruecke.size[0], off = p => p[0] - Terrain.streamX(p[1]);
+    const L = BUILDINGS.bruecke.size[0], stream = Terrain.streamNear(x, z), off = p => p[0] - stream.x(p[1]);
     // 0 = spannt den Bach sauber, sonst der Grund
     const span = rt => {
       const fake = { type: 'bruecke', x, z, rot: rt }, P = lx => Sim.localToWorld(fake, lx, 0), A = P(-L / 2), B = P(L / 2);
@@ -4951,6 +5105,8 @@ BUILDINGS.weide.pasture = true;
   function fullHint(S, a) {
     const other = S.almen.find(o => o !== a && o.hut && o.founded && count(o.id).main < CFG.main);
     if (other) return `auf der ${other.name} ist noch Platz`;
+    const free = SITES.find(s => !s.needs && room(s));
+    if (free) return `gründe mit einer Almhütte eine weitere Alm (${free.name})`;
     if (canFound()) return 'gründe jenseits der Brücke mit einer Almhütte eine zweite Alm';
     if (SITES.some(s => room(s))) return 'baue eine Brücke und gründe drüben eine zweite Alm';
     return 'reiß zuerst etwas ab';
@@ -4960,11 +5116,13 @@ BUILDINGS.weide.pasture = true;
     const S = Sim.S;
     if ((opt && opt.ignoreAlm) || !S.almen || !S.almen.length) return undefined;
     const site = siteOf(x, z); if (!site) return undefined;
-    if (!open(site)) return no('Jenseits des Bachs – erst eine Brücke bauen');
+    if (!open(site)) return no(site.stream === 'wald' ? 'Jenseits des Waldbachs – erst eine Brücke bauen' : 'Jenseits des Bachs – erst eine Brücke bauen');
     const here = S.almen.filter(a => a.site === site.id);
     if (def(type).almCenter) {
       const a = here.find(q => q.hut);
       if (a && !room(site)) return no(`Hier liegt schon die ${a.name} – eine neue Alm braucht einen eigenen Standort${SITES.some(s => s !== site && room(s)) ? ' jenseits des Bachs' : ''}`);
+      const near = here.find(q => q.hut && dist2(q.x, q.z, x, z) < CFG.radius);   // mehrere Almen an einem Standort (große Karte): mit Abstand
+      if (near) return no(`Zu nah an der ${near.name} – eine weitere Alm braucht ihren eigenen Boden`);
       return undefined;
     }
     const a = ofRaw(S, x, z);
@@ -5011,6 +5169,8 @@ BUILDINGS.weide.pasture = true;
       if (!bridged()) { Bus.emit('alm:bridge', false); if (!quiet(S) && S.buildings.some(q => SITES.some(s => s.needs && s.has(q.x, q.z)))) Bus.emit('toast', 'Ohne Brücke lässt sich jenseits des Bachs nichts Neues bauen.', 'warn'); }
     }
   });
+  // Kartenwechsel: Standorte und Wasserzellen gehören zur Karte
+  Bus.on('map:build', () => { buildSites(); baseWater = null; spans = []; sig = -1; });
   Sim.hooks.newGame.push(S => { sync(S); sig = -1; ensureWater(S); });
   Sim.hooks.migrate.push(S => {
     sync(S); sig = -1; ensureWater(S);
@@ -5019,7 +5179,7 @@ BUILDINGS.weide.pasture = true;
   // Brücken können auch beschädigt, repariert oder mit einem zurückgenommenen Spielstand verschwunden sein
   Sim.hooks.update.push((dt, S) => ensureWater(S));
 
-  Sim.almen = { list, of, count, bridged, canFound, foundHint, kindOf, siteOf, deckY, SITES, SMALL, NAMES: NAMES_ALM, DECK, ARCH };
+  Sim.almen = { list, of, count, bridged, bridgedOver, canFound, foundHint, kindOf, siteOf, deckY, SITES, SMALL, NAMES: NAMES_ALM, DECK, ARCH };
 })();
 
 
@@ -5170,10 +5330,11 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
 
   // -------------------------------- Wege -----------------------------------
   let north = null;
+  Bus.on('map:build', () => { north = null; });   // der Nordrand wandert mit der Kartengröße
   // Ausstieg Richtung Hausberg: begehbare Stelle am Nordrand der Spielfläche
   function northExit() {
     if (north) return north;
-    for (let z = -99; z < -60 && !north; z += 2) for (const x of [-22, -14, -30, -6, -38, 2, 10, -46]) {
+    for (let z = -(Terrain.PLAY_R - 3); z < -60 && !north; z += 2) for (const x of [-22, -14, -30, -6, -38, 2, 10, -46]) {
       if (Terrain.inPlay(x, z) && Terrain.slope(x, z) < 0.5 && !Terrain.isWater(x, z)) { north = [x, z]; break; }
     }
     return north || (north = [-20, -70]);
@@ -6968,6 +7129,7 @@ const GfxCore = (() => {
     sky.frustumCulled = false; sky.renderOrder = -1000; scene.add(sky);
 
     initPost();
+    Bus.on('state:new', () => { daySnap = true; });   // neuer/geladener Spielstand: Sonnenlauf sofort passend
     return { renderer, scene, camera };
   }
 
@@ -7157,13 +7319,19 @@ const GfxCore = (() => {
   const cA = new THREE.Color(), cB = new THREE.Color(), cC = new THREE.Color(), moonDir = new THREE.Vector3();
   const vR = new THREE.Vector3(), vU = new THREE.Vector3(), vY = new THREE.Vector3(0, 1, 0);
   const mix3 = (out, a, b, t) => out.setRGB(lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t));
+  // Sonnenauf-/-untergang und höchster Sonnenstand; folgen bei laufendem Jahr weich der Jahreszeit (Sim.nightTo()/nightFrom())
+  let dayRise = 5, daySet = 21, dayEl = 1.02, daySnap = true;
   function updateEnvironment(clock, weather, focus, camDist, dt) {
-    // Sonnenstand: Aufgang 5 Uhr (Osten), Untergang 21 Uhr (Westen), mittags im Süden
-    const dayT = (clock - 5) / 16;
+    // Sonnenstand: Aufgang im Osten, Untergang im Westen, mittags im Süden. Ohne Jahreslauf fest 5–21 Uhr; läuft das Jahr,
+    // gelten die Zeiten der Jahreszeit – im Winter ist der Bogen kürzer und flacher (26° statt 58° Mittagshöhe).
+    const St = Sim.S, yr = St && St.seasons, tr = yr ? Sim.nightTo() : 5, ts = yr ? Sim.nightFrom() : 21;
+    const te = yr ? clamp(0.45 + (ts - tr - 11.5) * 0.1036, 0.4, 1.08) : 1.02, kd = daySnap ? 1 : Math.min(1, dt * 0.15);
+    dayRise = lerp(dayRise, tr, kd); daySet = lerp(daySet, ts, kd); dayEl = lerp(dayEl, te, kd); daySnap = false;
+    const dayLen = daySet - dayRise, nightLen = 24 - dayLen, dayT = (clock - dayRise) / dayLen;
     let s, a;
     if (dayT >= 0 && dayT <= 1) { a = dayT * Math.PI; s = Math.sin(a); }
-    else { const nt = clock < 5 ? (clock + 3) / 8 : (clock - 21) / 8; a = Math.PI + nt * Math.PI; s = -Math.sin(nt * Math.PI) * 0.7; }
-    const el = s * 1.02;                                     // Höhenwinkel (rad)
+    else { const nt = clock < dayRise ? (clock + 24 - daySet) / nightLen : (clock - daySet) / nightLen; a = Math.PI + nt * Math.PI; s = -Math.sin(nt * Math.PI) * 0.7; }
+    const el = s * dayEl;                                    // Höhenwinkel (rad)
     env.sunDir.set(Math.cos(a) * Math.cos(el), Math.sin(el), (0.3 + 0.55 * Math.abs(Math.sin(a))) * Math.cos(el)).normalize();
     const sy = env.sunDir.y;
     const day = smooth(-0.1, 0.22, sy), golden = smooth(-0.14, 0.02, sy) * (1 - smooth(0.1, 0.42, sy));
@@ -7181,7 +7349,7 @@ const GfxCore = (() => {
     const ld = useMoon ? moonDir : env.sunDir;
     if (useMoon) { sun.color.setRGB(0.55, 0.68, 1.0); sun.intensity = moonInt; } else { sun.color.copy(sunCol); sun.intensity = sunInt; }
     // Schattenkamera: Ausschnitt in Stufen, Mittelpunkt aufs Texelraster gerundet – so flimmern die Schattenkanten beim Schwenken nicht
-    const sz = clamp(Math.ceil(camDist * 0.95 / 4) * 4, 34, 172);
+    const sz = clamp(Math.ceil(camDist * 0.95 / 4) * 4, 34, 70 + Terrain.PLAY_R);   // klein: 172; wächst mit der Karte (Totale)
     const texel = 2 * sz / quality.shadow;
     vR.crossVectors(vY, ld).normalize(); vU.crossVectors(ld, vR);
     const fr = focus.dot(vR), fu = focus.dot(vU);
@@ -7455,22 +7623,22 @@ const Tex = (() => {
   }
 
   // Nässe bei Regen für Standard-Materialien: dunkler, glatter, mit Himmelsglanz – auf nach oben weisenden Flächen am stärksten.
-  // snowy: im Winter liegt auf nach oben weisenden Flächen Schnee (Dächer, Mauerkronen, Holzstapel, Felsen).
+  // snowy: im Winter liegt auf nach oben weisenden Flächen Schnee (Dächer, Mauerkronen, Holzstapel, Felsen); 2 = auch auf Böschungen.
   function weather(m, snowy) {
     const U = GfxCore.U;
     m.onBeforeCompile = sh => {
       sh.uniforms.uWet = U.uWet; sh.uniforms.uSkyRefl = U.uSkyRefl; sh.uniforms.uSnowAmt = U.uSnowAmt;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vUpW;')
         .replace('#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\nvUpW = dot(viewMatrix[1].xyz, transformedNormal);');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vUpW; uniform float uWet, uSnowAmt; uniform vec3 uSkyRefl; float wWet;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vUpW; uniform float uWet, uSnowAmt; uniform vec3 uSkyRefl; float wWet;\n#define SN_LO ' + (snowy === 2 ? '-0.25' : '0.45') + '\n#define SN_HI ' + (snowy === 2 ? '0.3' : '0.8') + '\n')
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
           wWet = uWet*(0.22 + 0.78*smoothstep(-0.1, 0.7, vUpW));
           diffuseColor.rgb *= 1. - 0.4*wWet; roughnessFactor = mix(roughnessFactor, 0.2, wWet*0.85);
-          ${snowy ? '{ float sn = uSnowAmt*smoothstep(0.45, 0.8, vUpW); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80,0.86,0.94), sn*0.93); roughnessFactor = mix(roughnessFactor, 0.6, sn); }' : ''}`)
+          ${snowy ? '{ float sn = uSnowAmt*smoothstep(SN_LO, SN_HI, vUpW); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80,0.86,0.94), sn*0.93); roughnessFactor = mix(roughnessFactor, 0.6, sn); }' : ''}`)
         .replace('#include <opaque_fragment>', `{ float fr = 0.04 + 0.96*pow(1.-saturate(dot(normal, normalize(vViewPosition))), 5.); outgoingLight += uSkyRefl*wWet*fr*0.7; }
           #include <opaque_fragment>`);
     };
-    m.customProgramCacheKey = () => 'alm-wx' + (snowy ? 1 : 0);
+    m.customProgramCacheKey = () => 'alm-wx' + (+snowy || 0);
     return m;
   }
   return { mk, tex, tileNoise, noiseTex, wood, stone, shingle, plaster, pbr, branch, weather };
@@ -7488,25 +7656,31 @@ vec3 meadowCol(float n1, float n2, float n4){
 const GfxWorld = (() => {
   const U = GfxCore.U;
   let scene, noiseT, heightT, maskC, maskG, maskT, maskBase, maskDirty = false, maskTimer = 0;
-  let terrainMat, grass, flowers, water, treeMeshes = [], treeIndex = [], rockMesh;
-  const WU = { uNoiseTex: { value: null }, uHeightTex: { value: null }, uMaskTex: { value: null }, uCenter: { value: new THREE.Vector2() }, uGW: { value: 150 }, uGFar: { value: 0 }, uGWide: { value: 1 },
+  let terrainMat, grass, flowers, water, treeMeshes = [], treeIndex = [], rockMesh, terrainInner, terrainOuter;
+  const WU = { uNoiseTex: { value: null }, uHeightTex: { value: null }, uMaskTex: { value: null }, uCenter: { value: new THREE.Vector2() }, uGW: { value: 150 }, uGS: { value: 1 }, uGFar: { value: 0 }, uGWide: { value: 1 },
     uSnow: { value: 205 },                                                                 // Ziel-Schneegrenze (setzt die Fassade je Jahreszeit)
     uSnowS: { value: 205 }, uSeasonT: { value: new THREE.Color(1, 1, 1) }, uFlower: { value: 1 },  // weich nachgeführt: Schneegrenze, Wiesentönung, Blütenanteil
+    uMapW: { value: 256 }, uMapH: { value: 128 },                                         // Kantenlänge / halbe Kantenlänge des Detailgitters der aktiven Karte (m)
     uWet: U.uWet, uSkyRefl: U.uSkyRefl };
 
   // ------------------------------ Bodenmaske -------------------------------
   // R = Erde/Trampelpfad, G = Wasser/Bachbett, B = kein Gras (Fels, Waldboden)
-  const MS = 512, m2c = v => (v / 256 + 0.5) * MS;
+  // Auflösung 2 Bildpunkte je Meter über das Detailgitter der aktiven Karte (klein: 512 für 256 m)
+  let MS = 512, MW = 256; const m2c = v => (v / MW + 0.5) * MS;
   function buildMask() {
+    if (maskT) maskT.dispose();
+    MW = Terrain.HALF * 2; MS = MW * 2; WU.uMapW.value = MW; WU.uMapH.value = Terrain.HALF;
+    const streams = Terrain.streams, pathEnd = Terrain.PLAY_R + 148;
     maskC = Tex.mk(MS); maskG = maskC.getContext('2d', { willReadFrequently: true });
     const im = maskG.createImageData(MS, MS), d = im.data;
     for (let j = 0; j < MS; j++) for (let i = 0; i < MS; i++) {
-      const x = (i + 0.5) / MS * 256 - 128, z = (j + 0.5) / MS * 256 - 128, o = (j * MS + i) * 4;
+      const x = (i + 0.5) / MS * MW - MW / 2, z = (j + 0.5) / MS * MW - MW / 2, o = (j * MS + i) * 4;
       const n = Terrain.noise.n2(x * 0.4, z * 0.4) * 0.6;
       let dirt = 0;
-      if (z > 6 && z < 250) dirt = (1 - smooth(0.9, 2.3, Math.abs(x - Terrain.pathX(z)) + n)) * smooth(6, 12, z);
+      if (z > 6 && z < pathEnd) dirt = (1 - smooth(0.9, 2.3, Math.abs(x - Terrain.pathX(z)) + n)) * smooth(6, 12, z);
       dirt = Math.max(dirt, (1 - smooth(4, 8.5, dist2(x, z, 2, 9) + n * 3)) * 0.85);
-      const sd = Math.abs(x - Terrain.streamX(z));
+      let sd = Math.abs(x - Terrain.streamX(z));
+      for (let k = 1; k < streams.length; k++) sd = Math.min(sd, Math.abs(x - streams[k].x(z)));
       const wet = 1 - smooth(2.2, 4.2, sd + n);
       const rock = smooth(0.42, 0.62, Terrain.slope(x, z) + n * 0.1);
       d[o] = dirt * 255; d[o + 1] = wet * 255; d[o + 2] = rock * 255; d[o + 3] = 255;
@@ -7514,8 +7688,8 @@ const GfxWorld = (() => {
     maskG.putImageData(im, 0, 0);
     maskG.globalCompositeOperation = 'lighter';
     for (let i = 0; i < World.playTreeCount + 600 && i < World.trees.length; i++) {
-      const t = World.trees[i]; if (Math.abs(t.x) > 127 || Math.abs(t.z) > 127) continue;
-      const cx = m2c(t.x), cy = m2c(t.z), r = 3.4 * t.s * MS / 256, g = maskG.createRadialGradient(cx, cy, 0, cx, cy, r);
+      const t = World.trees[i]; if (Math.abs(t.x) > MW / 2 - 1 || Math.abs(t.z) > MW / 2 - 1) continue;
+      const cx = m2c(t.x), cy = m2c(t.z), r = 3.4 * t.s * MS / MW, g = maskG.createRadialGradient(cx, cy, 0, cx, cy, r);
       g.addColorStop(0, 'rgba(0,0,255,0.75)'); g.addColorStop(1, 'rgba(0,0,255,0)');
       maskG.fillStyle = g; maskG.fillRect(cx - r, cy - r, r * 2, r * 2);
     }
@@ -7525,7 +7699,7 @@ const GfxWorld = (() => {
     WU.uMaskTex.value = maskT;
   }
   function dirtBlob(x, z, r, a) {
-    const cx = m2c(x), cy = m2c(z), rr = r * MS / 256, g = maskG.createRadialGradient(cx, cy, rr * 0.3, cx, cy, rr);
+    const cx = m2c(x), cy = m2c(z), rr = r * MS / MW, g = maskG.createRadialGradient(cx, cy, rr * 0.3, cx, cy, rr);
     g.addColorStop(0, `rgba(255,0,0,${a})`); g.addColorStop(1, 'rgba(255,0,0,0)');
     maskG.fillStyle = g; maskG.fillRect(cx - rr, cy - rr, rr * 2, rr * 2); maskDirty = true;
   }
@@ -7554,13 +7728,14 @@ const GfxWorld = (() => {
   // Steinchen und ausgefranstem Rand, Bachkies, Schnee/Gletscher. Ab „Mittel“ (T_DETAIL) zusätzlich feine Körnung und
   // Detailnormalen aus dem Höhenwert; bei Regen Pfützen mit Himmelsglanz.
   function buildTerrain() {
+    if (terrainMat) return buildTerrainGeo();
     terrainMat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
     terrainMat.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, WU);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix*vec4(transformed,1.)).xyz; vWN = normalize(mat3(modelMatrix)*objectNormal);');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vWP; varying vec3 vWN; uniform sampler2D uNoiseTex, uMaskTex; uniform float uSnowS, uWet; uniform vec3 uSkyRefl, uSeasonT; float tRough, tHgt, tSky;
+        varying vec3 vWP; varying vec3 vWN; uniform sampler2D uNoiseTex, uMaskTex; uniform float uSnowS, uWet, uMapW, uMapH; uniform vec3 uSkyRefl, uSeasonT; float tRough, tHgt, tSky;
         ${GLSL_MEADOW}
         vec3 bumpN(vec3 sp, vec3 N, float h){
           vec3 sx = dFdx(sp), sy = dFdy(sp); vec3 r1 = cross(sy, N), r2 = cross(N, sx); float det = dot(sx, r1);
@@ -7587,7 +7762,7 @@ const GfxWorld = (() => {
           float valley = smoothstep(-40., -85., wp.y);
           g = mix(g, mix(vec3(0.115,0.20,0.045), vec3(0.27,0.26,0.10), step(0.55, fract(n4*7.))) * (0.8+0.3*n3), valley*0.8);
           // Bergwald färbt die fernen Hänge dunkel
-          float forest = smoothstep(0.42,0.6,n4+n2*0.2) * smoothstep(170.,120.,wp.y) * smoothstep(-70.,-40.,wp.y) * smoothstep(120.,135.,max(abs(wp.x),abs(wp.z)));
+          float forest = smoothstep(0.42,0.6,n4+n2*0.2) * smoothstep(170.,120.,wp.y) * smoothstep(-70.,-40.,wp.y) * smoothstep(uMapH-8.,uMapH+7.,max(abs(wp.x),abs(wp.z)));
           g = mix(g, vec3(0.022,0.05,0.024)*(0.7+0.6*n3), forest*0.85);
           // Fels: Kalkgrau mit Bänderung, warm verwitterten Partien, Rissen und Flechten
           float strata = texture2D(uNoiseTex, vec2(wp.y*0.013 + n1*0.6, n4)).g;
@@ -7602,7 +7777,7 @@ const GfxWorld = (() => {
           g = mix(g, mix(vec3(0.13,0.10,0.065), vec3(0.27,0.26,0.24), step(0.55, n5))*(0.6+0.7*n3), scree*0.6*smoothstep(0.35, 0.6, n6));
           vec3 col = mix(g, rock, rockM);
           tRough = mix(0.97, 0.86, rockM); tHgt = mix(hG, n3*0.55 + n5*0.2 + strata*0.3, rockM); tSky = 0.;
-          vec2 muv = wp.xz/256.+0.5;
+          vec2 muv = wp.xz/uMapW+0.5;
           if (muv.x > 0. && muv.x < 1. && muv.y > 0. && muv.y < 1.) {
             vec4 m = texture2D(uMaskTex, muv);
             // Waldboden: Nadelstreu
@@ -7637,12 +7812,18 @@ const GfxWorld = (() => {
         .replace('#include <opaque_fragment>', `if (tSky > 0.) { float fr = 0.04 + 0.96*pow(1.-saturate(dot(normal, normalize(vViewPosition))), 5.); outgoingLight += uSkyRefl*tSky*fr; }
           #include <opaque_fragment>`);
     };
+    buildTerrainGeo();
+  }
+  // Geländenetze und Höhentextur der aktiven Karte (bei Kartenwechsel neu; die alten Geometrien werden freigegeben)
+  function buildTerrainGeo() {
+    for (const m of [terrainInner, terrainOuter]) if (m) { scene.remove(m); m.geometry.dispose(); }
+    if (heightT) heightT.dispose();
     // inneres Detailgitter
     const H = Terrain.HALF, g1 = new THREE.PlaneGeometry(H * 2, H * 2, H * 2, H * 2); g1.rotateX(-Math.PI / 2);
     const p1 = g1.attributes.position;
     for (let i = 0; i < p1.count; i++) p1.setY(i, Terrain.h(p1.getX(i), p1.getZ(i)));
     g1.computeVertexNormals();
-    const inner = new THREE.Mesh(g1, terrainMat); inner.receiveShadow = true; scene.add(inner);
+    const inner = terrainInner = new THREE.Mesh(g1, terrainMat); inner.receiveShadow = true; scene.add(inner);
     // äußeres Bergpanorama
     const SEG = 176, EXT = 1408, g2 = new THREE.PlaneGeometry(EXT * 2, EXT * 2, SEG, SEG); g2.rotateX(-Math.PI / 2);
     const p2 = g2.attributes.position, inside = new Uint8Array(p2.count);
@@ -7654,7 +7835,7 @@ const GfxWorld = (() => {
     const idx = g2.index.array, keep = [];
     for (let i = 0; i < idx.length; i += 3) if (!(inside[idx[i]] && inside[idx[i + 1]] && inside[idx[i + 2]])) keep.push(idx[i], idx[i + 1], idx[i + 2]);
     g2.setIndex(keep); g2.computeVertexNormals();
-    const outer = new THREE.Mesh(g2, terrainMat); outer.receiveShadow = true; scene.add(outer);
+    const outer = terrainOuter = new THREE.Mesh(g2, terrainMat); outer.receiveShadow = true; scene.add(outer);
 
     // Höhentextur für Gras
     const G = H * 2 + 1, data = new Uint16Array(G * G);
@@ -7668,13 +7849,18 @@ const GfxWorld = (() => {
   // Fließendes Wasser: Wellennormalen aus wanderndem Rauschen, Himmelsspiegelung nach Fresnel, Sonnenglitzern,
   // am Ufer flach und klar (der Kies scheint durch), in der Mitte tiefer; Schaum in Stromschnellen und an den Rändern.
   function buildWater() {
-    const pos = [], uv = [], fall = [], idx = [];
+    if (water) { scene.remove(water); water.geometry.dispose(); water.material.dispose(); }
+    const pos = [], uv = [], fall = [], idx = [], R = Terrain.PLAY_R;
     let n = 0;
-    for (let z = -150; z <= 236; z += 1.5) {
-      const x = Terrain.streamX(z), y = Terrain.waterY(z), w = 3.1, f = clamp(((Terrain.waterY(z - 2) - Terrain.waterY(z + 2)) / 4 - 0.035) * 14, 0, 1);
-      pos.push(x - w, y, z, x + w, y, z); uv.push(-1, z, 1, z); fall.push(f, f);
-      if (n > 0) { const a = (n - 1) * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
-      n++;
+    // ein Band je Bachlauf der aktiven Karte (klein: nur der Bergbach, z von -150 bis 236)
+    for (const st of Terrain.streams) {
+      let first = true;
+      for (let z = -(R + 48); z <= R + 134; z += 1.5) {
+        const x = st.x(z), y = st.y(z), w = 3.1, f = clamp(((st.y(z - 2) - st.y(z + 2)) / 4 - 0.035) * 14, 0, 1);
+        pos.push(x - w, y, z, x + w, y, z); uv.push(-1, z, 1, z); fall.push(f, f);
+        if (!first) { const a = (n - 1) * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+        first = false; n++;
+      }
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
@@ -7683,13 +7869,22 @@ const GfxWorld = (() => {
       transparent: true, depthWrite: false, uniforms: { uTime: U.uTime, uSunCol: U.uSunCol, uAmbCol: U.uAmbCol, uSunDir: U.uSunDir, uSkyRefl: U.uSkyRefl },
       vertexShader: `attribute float aFall; varying vec2 vUv; varying vec3 vWP; varying float vFall;
         void main(){ vUv = uv; vFall = aFall; vWP = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+      // Wellen als Summe gerichteter Sinuswellen mit analytischer Ableitung: bandbegrenzt, ohne das Gitter des Wertrauschens
+      // (das aus der Ferne als Schachbrett heller Blöcke erschien). Feine Wellen, Glitzern und Schaumkörnung werden nach der
+      // Größe eines Bildpunkts auf dem Wasser (fwidth) weich ausgeblendet statt zu flimmern.
       fragmentShader: `varying vec2 vUv; varying vec3 vWP; varying float vFall; uniform float uTime; uniform vec3 uSunCol, uAmbCol, uSunDir, uSkyRefl; ${GLSL_NOISE}
-        float wh(vec2 p){ return vnoise(p) + 0.5*vnoise(p*2.7+7.3); }
+        vec3 wv(vec2 p, vec2 d, float f, float sp, float a){ float ph = dot(d, p)*f - uTime*sp; return vec3(d*f*cos(ph), sin(ph))*a; }
+        float sn(vec2 p){ return vnoise(p)*0.6 + vnoise(mat2(0.8,-0.6,0.6,0.8)*p*1.93 + 7.1)*0.4; }
         void main(){
           float ax = abs(vUv.x), sp = 1. + vFall*1.3;
-          vec2 p = vec2(vUv.x*3.4, vUv.y*1.25 - uTime*2.4*sp);
-          float e = 0.1, h0 = wh(p), hx = wh(p+vec2(e,0.)), hz = wh(p+vec2(0.,e));
-          vec3 N = normalize(vec3((h0-hx)*0.8, 1., (h0-hz)*0.45));
+          float px = max(fwidth(vUv.y), fwidth(vUv.x)*3.1);                      // Meter je Bildpunkt
+          float fine = smoothstep(0.30, 0.05, px), mid = smoothstep(0.9, 0.2, px);
+          vec2 p = vec2(vUv.x*3.1, vUv.y);
+          p += (vec2(sn(p*0.21 + 3.), sn(p*0.21 + 11.)) - 0.5)*2.2;               // grobe Verwirbelung
+          vec3 w = wv(p, vec2(0.30, 1.0), 1.15, 2.6*sp, 0.30*mid) + wv(p, vec2(-0.55, 1.0), 1.9, 3.5*sp, 0.20*mid)
+                 + wv(p, vec2(0.95, 0.7), 3.1, 4.4*sp, 0.11*fine) + wv(p, vec2(-1.0, 0.45), 4.7, 5.6*sp, 0.07*fine) + wv(p, vec2(0.15, 1.0), 7.3, 8.2*sp, 0.04*fine*fine);
+          float h0 = 0.5 + w.z*0.7;
+          float ns = mix(0.2, 0.38, fine); vec3 N = normalize(vec3(-w.x*ns, 1., -w.y*ns));
           vec3 V = normalize(cameraPosition - vWP);
           float F = min(0.03 + 0.97*pow(1.-max(dot(N,V),0.), 5.), 0.7);
           vec3 R = reflect(-V, N);
@@ -7697,11 +7892,11 @@ const GfxWorld = (() => {
           float deep = smoothstep(1.0, 0.2, ax);
           vec3 body = mix(vec3(0.10,0.13,0.10), vec3(0.020,0.075,0.070), deep)*lit*(0.85+0.2*h0);
           // Spiegelung: flach über dem Wasser die dunklen Ufer und Bäume, steiler der Himmel
-          vec3 refl = mix(vec3(0.035,0.055,0.035)*lit, uSkyRefl*(0.75+0.5*R.y), smoothstep(0.08, 0.55, R.y + (h0-0.75)*0.25));
-          vec3 col = mix(body, refl, F) + uSunCol*pow(max(dot(R,uSunDir),0.), 160.)*1.2;
+          vec3 refl = mix(vec3(0.035,0.055,0.035)*lit, uSkyRefl*(0.75+0.5*R.y), smoothstep(0.08, 0.55, R.y + (h0-0.5)*0.2));
+          vec3 col = mix(body, refl, F) + uSunCol*pow(max(dot(R,uSunDir),0.), mix(36., 160., fine))*mix(0.3, 1.2, fine);
           // Schaum: schmale Fäden entlang der Strömung (in Stromschnellen mehr), dazu ein Saum am Ufer
           float fl = vUv.y*0.5 - uTime*1.5*sp;
-          float f1 = vnoise(vec2(vUv.x*2.6+1.7, fl))*0.62 + vnoise(vec2(vUv.x*6.1+4.3, fl*2.4))*0.38, f2 = vnoise(vec2(vUv.x*7., fl*3.1+3.));
+          float f1 = sn(vec2(vUv.x*2.6+1.7, fl)), f2 = mix(0.5, sn(vec2(vUv.x*7., fl*3.1+3.)), mid);
           float foam = smoothstep(0.86-vFall*0.22, 1.0, 1.-abs(f1*2.-1.))*smoothstep(0.3, 0.7, f2)*0.85;
           foam += smoothstep(0.78, 1.0, ax + (f2-0.5)*0.4)*0.5;
           foam = clamp(foam, 0., 1.);
@@ -7719,20 +7914,20 @@ const GfxWorld = (() => {
   // Böen als wandernde Glanzwellen, Lichtdurchschein im Gegenlicht.
   const GRASS_HEAD = `
     attribute vec4 aOff; attribute vec3 aCol;
-    uniform sampler2D uHeightTex, uMaskTex, uNoiseTex; uniform vec2 uCenter; uniform float uGW, uTime, uWind, uGFar, uGWide, uSnowS, uFlower; uniform vec3 uSeasonT;
+    uniform sampler2D uHeightTex, uMaskTex, uNoiseTex; uniform vec2 uCenter; uniform float uGW, uGS, uTime, uWind, uGFar, uGWide, uSnowS, uFlower, uMapW, uMapH; uniform vec3 uSeasonT;
     varying float vTip;
     vec2 gW; float gSc, gH; vec3 gN;
     ${GLSL_MEADOW}`;
   function grassSetup(kind) {
     return `
     #include <color_vertex>
-    gW = aOff.xy + uGW*floor((uCenter-aOff.xy)/uGW + 0.5);
+    gW = aOff.xy*uGS + uGW*floor((uCenter-aOff.xy*uGS)/uGW + 0.5);
     {
-      vec2 huv = gW/256.+0.5; vec4 msk = texture2D(uMaskTex, huv);
+      vec2 huv = gW/uMapW+0.5; vec4 msk = texture2D(uMaskTex, huv);
       gH = texture2D(uHeightTex, huv).r;
-      gN = normalize(vec3(gH - texture2D(uHeightTex, huv+vec2(1./256.,0.)).r, 1., gH - texture2D(uHeightTex, huv+vec2(0.,1./256.)).r));
+      gN = normalize(vec3(gH - texture2D(uHeightTex, huv+vec2(1./uMapW,0.)).r, 1., gH - texture2D(uHeightTex, huv+vec2(0.,1./uMapW)).r));
       float edge = 1.-smoothstep(0.36, 0.5, max(abs(gW.x-uCenter.x), abs(gW.y-uCenter.y))/uGW);
-      float inb = step(abs(gW.x),126.)*step(abs(gW.y),126.);
+      float inb = step(abs(gW.x),uMapH-2.)*step(abs(gW.y),uMapH-2.);
       float nz = texture2D(uNoiseTex, gW*0.021).g, nl = texture2D(uNoiseTex, gW*0.0037).r;
       float keep = clamp(1.-max(msk.r*${kind === 'grass' ? '1.25' : '2.5'}, max(msk.g*2.5, msk.b*1.25)), 0., 1.);
       float gust = sin(dot(gW, vec2(0.05,0.03))-uTime*0.6)*0.5+0.5;
@@ -7821,13 +8016,13 @@ const GfxWorld = (() => {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).fill(0).map((v, i) => i % 3 === 1 ? 1 : 0), 3));
     return g;
   }
-  let grassMat, flowerMat, flowerG; const tuftG = {};
+  let grassMat, flowerMat, flowerG, grassW0 = 150; const tuftG = {};
   function buildGrass(q) {
     if (grass) { scene.remove(grass); grass.geometry.dispose(); scene.remove(flowers); flowers.geometry.dispose(); }
     grassMat = grassMat || grassMaterial('grass'); flowerMat = flowerMat || grassMaterial('flower');
     const nb = q.blades;            // Halme je Büschel – „Niedrig“/„Mittel“ wie bisher 6, „Hoch“ 7, „Ultra“ 8
     tuftG[nb] = tuftG[nb] || tuftGeometry(nb); flowerG = flowerG || flowerGeometry();
-    WU.uGW.value = q.grassW;
+    WU.uGW.value = grassW0 = q.grassW;
     grass = new THREE.Mesh(instanced(tuftG[nb], q.grass, q.grassW, 5, (c, o, r) => { c[o] = r(); c[o + 1] = r(); c[o + 2] = r(); }), grassMat);
     // Almblumen: Arnika/Hahnenfuß, Margerite, Enzian, Alpenrose, Glockenblume
     const FC = [[0.98, 0.80, 0.10], [0.96, 0.95, 0.90], [0.20, 0.27, 0.85], [0.86, 0.34, 0.50], [0.98, 0.58, 0.12], [0.55, 0.32, 0.78]].map(c => new THREE.Color().setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace));
@@ -7911,7 +8106,20 @@ const GfxWorld = (() => {
     { float ph = instanceMatrix[3].x*0.21 + instanceMatrix[3].z*0.17; float sw = transformed.y*transformed.y*0.0022*uWind;
       transformed.x += (sin(uTime*1.1+ph) + 0.4*sin(uTime*2.7+ph*1.7))*sw; transformed.z += cos(uTime*0.9+ph)*sw*0.6; }
     #endif`;
+  // Gibt Bäume und Felsen der vorigen Karte frei (Instanzdaten, Geometrien der Detailstufen, Materialien)
+  function disposeForest() {
+    const geos = new Set(), mats = new Set();
+    for (const m of treeMeshes.concat(rockMesh ? [rockMesh] : [])) {
+      scene.remove(m); const d = m.userData;
+      for (const g of [m.geometry, d.cone].concat(d.lods || [])) if (g) geos.add(g);
+      for (const x of [m.material, m.customDepthMaterial, d.depth].concat(d.mats || [])) if (x) mats.add(x);
+      m.dispose();
+    }
+    for (const g of geos) g.dispose(); for (const x of mats) { if (x.map) x.map.dispose(); x.dispose(); }
+    treeMeshes = []; treeIndex = []; rockMesh = null;
+  }
   function buildForest() {
+    disposeForest();
     const sway = sh => {
       sh.uniforms.uTime = U.uTime; sh.uniforms.uWind = U.uWind; sh.uniforms.uSnowAmt = U.uSnowAmt;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime, uWind;').replace('#include <begin_vertex>', WIND_SWAY);
@@ -7939,6 +8147,10 @@ const GfxWorld = (() => {
     const cardDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: bt, alphaTest: 0.24 });
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s = new THREE.Vector3(), p = new THREE.Vector3(), ic = new THREE.Color(), rc = mulberry32(88);
     // Die Bäume der Alm liegen in Kacheln (Fichten 3 × 3, die selteneren Lärchen 2 × 2 – wenige Zeichenaufrufe): was Kamera und Schattenkamera nicht sehen, wird gar nicht erst gezeichnet.
+    // Größere Karten: Die Bäume einer Kachel stehen in gemischter Reihenfolge, damit sich ferne Kacheln auf „Niedrig“/„Mittel“
+    // gleichmäßig ausdünnen lassen (treeLod). Die Karte „klein“ bleibt, wie sie war.
+    const thin = Terrain.map.size !== 'klein', mix = mulberry32(4242);
+    const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(mix() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } return a; };
     const make = (type, list, far, lods, cone) => {
       const mesh = new THREE.InstancedMesh(far ? cone : lods[1], far ? farMat : cardMat, list.length);
       mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = !far;
@@ -7950,18 +8162,18 @@ const GfxWorld = (() => {
         mesh.setColorAt(k, ic.setRGB(v * (0.92 + w * 0.2), v, v * (1.08 - w * 0.22)));
       });
       if (!far) { mesh.computeBoundingSphere(); mesh.boundingSphere.radius += 3; }
-      mesh.userData = { far, total: list.length, lods, type, cone, mats: far ? null : [farMat, cardMat], depth: far ? null : cardDepth, base: mesh.instanceColor ? Float32Array.from(mesh.instanceColor.array) : null };
+      mesh.userData = { far, total: list.length, lods, type, cone, thin, mats: far ? null : [farMat, cardMat], depth: far ? null : cardDepth, base: mesh.instanceColor ? Float32Array.from(mesh.instanceColor.array) : null };
       treeMeshes.push(mesh); scene.add(mesh);
     };
     for (let type = 0; type < 2; type++) {
-      const lods = [conifer(type, 0), conifer(type, 1), conifer(type, 2)], cone = treeGeometry(type), tiles = [], farList = [], CH = type ? 2 : 3, cell = 256 / CH;
+      const lods = [conifer(type, 0), conifer(type, 1), conifer(type, 2)], cone = treeGeometry(type), tiles = [], farList = [], MH = Terrain.HALF, CH = Math.round((type ? 2 : 3) * MH / 128), cell = MH * 2 / CH;
       World.trees.forEach((t, i) => {
         if (t.type !== type) return;
         if (i >= World.playTreeCount) { farList.push(i); return; }
-        const k = clamp(Math.floor((t.x + 128) / cell), 0, CH - 1) + clamp(Math.floor((t.z + 128) / cell), 0, CH - 1) * CH;
+        const k = clamp(Math.floor((t.x + MH) / cell), 0, CH - 1) + clamp(Math.floor((t.z + MH) / cell), 0, CH - 1) * CH;
         (tiles[k] || (tiles[k] = [])).push(i);
       });
-      for (const list of tiles) if (list) make(type, list, false, lods, cone);
+      for (const list of tiles) if (list) make(type, thin ? shuffle(list) : list, false, lods, cone);
       make(type, farList, true, null, cone);
     }
     // Felsen: unregelmäßig verformt, halb kantig/halb glatt schattiert, oben bemoost
@@ -8010,11 +8222,14 @@ const GfxWorld = (() => {
       const d = m.userData; if (!d.lods) continue;
       const dist = cp.distanceTo(m.boundingSphere.center) - m.boundingSphere.radius, g = q.det ? d.lods[Math.min(2, q.tree + (q.treeFar && dist > q.treeFar ? 1 : 0) + (q.treeFar && dist > q.treeFar * 2.7 ? 1 : 0))] : d.cone;
       if (m.geometry !== g) m.geometry = g;
+      // Dichte in der Ferne (nur größere Karten, nur Stufen mit ausgedünnter Kulisse): weit entfernte Kacheln zeichnen einen Teil ihrer Bäume
+      if (d.thin) m.count = dist > 150 ? Math.ceil(d.total * Math.max(q.trees, 0.5)) : d.total;
     }
   }
   // „Niedrig“: auch die Bäume der Alm als geschichtete Kegel ohne Durchsicht – Alpha-Test ist gerade auf Mobil-Grafikchips teuer,
   // und die Stufe darf nicht langsamer sein als früher. Ab „Mittel“ Astkarten mit durchscheinender Zweigtextur.
-  function applyQuality(q) {
+  function applyQuality(q) { applyWorldQuality(q); buildGrass(q); }
+  function applyWorldQuality(q) {
     for (const m of treeMeshes) {
       const d = m.userData; m.count = d.far ? Math.floor(d.total * q.trees) : d.total;
       if (d.mats) { m.material = d.mats[q.det ? 1 : 0]; m.customDepthMaterial = q.det ? d.depth : undefined; }
@@ -8023,7 +8238,14 @@ const GfxWorld = (() => {
     if (q.det) terrainMat.defines.T_DETAIL = 1; else delete terrainMat.defines.T_DETAIL;
     terrainMat.needsUpdate = true;
     lodT = 0; treeLod();
-    buildGrass(q);
+  }
+  // Kartenwechsel ('map:build'): Maske, Gelände, Bach, Wald und Felsen der neuen Karte aufbauen, die alten freigeben.
+  // Gras und Blumen hängen nur an der Kamera (Höhen- und Maskentextur kommen über die Uniforms) und bleiben stehen.
+  function rebuildMap() {
+    if (!scene) return;
+    buildMask(); buildTerrain(); buildWater(); buildForest();
+    applyWorldQuality(GfxCore.quality);
+    seasonNow = ''; seasonSnap = true; maskDirty = false;
   }
 
   function init(sc) {
@@ -8031,6 +8253,7 @@ const GfxWorld = (() => {
     noiseT = Tex.noiseTex(); WU.uNoiseTex.value = noiseT;
     buildMask(); buildTerrain(); buildWater(); buildForest();
     Bus.on('quality', applyQuality);
+    Bus.on('map:build', rebuildMap);
     Bus.on('state:new', () => { seasonSnap = true; });      // neuer/geladener Spielstand: Jahreszeit sofort, ohne Überblendung
   }
   // Jahreszeit: Wiese färbt sich (Frühling frisch, Herbst gelb), Blumen blühen nur im Frühling und Sommer, die Lärchen werden
@@ -8054,6 +8277,8 @@ const GfxWorld = (() => {
     applySeason(dt);
     WU.uCenter.value.set(focus.x, focus.z); WU.uGFar.value = clamp((camDist - 40) / 110, 0, 1) * 0.9;
     WU.uGWide.value = clamp(camDist / 15, 1.15, 6);
+    // Totale auf größeren Karten (Kamera weiter weg als auf „klein“ möglich): das Grasfenster wächst mit, statt als Fleck zu enden
+    WU.uGS.value = Math.max(1, camDist / 165); WU.uGW.value = grassW0 * WU.uGS.value;
     U.uWet.value = lerp(U.uWet.value, wet, Math.min(1, dt * 0.2));
     lodT -= dt; if (lodT <= 0) { lodT = 0.3; treeLod(); }
     maskTimer -= dt;
@@ -8084,6 +8309,7 @@ const Models = (() => {
     M = {
       wood: std('wood', 1.0, 1.0, 0xeae4dc), stone: std('stone', 1.0, 1.15, 0xf2f0ea), roof: std('shingle', 1.0, 1.1, 0xe6e2dc), plaster: std('plaster', 1.0, 0.6, 0xffffff),
       plain: Tex.weather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 })),
+      ground: Tex.weather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), 2),   // bewachsener Boden am Gebäude (Erdhügel): im Winter verschneit
       metal: Tex.weather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.75 })),
       window: new THREE.MeshStandardMaterial({ color: 0x1b222c, emissive: 0xffb04a, emissiveIntensity: 0, roughness: 0.2 }),
       fire: new THREE.MeshStandardMaterial({ color: 0x2a0d00, emissive: 0xff6a1a, emissiveIntensity: 2.6 }),
@@ -8095,7 +8321,7 @@ const Models = (() => {
 
   // ----------------------------- Modell-Baukasten --------------------------
   class MB {
-    constructor() { this.parts = {}; this.stack = [new THREE.Matrix4()]; this.ud = { smoke: [] }; }
+    constructor() { this.parts = {}; this.stack = [new THREE.Matrix4()]; this.ud = { smoke: [] }; this.recs = []; }
     get top() { return this.stack[this.stack.length - 1]; }
     at(x, y, z, ry, fn) {
       const m = new THREE.Matrix4().makeRotationY(ry || 0).setPosition(x, y, z);
@@ -8108,9 +8334,11 @@ const Models = (() => {
         o.q || new THREE.Quaternion().setFromEuler(new THREE.Euler(o.rx || 0, o.ry || 0, o.rz || 0, 'YXZ')), new THREE.Vector3(o.sx || 1, o.sy || 1, o.sz || 1));
       g.applyMatrix4(this.top.clone().multiply(m));
       const part = this.parts[mat] || (this.parts[mat] = { pos: [], nor: [], uv: [], col: [] });
+      const rec = { mat, i0: part.pos.length / 3, n: g.attributes.position.count, lo: [1e9, 1e9, 1e9], hi: [-1e9, -1e9, -1e9] }; this.recs.push(rec);
       const p = g.attributes.position, n = g.attributes.normal, u = g.attributes.uv, c = C(o.c === undefined ? 0xffffff : o.c), s = 0.39, gr = this.grime && mat !== 'fire' && mat !== 'window';
       for (let i = 0; i < p.count; i++) {
         const x = p.getX(i), y = p.getY(i), z = p.getZ(i), nx = n.getX(i), ny = n.getY(i), nz = n.getZ(i);
+        if (x < rec.lo[0]) rec.lo[0] = x; if (y < rec.lo[1]) rec.lo[1] = y; if (z < rec.lo[2]) rec.lo[2] = z; if (x > rec.hi[0]) rec.hi[0] = x; if (y > rec.hi[1]) rec.hi[1] = y; if (z > rec.hi[2]) rec.hi[2] = z;
         // Gebäude: zum Boden hin dunkler (Spritzwasser, Schmutz, weniger Himmelslicht), oben von der Sonne gebleicht
         const k = gr ? 0.74 + 0.30 * clamp((y + 0.3) / 3.2, 0, 1) : 1;
         part.pos.push(x, y, z); part.nor.push(nx, ny, nz); part.col.push(c.r * k, c.g * k, c.b * k);
@@ -8219,9 +8447,56 @@ const Models = (() => {
         const p = this.parts[k], geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.Float32BufferAttribute(p.pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(p.nor, 3));
         geo.setAttribute('uv', new THREE.Float32BufferAttribute(p.uv, 2)); geo.setAttribute('color', new THREE.Float32BufferAttribute(p.col, 3));
-        const mesh = new THREE.Mesh(geo, M[k]); mesh.castShadow = cast; mesh.receiveShadow = true; g.add(mesh);
+        const mesh = new THREE.Mesh(geo, M[k.split('#')[0]]); mesh.castShadow = cast; mesh.receiveShadow = true; g.add(mesh);
+        if (k.endsWith('#fix')) mesh.userData.fix = 1;       // Stützmauer: wird beim Hochziehen des Rohbaus nicht mitgestaucht
       }
       g.userData = this.ud; return g;
+    }
+    // ---- Hanglage: nichts darf schweben -------------------------------------------------------------------------------
+    // Ein Gebäude steht auf der Höhe seiner höchsten Grundriss-Ecke; hAt(x, z) ist das Gelände darunter (≤ 0 an der Talseite).
+    // settle() sorgt nach dem Modellieren zentral dafür, dass alles Bodenkontakt hat – auch bei Modellen der Module:
+    //  • geschlossene Gebäude, deren Modell hAt nicht selbst benutzt: eine Stützmauer (Terrasse) unter allem, was am Boden steht;
+    //  • offene Gebäude und Modelle, die sich selbst ans Gelände legen: Teile ohne Halt werden nach unten bis zum Boden verlängert.
+    static support(recs, groundAt, tol = 0.15) {
+      const ok = recs.map(r => { let g = -1e9; for (const [x, z] of [[r.lo[0], r.lo[2]], [r.hi[0], r.lo[2]], [r.lo[0], r.hi[2]], [r.hi[0], r.hi[2]], [(r.lo[0] + r.hi[0]) / 2, (r.lo[2] + r.hi[2]) / 2]]) g = Math.max(g, groundAt(x, z)); return r.lo[1] <= g + 0.25; });
+      const touch = (a, b) => a.lo[0] <= b.hi[0] + tol && a.hi[0] >= b.lo[0] - tol && a.lo[1] <= b.hi[1] + tol && a.hi[1] >= b.lo[1] - tol && a.lo[2] <= b.hi[2] + tol && a.hi[2] >= b.lo[2] - tol;
+      const spread = () => { for (let ch = true; ch;) { ch = false; for (let i = 0; i < recs.length; i++) if (!ok[i]) for (let j = 0; j < recs.length; j++) if (ok[j] && touch(recs[i], recs[j])) { ok[i] = ch = true; break; } } };
+      spread(); return { ok, spread };
+    }
+    settle(hAt, o = {}) {
+      const R = this.recs, low = R.filter(r => r.lo[1] <= 0.35 && r.hi[1] > -3.5); if (!low.length) return;
+      let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+      const grow = (ax, az, bx, bz) => { x0 = Math.min(x0, ax); x1 = Math.max(x1, bx); z0 = Math.min(z0, az); z1 = Math.max(z1, bz); };
+      for (const r of low) grow(r.lo[0], r.lo[2], r.hi[0], r.hi[2]);
+      for (const q of o.pads || []) grow(q[0], q[1], q[2], q[3]);
+      x0 -= 0.25; x1 += 0.25; z0 -= 0.25; z1 += 0.25;
+      let lo = 0; const nx = Math.ceil((x1 - x0) / 1.2), nz = Math.ceil((z1 - z0) / 1.2);
+      for (let i = 0; i <= nx; i++) for (let j = 0; j <= nz; j++) lo = Math.min(lo, hAt(lerp(x0, x1, i / nx), lerp(z0, z1, j / nz)));
+      if (lo > -0.14) return;                                    // ebener Bauplatz: nichts zu tun
+      if (o.terrace) {
+        const bot = lo - 0.5, top = -0.07;
+        this.stack.push(new THREE.Matrix4());
+        this.box('stone#fix', x1 - x0, top - bot, z1 - z0, (x0 + x1) / 2, bot, (z0 + z1) / 2, { c: 0x8f8a80 });
+        this.box('stone#fix', x1 - x0 - 0.1, 0.05, z1 - z0 - 0.1, (x0 + x1) / 2, top - 0.01, (z0 + z1) / 2, { c: 0x5a4d40 });
+        this.stack.pop();
+        this.terrace = { x0, x1, z0, z1, top: top + 0.04 };
+        return;
+      }
+      const S = MB.support(R, hAt), ok = S.ok;
+      R.map((r, i) => i).filter(i => !ok[i] && R[i].lo[1] <= 0.6).sort((a, b) => R[a].lo[1] - R[b].lo[1]).forEach(i => {
+        if (ok[i]) return;
+        const r = R[i], P = this.parts[r.mat].pos, yb = r.lo[1] + 0.08;
+        for (let k = r.i0; k < r.i0 + r.n; k++) if (P[k * 3 + 1] <= yb) { P[k * 3 + 1] = Math.min(P[k * 3 + 1], hAt(P[k * 3], P[k * 3 + 2]) - 0.12); r.lo[1] = Math.min(r.lo[1], P[k * 3 + 1]); }
+        ok[i] = true; S.spread();
+      });
+    }
+    // Prüfung: Teile ohne Bodenkontakt und ohne Auflage auf einem gestützten Teil → [{ mat, x, y, z, gap }]
+    floating(hAt, extra = []) {
+      const R = this.recs.concat(extra), t = this.terrace;
+      const gAt = (x, z) => { const g = hAt(x, z); return t && x >= t.x0 && x <= t.x1 && z >= t.z0 && z <= t.z1 ? Math.max(g, t.top) : g; };
+      const ok = MB.support(R, gAt).ok, out = [];
+      R.forEach((r, i) => { if (!ok[i]) { const x = (r.lo[0] + r.hi[0]) / 2, z = (r.lo[2] + r.hi[2]) / 2; out.push({ mat: r.mat, x: +x.toFixed(2), y: +r.lo[1].toFixed(2), z: +z.toFixed(2), gap: +(r.lo[1] - gAt(x, z)).toFixed(2) }); } });
+      return out;
     }
   }
 
@@ -8376,7 +8651,7 @@ const Models = (() => {
     },
     kaesekeller(b) {
       // Erdhügel mit Steinfront
-      b.ball('plain', 3.4, 0, -0.2, -0.6, { sy: 0.62, sz: 1.05, c: 0x466a22, detail: 2 });
+      b.ball('ground', 3.4, 0, -0.2, -0.6, { sy: 0.62, sz: 1.05, c: 0x3f5c22, detail: 2 });
       b.box('stone', 6.4, 3.9, 0.7, 0, -0.9, 2.1, { c: 0xa7a298 }); b.box('stone', 6.8, 0.3, 0.9, 0, 3.0, 2.1, { c: 0x8a857c });
       for (const s of [-1, 1]) b.box('stone', 0.7, 2.6, 2.4, s * 3.05, -0.9, 1.1, { c: 0x9c978d });
       b.box('wood', 1.5, 1.9, 0.14, 0, 0, 2.48, { c: 0x3b2a1c }); b.cyl('wood', 0.75, 0.75, 0.14, 0, 0, 2.48, { rx: Math.PI / 2, y: 1.9, c: 0x3b2a1c, seg: 14 });
@@ -8418,9 +8693,245 @@ const Models = (() => {
     },
   };
   const LOOKS = {};   // zusätzliche Figuren-Aussehen: LOOKS.name = rnd => ({ shirt, vest, pants, hair, sock, hat, beard, cape })
-  function building(type, hAt) {
-    const b = new MB(); b.grime = true; (B[type] || B.heustadel)(b, hAt || (() => 0));
+
+  // ----------------------------- Ausbaustufen ------------------------------
+  // LV.typ = [Modell der 1. Ausbaustufe, Modell der 2. …] – gleiche Signatur wie B.typ, gleicher Grundriss wie das Grundgebäude.
+  // Mehrstöckiges Haus: Sockel, gemauertes Erdgeschoss, Blockbau darüber, Dach. Liefert die Maße für Fenster, Balkone, Kamine.
+  function haus(b, o) {
+    const { w, d, base = 0.6, g = 2.3, u = 2.2, pitch = 1.8, ov = 1.0, sock = 0.4, gm = 'plaster', gc = 0xece5d6, wc, rc, gcol } = o;
+    b.base(w + sock, d + sock, base);
+    b.box(gm, w, g, d, 0, base, 0, { c: gc });
+    const r = b.house({ w: w + 0.14, d: d + 0.14, h: u, y: base + g, pitch, ov, wc, rc, gc: gcol });
+    b.box('wood', w + 0.34, 0.2, d + 0.34, 0, base + g - 0.1, 0, { c: 0x4a3524 });        // Gurtbalken zwischen den Geschossen
+    return Object.assign(r, { G: base, U: base + g, F: d / 2 + 0.08, X: w / 2 + 0.08 });
+  }
+  // Balkon an einer Seitenwand (sx = ±1)
+  const sideBalcony = (b, sx, len, y, x, o) => b.at(0, 0, 0, sx * Math.PI / 2, () => b.balcony(len, y, x, o));
+  // Laube: Pfosten, die den Balkon tragen
+  const porch = (b, w, y0, y1, z, n, c = 0x4a3524) => { for (let i = 0; i < n; i++) b.box('wood', 0.2, y1 - y0, 0.2, -w / 2 + 0.1 + i * (w - 0.2) / (n - 1), y0, z, { c }); };
+  // Glockentürmchen auf dem First
+  function turret(b, x, y, z) {
+    b.box('wood', 1.0, 0.5, 1.0, x, y - 0.2, z, { c: 0x5a4330 });
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box('wood', 0.14, 1.15, 0.14, x + sx * 0.4, y + 0.3, z + sz * 0.4, { c: 0x4a3524 });
+    b.box('wood', 1.05, 0.12, 1.05, x, y + 1.4, z, { c: 0x4a3524 });
+    b.add('roof', new THREE.ConeGeometry(0.95, 1.5, 4), { x, y: y + 2.25, z, ry: Math.PI / 4, c: 0x5a5148 });
+    b.box('metal', 0.04, 0.3, 0.04, x, y + 1.1, z, { c: 0x2a2a2c }); b.cyl('metal', 0.13, 0.3, 0.42, x, y + 0.7, z, { c: 0xc9a23a, seg: 10 });
+    b.box('metal', 0.05, 0.7, 0.05, x, y + 3.0, z, { c: 0xd8b24a }); b.ball('metal', 0.1, x, y + 3.75, z, { c: 0xd8b24a, detail: 1 });
+  }
+  const LV = {
+    wohnhuette: [
+      b => {   // Wohnhaus: gemauertes Erdgeschoss, Obergeschoss im Blockbau, Balkon mit Geranien
+        const r = haus(b, { w: 6.2, d: 5.0, base: 0.6, g: 2.2, u: 2.0, pitch: 1.7, ov: 1.0, wc: 0x8a5d38, rc: 0x66594e, gcol: 0x7c5231 }), S = { shutter: 0x2f6b3f }, SF = { shutter: 0x2f6b3f, flowers: 0xd12a2a };
+        b.door(-1.4, r.G, r.F, 0); b.window(1.3, r.G + 0.95, r.F, 0, SF);
+        for (const x of [-1.6, 1.6]) b.window(x, r.U + 0.8, r.F + 0.02, 0, S);
+        b.window(0, r.top + 0.3, r.F + 0.04, 0, { w: 0.6, h: 0.6, shutter: 0x2f6b3f });
+        for (const sx of [-1, 1]) { b.window(sx * r.X, r.G + 0.95, 0.4 * sx, sx * Math.PI / 2, S); b.window(sx * r.X, r.U + 0.8, -0.3 * sx, sx * Math.PI / 2, SF); }
+        b.window(0.8, r.G + 0.95, -r.F, Math.PI, S); b.window(-1.2, r.U + 0.8, -r.F, Math.PI, S);
+        b.balcony(5.6, r.U - 0.05, 2.5, { flowers: 0xd12a2a });
+        b.chimney(1.6, r.roofAt(1.6) - 0.45, -1.0, 1.6, { rate: 1 });
+        b.stones(5, 6, 5, r.roofAt, 5);
+        b.box('stone', 1.6, 0.3, 0.9, -1.4, 0.3, 3.0, { c: 0x8f8a80 }); b.box('stone', 1.9, 0.3, 0.7, -1.4, 0, 3.6, { c: 0x8f8a80 });
+        b.box('wood', 1.6, 0.08, 0.4, 1.4, 1.05, 2.8, { c: 0x5a3e28 }); b.box('wood', 0.1, 0.45, 0.4, 0.75, 0.6, 2.8, { c: 0x4a3323 }); b.box('wood', 0.1, 0.45, 0.4, 2.05, 0.6, 2.8, { c: 0x4a3323 });
+        b.woodpile(-3.4, 0.6, -0.6, Math.PI / 2, 7, 0.5);
+      },
+      b => {   // Großes Wohnhaus: zwei volle Geschosse und Dachstube, umlaufender Balkon auf Laubenpfosten, Giebelbalkon, zwei Kamine
+        const r = haus(b, { w: 6.2, d: 5.0, base: 0.6, g: 2.3, u: 2.5, pitch: 2.1, ov: 1.2, wc: 0x86593a, rc: 0x5f554b, gcol: 0x77502f }), S = { shutter: 0x2f6b3f }, SF = { shutter: 0x2f6b3f, flowers: 0xd12a2a };
+        b.door(-1.4, r.G, r.F, 0, { c: 0x4f6b4a }); b.window(1.3, r.G + 0.95, r.F, 0, SF);
+        for (const x of [-1.9, 0, 1.9]) b.window(x, r.U + 0.95, r.F + 0.02, 0, { w: 0.7, h: 0.85, shutter: 0x2f6b3f });
+        b.window(0, r.top + 0.5, r.F + 0.04, 0, { w: 0.7, h: 0.75, shutter: 0x2f6b3f });
+        for (const sx of [-1, 1]) { b.window(sx * r.X, r.G + 0.95, 0.5 * sx, sx * Math.PI / 2, S); for (const z of [-1.2, 1.1]) b.window(sx * r.X, r.U + 0.95, z, sx * Math.PI / 2, { w: 0.7, h: 0.85, shutter: 0x2f6b3f }); }
+        b.window(0.8, r.G + 0.95, -r.F, Math.PI, S); for (const x of [-1.5, 1.5]) b.window(x, r.U + 0.95, -r.F, Math.PI, S);
+        b.balcony(6.4, r.U - 0.05, 2.5, { flowers: 0xd12a2a });
+        for (const sx of [-1, 1]) sideBalcony(b, sx, 4.2, r.U - 0.05, 3.1, { flowers: 0xd12a2a });
+        porch(b, 6.3, 0, r.U - 0.05, 3.4, 4);
+        b.balcony(2.6, r.top + 0.05, 2.55, { flowers: 0xf2c230 });
+        b.chimney(1.7, r.roofAt(1.7) - 0.45, -1.0, 1.8, { rate: 1 }); b.chimney(-1.6, r.roofAt(-1.6) - 0.45, 0.6, 1.5, { rate: 0.7 });
+        b.stones(6, 6, 5, r.roofAt, 5);
+        b.box('stone', 1.6, 0.3, 0.9, -1.4, 0.3, 3.0, { c: 0x8f8a80 }); b.box('stone', 1.9, 0.3, 0.7, -1.4, 0, 3.75, { c: 0x8f8a80 });
+        b.box('wood', 1.6, 0.08, 0.4, 1.4, 1.05, 2.8, { c: 0x5a3e28 }); b.box('wood', 0.1, 0.45, 0.4, 0.75, 0.6, 2.8, { c: 0x4a3323 }); b.box('wood', 0.1, 0.45, 0.4, 2.05, 0.6, 2.8, { c: 0x4a3323 });
+        b.woodpile(-3.4, 0.6, -1.4, Math.PI / 2, 5, 0.5);
+      }],
+    almhaus: [
+      b => {   // Ausgebautes Almhaus: verputztes Erdgeschoss, neues Obergeschoss, langer Balkon mit Geranien, zweiter Kamin
+        const r = haus(b, { w: 9.4, d: 7.4, base: 0.9, g: 2.4, u: 2.1, pitch: 2.0, ov: 1.15, sock: 0.6, wc: 0x7b6955, rc: 0x62594f, gcol: 0x6f5d4b }), S = { shutter: 0x4f6b4a }, SF = { shutter: 0x4f6b4a, flowers: 0xc8232c };
+        b.door(0.2, r.G, r.F, 0, { c: 0x4b3625 }); b.window(-2.8, r.G + 1.0, r.F, 0, SF); b.window(3.1, r.G + 1.0, r.F, 0, SF);
+        for (const x of [-3.0, 0, 3.0]) b.window(x, r.U + 0.8, r.F + 0.02, 0, S);
+        b.window(0, r.top + 0.4, r.F + 0.04, 0, { w: 0.7, h: 0.7, shutter: 0x4f6b4a });
+        for (const sx of [-1, 1]) { b.window(sx * r.X, r.G + 1.0, 2.0, sx * Math.PI / 2, S); for (const z of [-1.6, 1.4]) b.window(sx * r.X, r.U + 0.8, z, sx * Math.PI / 2, S); }
+        b.balcony(8.6, r.U - 0.05, 3.7, { flowers: 0xc8232c });
+        b.chimney(2.6, r.roofAt(2.6) - 0.5, -1.5, 1.8, { rate: 0.8 }); b.chimney(-2.4, r.roofAt(-2.4) - 0.5, 0.8, 1.5, { rate: 0.5 });
+        b.stones(9, 9, 7, r.roofAt, 3);
+        almProps(b);
+      },
+      b => {   // Stattlicher Almhof: zwei hohe Geschosse, umlaufender Balkon auf Laubenpfosten, Giebelbalkon, Glockentürmchen, Fahne
+        const r = haus(b, { w: 9.4, d: 7.4, base: 0.9, g: 2.5, u: 2.6, pitch: 2.35, ov: 1.3, sock: 0.6, gc: 0xf2ecdf, wc: 0x7a5a40, rc: 0x5a5148, gcol: 0x6d4f37 }), S = { shutter: 0x4f6b4a }, SF = { shutter: 0x4f6b4a, flowers: 0xc8232c };
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box('stone', 0.5, 2.5, 0.5, sx * 4.52, 0.9, sz * 3.52, { c: 0xb5afa3 });      // Eckquader
+        b.door(0.2, r.G, r.F, 0, { w: 1.2, h: 2.0, c: 0x4f6b4a }); b.window(-2.8, r.G + 1.0, r.F, 0, SF); b.window(3.1, r.G + 1.0, r.F, 0, SF);
+        for (const x of [-3.3, -1.1, 1.1, 3.3]) b.window(x, r.U + 1.0, r.F + 0.02, 0, { w: 0.75, h: 0.9, shutter: 0x4f6b4a });
+        for (const x of [-1.2, 1.2]) b.window(x, r.top + 0.55, r.F + 0.04, 0, { w: 0.65, h: 0.75, shutter: 0x4f6b4a });
+        for (const sx of [-1, 1]) { b.window(sx * r.X, r.G + 1.0, 2.2, sx * Math.PI / 2, S); for (const z of [-2.2, 0, 2.2]) b.window(sx * r.X, r.U + 1.0, z, sx * Math.PI / 2, { w: 0.75, h: 0.9, shutter: 0x4f6b4a }); }
+        for (const x of [-2.5, 2.5]) b.window(x, r.U + 1.0, -r.F, Math.PI, S);
+        b.balcony(9.7, r.U - 0.05, 3.7, { flowers: 0xc8232c });
+        for (const sx of [-1, 1]) sideBalcony(b, sx, 6.4, r.U - 0.05, 4.7, { flowers: 0xc8232c });
+        porch(b, 9.6, 0, r.U - 0.05, 4.6, 5);
+        b.balcony(4.2, r.top + 0.1, 3.75, { flowers: 0xf2c230 });
+        b.chimney(2.9, r.roofAt(2.9) - 0.5, -1.6, 1.9, { rate: 0.9 }); b.chimney(-2.8, r.roofAt(-2.8) - 0.5, 0.9, 1.6, { rate: 0.6 });
+        turret(b, 0, r.ridge + 0.2, -0.6);
+        b.cyl('wood', 0.06, 0.08, 8.6, -5.25, -0.4, 4.25, { c: 0xd9d2c0, seg: 6 });
+        b.box('plain', 1.5, 0.42, 0.04, -4.45, 7.5, 4.25, { c: 0xf4f1e8 }); b.box('plain', 1.5, 0.42, 0.04, -4.45, 7.08, 4.25, { c: 0x3f77b8 });
+        b.stones(9, 9, 7, r.roofAt, 3);
+        almProps(b);
+      }],
+    almhuette: [
+      b => {   // Ausgebaute Almhütte: volles Obergeschoss, Balkon mit gelben Blumen, Almglocke, Fahne
+        const r = haus(b, { w: 7.0, d: 5.0, base: 0.6, g: 2.2, u: 1.95, pitch: 1.85, ov: 1.05, gc: 0xe9e2d2, wc: 0x8f6a45, rc: 0x5a5148, gcol: 0x835f3d }), S = { shutter: 0xa3242b }, SF = { shutter: 0xa3242b, flowers: 0xf2c230 };
+        b.door(1.7, r.G, r.F, 0, { h: 1.85, c: 0x4b3625 }); b.window(-1.3, r.G + 0.95, r.F, 0, SF);
+        for (const x of [-2.0, 0, 2.0]) b.window(x, r.U + 0.75, r.F + 0.02, 0, { w: 0.7, h: 0.8, shutter: 0xa3242b });
+        b.window(0, r.top + 0.35, r.F + 0.04, 0, { w: 0.6, h: 0.6, shutter: 0xa3242b });
+        for (const sx of [-1, 1]) { b.window(sx * r.X, r.G + 0.95, 1.2, sx * Math.PI / 2, S); b.window(sx * r.X, r.U + 0.75, 0, sx * Math.PI / 2, SF); }
+        b.window(-1, r.G + 0.95, -r.F, Math.PI, S); b.window(1.2, r.U + 0.75, -r.F, Math.PI, S);
+        b.balcony(6.4, r.U - 0.05, 2.5, { flowers: 0xf2c230 });
+        b.chimney(-1.9, r.roofAt(-1.9) - 0.45, -0.8, 1.6, { rate: 0.8 }); b.chimney(2.0, r.roofAt(2.0) - 0.45, 0.4, 1.3, { rate: 0.5 });
+        b.stones(5, 6.4, 4.6, r.roofAt, 21);
+        b.box('stone', 1.7, 0.3, 0.8, 1.7, 0.3, 2.95, { c: 0x8f8a80 }); b.box('stone', 2.0, 0.3, 0.7, 1.7, 0, 3.5, { c: 0x8f8a80 });
+        b.beam('wood', [0, r.ridge - 0.25, 2.3], [0, r.ridge - 0.25, 3.85], 0.16, { c: 0x4a3524 });
+        b.box('metal', 0.04, 0.3, 0.04, 0, r.ridge - 0.6, 3.6, { c: 0x2a2a2c }); b.cyl('metal', 0.14, 0.3, 0.42, 0, r.ridge - 1.0, 3.6, { c: 0xc9a23a, seg: 10 });
+        b.cyl('wood', 0.05, 0.07, 8.4, -3.75, -0.4, 3.75, { c: 0xd9d2c0, seg: 6 });
+        b.box('plain', 1.3, 0.36, 0.04, -3.05, 7.24, 3.75, { c: 0xf4f1e8 }); b.box('plain', 1.3, 0.36, 0.04, -3.05, 6.88, 3.75, { c: 0x3f77b8 });
+        b.barrel(-2.9, 0, 3.4); b.barrel(-2.25, 0, 3.6, 0.85); b.milkcan(0.2, 0, 3.3); b.milkcan(-0.25, 0, 3.5);
+        b.box('wood', 0.8, 0.6, 0.8, 3.4, 0, 3.4, { c: 0x8a6a45, ry: 0.3 });
+        b.woodpile(3.72, 0.6, -0.7, Math.PI / 2, 6, 0.5);
+      }],
+  };
+  // Lager und Handelsplatz vor dem Almhaus (alle Stufen): Stufen, Fässer, Kisten, Milchkannen, Bank, Holzstoß
+  function almProps(b) {
+    b.box('stone', 2.2, 0.3, 1.1, 0.2, 0.6, 4.4, { c: 0x8f8a80 }); b.box('stone', 2.6, 0.3, 0.9, 0.2, 0.3, 5.0, { c: 0x8f8a80 });
+    b.woodpile(-4.95, 0.9, 1.2, Math.PI / 2, 7, 0.5);
+    b.barrel(-3.9, 0, 4.7); b.barrel(-4.6, 0, 4.9, 0.85); b.box('wood', 0.8, 0.6, 0.8, -3.2, 0, 5.1, { c: 0x8a6a45, ry: 0.3 }); b.box('wood', 0.7, 0.5, 0.7, -3.3, 0.6, 5.05, { c: 0x77583a, ry: -0.2 });
+    b.milkcan(3.6, 0, 4.6); b.milkcan(4.05, 0, 4.85);
+    b.box('wood', 2.0, 0.08, 0.4, 3.2, 1.35, 4.05, { c: 0x5a3e28 }); b.box('wood', 0.1, 0.45, 0.4, 2.4, 0.9, 4.05, { c: 0x4a3323 }); b.box('wood', 0.1, 0.45, 0.4, 4.0, 0.9, 4.05, { c: 0x4a3323 });
+  }
+
+  // ------------------------------- Einbauten -------------------------------
+  // Einbauten (Gebäude mit b.host) haben kein eigenes Modell – am Wirtsgebäude zeigt ein kleiner Anbau, was eingebaut ist.
+  // ANNEX.typ = (b, platz, hAt) => …  zeichnet im Platz-Koordinatensystem: Ursprung am Boden an der Hauswand, x entlang der Wand,
+  // +z von der Wand weg; höchstens etwa 2,9 m breit und 1,3 m tief. Rauchpunkte über b.ud.smoke, Reifeplätze über b.ud.cheese.
+  // ANNEX_SLOTS.wirtstyp = [[x, z, Drehung], …] – feste Plätze in Gebäudekoordinaten, je Einbau einer (überdecken sich nicht).
+  const ANNEX_SLOTS = {
+    almhaus: [[4.8, -1.2, Math.PI / 2], [-4.8, -1.9, -Math.PI / 2], [0.5, -3.8, Math.PI]],
+    almhuette: [[-3.6, -0.9, -Math.PI / 2], [0.4, -2.6, Math.PI]],
+    wirtshaus: [[5.1, -2.5, Math.PI / 2]],
+  };
+  const ANNEX = {
+    // Kellerabgang: gemauerter Vorbau mit Bogentür, daneben das Reifebrett mit Käselaiben
+    kaesekeller(b) {
+      b.box('stone', 1.9, 4.2, 1.1, -0.45, -2.6, 0.55, { c: 0xa7a298 });
+      b.add('roof', new THREE.BoxGeometry(2.25, 0.14, 1.5), { x: -0.45, y: 1.8, z: 0.62, rx: 0.28, c: 0x5d544b });
+      b.box('wood', 1.0, 1.0, 0.1, -0.45, 0, 1.12, { c: 0x3b2a1c }); b.cyl('wood', 0.5, 0.5, 0.1, -0.45, 0, 1.12, { rx: Math.PI / 2, y: 1.0, c: 0x3b2a1c, seg: 12 });
+      b.box('wood', 0.84, 0.98, 0.08, -0.45, 0, 1.17, { c: 0x5c3d24 }); b.cyl('wood', 0.42, 0.42, 0.08, -0.45, 0, 1.17, { rx: Math.PI / 2, y: 0.98, c: 0x5c3d24, seg: 12 });
+      for (const y of [0.3, 0.85]) b.box('metal', 0.84, 0.06, 0.03, -0.45, y, 1.22, { c: 0x2a2a2c });
+      b.box('stone', 1.3, 0.2, 0.6, -0.45, -0.1, 1.5, { c: 0x8f8a80 });
+      for (const x of [0.75, 1.45]) b.box('wood', 0.08, 1.45, 0.45, x, -0.1, 0.3, { c: 0x5a4330 });
+      b.ud.cheese = [];
+      for (const y of [0.45, 0.95]) { b.box('wood', 0.8, 0.05, 0.5, 1.1, y, 0.3, { c: 0x7d6044 }); b.ud.cheese.push(b.point(0.93, y + 0.1, 0.3).toArray(), b.point(1.27, y + 0.1, 0.3).toArray()); }
+      b.add('roof', new THREE.BoxGeometry(1.0, 0.08, 0.75), { x: 1.1, y: 1.45, z: 0.36, rx: 0.25, c: 0x64584e });
+      b.cyl('plain', 0.17, 0.17, 0.1, 1.1, 1.0, 0.42, { c: 0xe0c060, seg: 10, rx: Math.PI / 2 - 0.3, y: 1.14 });      // ein Laib lehnt immer am Brett
+    },
+    // Sennerei: Vordach mit Kupferkessel über dem Feuer, zweiter Kamin an der Hauswand
+    sennerei(b) {
+      for (const x of [-1.25, 1.25]) b.box('wood', 0.15, 2.5, 0.15, x, -0.4, 1.15, { c: 0x5a4330 });
+      b.add('roof', new THREE.BoxGeometry(3.0, 0.14, 1.7), { y: 2.3, z: 0.62, rx: 0.26, c: 0x64584e });
+      b.box('stone', 2.7, 0.3, 1.3, 0, -0.2, 0.65, { c: 0x8f8a80 });
+      b.at(0.3, 0.1, 0.7, 0, () => {
+        for (let i = 0; i < 6; i++) { const a = i / 6 * TAU; b.ball('stone', 0.15, Math.cos(a) * 0.42, 0.08, Math.sin(a) * 0.42, { c: 0x77726a, detail: 0 }); }
+        b.ball('fire', 0.17, 0, 0.12, 0, { detail: 0, sy: 0.6 });
+        b.add('metal', new THREE.SphereGeometry(0.46, 12, 7, 0, TAU, Math.PI / 2, Math.PI / 2), { y: 0.86, c: 0xc17a3a }); b.cyl('metal', 0.48, 0.46, 0.07, 0, 0.83, 0, { c: 0xd08a45, seg: 12 });
+        b.cyl('plain', 0.42, 0.42, 0.02, 0, 0.85, 0, { c: 0xf4f0e2, seg: 12 });
+        for (const [x, z] of [[-0.7, -0.25], [0.7, -0.25], [0, 0.4]]) b.beam('wood', [x, 0, z], [0, 1.75, 0], 0.07, { c: 0x4a3524 });
+        b.box('metal', 0.03, 0.85, 0.03, 0, 0.9, 0, { c: 0x2a2a2c });
+        b.ud.smoke.push(b.point(0, 1.1, 0).toArray().concat(0.4));
+      });
+      b.box('stone', 0.5, 5.6, 0.46, -1.0, -0.4, 0.23, { c: 0xa49e94 }); b.box('stone', 0.66, 0.14, 0.62, -1.0, 5.2, 0.23, { c: 0x7d776f });
+      b.ud.smoke.push(b.point(-1.0, 5.5, 0.23).toArray().concat(1.2));
+      b.milkcan(-0.55, 0.1, 0.95); b.milkcan(1.0, 0.1, 0.3);
+    },
+    // Küche: gemauerter Backofen mit Kuppel und Kamin, Brotschieber, Holzstoß
+    kueche(b) {
+      b.box('stone', 1.55, 3.5, 1.15, -0.5, -2.6, 0.58, { c: 0xb0a595 });
+      b.ball('plaster', 0.74, -0.5, 0.88, 0.58, { sy: 0.78, sz: 0.76, c: 0xe6dccb, detail: 2 });
+      b.box('stone', 0.6, 0.46, 0.1, -0.5, 0.9, 1.1, { c: 0x8a857c }); b.box('fire', 0.4, 0.3, 0.06, -0.5, 0.94, 1.15);
+      b.box('stone', 0.44, 4.2, 0.42, -0.5, 0.9, 0.22, { c: 0xa49e94 }); b.box('stone', 0.6, 0.14, 0.58, -0.5, 5.1, 0.22, { c: 0x7d776f });
+      b.ud.smoke.push(b.point(-0.5, 5.4, 0.22).toArray().concat(1.0));
+      b.beam('wood', [0.45, 0, 1.0], [0.3, 1.9, 0.12], 0.05, { c: 0x7d6044 }); b.box('wood', 0.34, 0.03, 0.4, 0.46, 0.02, 1.1, { c: 0x8a6a45 });
+      b.woodpile(1.15, 0, 0.3, 0, 4, 0.55);
+    },
+    // Waffenkammer: Gewehrständer, Schild an der Wand, Fahne
+    waffenkammer(b) {
+      for (const x of [-0.75, 0.75]) b.box('wood', 0.09, 1.25, 0.34, x, -0.1, 0.22, { c: 0x4a3524 });
+      for (const y of [0.2, 1.0]) b.box('wood', 1.6, 0.08, 0.3, 0, y, 0.22, { c: 0x5a4330 });
+      for (const x of [-0.45, -0.15, 0.15, 0.45]) { b.beam('wood', [x, 0.28, 0.32], [x, 1.25, 0.14], 0.07, { c: 0x6b4426 }); b.beam('metal', [x, 1.2, 0.15], [x, 1.85, 0.05], 0.04, { c: 0x3a3c40 }); }
+      b.cyl('plain', 0.44, 0.44, 0.06, 1.35, 0, 0.06, { rx: Math.PI / 2, y: 1.7, c: 0xa3242b, seg: 14 }); b.cyl('plain', 0.28, 0.28, 0.07, 1.35, 0, 0.07, { rx: Math.PI / 2, y: 1.7, c: 0xf1ece0, seg: 12 });
+      b.ball('metal', 0.1, 1.35, 1.7, 0.12, { c: 0x8a8d92, detail: 1 });
+      b.beam('wood', [-1.3, 1.5, 0.05], [-1.3, 2.9, 1.25], 0.07, { c: 0x5a4330 });                    // Fahnenstange schräg von der Wand (bleibt unter dem Balkon)
+      b.box('plain', 0.04, 0.6, 0.3, -1.3, 2.0, 0.95, { c: 0xa3242b }); b.box('plain', 0.04, 0.6, 0.3, -1.3, 2.0, 0.65, { c: 0xf1ece0 });
+    },
+  };
+  // Rückfall für unbekannte Einbautypen: Zunftschild am schmiedeeisernen Ausleger
+  function annexSign(b) {
+    b.beam('metal', [0, 2.6, 0], [0, 2.6, 1.0], 0.07, { c: 0x26262a }); b.beam('metal', [0, 2.15, 0], [0, 2.6, 0.6], 0.05, { c: 0x26262a });
+    b.box('plain', 0.08, 0.6, 0.72, 0, 1.78, 0.62, { c: 0x3b2a1c }); b.box('plain', 0.1, 0.48, 0.6, 0, 1.84, 0.62, { c: 0xdcb44c });
+  }
+  // Einbau noch im Bau: Gerüststangen mit Laufbrett
+  function annexFrame(b) {
+    for (const x of [-1.1, 1.1]) { b.cyl('wood', 0.06, 0.07, 3.2, x, -0.4, 1.05, { c: 0xb89a6a, seg: 6 }); b.beam('wood', [x, 1.5, 1.05], [x, 1.5, 0], 0.07, { c: 0xb89a6a }); }
+    b.box('wood', 2.5, 0.06, 0.5, 0, 1.55, 0.6, { c: 0xc7a878 }); b.beam('wood', [-1.1, 0.1, 1.05], [1.1, 1.5, 1.05], 0.06, { c: 0xb89a6a }); b.box('wood', 2.4, 0.07, 0.07, 0, 2.5, 1.05, { c: 0xb89a6a });
+  }
+  // Baugerüst um ein Gebäude (während eines Umbaus)
+  function scaffold(type, hAt = () => 0) {
+    const def = BUILDINGS[type], w = def.size[0] + 0.5, d = def.size[1] + 0.5, H = def.h + 1.0, b = new MB(), c = 0xb89a6a;
+    const nx = Math.max(2, Math.round(w / 2.6)), nz = Math.max(2, Math.round(d / 2.6));
+    const pole = (x, z) => { const y = Math.min(0, hAt(x, z)) - 0.4; b.cyl('wood', 0.06, 0.07, H - y, x, y, z, { c, seg: 6 }); };
+    for (const sz of [-1, 1]) for (let i = 0; i <= nx; i++) pole(-w / 2 + i * w / nx, sz * d / 2);
+    for (const sx of [-1, 1]) for (let i = 1; i < nz; i++) pole(sx * w / 2, -d / 2 + i * d / nz);
+    for (let y = 2.1; y < H; y += 2.1) {
+      for (const sz of [-1, 1]) { b.box('wood', w + 0.3, 0.08, 0.08, 0, y, sz * d / 2, { c }); b.box('wood', w, 0.05, 0.5, 0, y + 0.08, sz * (d / 2 - 0.28), { c: 0xc7a878 }); }
+      for (const sx of [-1, 1]) { b.box('wood', 0.08, 0.08, d + 0.3, sx * w / 2, y, 0, { c }); b.box('wood', 0.5, 0.05, d, sx * (w / 2 - 0.28), y + 0.08, 0, { c: 0xc7a878 }); }
+    }
+    for (const sz of [-1, 1]) b.beam('wood', [-w / 2, 0.1, sz * d / 2], [-w / 2 + w / nx, 2.1, sz * d / 2], 0.06, { c });
+    b.beam('wood', [w / 2, 0.1, -d / 2], [w / 2, 2.1, -d / 2 + d / nz], 0.06, { c });
+    b.beam('wood', [w / 2 + 0.5, 0, d / 2 - 1.2], [w / 2, 2.15, d / 2 - 0.4], 0.07, { c, t2: 0.3 });      // Leiter
+    b.settle(hAt);
     return b.build();
+  }
+
+  // Plätze der Einbauten als Rechtecke in Gebäudekoordinaten (die Stützmauer reicht auch unter leere Plätze)
+  const annexSlots = type => (ANNEX_SLOTS[type] || []).concat((() => { const sz = (BUILDINGS[type] || { size: [6, 5] }).size; return [[sz[0] / 2 - 0.3, 0, Math.PI / 2], [-sz[0] / 2 + 0.3, 0, -Math.PI / 2], [0, -sz[1] / 2 + 0.3, Math.PI]]; })());
+  const slotPads = type => (ANNEX_SLOTS[type] || []).map(s => { const c = Math.cos(s[2]), sn = Math.sin(s[2]), xs = [], zs = []; for (const [lx, lz] of [[-1.7, 0], [1.7, 0], [-1.7, 1.75], [1.7, 1.75]]) { xs.push(s[0] + lx * c + lz * sn); zs.push(s[1] - lx * sn + lz * c); } return [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)]; });
+  // opt.lvl = Ausbaustufe (0 = Grundgebäude). Module rufen wie bisher mit zwei Argumenten auf. opt.raw: ohne Hangausgleich (nur für die Prüfung).
+  function model(type, hAt, opt) {
+    const o = opt || {}, lv = LV[type], fn = (o.lvl > 0 && lv && lv[Math.min(o.lvl, lv.length) - 1]) || B[type] || B.heustadel, h = hAt || (() => 0);
+    const b = new MB(); b.grime = true; let used = false;
+    fn(b, (x, z) => { used = true; return h(x, z); }, o);
+    const def = BUILDINGS[type] || {};
+    if (hAt && !o.raw) b.settle(h, { terrace: !def.open && !used, pads: slotPads(type) });
+    return b;
+  }
+  const building = (type, hAt, opt) => model(type, hAt, opt).build();
+  function annexModels(hostType, list, hAt) {
+    const slots = annexSlots(hostType);
+    return list.map((q, i) => {
+      const s = slots[i % slots.length], b = new MB(), platz = { x: s[0], z: s[1], ry: s[2], i, host: hostType }; b.grime = true;
+      b.at(s[0], 0, s[1], s[2], () => { if (!q.done) annexFrame(b); else if (ANNEX[q.type]) ANNEX[q.type](b, platz, hAt || (() => 0)); else annexSign(b); });
+      return b;
+    });
+  }
+  // Anbauteile eines Wirtsgebäudes: list = [{ type, done }] in fester Reihenfolge → je Einbau eine Gruppe (userData.smoke/cheese in Gebäudekoordinaten)
+  const annexes = (hostType, list, hAt) => annexModels(hostType, list, hAt).map(b => b.build());
+  // Prüfung „schwebt etwas?": Modell samt Einbauten gegen das Gelände hAt → Liste der Teile ohne Halt (leer = gut)
+  function floaters(type, hAt, opt = {}) {
+    const b = model(type, hAt, opt), extra = [];
+    for (const a of annexModels(type, (opt.annex || []).map(t => ({ type: t, done: true })), hAt)) extra.push(...a.recs);
+    return b.floating(hAt, extra);
   }
 
   // -------------------------------- Figuren --------------------------------
@@ -8591,7 +9102,7 @@ const Models = (() => {
     g.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.material = M.ghostOk; o.renderOrder = 5; } });
     return g;
   }
-  return { initMaterials, building, human, animateHuman, quadruped, animateQuad, bush, cheeseWheel, ghost, MB, B, LOOKS, C, partMesh, get M() { return M; } };
+  return { initMaterials, building, human, animateHuman, quadruped, animateQuad, bush, cheeseWheel, ghost, MB, B, LV, ANNEX, ANNEX_SLOTS, annexes, scaffold, floaters, LOOKS, C, partMesh, get M() { return M; } };
 })();
 
 
@@ -8618,8 +9129,8 @@ const Gfx = (() => {
       if (snap) { this.x = this.tx; this.z = this.tz; this.dist = this.tdist; this.az = this.taz; this.tilt = this.ttilt; }
     },
     clampTargets() {
-      const r = Math.hypot(this.tx, this.tz), max = 100; if (r > max) { this.tx *= max / r; this.tz *= max / r; }
-      this.tdist = clamp(this.tdist, 14, 165); this.ttilt = clamp(this.ttilt, -0.3, 0.3);
+      const r = Math.hypot(this.tx, this.tz), max = Terrain.PLAY_R - 2; if (r > max) { this.tx *= max / r; this.tz *= max / r; }
+      this.tdist = clamp(this.tdist, 14, 63 + Terrain.PLAY_R);   // klein: 165; größere Karten lassen sich weiter überblicken this.ttilt = clamp(this.ttilt, -0.3, 0.3);
     },
     update(dt) {
       let px, py, pz, lx, ly, lz;
@@ -8754,14 +9265,48 @@ const Gfx = (() => {
     const r = Sim.rectOf(b.type, b.x, b.z, b.rot);
     return Math.max(Terrain.h(r.x0, r.z0), Terrain.h(r.x1, r.z0), Terrain.h(r.x0, r.z1), Terrain.h(r.x1, r.z1), Terrain.h(b.x, b.z)) - 0.1;
   }
-  function addBuilding(b) {
-    if (b.host) return;   // Einbauten haben kein eigenes Modell
-    const y0 = baseY(b);
-    const g = Models.building(b.type, (lx, lz) => { const w = Sim.localToWorld(b, lx, lz); return Terrain.h(w[0], w[1]) - y0; });
-    g.position.set(b.x, y0, b.z); g.rotation.y = b.rot * Math.PI / 2;
-    const o = { g, b, y0, done: b.prog >= 1, pop: 0, smokeT: Math.random(), wheels: [], sy: 1 + 0.16 * (b.lvl || 0) };   // jede Ausbaustufe macht das Haus etwas höher
+  // Modell passend zur Ausbaustufe in die Gruppe o.g setzen. Die Gruppe selbst bleibt bestehen – andere Module hängen eigene
+  // Teile daran und merken sich das Objekt o.
+  function setModel(o) {
+    const b = o.b, g = o.g;
+    for (const c of g.children.slice()) if (c.userData.mdl) { g.remove(c); if (c.geometry) c.geometry.dispose(); }
+    for (const w of o.wheels) g.remove(w); o.wheels = [];
+    const m = Models.building(b.type, o.hAt, { lvl: b.lvl || 0 });
+    o.fix = []; o.reveal = !m.children.some(c => c.userData.fix) && (!!BUILDINGS[b.type].open || m.children.some(c => { c.geometry.computeBoundingBox(); return c.geometry.boundingBox.min.y < -0.7; }));
+    for (const c of m.children.slice()) { c.userData.mdl = 1; if (c.userData.fix) o.fix.push(c); g.add(c); }
+    Object.assign(g.userData, m.userData); o.smoke0 = m.userData.smoke || []; o.lvl = b.lvl || 0;
+    if (!m.userData.cheese) delete g.userData.cheese;
     if (g.userData.cheese) for (const p of g.userData.cheese) { const w = Models.cheeseWheel(); w.position.fromArray(p); w.visible = false; g.add(w); o.wheels.push(w); }
-    g.scale.y = o.done ? 1 : 0.03;
+    setAnnexes(o);
+  }
+  // Einbauten (Gebäude mit b.host) als Anbauteile am Wirtsgebäude: fester Platz je Einbau, im Bau ein Gerüst
+  function setAnnexes(o, skipId) {
+    const g = o.g; for (const a of o.annex || []) { g.remove(a); a.traverse(c => { if (c.geometry && c.userData.mdl) c.geometry.dispose(); }); }
+    o.annex = []; o.aw = [];
+    const list = Sim.S ? Sim.S.buildings.filter(q => q.host === o.b.id && q.id !== skipId) : [];
+    let sm = o.smoke0;
+    if (list.length) Models.annexes(o.b.type, list.map(q => ({ type: q.type, done: q.prog >= 1 })), o.hAt).forEach((p, i) => {
+      p.traverse(c => { if (c.isMesh) c.userData.mdl = 1; });
+      if (p.userData.smoke && p.userData.smoke.length) sm = sm.concat(p.userData.smoke);
+      for (const pt of p.userData.cheese || []) { const w = Models.cheeseWheel(); w.scale.setScalar(0.55); w.position.fromArray(pt); w.visible = false; p.add(w); o.aw.push({ w, q: list[i], k: o.aw.filter(e => e.q === list[i]).length }); }
+      g.add(p); o.annex.push(p);
+    });
+    g.userData.smoke = sm;
+  }
+  // Rohbau: geschlossene Gebäude wachsen in die Höhe (die Stützmauer am Hang bleibt dabei stehen); Gebäude, die dem Gelände folgen
+  // (Weide, Dorfplatz, Brücke …), entstehen Stück für Stück – beides, ohne dass am Hang etwas in der Luft hängt.
+  function grow(o, k) {
+    const g = o.g;
+    if (o.reveal) { g.scale.y = 1; for (const c of g.children) if (c.userData.mdl && c.geometry) { const n = c.geometry.attributes.position.count; c.geometry.setDrawRange(0, k >= 1 ? Infinity : Math.floor(n * k / 3) * 3); } }
+    else { g.scale.y = Math.max(0.03, k); for (const c of o.fix) c.scale.y = 1 / g.scale.y; }
+  }
+  function addBuilding(b) {
+    if (b.host) { const h = bObj.get(b.host); if (h) setAnnexes(h); return; }   // Einbauten haben kein eigenes Modell, sondern ein Anbauteil am Wirtsgebäude
+    const y0 = baseY(b), g = new THREE.Group();
+    g.position.set(b.x, y0, b.z); g.rotation.y = b.rot * Math.PI / 2;
+    const o = { g, b, y0, done: b.prog >= 1, pop: 0, smokeT: Math.random(), wheels: [], hAt: (lx, lz) => { const w = Sim.localToWorld(b, lx, lz); return Terrain.h(w[0], w[1]) - y0; } };
+    setModel(o);
+    grow(o, o.done ? 1 : 0);
     scene.add(g); bObj.set(b.id, o); GfxWorld.stampBuilding(b);
   }
   function addAgent(a) { const h = Models.human(a.look, a.id); h.root.position.set(a.x, Terrain.h(a.x, a.z), a.z); h.tr = 0; scene.add(h.root); aObj.set(a.id, h); }
@@ -8796,11 +9341,18 @@ const Gfx = (() => {
     for (const o of bObj.values()) {
       const b = o.b;
       if (b.prog < 1) {
-        o.g.scale.y = 0.03 + 0.97 * smooth(0, 1, b.prog);
+        grow(o, 0.03 + 0.97 * smooth(0, 1, b.prog));
         if (Math.random() < dt * 9) { const r = Sim.rectOf(b.type, b.x, b.z, b.rot); dust(lerp(r.x0, r.x1, Math.random()), o.y0 + 0.2, lerp(r.z0, r.z1, Math.random()), 1, 0.5); }
       } else {
         if (!o.done) { o.done = true; o.pop = 1; const r = Sim.rectOf(b.type, b.x, b.z, b.rot); for (let i = 0; i < 14; i++) dust(lerp(r.x0, r.x1, Math.random()), o.y0 + 0.3, lerp(r.z0, r.z1, Math.random()), 1, 0.6); }
-        o.pop = Math.max(0, o.pop - dt * 2.5); o.g.scale.y = (1 + Math.sin(o.pop * Math.PI) * 0.06) * (o.sy || 1);
+        o.pop = Math.max(0, o.pop - dt * 2.5); grow(o, 1 + Math.sin(o.pop * Math.PI) * 0.06);
+        if ((b.lvl || 0) !== o.lvl) setModel(o);                                   // Ausbaustufe geändert (z. B. geladen): Modell tauschen
+        if (b.up > 0) {                                                            // Umbau: Gerüst ums Haus, etwas Staub
+          if (!o.scaf) { o.scaf = Models.scaffold(b.type, o.hAt); o.scaf.traverse(c => { c.castShadow = false; }); o.g.add(o.scaf); }
+          o.scaf.visible = true;
+          if (Math.random() < dt * 4) { const r = Sim.rectOf(b.type, b.x, b.z, b.rot); dust(lerp(r.x0, r.x1, Math.random()), o.y0 + 1 + Math.random() * 3, lerp(r.z0, r.z1, Math.random()), 1, 0.5); }
+        } else if (o.scaf) o.scaf.visible = false;
+        for (const e of o.aw) { const s = e.q.slots && e.q.slots[e.k]; e.w.visible = s !== undefined; if (e.w.visible) e.w.material.color.copy(pale).lerp(ripe, s); }
         const sm = o.g.userData.smoke;
         if (sm.length) {
           const busy = b.busyT > 0, evening = night > 0.2 || S.clock < 8 || S.clock > 18;
@@ -8839,7 +9391,9 @@ const Gfx = (() => {
       if (d > 2.7) { const s = Math.min(d - 2.7, 3.4 * dt); mule.x += dx / d * s; mule.z += dz / d * s; mule.hd = Math.atan2(dx, dz); moving = s > 0.001; }
       place(muleObj.root, mule.x, mule.z, mule.hd, dt, true); Models.animateQuad(muleObj, moving ? 'walk' : 'idle', dt, 1);
     }
-    S.bushes.forEach((b, i) => { const o = bushObj[i]; if (o.n !== b.n) { o.n = b.n; o.umbels.forEach((u, k) => u.visible = k < b.n * 3); } });
+    // Holunderdolden sind Einzelteile: aus großer Entfernung (nur wenige Bildpunkte) werden sie nicht gezeichnet – auf großen Karten sonst Hunderte Zeichenaufrufe
+    const cp = camera.position;
+    S.bushes.forEach((b, i) => { const o = bushObj[i]; if (!o) return; const p = o.g.position, n = (p.x - cp.x) ** 2 + (p.y - cp.y) ** 2 + (p.z - cp.z) ** 2 > 200 * 200 ? 0 : b.n; if (o.n !== n) { o.n = n; o.umbels.forEach((u, k) => u.visible = k < n * (o.per || 3)); } });
     Models.M.window.emissiveIntensity = lerp(Models.M.window.emissiveIntensity, night > 0.15 || S.weather.dark > 0.5 ? 2.6 : 0, Math.min(1, dt * 1.5));
     Models.M.fire.emissiveIntensity = 2.2 + Math.sin(GfxCore.U.uTime.value * 11) * 0.5 + Math.sin(GfxCore.U.uTime.value * 17.3) * 0.3;
   }
@@ -8918,7 +9472,7 @@ const Gfx = (() => {
     const c = Tex.mk(S), ctx = c.getContext('2d'), im = ctx.createImageData(S, S);
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
       const s = ((S - 1 - y) * S + x) * 4, d = (y * S + x) * 4;
-      for (let k = 0; k < 3; k++) { const v = px[s + k] / 255 * 1.25; im.data[d + k] = Math.pow(v / (1 + v * 0.35), 1 / 2.2) * 255; }
+      for (let k = 0; k < 3; k++) { const v = px[s + k] / 255 * 1.6; im.data[d + k] = Math.pow(v / (1 + v * 0.35), 1 / 2.2) * 255; }
       im.data[d + 3] = px[s + 3];
     }
     ctx.putImageData(im, 0, 0); return c.toDataURL();
@@ -8928,14 +9482,40 @@ const Gfx = (() => {
   function init(canvas) {
     const r = GfxCore.init(canvas); renderer = r.renderer; scene = r.scene; camera = r.camera;
     Models.initMaterials(); GfxWorld.init(scene); initParticles(); initHelpers();
-    World.bushes.forEach((b, i) => { const o = Models.bush(i); o.g.position.set(b.x, Terrain.h(b.x, b.z) - 0.1, b.z); o.g.rotation.y = b.rot; o.g.scale.setScalar(b.s); o.n = -1; scene.add(o.g); bushObj.push(o); });
+    // Holundersträucher der aktiven Karte (bei Kartenwechsel neu, die alten Geometrien werden freigegeben)
+    // Je Reifestufe (drei Dolden) ein Netz statt drei: gleiche Ansicht, ein Drittel der Zeichenaufrufe – größere Karten haben viele Sträucher.
+    const m4 = new THREE.Matrix4();
+    const mergeUmbels = o => {
+      const out = [];
+      for (let l = 0; l < o.umbels.length; l += 3) {
+        const part = o.umbels.slice(l, l + 3), src = [];
+        for (const u of part) { u.updateMatrix(); u.traverse(m => { if (m.isMesh) { m.updateMatrix(); src.push([m, u]); } }); }
+        const first = src[0] && src[0][0], names = first && Object.keys(first.geometry.attributes);
+        if (!first || src.some(([m, u]) => m.material !== first.material || m.parent !== u || Object.keys(m.geometry.attributes).join() !== names.join())) return;   // unerwarteter Aufbau: alles lassen, wie es ist
+        const data = {}; for (const n of names) data[n] = [];
+        const geos = src.map(([m, u]) => { const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone(); g.applyMatrix4(m4.multiplyMatrices(u.matrix, m.matrix)); return g; });
+        for (const g of geos) { for (const n of names) { const a = g.attributes[n].array; for (let k = 0; k < a.length; k++) data[n].push(a[k]); } g.dispose(); }
+        const geo = new THREE.BufferGeometry(); for (const n of names) geo.setAttribute(n, new THREE.Float32BufferAttribute(data[n], first.geometry.attributes[n].itemSize));
+        const mesh = new THREE.Mesh(geo, first.material); mesh.castShadow = first.castShadow; mesh.receiveShadow = first.receiveShadow; out.push(mesh);
+      }
+      for (const u of o.umbels) { o.g.remove(u); u.traverse(m => { if (m.geometry) m.geometry.dispose(); }); }
+      for (const m of out) o.g.add(m);
+      o.umbels = out; o.per = 1;
+    };
+    const buildBushes = () => {
+      for (const o of bushObj) { scene.remove(o.g); o.g.traverse(m => { if (m.geometry) m.geometry.dispose(); }); }
+      bushObj.length = 0;
+      World.bushes.forEach((b, i) => { const o = Models.bush(i); mergeUmbels(o); o.g.position.set(b.x, Terrain.h(b.x, b.z) - 0.1, b.z); o.g.rotation.y = b.rot; o.g.scale.setScalar(b.s); o.n = -1; scene.add(o.g); bushObj.push(o); });
+    };
+    buildBushes(); Bus.on('map:build', buildBushes);
     Bus.on('quality', buildRain);
     Bus.on('state:new', reset);
     Bus.on('state:new', S => { GfxWorld.WU.uSnow.value = SEASONS[S.season].snowLine; });
     Bus.on('season', s => { GfxWorld.WU.uSnow.value = SEASONS[s].snowLine; });
     Bus.on('building:add', b => { if (!bObj.has(b.id)) addBuilding(b); });
-    Bus.on('building:remove', b => { const o = bObj.get(b.id); if (o) { scene.remove(o.g); bObj.delete(b.id); dust(b.x, o.y0 + 1, b.z, 24, 6); } GfxWorld.rebuildMask(Sim.S.buildings); });
-    Bus.on('building:upgraded', b => { const o = bObj.get(b.id); if (o) { o.sy = 1 + 0.16 * (b.lvl || 0); o.pop = 1; dust(b.x, o.y0 + 1, b.z, 18, 5); } });
+    Bus.on('building:done', b => { const h = b.host && bObj.get(b.host); if (h) { setAnnexes(h); dust(h.b.x, h.y0 + 1, h.b.z, 10, 5); } });
+    Bus.on('building:remove', b => { const h = b.host && bObj.get(b.host); if (h) setAnnexes(h, b.id); const o = bObj.get(b.id); if (o) { scene.remove(o.g); bObj.delete(b.id); dust(b.x, o.y0 + 1, b.z, 24, 6); } GfxWorld.rebuildMask(Sim.S.buildings); });
+    Bus.on('building:upgraded', b => { const o = bObj.get(b.id); if (o) { setModel(o); o.pop = 1; dust(b.x, o.y0 + 1, b.z, 18, 5); } });   // neues Modell der Ausbaustufe
     Bus.on('agent:add', a => { if (!aObj.has(a.id)) addAgent(a); });
     Bus.on('cow:add', c => { if (!cObj.has(c.id)) addCow(c); });
     Bus.on('trader:spawn', addTrader);
@@ -8963,7 +9543,9 @@ const Gfx = (() => {
   function render() { GfxCore.render(Cam.dist, clamp(smooth(75, 20, Cam.dist) * 0.9 + 0.12 + Cam.dofBoost, 0, 1.4), Cam.fade); }
   return { init, update, render, Cam, pick, groundAt, toScreen, setGhost, setMarker, thumbnail, dust, smoke, emit, chips, place, hooks: HOOKS,
     get scene() { return scene; }, get camera() { return camera; }, buildingObj: id => bObj.get(id), agentObj: id => aObj.get(id), cowObj: id => cObj.get(id),
-    info() { const i = renderer.info; return { calls: i.render.calls, tris: i.render.triangles }; }, setSelection(s) { sel = s; }, setHover(h) { hover = h; }, get selection() { return sel; },
+    // Prüfung für tools/probe-gfx.mjs: Teile des Gebäudes (samt Einbauten) ohne Bodenkontakt; raw = ohne Hangausgleich
+    floaters(id, raw) { const o = bObj.get(id); return o ? Models.floaters(o.b.type, o.hAt, { lvl: o.b.lvl || 0, raw, annex: Sim.S.buildings.filter(q => q.host === id && q.prog >= 1).map(q => q.type) }) : null; },
+    info() { const i = renderer.info; return { calls: i.render.calls, tris: i.render.triangles, geo: i.memory.geometries, tex: i.memory.textures }; }, setSelection(s) { sel = s; }, setHover(h) { hover = h; }, get selection() { return sel; },
     resize: (w, h) => GfxCore.resize(w, h), setQuality: n => GfxCore.setQuality(n) };
 })();
 
@@ -9125,7 +9707,7 @@ const Sound = (() => {
     const t = now(), w = S.weather, night = GfxCore.env.night, zoom = clamp(1.25 - cam.dist / 180, 0.35, 1);
     wind.g.gain.setTargetAtTime(0.05 + w.wind * 0.07 + Math.sin(t * 0.31) * 0.02 + Math.sin(t * 0.13) * 0.02, t, 0.5);
     wind.f.frequency.setTargetAtTime(330 + w.wind * 160 + Math.sin(t * 0.21) * 90, t, 0.6);
-    const sd = Math.abs(cam.x - Terrain.streamX(cam.z));
+    const sd = Math.abs(cam.x - Terrain.streamNear(cam.x, cam.z).x(cam.z));
     stream.g.gain.setTargetAtTime(0.16 * clamp(1 - sd / 75, 0, 1) ** 2 * zoom, t, 0.4);
     rain.g.gain.setTargetAtTime(w.rain * 0.3, t, 0.5);
     scheduleMusic();
@@ -9662,18 +10244,22 @@ const UI = (() => {
   function openEndless(hasSave, onStart) {
     const HINT = { fruehling: 'Milder Einstieg: ein ganzes Jahr Zeit bis zum ersten Winter.', sommer: 'Beste Weide und viele Markttage – der Herbst kommt aber bald.', herbst: 'Wenig Zeit: In vier Tagen ist Winter. Vorräte und Brennholz gehen vor.', winter: 'Für Hartgesottene: kein Händler, wenig Milch, die Stuben wollen geheizt sein.' };
     let season = MISSIONS.endlos.season, diff = 'normal';
+    let map = 'klein';   // Kartengröße (Terrain.SIZES)
     const DIFFS = (BALANCE.diffOrder || []).filter(k => BALANCE.diff && BALANCE.diff[k]);   // Schwierigkeitsgrade (2c_schwierigkeit.js)
     const html = () => `<button class="close">✕</button><h2>Endlosspiel</h2>
       <div class="row"><span>Beginn im</span><div class="seg">${SEASON_ORDER.map(k => `<button class="${season === k ? 'on' : ''}" data-s="${k}">${SEASONS[k].name}</button>`).join('')}</div></div>
-      <div class="hint">${HINT[season]}</div>${DIFFS.length ? `<div class="row"><span>Schwierigkeit</span><div class="seg">${DIFFS.map(k => `<button class="${diff === k ? 'on' : ''}" data-d="${k}">${BALANCE.diff[k].name}</button>`).join('')}</div></div><div class="hint">${BALANCE.diff[diff].desc}</div>` : ''}${hasSave ? '<div class="hint">Dein gespeicherter Spielstand wird dabei überschrieben.</div>' : ''}
+      <div class="hint">${HINT[season]}</div>
+      <div class="row"><span>Karte</span><div class="seg">${Object.keys(Terrain.SIZES).map(k => `<button class="${map === k ? 'on' : ''}" data-map="${k}">${Terrain.SIZES[k].name}</button>`).join('')}</div></div>
+      <div class="hint">${Terrain.SIZES[map].hint}</div>${DIFFS.length ? `<div class="row"><span>Schwierigkeit</span><div class="seg">${DIFFS.map(k => `<button class="${diff === k ? 'on' : ''}" data-d="${k}">${BALANCE.diff[k].name}</button>`).join('')}</div></div><div class="hint">${BALANCE.diff[diff].desc}</div>` : ''}${hasSave ? '<div class="hint">Dein gespeicherter Spielstand wird dabei überschrieben.</div>' : ''}
       <button class="btn gold wide" data-x="go">Alm beziehen</button><button class="btn wide" data-x="no">Abbrechen</button>`;
     openModal('confirm', html());
     const box = $('#modal-box');
     box.onclick = e => {
       const s = e.target.closest('[data-s]'), d = e.target.closest('[data-d]'), x = e.target.closest('[data-x],.close');
+      const mp = e.target.closest('[data-map]'); if (mp) { click(); map = mp.dataset.map; box.innerHTML = html(); return; }
       if (s) { click(); season = s.dataset.s; box.innerHTML = html(); }
       else if (d) { click(); diff = d.dataset.d; box.innerHTML = html(); }
-      else if (x) { click(); closeModal(); if (x.dataset && x.dataset.x === 'go') onStart({ season, diff }); }
+      else if (x) { click(); closeModal(); if (x.dataset && x.dataset.x === 'go') onStart({ season, diff, map }); }
     };
   }
   function defeat(title, text) {
@@ -10884,7 +11470,7 @@ const KampfView = (() => {
     for (let i = 0; i < 10; i++) { const m = new THREE.Mesh(G.mark, G.markMat); m.visible = false; scene.add(m); marks.push(m); }
     // Hochwasser: braunes Band über dem Bach, in der Mitte am höchsten (wie Sim.events.flooded)
     const pos = [], side = [], idx = []; let n = 0;
-    for (let z = -150; z <= 236; z += 3) {
+    for (let z = -(Terrain.PLAY_R + 48); z <= Terrain.PLAY_R + 134; z += 3) {
       const x = Terrain.streamX(z), y = Terrain.waterY(z);
       for (const s of [-1, 0, 1]) { pos.push(x, y, z); side.push(s); }
       if (n > 0) { const a = (n - 1) * 3; idx.push(a, a + 3, a + 1, a + 1, a + 3, a + 4, a + 1, a + 4, a + 2, a + 2, a + 4, a + 5); }
@@ -11263,7 +11849,7 @@ const KampfView = (() => {
   }
 
   // ------------------------- Wasser: Spritzer, Sprünge ---------------------
-  const waterYAt = (x, z) => Terrain.waterY(z) + 0.05;
+  const waterYAt = (x, z) => Terrain.streamNear(x, z).y(z) + 0.05;
   function ripple(x, z, n, power) {
     const y = waterYAt(x, z);
     for (let i = 0; i < n; i++) Gfx.emit(x + (Math.random() - 0.5) * 0.3, y, z + (Math.random() - 0.5) * 0.3, { life: 0.45 + Math.random() * 0.35, vx: (Math.random() - 0.5) * 2.2 * power, vy: (1.2 + Math.random() * 2.2) * power, vz: (Math.random() - 0.5) * 2.2 * power, s0: 0.14, s1: 0.07, a: 0.95, r: 0.9, g: 0.96, b: 1, grav: 1 });
@@ -11291,7 +11877,7 @@ const KampfView = (() => {
       const i = Math.floor(Math.random() * secs.length), s = secs[i];
       if (!S.fish[i] || S.fish[i].n < 1 || dist2(s.x, s.z, cam.x, cam.z) > 50 + cam.dist) continue;
       const z = s.z + (Math.random() - 0.5) * N.sectionLen;
-      fishJump(Terrain.streamX(z) + (Math.random() - 0.5) * 2.2, z); break;
+      fishJump(Terrain.streams[s.s || 0].x(z) + (Math.random() - 0.5) * 2.2, z); break;
     }
   }
 

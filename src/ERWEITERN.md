@@ -71,6 +71,23 @@ BUILD_ORDER.push('fischer');                                        // erscheint
   als Funktion (z. B. `Sim.events.trigger('flood')`), anzuhängen über `Sim.name = { … }`.
 - `S.mode`: `'tutorial'` (Mission läuft), `'endless'`, `'menu'` (Titelbild – dort passiert nichts Schlimmes).
 
+## Karte – `Terrain`, `World` (wählbare Größe)
+
+- Die Karte ist nicht fest: `Sim.newGame(mission)` baut die Karte `mission.map` (`'klein'` = Vorgabe, `'mittel'`, `'gross'` oder `{ size, seed }`),
+  `Sim.load` die des Spielstands (`S.map = { size, seed }`, alte Stände → klein) – jeweils **bevor** der Zustand benutzt wird. Der Dialog vor dem
+  Endlosspiel reicht die Wahl als `startMission('endlos', { season, map })` durch. Tutorial, Kampagne und Titelbild spielen auf „klein“.
+- **Nichts von der Karte beim Laden der Datei festhalten.** `Terrain.PLAY_R`, `Terrain.HALF`, `Terrain.playZ` (Südgrenze), `Terrain.valleyZ`,
+  `X.VALLEY.z`, `World.trees/rocks/bushes/playTreeCount`, `X.navWater`, `Sim.almen.SITES` gelten für die aktive Karte und werden bei Bedarf abgefragt.
+  Wer aus Gelände oder Welt etwas vorberechnet (Raster, Abschnitte, Zwischenspeicher, Szenenobjekte), baut es bei `Bus.on('map:build', karte => …)`
+  neu – das Ereignis kommt nach dem Geländeaufbau, die Empfänger laufen in Dateireihenfolge (Welt → Wegegitter → Module → Darstellung), und zwar
+  **vor** `newGame`-/`migrate`-Haken und vor `state:new`. Feste Koordinaten nur nahe der Heimalm verwenden; Kartenrand = `Terrain.PLAY_R`.
+- Geografie: `Terrain.streams` (Bachläufe `{ id, name, x(z), y(z) }`, der Bergbach zuerst; auf „Groß“ zusätzlich der Waldbach), `Terrain.streamNear(x, z)`,
+  `Terrain.region(x, z)` (`'west' | 'ost' | 'hoch' | 'wald'`), `Terrain.spots` (Almböden je Landschaftsteil), `Terrain.terrace` (z der Geländestufe).
+  Neue Größen: Eintrag in `Terrain.SIZES` (Spielradius so wählen, dass `R − 102` durch 16 teilbar ist – das Bergpanorama schließt dann fugenlos an),
+  Holunderplätze in `World.BUSH_SPOTS`. Karte „klein“ ist durch Prüfsummen festgeschrieben (`tools/test/karte.test.mjs`).
+- Darstellung: `GfxWorld` baut Maske, Gelände, Bach, Wald und Felsen bei `map:build` neu und gibt die alten Geometrien frei; Shader rechnen mit
+  `uMapW`/`uMapH` (Kantenlänge/halbe Kantenlänge des Detailgitters) statt fester 256 m.
+
 ## Ereignisse – `Sim.events` (`23_ereignisse.js`, vollständige Liste im Dateikopf)
 
 - Auslösen (Missionen, Tests, andere Module): `Sim.events.trigger(name, opt)` mit `'flood' | 'avalanche' | 'rockfall' | 'fire' | 'bridge' |

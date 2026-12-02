@@ -154,7 +154,7 @@ const Sound = (() => {
     const t = now(), w = S.weather, night = GfxCore.env.night, zoom = clamp(1.25 - cam.dist / 180, 0.35, 1);
     wind.g.gain.setTargetAtTime(0.05 + w.wind * 0.07 + Math.sin(t * 0.31) * 0.02 + Math.sin(t * 0.13) * 0.02, t, 0.5);
     wind.f.frequency.setTargetAtTime(330 + w.wind * 160 + Math.sin(t * 0.21) * 90, t, 0.6);
-    const sd = Math.abs(cam.x - Terrain.streamX(cam.z));
+    const sd = Math.abs(cam.x - Terrain.streamNear(cam.x, cam.z).x(cam.z));
     stream.g.gain.setTargetAtTime(0.16 * clamp(1 - sd / 75, 0, 1) ** 2 * zoom, t, 0.4);
     rain.g.gain.setTargetAtTime(w.rain * 0.3, t, 0.5);
     scheduleMusic();

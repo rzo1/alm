@@ -186,7 +186,7 @@ Sim.kampf = (() => {
   function edgePoint(ang) {
     for (let k = 0; k < 24; k++) {
       const a = ang + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.26;
-      for (let r = 99; r > 50; r -= 3) { const x = Math.sin(a) * r, z = Math.cos(a) * r; if (Terrain.inPlay(x, z) && !Terrain.isWater(x, z) && !X.blocked(x, z)) return [x, z]; }
+      for (let r = Terrain.PLAY_R - 3; r > 50; r -= 3) { const x = Math.sin(a) * r, z = Math.cos(a) * r; if (Terrain.inPlay(x, z) && !Terrain.isWater(x, z) && !X.blocked(x, z)) return [x, z]; }
     }
     return [0, 60];
   }

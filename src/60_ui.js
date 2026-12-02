@@ -513,18 +513,22 @@ const UI = (() => {
   function openEndless(hasSave, onStart) {
     const HINT = { fruehling: 'Milder Einstieg: ein ganzes Jahr Zeit bis zum ersten Winter.', sommer: 'Beste Weide und viele Markttage – der Herbst kommt aber bald.', herbst: 'Wenig Zeit: In vier Tagen ist Winter. Vorräte und Brennholz gehen vor.', winter: 'Für Hartgesottene: kein Händler, wenig Milch, die Stuben wollen geheizt sein.' };
     let season = MISSIONS.endlos.season, diff = 'normal';
+    let map = 'klein';   // Kartengröße (Terrain.SIZES)
     const DIFFS = (BALANCE.diffOrder || []).filter(k => BALANCE.diff && BALANCE.diff[k]);   // Schwierigkeitsgrade (2c_schwierigkeit.js)
     const html = () => `<button class="close">✕</button><h2>Endlosspiel</h2>
       <div class="row"><span>Beginn im</span><div class="seg">${SEASON_ORDER.map(k => `<button class="${season === k ? 'on' : ''}" data-s="${k}">${SEASONS[k].name}</button>`).join('')}</div></div>
-      <div class="hint">${HINT[season]}</div>${DIFFS.length ? `<div class="row"><span>Schwierigkeit</span><div class="seg">${DIFFS.map(k => `<button class="${diff === k ? 'on' : ''}" data-d="${k}">${BALANCE.diff[k].name}</button>`).join('')}</div></div><div class="hint">${BALANCE.diff[diff].desc}</div>` : ''}${hasSave ? '<div class="hint">Dein gespeicherter Spielstand wird dabei überschrieben.</div>' : ''}
+      <div class="hint">${HINT[season]}</div>
+      <div class="row"><span>Karte</span><div class="seg">${Object.keys(Terrain.SIZES).map(k => `<button class="${map === k ? 'on' : ''}" data-map="${k}">${Terrain.SIZES[k].name}</button>`).join('')}</div></div>
+      <div class="hint">${Terrain.SIZES[map].hint}</div>${DIFFS.length ? `<div class="row"><span>Schwierigkeit</span><div class="seg">${DIFFS.map(k => `<button class="${diff === k ? 'on' : ''}" data-d="${k}">${BALANCE.diff[k].name}</button>`).join('')}</div></div><div class="hint">${BALANCE.diff[diff].desc}</div>` : ''}${hasSave ? '<div class="hint">Dein gespeicherter Spielstand wird dabei überschrieben.</div>' : ''}
       <button class="btn gold wide" data-x="go">Alm beziehen</button><button class="btn wide" data-x="no">Abbrechen</button>`;
     openModal('confirm', html());
     const box = $('#modal-box');
     box.onclick = e => {
       const s = e.target.closest('[data-s]'), d = e.target.closest('[data-d]'), x = e.target.closest('[data-x],.close');
+      const mp = e.target.closest('[data-map]'); if (mp) { click(); map = mp.dataset.map; box.innerHTML = html(); return; }
       if (s) { click(); season = s.dataset.s; box.innerHTML = html(); }
       else if (d) { click(); diff = d.dataset.d; box.innerHTML = html(); }
-      else if (x) { click(); closeModal(); if (x.dataset && x.dataset.x === 'go') onStart({ season, diff }); }
+      else if (x) { click(); closeModal(); if (x.dataset && x.dataset.x === 'go') onStart({ season, diff, map }); }
     };
   }
   function defeat(title, text) {

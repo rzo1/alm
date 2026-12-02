@@ -112,7 +112,7 @@ BALANCE.events = {
   // ------------------------------- Hochwasser ------------------------------
   // Wassertiefe an einer Stelle beim Pegel lvl (0…1): das Wasser steigt im Bachbett und breitet sich auf tiefem Ufergelände aus
   function flooded(x, z, lvl = 1) {
-    if (lvl <= 0 || Math.hypot(x, z) > 250) return 0;
+    if (lvl <= 0 || Math.hypot(x, z) > Terrain.PLAY_R + 148) return 0;
     const d = Math.abs(x - Terrain.streamX(z));
     if (d > 2.4 + lvl * E.flood.reach) return 0;
     return Math.max(0, Terrain.waterY(z) + lvl * E.flood.height - d * E.flood.slope - Terrain.h(x, z));
@@ -153,6 +153,7 @@ BALANCE.events = {
   // ------------------------------ Lawine / Mure ----------------------------
   // Sturzbahn: vom Gebäude dem steilsten Anstieg nach bergauf. Gefährdet ist, wer unterhalb eines Steilhangs steht.
   const hazCache = {}; let hazN = 0;
+  Bus.on('map:build', () => { hazN = 0; for (const k in hazCache) delete hazCache[k]; });   // die Sturzbahnen gehören zum Gelände der Karte
   function slopePath(x, z) {
     const key = Math.round(x) + '|' + Math.round(z); if (hazCache[key]) return hazCache[key];
     if (++hazN > 5000) { hazN = 0; for (const k in hazCache) delete hazCache[k]; }
@@ -215,8 +216,9 @@ BALANCE.events = {
   // Nächste begehbare Uferstelle (auf der Seite des Gebäudes)
   function bankPoint(x, z) {
     let best = null, bd = 1e9;
-    for (let zz = Math.max(-100, z - 70); zz <= Math.min(104, z + 70); zz += 2) {
-      const sx = Terrain.streamX(zz), px = sx + (x < sx ? -3.3 : 3.3);
+    const st = Terrain.streamNear(x, z);   // der nächstgelegene Bachlauf (große Karte: auch der Waldbach)
+    for (let zz = Math.max(-(Terrain.PLAY_R - 2), z - 70); zz <= Math.min(Terrain.PLAY_R + 2, z + 70); zz += 2) {
+      const sx = st.x(zz), px = sx + (x < sx ? -3.3 : 3.3);
       if (!Terrain.inPlay(px, zz) || X.blocked(px, zz)) continue;
       const d = dist2(x, z, px, zz); if (d < bd) { bd = d; best = [px, zz, sx]; }
     }

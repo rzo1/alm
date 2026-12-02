@@ -8,18 +8,27 @@ const Sim = (() => {
   const HOOKS = { newGame: [], migrate: [], update: [], demolish: [], canPlace: [], market: [], marketSkip: [] };
   const DUTIES = {};   // Sonderaufträge: a.duty = { k, … } → DUTIES[k](a) liefert den Plan, geht Arbeit und Nachtruhe vor
   const NIGHT = {};    // Nachtarbeit: NIGHT[typ](a, b) === true → der Arbeiter dieses Gebäudes plant auch nachts wie am Tag (z. B. Jäger bei Wolfsalarm)
-  const CELL = 2, NH = 112, NN = NH;           // Wegegitter: 112×112 Zellen à 2 m
-  const navStatic = new Uint8Array(NN * NN), navWater = new Uint8Array(NN * NN);
-  let nav = new Uint8Array(NN * NN);
+  // Wegegitter: Zellen à 2 m über die Spielfläche der aktiven Karte (klein: 112×112). Wird bei jedem Kartenwechsel
+  // ('map:build') neu angelegt – samt der Arbeitsfelder der Wegsuche.
   // Palisaden: navFoe = Wegegitter der Feinde (wie nav, dazu sind Tore gesperrt), navOpen = Gitter ohne Wandstücke und Tore (Weg zum Durchbrechen),
   // wallId = Gebäude-Id des Wandstücks/Tors je Zelle (0 = keines), wallN = Zahl der Wandstücke und Tore
-  const navFoe = new Uint8Array(NN * NN), navOpen = new Uint8Array(NN * NN), wallId = new Int32Array(NN * NN);
+  const CELL = 2;
+  let NH, NN, navStatic, navWater, nav, navFoe, navOpen, wallId, gS, fS, from, mark, pathGuard;
   let wallN = 0;
   const gridSnap = v => Math.floor(v / CELL) * CELL + CELL / 2;   // Mitte der Gitterzelle (für Bauten mit grid: true)
-  for (let j = 0; j < NN; j++) for (let i = 0; i < NN; i++) {
-    const x = -NH + (i + 0.5) * CELL, z = -NH + (j + 0.5) * CELL;
-    navStatic[j * NN + i] = (!Terrain.inPlay(x, z) || Terrain.slope(x, z) > 0.62) ? 1 : 0;
-    navWater[j * NN + i] = Terrain.isWater(x, z) ? 1 : 0;
+  const VALLEY = { z: 128 };                   // Tal-Eingang des Saumpfads (wandert mit der Kartengröße)
+  function buildNav() {
+    NH = NN = Terrain.PLAY_R + 10; VALLEY.z = Terrain.valleyZ;
+    navStatic = new Uint8Array(NN * NN); navWater = new Uint8Array(NN * NN); nav = new Uint8Array(NN * NN);
+    navFoe = new Uint8Array(NN * NN); navOpen = new Uint8Array(NN * NN); wallId = new Int32Array(NN * NN); wallN = 0;
+    gS = new Float32Array(NN * NN); fS = new Float32Array(NN * NN); from = new Int32Array(NN * NN); mark = new Uint32Array(NN * NN); markId = 0;
+    pathGuard = Math.max(20000, NN * NN);      // Abbruchgrenze der Wegsuche: auf großen Karten darf sie jede Zelle einmal besuchen
+    for (let j = 0; j < NN; j++) for (let i = 0; i < NN; i++) {
+      const x = -NH + (i + 0.5) * CELL, z = -NH + (j + 0.5) * CELL;
+      navStatic[j * NN + i] = (!Terrain.inPlay(x, z) || Terrain.slope(x, z) > 0.62) ? 1 : 0;
+      navWater[j * NN + i] = Terrain.isWater(x, z) ? 1 : 0;
+    }
+    nav.set(navStatic); navFoe.set(navStatic); navOpen.set(navStatic);
   }
   const cellOf = (x, z) => {
     const i = Math.floor((x + NH) / CELL), j = Math.floor((z + NH) / CELL);
@@ -28,8 +37,9 @@ const Sim = (() => {
   const cellX = c => -NH + ((c % NN) + 0.5) * CELL, cellZ = c => -NH + (Math.floor(c / NN) + 0.5) * CELL;
 
   // ----------------------------- Wegfindung (A*) ---------------------------
-  const gS = new Float32Array(NN * NN), fS = new Float32Array(NN * NN), from = new Int32Array(NN * NN), mark = new Uint32Array(NN * NN);
   let markId = 0;
+  buildNav();
+  Bus.on('map:build', buildNav);
   function freeCell(x, z) {
     const c = cellOf(clamp(x, -NH + 1, NH - 1), clamp(z, -NH + 1, NH - 1));
     if (c >= 0 && !nav[c]) return c;
@@ -65,7 +75,7 @@ const Sim = (() => {
     const heap = [s]; gS[s] = 0; fS[s] = 0; from[s] = -1; mark[s] = markId;
     const gx = g % NN, gj = Math.floor(g / NN);
     let found = false, guard = 0;
-    while (heap.length && guard++ < 20000) {
+    while (heap.length && guard++ < pathGuard) {
       // kleinstes f entnehmen (binärer Heap)
       const cur = heap[0], last = heap.pop();
       if (heap.length) {
@@ -117,7 +127,6 @@ const Sim = (() => {
     return e.pi >= path.length;
   }
   // Saumpfad vom Tal herauf, danach normaler Weg zum Ziel
-  const VALLEY = { z: 128 };
   function trailFromValley(tx, tz) {
     const pts = [];
     for (let z = VALLEY.z - 5; z > 15; z -= 5) pts.push([Terrain.pathX(z), z]);
@@ -844,8 +853,9 @@ const Sim = (() => {
   // ------------------------------ Spielstart -------------------------------
   function newGame(mission) {
     const st = mission.start;
+    Terrain.configure(mission.map);   // Karte der Mission (fehlt = klein); baut Gelände, Welt und Wegegitter bei Bedarf neu
     S = {
-      v: SAVE_VERSION, mission: mission.id, mode: mission.mode || (mission.id === 'menu' ? 'menu' : 'tutorial'), season: mission.season || 'sommer', diff: mission.diff || 'normal',
+      v: SAVE_VERSION, map: { size: Terrain.map.size, seed: Terrain.map.seed }, mission: mission.id, mode: mission.mode || (mission.id === 'menu' ? 'menu' : 'tutorial'), season: mission.season || 'sommer', diff: mission.diff || 'normal',
       t: 0, day: 1, clock: st.clock, frozenClock: !!st.frozenClock, nextId: 1,
       res: Object.assign(Object.fromEntries(RES_ORDER.map(k => [k, 0])), st.res),
       stats: {}, flags: {}, unlocked: (st.unlocked || []).slice(), buildings: [], agents: [], cows: [], trees: {}, holds: {},
@@ -909,9 +919,16 @@ const Sim = (() => {
       S = typeof json === 'string' ? JSON.parse(json) : json;
       if (!S || typeof S !== 'object' || !S.res || !Array.isArray(S.buildings) || !Array.isArray(S.agents)) throw new Error('Spielstand ist unvollständig');
       if ((S.v || 1) > SAVE_VERSION) throw new Error('Spielstand stammt aus einer neueren Spielversion');
+      // Zuerst die Welt dieses Stands aufbauen (alte Stände: klein) – alles Weitere rechnet schon mit Gelände und Wegegitter
+      const m = Terrain.sizeOf(S.map); S.map = { size: m.size, seed: m.seed };
+      Terrain.configure(S.map);
       migrate();
       rebuildNav();
-    } catch (e) { S = prev; if (S) rebuildNav(); throw e; }
+    } catch (e) {
+      // zurück zum vorigen Stand – samt seiner Karte (die Module richten ihre kartenabhängigen Zwischenspeicher über migrate wieder ein)
+      S = prev; if (S) { if (Terrain.configure(S.map)) for (const h of HOOKS.migrate) h(S); rebuildNav(); }
+      throw e;
+    }
     Bus.emit('state:new', S);
     return S;
   }
@@ -972,12 +989,12 @@ const Sim = (() => {
     hooks: HOOKS,
     // Innenleben für Erweiterungsmodule (nicht für Oberfläche/Grafik gedacht)
     X: { PLANNERS, ACTIONS, DUTIES, NIGHT, depot, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley,
-      done, isNight, driveToStall, trimMilk, navWater, cellX, cellZ, pasturePoint, freshName, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
+      done, isNight, driveToStall, trimMilk, get navWater() { return navWater; }, cellX, cellZ, pasturePoint, freshName, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
       blocked: (x, z) => { const c = cellOf(x, z); return c < 0 || !!nav[c]; },
       // Palisaden: Wege der Feinde (null = nicht erreichbar), Weg ohne Wände (zum Durchbrechen), Wandstück an einer Stelle, Raster-Einrasten
       pathFoe: (ax, az, bx, bz) => pathOn(navFoe, ax, az, bx, bz), pathOpen: (ax, az, bx, bz) => pathOn(navOpen, ax, az, bx, bz),
       blockedFoe: (x, z) => { const c = cellOf(x, z); return c < 0 || !!navFoe[c]; }, wallAt: (x, z) => { const c = cellOf(x, z); return c < 0 ? 0 : wallId[c]; },
-      wallCount: () => wallN, snap: gridSnap, NN },
+      wallCount: () => wallN, snap: gridSnap, get NN() { return NN; } },
   };
 })();
 // „Händler bleibt aus“ (23_ereignisse.js): Solange die Sperre läuft, fallen ihre restlichen Markttage aus – Sim.marketIn() zählt sie mit.

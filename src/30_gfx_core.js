@@ -344,7 +344,7 @@ const GfxCore = (() => {
     const ld = useMoon ? moonDir : env.sunDir;
     if (useMoon) { sun.color.setRGB(0.55, 0.68, 1.0); sun.intensity = moonInt; } else { sun.color.copy(sunCol); sun.intensity = sunInt; }
     // Schattenkamera: Ausschnitt in Stufen, Mittelpunkt aufs Texelraster gerundet – so flimmern die Schattenkanten beim Schwenken nicht
-    const sz = clamp(Math.ceil(camDist * 0.95 / 4) * 4, 34, 172);
+    const sz = clamp(Math.ceil(camDist * 0.95 / 4) * 4, 34, 70 + Terrain.PLAY_R);   // klein: 172; wächst mit der Karte (Totale)
     const texel = 2 * sz / quality.shadow;
     vR.crossVectors(vY, ld).normalize(); vU.crossVectors(ld, vR);
     const fr = focus.dot(vR), fu = focus.dot(vU);

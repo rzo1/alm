@@ -144,10 +144,11 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
 
   // -------------------------------- Wege -----------------------------------
   let north = null;
+  Bus.on('map:build', () => { north = null; });   // der Nordrand wandert mit der Kartengröße
   // Ausstieg Richtung Hausberg: begehbare Stelle am Nordrand der Spielfläche
   function northExit() {
     if (north) return north;
-    for (let z = -99; z < -60 && !north; z += 2) for (const x of [-22, -14, -30, -6, -38, 2, 10, -46]) {
+    for (let z = -(Terrain.PLAY_R - 3); z < -60 && !north; z += 2) for (const x of [-22, -14, -30, -6, -38, 2, 10, -46]) {
       if (Terrain.inPlay(x, z) && Terrain.slope(x, z) < 0.5 && !Terrain.isWater(x, z)) { north = [x, z]; break; }
     }
     return north || (north = [-20, -70]);
