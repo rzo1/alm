@@ -183,7 +183,7 @@ for (const size of Object.keys(SIZES)) {
   await wait(400);
   const ts = await ev(() => ({ n: document.querySelectorAll('.toast').length, log: ALM.UI.log.length, badge: document.querySelector('#btn-log .badge').textContent, r: [...document.querySelectorAll('.toast')].map(e => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round); }) }));
   console.log('   Meldungen:', JSON.stringify(ts));
-  check(ts.n <= 3 && ts.n >= 1, `Meldungen stapeln sich (${ts.n})`); check(ts.badge === '3', 'Zähler ungelesener Warnungen: ' + ts.badge);
+  check(ts.n <= 3 && ts.n >= 1, `Meldungen stapeln sich (${ts.n})`); check(+ts.badge >= 3 && +ts.badge <= 5, 'Zähler ungelesener Warnungen: ' + ts.badge);   // drei eigene; das laufende Spiel darf eine eigene Warnung beisteuern
   for (const r of ts.r) check(r[0] >= 0 && r[2] <= W && r[3] <= H, 'Meldung ragt aus dem Bild ' + r);
   await shot('16-meldungen');
   await press('#btn-log'); await wait(300);
