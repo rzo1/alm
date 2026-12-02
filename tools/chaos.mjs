@@ -55,6 +55,10 @@ for (const seed of SEEDS) {
     [1, () => { const h = Sim.hof, b = pick(S.buildings.filter(b => b.type === 'huehnerstall')); if (!b) return 'x'; S.res.taler += 20; return 'hen ' + h.buyHen(b.id) + h.setShut(b.id, R() < 0.5) + ' eagle ' + (R() < 0.3 ? h.eagle() : ''); }],
     [1, () => { const k = Sim.kadaver; const c = pick(k.list()); if (R() < 0.3) { k.add({ kind: pick(['kuh', 'wolf', 'mensch']), x: (R() - 0.5) * 60, z: (R() - 0.5) * 60, name: 'X' }); return 'corpse add'; } if (!c) return 'x'; return 'corpse ' + (R() < 0.5 ? k.prioritize(c.id) : !!k.bury(c.id)); }],
     [1, () => 'guest ' + !!Sim.gaeste.spawn()],
+    // Gaudi (2f_gaudi.js): Feste ansetzen, sofort beginnen, absagen, beenden, Musikanten, Kater, Feierabendmusik, Sommerfrischler
+    [2, () => { const G = Sim.gaudi, art = pick(['tanz', 'kirchweih', 'sautanz', 'abend']), opt = { in: Math.floor(R() * 3), tafel: Math.floor(R() * 3), schnaps: R() < 0.5, musi: Math.floor(R() * 4) }; S.res.schnaps += 2; S.res.taler += 30;
+      const r = R(); return 'gaudi ' + (r < 0.35 ? 'plan ' + art + ' ' + !!G.plan(art, opt) : r < 0.6 ? 'start ' + art + ' ' + !!G.start(art, opt) : r < 0.75 ? 'cancel ' + G.cancel() : r < 0.85 ? 'finish ' + !!G.finish() : 'hire ' + G.hire(1 + Math.floor(R() * 3))); }],
+    [1, () => { const G = Sim.gaudi, tb = pick(S.buildings.filter(b => b.type === 'tanzboden')), a = pick(S.agents); G.setKater(R(), R() < 0.5 && a ? a.id : undefined); if (R() < 0.3) G.setGewohnt(R() * 5); return 'gaudi kater/abend ' + (tb ? G.setEvening(tb.id, R() < 0.6) : '-') + ' frischler ' + Sim.gaeste.spawn(1, { stay: 1 + Math.floor(R() * 3), rich: 2 }).length; }],
     [0.7, () => { const d = pick(['friedlich', 'normal', 'hart']); return 'diff ' + Sim.schwierigkeit.set(d); }],
     [2, () => { if (NOLOAD) return 'x'; const j = JSON.stringify(S); const b = bad(S); if (b.length) note('json:' + b[0].replace(/\d+/g, '#'), 'nicht serialisierbar: ' + b.slice(0, 4)); Sim.load(JSON.parse(j)); S = Sim.S; return 'saveload'; }],
   ];
@@ -81,7 +85,7 @@ for (const seed of SEEDS) {
         if (a.onTower && !(a.duty && a.duty.k === 'turm')) note('a.onTower', `${a.name} onTower ohne Turmdienst, duty=${JSON.stringify(a.duty)}`);
         const dk = a.duty ? a.duty.k : (a.asleep && !Sim.isNight() ? 'asleepDay' : '');
         const e = dutySince.get(a.id);
-        if (!e || e.k !== dk) dutySince.set(a.id, { k: dk, t: S.t }); else if (dk && S.t - e.t > (dk === 'wehr' || dk === 'turm' || dk === 'bruchholz' ? 1e9 : 1500)) { note('duty.long.' + dk, `${a.name} seit ${(S.t - e.t).toFixed(0)} s in ${dk}: ${JSON.stringify(a.duty)} status=${a.status} sick=${a.sick} plan=${JSON.stringify(a.plan[0] || null).slice(0, 150)} x=${a.x.toFixed(0)} z=${a.z.toFixed(0)}`); e.t = S.t; }
+        if (!e || e.k !== dk) dutySince.set(a.id, { k: dk, t: S.t }); else if (dk && S.t - e.t > (dk === 'wehr' || dk === 'turm' || dk === 'bruchholz' ? 1e9 : dk === 'fest' || dk === 'kater' ? 700 : 1500)) { note('duty.long.' + dk, `${a.name} seit ${(S.t - e.t).toFixed(0)} s in ${dk}: ${JSON.stringify(a.duty)} status=${a.status} sick=${a.sick} plan=${JSON.stringify(a.plan[0] || null).slice(0, 150)} x=${a.x.toFixed(0)} z=${a.z.toFixed(0)}`); e.t = S.t; }
       }
       for (const c of S.cows) {
         if (!Number.isFinite(c.x) || !Number.isFinite(c.z)) note('c.pos', `${c.name} ${c.x},${c.z} state=${c.state}`);
@@ -94,6 +98,12 @@ for (const seed of SEEDS) {
       }
       for (const e of S.ev.list) { const s = evSince.get(e.id) || S.t; evSince.set(e.id, s); if (S.t - s > 3000 && e.k !== 'famine' && e.k !== 'blockade' && e.k !== 'plague') { note('ev.long.' + e.k, `Ereignis ${e.k} läuft seit ${(S.t - s).toFixed(0)} s: ${JSON.stringify(e).slice(0, 300)}`); evSince.set(e.id, S.t); } }
       for (const f of S.foes) if (!Number.isFinite(f.x) || !Number.isFinite(f.z)) note('f.pos', `${f.kind} ${f.x},${f.z} state=${f.state}`);
+      // Gaudi: Talleute mit gültigen Koordinaten und nicht ewig da, kein Festauftrag ohne Fest, Fest hängt nicht in einer Phase
+      const GS = S.gaudi;
+      for (const l of GS.leut) { if (!Number.isFinite(l.x) || !Number.isFinite(l.z)) note('gaudi.leut.pos', `${l.k} ${l.x},${l.z} st=${l.st}`); const k = 'gl' + l.id, e = dutySince.get(k); if (!e) dutySince.set(k, { t: S.t }); else if (S.t - e.t > 900) { note('gaudi.leut.long.' + l.k + l.st, `${l.name} seit ${(S.t - e.t).toFixed(0)} s: ${l.st} „${l.status}“ x=${l.x.toFixed(0)} z=${l.z.toFixed(0)}`); e.t = S.t; } }
+      for (const a of S.agents) if (a.duty && a.duty.k === 'fest' && a.duty.r !== 'hocker' && !GS.fest) note('gaudi.duty.ohneFest.' + a.duty.r, `${a.name} hat ${JSON.stringify(a.duty)} ohne Fest`);
+      if (GS.fest) { if (!Sim.getB(GS.fest.b)) note('gaudi.fest.ort', 'Fest ohne Ort'); const k = 'gf' + GS.fest.id + GS.fest.phase, e = dutySince.get(k); if (!e) dutySince.set(k, { t: S.t }); else if (S.t - e.t > 900) { note('gaudi.fest.long.' + GS.fest.phase, `Fest ${GS.fest.art} seit ${(S.t - e.t).toFixed(0)} s in ${GS.fest.phase}: ${JSON.stringify(GS.fest).slice(0, 300)}`); e.t = S.t; } }
+      if (!(GS.schlendrian >= 0 && GS.schlendrian <= 1) || !Number.isFinite(GS.gewohnt)) note('gaudi.moral', `schlendrian=${GS.schlendrian} gewohnt=${GS.gewohnt}`);
     }
   } catch (e) { firstErr = e; note('THROW:' + e.message.slice(0, 80), e.stack.split('\n').slice(0, 6).join(' | ')); }
   g.restoreRandom();

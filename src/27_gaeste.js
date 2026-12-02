@@ -30,6 +30,9 @@
 //                         richtet sich die Köchin der Almküche; leer, wenn kein Gast da oder unterwegs ist
 //   MENU                  die ganze Karte (wächst um Gerichte, sobald ein Modul welche kennzeichnet)
 //   seatOf(b, i), open(b), guestsAt(id), goalText(g)
+//   addMenu(ware, getränk?)   weitere Ware auf die Karte setzen (z. B. Schnaps aus 2f_gaudi.js); mods: Faktoren auf den Zustrom (mods.push(S => zahl))
+//   spawn(n, { stay: nächte, rich: faktor })   Sommerfrischler: bleiben mehrere Nächte (g.stay), zahlen je Nacht bedPrice × rich; jeden Morgen kommt
+//                         Bus 'guest:morning' (g) – wer sie verwöhnt oder vergrault, ändert ihre Stimmung mit mood(g, änderung)
 // Bus:  guest:add (g) · guest:arrived (g, gasthaus) · guest:paid (g, taler, 'bewirtung'|'bett') · guest:hungry (g)
 //       guest:nobed (g) · guest:rated (g, rufÄnderung) · guest:left (g) · guest:rep (ruf)
 // Statistik:  earned.gaeste, guests.arrived, guests.served, guests.nights, guests.happy, guests.unhappy, ausgeschenkt.<ware>
@@ -78,6 +81,8 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     for (const k of RES_ORDER) if (RES[k].dish && !DISHES.includes(k)) { DISHES.push(k); FOODS.unshift(k); MENU.unshift(k); }
     return MENU;
   }
+  const MODS = [];   // Faktoren anderer Module auf den Zustrom (Ruf-Stufen, Festtage)
+  function addMenu(k, drink) { if (MENU.includes(k)) return; (drink ? DRINKS : FOODS).push(k); MENU.push(k); }
   const isDish = k => !!RES[k] && !!RES[k].dish;
   const price = k => G.prices[k] || Math.max(2, Math.round((BALANCE.prices[k] || 5) * (isDish(k) ? G.dishMarkup : G.markup)));
   const serves = k => st().inn.serve[k] !== false;
@@ -205,10 +210,10 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
       warnOnce('bed', 'Im Berggasthaus ist kein Bett mehr frei – Wanderer steigen enttäuscht wieder ab. Ein Matratzenlager schafft Platz.');
       return false;
     }
-    g.bed = b.id; mood(g, G.mood.bed); pay(g, G.bedPrice, 'bett');
+    g.bed = b.id; mood(g, G.mood.bed); pay(g, Math.round(G.bedPrice * (g.rich || 1)), 'bett');
     return true;
   }
-  function evening(g) { g.state = 'rest'; g.evening = true; g.t = 0; g.anim = 'idle'; g.status = 'Genießt den Abend auf der Alm'; }
+  function evening(g) { g.state = 'rest'; g.evening = true; g.t = 0; g.anim = 'idle'; g.status = g.stay ? 'Genießt die Sommerfrische' : 'Genießt den Abend auf der Alm'; }
   function toSummit(g) {
     const n = northExit();
     g.seat = null;
@@ -225,6 +230,7 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
       }
     }
     if (g.bed) { evening(g); return; }
+    if (g.stay) { if (book(g)) evening(g); else leave(g, 'Kein Zimmer frei – reist wieder ab'); return; }   // Sommerfrischler nehmen gleich ein Zimmer
     if (S.clock >= G.lateFrom || S.clock < 5) {
       if (book(g)) evening(g); else leave(g, 'Kein Bett frei – steigt wieder ab');
       return;
@@ -330,7 +336,13 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
         break;
       }
       case 'sleep':
-        if (!S.frozenClock && S.clock >= g.wake && S.clock < 12) leave(g, 'Steigt nach der Nacht auf der Alm ins Tal ab');
+        if (S.frozenClock || !(S.clock >= g.wake && S.clock < 12)) break;
+        // Sommerfrischler (g.stay = Nächte) bleiben: Frühstück im Gasthaus, den Tag über auf der Terrasse, am Abend wieder ins Bett
+        if (g.stay > 1 && Sim.getB(g.bed) && pickInn()) {
+          g.stay--; g.asleep = false; g.meals = 0; g.evening = false; Bus.emit('guest:morning', g);
+          if (g.mood < 25) { leave(g, 'Hat genug von dieser Sommerfrische – reist vorzeitig ab'); break; }
+          pay(g, Math.round(G.bedPrice * (g.rich || 1)), 'bett'); toInn(g, pickInn()); g.status = 'Geht zum Frühstück';
+        } else leave(g, 'Steigt nach der Nacht auf der Alm ins Tal ab');
         break;
     }
   }
@@ -343,7 +355,8 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     const se = G.season[S.season], w = G.weather[S.weather.type];
     const f = (se === undefined ? 0.6 : se) * (w === undefined ? 1 : w);
     if (!S.buildings.some(b => isInn(b) && Sim.usable(b))) return f * G.noInn;
-    return f * (G.repMin + (G.repMax - G.repMin) * S.inn.rep / 100);
+    let m = 1; for (const h of MODS) { const v = h(S); if (typeof v === 'number') m *= v; }
+    return f * m * (G.repMin + (G.repMax - G.repMin) * S.inn.rep / 100);
   }
   function spawn(n, opt = {}) {
     const S = st(), out = [];
@@ -353,6 +366,7 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     for (let i = 0; i < (n || 1); i++) {
       const g = { id: S.nextId++, grp, name: pick(NAMES.wanderer), from, v: Math.floor(Math.random() * 1e6), x: Terrain.pathX(X.VALLEY.z) + (i % 2) * 0.9, z: X.VALLEY.z + i * 1.7, hd: Math.PI, anim: 'walk',
         state: 'walk', path: [], pi: 0, then: 'look', t: 0, goal, mood: 50, paid: 0, meals: 0, inn: null, seat: null, sit: 0, bed: null, status: '', cos: !!opt.cosmetic };
+      if (opt.stay > 0 && b) { g.stay = opt.stay; g.rich = opt.rich || 1; g.goal = 'einkehr'; }
       S.guests.push(g);
       if (b && opt.arrived) {
         g.inn = b.id; g.seat = freeSeat(b);
@@ -462,8 +476,8 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     dishes: () => { syncMenu(); return DISHES.slice(); }, demand,
     price, serves,
     setServe(res, on) { st().inn.serve[res] = !!on; },
-    seatOf, open, guestsAt,
-    goalText: g => g.cos || g.goal === 'durch' ? 'Wandert nur durch' : g.goal === 'gipfel' ? (g.summited ? 'War auf dem Hausberg, bleibt über Nacht' : 'Will auf den Hausberg und über Nacht bleiben') : g.bed ? 'Bleibt über Nacht' : 'Will einkehren und wieder absteigen',
+    seatOf, open, guestsAt, addMenu, mods: MODS, mood,
+    goalText: g => g.stay ? `Sommerfrische – bleibt noch ${g.stay} ${g.stay === 1 ? 'Nacht' : 'Nächte'}` : g.cos || g.goal === 'durch' ? 'Wandert nur durch' : g.goal === 'gipfel' ? (g.summited ? 'War auf dem Hausberg, bleibt über Nacht' : 'Will auf den Hausberg und über Nacht bleiben') : g.bed ? 'Bleibt über Nacht' : 'Will einkehren und wieder absteigen',
     get MENU() { return syncMenu(); },
   };
 })();

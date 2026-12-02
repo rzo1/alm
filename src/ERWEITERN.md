@@ -128,6 +128,27 @@ BUILD_ORDER.push('fischer');                                        // erscheint
   `BALANCE.events.chance`, Einfluss der Jahreszeit in `BALANCE.events.season`. Für Missionen: `Tutorial.ACT.event { ev, … }`,
   `Tutorial.CHECK.evOver { ev }`, `fireOut { n }`, `healthy`, `traderFree`.
 
+## Feste, Musik und Arbeitsmoral – `Sim.gaudi` (`2f_gaudi.js`, vollständige Liste im Dateikopf)
+
+- Feste: `plan(art, { in | day, tafel: 0…2, schnaps, musi })` setzt an (`block(art, opt)` nennt den Hinderungsgrund, `preview(art, opt)` die Vorschau),
+  `start(art, opt)` beginnt sofort (Missionen, Tests; `opt.gaeste`, `opt.dauer`), `finish()` wertet sofort, `cancel()` sagt ab, `fest()` liefert das
+  laufende/angesetzte Fest mit `phase: 'geplant' | 'aufbau' | 'fest' | 'abbau'`. Festarten sind Daten: `BALANCE.gaudi.feste.art = { name, von, dauer,
+  aufbau, gaeste, eintritt, holz, ruf, boost, gewohnt, kater, helfer, gross?, season?, fleisch? }`. Was auf die Tafel kommt, steht in
+  `BALANCE.gaudi.speisen` / `.getraenke` (`ware: [Wert, ab Tafelstufe]`) – neue Waren eines Moduls dort eintragen.
+- Kehrseite: `kater(id?)`, `setKater(v, id?)`, `moral()` → `{ faktor, wert, kater, schlendrian, gewohnt, tief }`, `setGewohnt(v)`. Das Modul drückt
+  `S.workSpeed` in jedem Schritt anteilig – wer selbst an der Arbeitsleistung dreht, multipliziert ebenfalls nur.
+- Musik: `talent(a)`, `band()` (was gerade erklingt), `musicians()`, `hire(n)`; Leute aus dem Tal liegen in `S.gaudi.leut` (keine Bewohner).
+  Klang: `Sound.setBand({ on, instr, x, z })` in `50_audio.js` spielt Polka/Boarischer/Zwiefacher in der gemeldeten Besetzung, laut am Ort der Kapelle.
+- Ruf-Stufen als Daten in `BALANCE.gaudi.stufen` (`ab`, `gaeste`, `preise`, `musi`, `festgaeste`, `frischler`); Abfrage `milestone()`.
+- Bus: `fest:plan` / `fest:aufbau` / `fest:start` / `fest:end (fest, ergebnis)` / `fest:cancel` / `fest:abbau`, `musik:on` / `musik:off`, `kater`, `ruf:stufe`.
+  Statistik für Missionsziele (`type: 'stat'`): `gaudi.feste`, `gaudi.gelungen`, `gaudi.best` (höchste Bewertung), `gaudi.gaeste`, `earned.fest`,
+  `produced.schnaps`, `gaudi.stufe`; Arbeitsmoral über `Sim.gaudi.moral().wert` bzw. `.tief` (mit `type: 'fn'`).
+- Sonderaufträge `a.duty.k = 'fest'` (Rollen `aufbau | abbau | musi | gast | hocker`) und `'kater'` – beide räumen über `X.DUTY_END` auf; bei
+  Sturmläuten (`kampf:alarm`) werden Feiernde und Katerschläfer geweckt und aufgeboten.
+- Gasthaus (`27_gaeste.js`): `Sim.gaeste.addMenu(ware, getränk?)` setzt eine Ware auf die Karte, `Sim.gaeste.mods.push(S => faktor)` verändert den Zustrom,
+  `spawn(n, { stay: nächte, rich: faktor })` erzeugt Sommerfrischler (Bus `guest:morning (g)` an jedem Morgen ihres Aufenthalts, `Sim.gaeste.mood(g, ±)`).
+- Schwierigkeit: Schlüssel `kater` (Stärke des Katers) und `gaudi` (Tempo der Gewöhnung) – eingetragen in `2f_gaudi.js`, gelesen über `Sim.diff`.
+
 ## Darstellung
 
 - Gebäudemodell: `Models.B.typ = (b, hAt) => { b.base(…); b.house({…}); … }` (Baukasten `MB` in `34_models.js`, Beispiele dort).

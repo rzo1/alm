@@ -30,6 +30,7 @@ auf derselben Alm im Endlosspiel weiterspielen. Die Kampagnen „Speck und Gaudi
 - **Wald:** Arbeitsgebiete für Holzknechte, Rodung vor dem Bauen im Wald, dichter Wald bremst, Schutzwald gegen Muren.
 - **Gefahren:** Gewitter, Hochwasser, Mure und Lawine, Steinschlag, Feuer mit Löschtrupp, Krankheit und Viehseuche, Hunger, ausbleibender Händler (ein Knecht kann den Weg freiräumen), Adler.
 - **Wehr:** Knechte aufbieten (mit Gewehr oder mit Axt, Mistgabel, Knüppel), auswählen und befehligen; Wölfe, Viehdiebe, Söldner; Wachturm, Palisade und Tor, Sturmläuten.
+- **Gaudi:** Tanzboden mit Musikpavillon, planbare Feste (Tanzabend, Almkirchweih, Sautanz, im Winter Stubenmusi) mit Tafel aus dem Vorrat, Musikanten aus den eigenen Reihen oder aus dem Tal, eigener Festmusik (Polka, Boarischer, Zwiefacher) und Gästen aus dem Tal; Brennerei und Schnaps; Ruf-Stufen und Sommerfrischler – und die Kehrseite: Kater, Gewöhnung und Schlendrian drücken die Arbeitsmoral.
 - **Tote** bleiben liegen, bis sie auf dem Friedhof bei der Kapelle bestattet oder verscharrt sind.
 - Im Spiel erklärt der **Almanach** (`F1`) alle Regeln mit den aktuellen Zahlen.
 

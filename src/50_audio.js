@@ -1,9 +1,10 @@
 // ---------------------------------------------------------------------------
 // AUDIO: alles prozedural mit der Web Audio API – Wind, Bach, Regen, Vögel,
-// Kuhglocken, Donner, ferner Jodler, Ländler-Melodie und Oberflächentöne
+// Kuhglocken, Donner, ferner Jodler, Ländler-Melodie und Oberflächentöne.
+// Festmusik (Polka, Boarischer, Zwiefacher) für das Gaudi-Modul: Sound.setBand({ on, instr, x, z }) – siehe „Festmusik“ unten.
 // ---------------------------------------------------------------------------
 const Sound = (() => {
-  let ctx = null, master, sfx, amb, music, rev, noiseBuf;
+  let ctx = null, master, sfx, amb, music, rev, noiseBuf, fest;
   let wind, stream, rain, vol = { master: 0.8, music: 0.6, sfx: 0.8 };
   let birdT = 3, yodelT = 40, mooT = 15, musicOn = false, nextBar = 0, bar = 0, musicPause = 0, listener = { x: 0, z: 0, dist: 60 };
 
@@ -29,6 +30,8 @@ const Sound = (() => {
     rev = ctx.createConvolver(); const len = ctx.sampleRate * 2.8, ir = ctx.createBuffer(2, len, ctx.sampleRate);
     for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6) * (i < 400 ? i / 400 : 1); }
     rev.buffer = ir; const rg = ctx.createGain(); rg.gain.value = 0.5; rev.connect(rg); rg.connect(comp);
+    // Festmusik: eigener Regler (Lautstärke nach Entfernung zum Tanzboden), hängt an der Musiklautstärke und bekommt etwas Hall
+    fest = ctx.createGain(); fest.gain.value = 0; fest.connect(music); const fr = ctx.createGain(); fr.gain.value = 0.3; fest.connect(fr); fr.connect(rev);
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate); const nd = noiseBuf.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
     const loop = (type, freq, q, to) => { const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true; const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q; const g = ctx.createGain(); g.gain.value = 0; s.connect(f); f.connect(g); g.connect(to); s.start(0, Math.random() * 2); return { f, g }; };
     wind = loop('bandpass', 420, 0.6, amb); stream = loop('bandpass', 1500, 0.7, amb); rain = loop('highpass', 1800, 0.4, amb);
@@ -123,15 +126,15 @@ const Sound = (() => {
   ];
   const SCALE = [0, 2, 4, 5, 7, 9, 11];   // G-Dur relativ zu G
   function thirdBelow(m) { const rel = ((m - 67) % 12 + 12) % 12, oct = Math.floor((m - 67) / 12), i = SCALE.indexOf(rel); if (i < 0) return m - 3; const j = i - 2; return 67 + oct * 12 + (j < 0 ? SCALE[j + 7] - 12 : SCALE[j]); }
-  function accordion(m, t, dur, peak) {
+  function accordion(m, t, dur, peak, dest) {
     const g = ctx.createGain(), f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2100; f.Q.value = 0.6;
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + 0.045); g.gain.setValueAtTime(peak * 0.85, t + dur * 0.8); g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.06);
     for (const [type, det, oct] of [['sawtooth', -6, 1], ['sawtooth', 7, 1], ['square', 0, 0.5]]) { const o = ctx.createOscillator(); o.type = type; o.frequency.value = mtof(m) * oct; o.detune.value = det; o.connect(f); o.start(t); o.stop(t + dur + 0.1); }
-    f.connect(g); g.connect(music); g.connect(rev);
+    f.connect(g); if (dest) g.connect(dest); else { g.connect(music); g.connect(rev); }
   }
-  function pluck(m, t, peak, dur = 0.5) { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'triangle'; o.frequency.value = mtof(m); env(g, t, 0.004, dur, peak); o.connect(g); g.connect(music); g.connect(rev); o.start(t); o.stop(t + dur + 0.1); const o2 = ctx.createOscillator(), g2 = ctx.createGain(); o2.type = 'sine'; o2.frequency.value = mtof(m) * 2; env(g2, t, 0.003, dur * 0.4, peak * 0.4); o2.connect(g2); g2.connect(music); o2.start(t); o2.stop(t + dur); }
+  function pluck(m, t, peak, dur = 0.5, dest) { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'triangle'; o.frequency.value = mtof(m); env(g, t, 0.004, dur, peak); o.connect(g); if (dest) g.connect(dest); else { g.connect(music); g.connect(rev); } o.start(t); o.stop(t + dur + 0.1); const o2 = ctx.createOscillator(), g2 = ctx.createGain(); o2.type = 'sine'; o2.frequency.value = mtof(m) * 2; env(g2, t, 0.003, dur * 0.4, peak * 0.4); o2.connect(g2); g2.connect(dest || music); o2.start(t); o2.stop(t + dur); }
   function scheduleMusic() {
-    if (!musicOn || !ctx) return;
+    if (!musicOn || !ctx || festLoud) return;   // spielt am Tanzboden die Kapelle, schweigt der Ländler
     const beat = 60 / 100, t = now();
     if (nextBar < t) nextBar = t + 0.15;
     while (nextBar < t + 0.6) {
@@ -147,6 +150,66 @@ const Sound = (() => {
   }
   function setMusic(on) { musicOn = on; if (on) { bar = 0; musicPause = 1; nextBar = 0; } }
 
+  // ------------------------------- Festmusik -------------------------------
+  // Spielt am Tanzboden eine Kapelle (2f_gaudi.js), erklingt statt des Ländlers Tanzmusik: Polka, Boarischer und Zwiefacher im Wechsel.
+  // Besetzung = die Instrumente, die gerade gespielt werden (band.instr): Die Ziehharmonika führt die Melodie (ab drei Spielern in Terzen),
+  // sonst Klarinette, Hackbrett oder der Gstanzlsänger; die Tuba gibt den Bass, Harmonika oder Hackbrett den Nachschlag. Eine einzelne
+  // Ziehharmonika klingt dünn, die volle Kapelle satt. Laut ist es nahe am Tanzboden (band.x/z), fern davon verklingt die Musik.
+  // Takt: [Akkord, Schläge, [[Ton, Dauer in Schlägen], …]] – beim Zwiefacher wechseln Dreier und Zweier.
+  const FEST = [
+    { name: 'Polka', bpm: 118, bass: [0, 1], chord: [0.5, 1.5], bars: [
+      ['G', 2, [[79, .5], [83, .5], [86, .5], [83, .5]]], ['G', 2, [[79, .5], [74, .5], [71, 1]]], ['D', 2, [[78, .5], [81, .5], [84, .5], [81, .5]]], ['D', 2, [[78, .5], [74, .5], [72, 1]]],
+      ['G', 2, [[79, .5], [83, .5], [86, .5], [83, .5]]], ['C', 2, [[88, .5], [84, .5], [79, 1]]], ['D', 2, [[81, .5], [78, .5], [74, .5], [78, .5]]], ['G', 2, [[79, 1], [0, 1]]],
+      ['C', 2, [[76, .5], [79, .5], [84, 1]]], ['C', 2, [[83, .5], [84, .5], [88, 1]]], ['G', 2, [[86, .5], [83, .5], [79, 1]]], ['G', 2, [[74, .5], [79, .5], [83, 1]]],
+      ['D', 2, [[81, .5], [84, .5], [81, .5], [78, .5]]], ['D', 2, [[74, .5], [78, .5], [81, 1]]], ['G', 2, [[83, .5], [86, .5], [83, .5], [79, .5]]], ['G', 2, [[79, 1], [0, 1]]]] },
+    { name: 'Boarischer', bpm: 104, bass: [0, 2], chord: [1, 3], bars: [
+      ['G', 4, [[74, .75], [79, .25], [83, 1], [79, .75], [83, .25], [86, 1]]], ['D', 4, [[84, .75], [81, .25], [78, 1], [74, 2]]], ['D', 4, [[72, .75], [74, .25], [78, 1], [81, .75], [84, .25], [81, 1]]], ['G', 4, [[83, .75], [79, .25], [74, 1], [71, 2]]],
+      ['G', 4, [[74, .75], [79, .25], [83, 1], [79, .75], [83, .25], [86, 1]]], ['C', 4, [[88, .75], [84, .25], [79, 1], [76, 2]]], ['D', 4, [[78, .75], [81, .25], [84, 1], [81, .75], [78, .25], [74, 1]]], ['G', 4, [[79, 2], [0, 2]]]] },
+    { name: 'Zwiefacher', bpm: 152, bass: [0], chord: [1, 2], bars: [
+      ['G', 3, [[79, 1], [83, 1], [86, 1]]], ['G', 3, [[83, 1], [79, 2]]], ['D', 2, [[81, 1], [78, 1]]], ['D', 2, [[74, 1], [72, 1]]], ['D', 3, [[72, 1], [78, 1], [81, 1]]], ['D', 3, [[84, 1], [81, 2]]], ['G', 2, [[83, 1], [79, 1]]], ['G', 2, [[79, 2]]],
+      ['C', 3, [[76, 1], [79, 1], [84, 1]]], ['C', 3, [[88, 1], [84, 2]]], ['G', 2, [[86, 1], [83, 1]]], ['G', 2, [[79, 1], [74, 1]]], ['D', 3, [[78, 1], [81, 1], [84, 1]]], ['D', 3, [[81, 1], [78, 1], [74, 1]]], ['G', 2, [[79, 1], [83, 1]]], ['G', 2, [[79, 2]]]] },
+  ];
+  let band = { on: false, instr: [], x: 0, z: 0 }, festLoud = false, fBar = 0, fNext = 0, fPiece = 0, fRep = 0, fPause = 0, fNotes = 0, fGain = 0;
+  function setBand(o) { const was = band.on; band = o && o.on ? o : { on: false, instr: [], x: 0, z: 0 }; if (band.on && !was) { fBar = 0; fNext = 0; fRep = 0; fPause = 0; if (o.piece !== undefined) fPiece = o.piece; } if (!band.on) festLoud = false; }
+  // Stimmen: Klarinette (gefiltertes Rechteck mit Vibrato), Tuba (tiefer, dumpfer Sägezahn), Gesang (Formant)
+  function reed(m, t, dur, peak) { const o = ctx.createOscillator(), g = ctx.createGain(), f = ctx.createBiquadFilter(), l = ctx.createOscillator(), lg = ctx.createGain(); o.type = 'square'; o.frequency.value = mtof(m); f.type = 'lowpass'; f.frequency.value = 1700; f.Q.value = 1.2; l.frequency.value = 5.5; lg.gain.value = 3; l.connect(lg); lg.connect(o.frequency); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + 0.03); g.gain.setValueAtTime(peak * 0.8, t + dur * 0.75); g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.04); o.connect(f); f.connect(g); g.connect(fest); o.start(t); l.start(t); o.stop(t + dur + 0.08); l.stop(t + dur + 0.08); }
+  function brass(m, t, dur, peak) { const o = ctx.createOscillator(), g = ctx.createGain(), f = ctx.createBiquadFilter(); o.type = 'sawtooth'; o.frequency.setValueAtTime(mtof(m) * 0.97, t); o.frequency.linearRampToValueAtTime(mtof(m), t + 0.04); f.type = 'lowpass'; f.frequency.value = 330; f.Q.value = 0.8; env(g, t, 0.025, dur, peak); o.connect(f); f.connect(g); g.connect(fest); o.start(t); o.stop(t + dur + 0.12); }
+  function voice(m, t, dur, peak) { const o = ctx.createOscillator(), g = ctx.createGain(), f = ctx.createBiquadFilter(), l = ctx.createOscillator(), lg = ctx.createGain(); o.type = 'sawtooth'; o.frequency.value = mtof(m); f.type = 'bandpass'; f.frequency.value = 880; f.Q.value = 1.1; l.frequency.value = 5.2; lg.gain.value = 4; l.connect(lg); lg.connect(o.frequency); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + 0.06); g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.05); o.connect(f); f.connect(g); g.connect(fest); o.start(t); l.start(t); o.stop(t + dur + 0.1); l.stop(t + dur + 0.1); }
+  function scheduleFest() {
+    if (!ctx || !band.on || !band.instr || !band.instr.length) return;
+    try {
+      const P = FEST[fPiece % FEST.length], beat = 60 / P.bpm, t = now(), I = band.instr, has = k => I.includes(k), n = I.length;
+      const lead = has('harmonika') ? 'harmonika' : has('klarinette') ? 'klarinette' : has('hackbrett') ? 'hackbrett' : has('gstanzl') ? 'gstanzl' : 'tuba';
+      if (fNext < t) fNext = t + 0.12;
+      while (fNext < t + 0.5) {
+        if (fPause > 0) { fPause--; fNext += beat * 2; continue; }
+        const [ch, beats, mel] = P.bars[fBar], c = CH[ch], zw = P.name === 'Zwiefacher' && beats === 2;
+        // Bass: Tuba – ohne sie zupft das Hackbrett einen leisen Bass, die Harmonika allein lässt ihn weg
+        (zw ? [0] : P.bass).forEach((b, i) => { const m = c[0] + (i % 2 ? 7 : 0); if (has('tuba') && lead !== 'tuba') { brass(m, fNext + b * beat, beat * 0.8, 0.3); fNotes++; } else if (has('hackbrett') && lead !== 'hackbrett') { pluck(m + 12, fNext + b * beat, 0.12, 0.5, fest); fNotes++; } });
+        // Nachschlag: Hackbrett gezupft, sonst die Harmonika (erst, wenn sie nicht allein ist)
+        for (const b of (zw ? [1] : P.chord)) for (const nt of c[1]) { if (has('hackbrett') && lead !== 'hackbrett') { pluck(nt + 12, fNext + b * beat, 0.05, 0.25, fest); fNotes++; } else if (has('harmonika') && n >= 2) { accordion(nt, fNext + b * beat, beat * 0.3, 0.013, fest); fNotes++; } }
+        let bt = 0;
+        for (const [m, d] of mel) {
+          if (m) {
+            const tt = fNext + bt * beat, du = d * beat * 0.9;
+            if (lead === 'harmonika') { accordion(m, tt, du, 0.045, fest); if (n >= 3) accordion(thirdBelow(m), tt, du, 0.028, fest); }
+            else if (lead === 'klarinette') reed(m, tt, du, 0.07);
+            else if (lead === 'hackbrett') { pluck(m, tt, 0.16, du + 0.3, fest); pluck(m - 12, tt, 0.07, du + 0.3, fest); }
+            else if (lead === 'gstanzl') voice(m - 12, tt, du, 0.1);
+            else brass(m - 24, tt, du, 0.3);
+            fNotes++;
+            if (has('klarinette') && lead !== 'klarinette') { reed(n >= 4 ? m : thirdBelow(m) + 12, tt, du, 0.035); fNotes++; }
+            if (has('gstanzl') && lead !== 'gstanzl' && d >= 1) { voice(m - 12, tt, du, 0.06); fNotes++; }
+            if (has('hackbrett') && lead !== 'hackbrett' && d <= 0.5 && n >= 4) { pluck(m, tt, 0.05, 0.2, fest); fNotes++; }
+          }
+          bt += d;
+        }
+        fNext += beat * beats; fBar++;
+        if (fBar >= P.bars.length) { fBar = 0; if (++fRep >= 2) { fRep = 0; fPiece++; fPause = 2; } }
+      }
+    } catch (e) { /* Audio darf nie das Spiel stören */ }
+  }
+
   // ---------------------------- Atmosphäre je Frame ------------------------
   function update(dt, S, cam) {
     if (!ctx || ctx.state !== 'running') return;
@@ -157,7 +220,10 @@ const Sound = (() => {
     const sd = Math.abs(cam.x - Terrain.streamNear(cam.x, cam.z).x(cam.z));
     stream.g.gain.setTargetAtTime(0.16 * clamp(1 - sd / 75, 0, 1) ** 2 * zoom, t, 0.4);
     rain.g.gain.setTargetAtTime(w.rain * 0.3, t, 0.5);
-    scheduleMusic();
+    // Festmusik: laut am Tanzboden, fern davon leise (near rechnet den Abstand der Kamera mit ein)
+    fGain = band.on && band.instr && band.instr.length ? near(band.x, band.z, 170) * (band.muffled ? 0.5 : 1) : 0; festLoud = fGain > 0.1;
+    fest.gain.setTargetAtTime(fGain * 1.5, t, 0.3);
+    scheduleFest(); scheduleMusic();
     birdT -= dt; if (birdT <= 0) { birdT = (2 + Math.random() * 7) * (1 + w.dark * 3); if (night < 0.4 && w.rain < 0.3) play('bird'); }
     yodelT -= dt; if (yodelT <= 0) { yodelT = 70 + Math.random() * 90; if (night < 0.3 && w.dark < 0.3) play('yodel'); }
     mooT -= dt; if (mooT <= 0) { mooT = 14 + Math.random() * 25; const c = S.cows.filter(c => c.state !== 'inStall'); if (c.length) { const cow = pick(c); playAt('moo', cow.x, cow.z, 140); } }
@@ -171,5 +237,7 @@ const Sound = (() => {
   Bus.on('building:done', b => { if (Sim.S && Sim.S.t > 0.5 && !BUILDINGS[b.type].wall) playAt('produce', b.x, b.z, 200); });   // Wandstücke werden reihenweise fertig: stumm
   Bus.on('sold', () => play('coin')); Bus.on('bought', () => play('coin'));
   // FX: eigene Klänge ergänzen (Sound.FX.name = (a, b) => { … } mit Sound.kit)
-  return { init, play, playAt, update, setVolume, setMusic, get ready() { return !!ctx; }, FX, kit: { tone, noise, now, env, get ctx() { return ctx; }, get sfx() { return sfx; } } };
+  return { init, play, playAt, update, setVolume, setMusic, get ready() { return !!ctx; }, FX,
+    // Festmusik: setBand({ on, instr: ['harmonika', …], x, z, muffled, piece }); festInfo() für Prüfungen; festNode = Regler (zum Messen)
+    setBand, festInfo: () => ({ on: band.on, instr: (band.instr || []).slice(), piece: FEST[fPiece % FEST.length].name, bar: fBar, notes: fNotes, gain: fGain, laendler: !festLoud }), get festNode() { return fest; }, near, kit: { tone, noise, now, env, get ctx() { return ctx; }, get sfx() { return sfx; } } };
 })();
