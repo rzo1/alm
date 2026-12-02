@@ -128,6 +128,25 @@ BUILD_ORDER.push('fischer');                                        // erscheint
   `BALANCE.events.chance`, Einfluss der Jahreszeit in `BALANCE.events.season`. Für Missionen: `Tutorial.ACT.event { ev, … }`,
   `Tutorial.CHECK.evOver { ev }`, `fireOut { n }`, `healthy`, `traderFree`.
 
+## Schafe, Hund, Bergführer, Trieb – `Sim.schafe` (`2h_schafe.js`, vollständige Liste im Dateikopf)
+
+- Zustand: `S.sheep` (einzelne Tiere, günstig simuliert: jedes läuft nur seinem Bezugspunkt nach – Herde `s.f`, Trupp/Trieb `s.c`), `S.dogs`, `S.schafe`
+  (`guide`, `tour`, `trieb`, `away`, `last`, `sturz` …); an Bewohnern `a.loden` (Lodenjanker), `a.roped` (am Seil des Führers),
+  Sonderaufträge `a.duty.k = 'fuehrer'` (dauerhaft – schläft nachts trotzdem) und `'trieb'`.
+- Abfragen und Auslöser: `flock(id?)`, `buy/sell/slaughter`, `shear()`, `keep(id, an)`, `dog(id)`, `buyDog/addDog/dogMode`, `guide()`, `setGuide(id | null)`,
+  `accident(gastId?)`, `trieb.plan(opt) / start(opt) / abort() / decide('umkehr' | 'warten' | 'weiter') / status() / last()`, `away()`, `add(n, opt)`,
+  `lose(n, grund)`, `lambs()`, `scatter(id, n, weit)`, `wettersturz(sek)`. Missionsstart: `mission.start.sheep = n` und `.dog = true` setzen eine Herde
+  an die erste Schäferei der Startaufstellung.
+- Bus: `sheep:add`, `sheep:lost (schaf, grund)`, `sheep:stray/back`, `shorn`, `lambs`, `dog:add/alarm/bite/hurt`, `trieb:start/progress/arrive/decide/loss/end (ergebnis)`,
+  `guide:set/tour/accident/rescue`, `janker`. Statistik für Missionsziele: `produced.wolle`, `produced.loden`, `schafe.max`, `schafe.trieb`, `schafe.trieb.pass`,
+  `schafe.triebClean`, `schafe.triebLost`, `earned.trieb`, `sold.schafe`, `schafe.gefuehrt`, `earned.fuehrer`, `schafe.gerettet`, `schafe.janker`; das Ergebnis des
+  letzten Triebs (`{ ok, abbruch, sold, lost, why, taler … }`) liegt in `S.schafe.last`.
+- Hochgebirge (nur defensiv abgefragt, auf der gewöhnlichen Alm geht der Trieb über den Saumpfad ins Tal): `Terrain.route('pass')`, `Terrain.pass`,
+  `Terrain.ice`, `Terrain.map.land`, `Sim.berg.danger(x, z)` (`crevasse`/`rockfall` 0…1 = Verlustrate am Ort), `passOpen()`, `snow()`, Bus `berg:wettersturz`
+  (`{ dur }` | Sekunden | `false` = vorbei). Für das Bergmodul: `Sim.schafe.secured(x, z)` (Trupp mit Führer oder Hund am Steig, Führung), `a.roped`,
+  `Sim.schafe.rescueFactor()` (Hund und Führer verkürzen eine Bergung).
+- Heu: weitere Heufresser melden ihren Bedarf je Wintertag mit `Sim.jahr.eaters.push(S => menge)` (Vorschau `Sim.jahr.hay()`); verbraucht wird im eigenen Modul.
+
 ## Darstellung
 
 - Gebäudemodell: `Models.B.typ = (b, hAt) => { b.base(…); b.house({…}); … }` (Baukasten `MB` in `34_models.js`, Beispiele dort).

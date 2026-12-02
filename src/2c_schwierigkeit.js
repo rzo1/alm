@@ -25,6 +25,7 @@
 //   spoil       Tempo des Verderbs · hay  Heubedarf je Kuh im Winter                            2a_jahr.js
 //   heat        Brennholzbedarf im Winter (Abstand der Heizrunden = BALANCE.heatInterval / heat)  20_sim.js
 //   eagle       Häufigkeit des Adlers über dem Hühnerhof                                        28_hof.js
+//   schafe      Verluste der Schafherde (Streuner, Spalten/Steinschlag/Wettersturz beim Trieb), verstiegene Wanderer   2h_schafe.js
 // Der Zombie-Modus (2b_zombie.js) bremst Überfälle und Katastrophen, indem er deren laufende Zähler streckt – das verträgt sich
 // mit den Faktoren hier, weil diese nur beim Auswürfeln (Chance) bzw. beim Neusetzen eines Zählers (Abstand) wirken.
 //
@@ -73,3 +74,5 @@ Sim.schwierigkeit = (() => {
   }
   return { list: () => ORDER.map(info), get: () => Sim.S.diff, info, set, harder: (a, b) => ORDER.indexOf(a) > ORDER.indexOf(b) };
 })();
+// Schafe (2h_schafe.js): schafe = Verluste der Herde (Streuner, Spalten, Steinschlag, Wettersturz beim Trieb, verstiegene Wanderer)
+for (const [g, v] of [['friedlich', 0.4], ['sanft', 0.4], ['normal', 1], ['hart', 1.4]]) BALANCE.diff[g].schafe = v;
