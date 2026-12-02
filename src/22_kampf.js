@@ -34,6 +34,8 @@
 //   wallLine(x0, z0, x1, z1)        Rasterpunkte einer lückenlosen Wandlinie [[x, z], …]
 //   buildLine(typ, x0, z0, x1, z1)  setzt die Linie, soweit Platz und Bretter reichen → { placed, blocked, short }
 //   enclosed()            { n, buildings, agents, cows } – was hinter Wänden ohne Tor vom Saumpfad abgeschnitten ist
+//   patrol                Streifen (Patrouillen): set, preset, assign, update, clear, list, of … – siehe den Abschnitt STREIFEN am Dateiende
+//   warners               zusätzliche Vorwarnzeit zufälliger Überfälle: warners.push(art => sekunden)
 //   kinds                 Register der Feindarten (siehe unten) · ai  Werkzeuge für eigene Arten (moveTo, fight, attacker, nearestAgent, exitPath …)
 //
 // Feindarten als Register: Eine Art besteht aus Daten in BALANCE.kampf.foes[kind] (name, plural, akk, sub, states, text, hp, dmg, range, cd, speed,
@@ -163,6 +165,7 @@ Sim.kampf = (() => {
   const akk = def => def.akk || 'einen ' + def.name;
   const depotOf = e => (Sim.depot && Sim.depot(e.x, e.z)) || X.nearestB('almhaus', e.x, e.z);   // Lager, das Diebe und Söldner ausräumen: Almhaus oder Almhütte
   const LURES = []; let lureList = [];
+  const WARNERS = [];   // zusätzliche Vorwarnzeit zufälliger Überfälle: WARNERS.push(art => sekunden) – es zählt der größte Wert (Streifen)
   const jobOf = a => { const b = a && a.job && Sim.getB(a.job); return b ? { type: b.type, name: BUILDINGS[b.type].worker || '' } : (a && a.duty && (a.duty.was || (a.duty.back && a.duty.back.was))) || null; };
 
   // ------------------------------- Bewegung --------------------------------
@@ -385,7 +388,7 @@ Sim.kampf = (() => {
     const S = Sim.S;
     if (!w.free) S.res.munition = Math.max(0, S.res.munition - 1);
     d.cd = w.cd;
-    const hit = Math.random() < hitChance(dist, w.range) * cover(a.x, a.z, f.x, f.z);
+    const hit = Math.random() < hitChance(dist, w.range) * cover(a.x, a.z, f.x, f.z) * (d.tired ? 1 - K.patrol.tiredAim * d.tired : 1);   // müde Streifengänger treffen schlechter
     Bus.emit('kampf:shot', a, f, hit);
     if (hit) hurtFoe(f, w.dmg, a);
   }
@@ -435,7 +438,7 @@ Sim.kampf = (() => {
       f = d.auto && getFoe(d.auto);
       const r = gun ? W.gewehr.range : K.guardRadius;
       if (f && (dist2(f.x, f.z, a.x, a.z) > r + 3 || dist2(f.x, f.z, d.x, d.z) > K.leash + r)) f = null;
-      if (!f && S.foes.length) {
+      if (!f && S.foes.length && !(d.scout && !nearestFoe(a.x, a.z, 5))) {   // Späher (Streife) greifen nur an, wenn ihnen ein Feind auf den Leib rückt
         const ok = q => gun || ((q.state !== 'flee' || dist2(q.x, q.z, a.x, a.z) < 4) && dist2(q.x, q.z, d.x, d.z) < K.leash);
         f = (gun && nearestFoe(a.x, a.z, r, q => sight(a.x, a.z, q.x, q.z))) || nearestFoe(a.x, a.z, r, ok);   // Schützen nehmen zuerst, wen sie sehen
       }
@@ -455,7 +458,7 @@ Sim.kampf = (() => {
       return;
     }
     if (gun) { const e = eagleNow(); if (eagleNear(a, e)) { face(a, e.x, e.z); a.anim = 'aim'; a.status = 'Schießt auf den Adler'; if (d.cd <= 0) { d.cd = K.eagle.cd; shootEagle(a); } return; } }   // kein Feind am Boden: der Adler
-    if (dist2(a.x, a.z, d.x, d.z) > 1.2) { moveTo(a, d, d.x, d.z, BALANCE.walkSpeed, dt); a.anim = 'walk'; a.status = 'Kehrt auf den Posten zurück'; }
+    if (dist2(a.x, a.z, d.x, d.z) > 1.2) { moveTo(a, d, d.x, d.z, BALANCE.walkSpeed * (d.tired ? 1 - K.patrol.tiredSlow * d.tired : 1), dt); a.anim = 'walk'; a.status = 'Kehrt auf den Posten zurück'; }
     else { a.anim = 'idle'; a.status = d.arm === 'gewehr' && !gun ? 'Hält Wache (keine Munition!)' : 'Hält Wache'; d.path = null; }
   }
   function stepTurm(a, dt, S) {
@@ -951,7 +954,7 @@ Sim.kampf = (() => {
         }
         const night = X.isNight(), late = night && !(S.clock >= Sim.nightFrom() && S.clock < Sim.nightFrom() + 0.6);
         if (!defOf(k.kind).night || (k.dusk !== false ? night || S.clock >= 18.5 : late)) {
-          const kind = k.kind, lead = (K.warn[kind] || 0) + (towerManned() ? K.towerWarn : 0);
+          const kind = k.kind, lead = (K.warn[kind] || 0) + (towerManned() ? K.towerWarn : 0) + WARNERS.reduce((m, f) => Math.max(m, f(kind) || 0), 0);   // Streifen entdecken Feinde früher
           k.kind = null; k.next = lerp(K.interval[0], K.interval[1], Math.random()) / rf;
           spawn(kind, raidSize(kind, S), { warn: lead });
         }
@@ -1060,6 +1063,338 @@ Sim.kampf = (() => {
     wehr: () => Sim.S.agents.filter(isWehr), isWehr, hpOf: hpA, weaponOf, meleeFor, eligible, hurtAgent, hurtFoe, hasArmory, towerManned,
     nearFire: (x, z) => { refreshFires(); return nearFire(x, z); },
     sight, cover, hiding: () => Sim.S.agents.filter(isHiding), isHiding, jobOf, wallLine, buildLine, enclosed,
-    alarm, allClear, alarmed, setSturm, roster, lures: LURES, shootEagle,
+    alarm, allClear, alarmed, setSturm, roster, lures: LURES, shootEagle, warners: WARNERS,
     kinds: KINDS, defOf, ai: { moveTo, foeTo, fight, attacker, nearestAgent, nearestFoe, exitPath, face, breach, approach, canTarget, alive } };
+})();
+
+// ---------------------------------------------------------------------------
+// STREIFEN (Patrouillen): Aufgebotene gehen einen Streifenweg ab – Wegpunkte der Reihe nach, im Rundgang oder hin und zurück, mit
+// kurzem Halt und Umschau an jedem Punkt, bis ein anderer Befehl kommt. Technisch ist die Streife ein wandernder Wachposten: Der
+// Sonderauftrag 'wehr' bleibt, nur sein Posten (d.x, d.z) rückt von Wegpunkt zu Wegpunkt – Gefecht, Rückkehr und Waffen regelt das
+// Kampfmodul wie bei jedem Wachposten. Wer dienstfrei hat (Schichtplan, Ablösung, Müdigkeit, Wunden), trägt den Auftrag 'ruhe'
+// (schläft daheim, auch am Tag; der Wehrauftrag wartet in duty.back) und fehlt so lange bei der Arbeit.
+//
+// Öffentliche API  Sim.kampf.patrol
+//   set(agentIds, punkte, opt)   Streife anlegen oder (opt.id) ändern und die Bewohner zuteilen (wer noch nicht aufgeboten ist, wird es).
+//                                punkte: [[x, z], …] (mind. zwei begehbare); opt: { name, loop (Rundgang statt hin und zurück),
+//                                shift: 'immer' | 'tag' | 'nacht', scout (Späher: nur melden und beobachten), hold (bei Sturmläuten den
+//                                Abschnitt halten statt sich zu sammeln), relief (zwei Schichten lösen sich ab) }. Liefert die Streife oder null.
+//   preset(art, agentIds, opt)   vorgefertigter Weg: 'alm' (um die Alm), 'palisade' (außen an der Palisade entlang), 'weide' (zur Weide
+//                                und zurück), 'wald' (am Waldrand); route(art, bezugspunkt?) liefert nur die Punkte ({ pts, loop, name } | null)
+//   assign(streifenId, agentIds) · update(streifenId, opt) · clear(streifenId | agentIds) (Streife auflösen bzw. Leute herausnehmen)
+//   list() · get(id) · of(agent | id) · onDuty(streife) (wer gerade geht) · warn() (Vorwarnzeit in s, die die Streifen gerade bringen)
+// Bus: 'kampf:patrol' (streife, 'set' | 'change' | 'clear') · 'kampf:sighting' (bewohner, feind | null = angekündigter Überfall, streife) ·
+//      'kampf:found' (bewohner, 'kadaver' | 'vieh' | 'brand', ding, streife)
+// Zustand: S.kampf.patrols = [{ id, name, pts, loop, shift, scout, hold, relief, rot, rotH, members: [{ a, i, dir, wait, at, tired, on, forced, wund }] }],
+//   S.kampf.patrolId; am Wehrauftrag d.pat (Streifen-Id), d.scout, d.tired (0…1); Ruhe: a.duty = { k: 'ruhe', back: Wehrauftrag, why }
+// Statistik für Missionsziele: kampf.streifen (eingerichtet), kampf.sichtungen (Feind von einer Streife entdeckt), kampf.funde
+// ---------------------------------------------------------------------------
+BALANCE.kampf.patrol = {
+  pause: 3, lag: 9,                // Halt und Umschau an jedem Wegpunkt (s); Abstand (s), wenn sich zwei denselben Startpunkt teilen
+  sight: 30, sightWood: 0.6,       // so weit sieht/hört eine Streife Feinde; im Wald nur dieser Anteil
+  warn: 25, warnFar: 70,           // Vorwarnzeit (s) einer Streife, deren Weg mindestens warnFar Meter von der Alm wegführt (näher: anteilig)
+  deter: 16, deterAge: 1.5,        // Wölfe in diesem Umkreis einer Streife verlieren schneller die Geduld (zusätzliche Sekunden je Sekunde)
+  thiefScare: 14, thiefQuit: 0.12, // Diebe in diesem Umkreis brechen mit dieser Chance je Sekunde ab
+  find: 14, findFire: 34,          // am Weg gefunden: Kadaver und verirrtes Vieh; Brände
+  tireHours: 20, restHours: 6,     // ohne Ablösung ist ein Streifengänger nach so vielen Spielstunden erschöpft; so lange braucht die Erholung
+  tiredFrom: 0.6, tiredSlow: 0.3, tiredAim: 0.35,   // ab diesem Anteil langsamer und unsicherer (bis zu diesen Abzügen)
+  shiftHours: 6,                   // Ablösung: Länge einer Schicht in Spielstunden
+  hurt: 0.4, healed: 0.8,          // unter diesem Lebensanteil geht ein Streifengänger heim, ab jenem kommt er wieder
+  max: 8, maxPts: 24,
+};
+
+Sim.kampf.patrol = (() => {
+  const X = Sim.X, K = BALANCE.kampf, P = K.patrol, kf = Sim.kampf;
+  const SHIFTS = ['immer', 'tag', 'nacht'], NAMES = { alm: 'Um die Alm', palisade: 'An der Palisade', weide: 'Zur Weide', wald: 'Am Waldrand' };
+  let slowT = 0, lastClock = null; const told = new Set();
+  const toast = (t, kind) => { if (Sim.S.mode !== 'menu') Bus.emit('toast', t, kind); };
+  const all = () => (Sim.S && Sim.S.kampf && Sim.S.kampf.patrols) || [];
+  const get = id => all().find(p => p.id === id) || null;
+  const resting = a => !!a && !!a.duty && a.duty.k === 'ruhe';
+  // der Wehrauftrag eines Bewohners – auch wenn er gerade ruht oder verwundet am Boden liegt
+  const wd = a => { const d = a && a.duty; return !d ? null : d.k === 'wehr' ? d : (d.k === 'ruhe' || d.k === 'down') && d.back ? d.back : null; };
+  function memberOf(id) { for (const p of all()) { const m = p.members.find(q => q.a === id); if (m) return [p, m]; } return null; }
+  const of = a => { const r = a !== undefined && a !== null && memberOf(typeof a === 'object' ? a.id : a); return r ? r[0] : null; };
+  const onDuty = p => p.members.filter(m => m.on).map(m => Sim.getA(m.a)).filter(Boolean);
+  const okPoint = (x, z) => Terrain.inPlay(x, z) && !Terrain.isWater(x, z) && !X.blocked(x, z);
+
+  // Wegpunkte säubern: auf begehbaren Boden legen, Doppelte und Unerreichbares verwerfen
+  function clean(pts) {
+    const out = [];
+    for (const q of pts || []) {
+      let x = +q[0], z = +q[1]; if (!Number.isFinite(x) || !Number.isFinite(z)) continue;
+      if (!okPoint(x, z)) { const c = X.freeCell(x, z); if (c < 0) continue; x = X.cellX(c); z = X.cellZ(c); if (!okPoint(x, z) || dist2(x, z, +q[0], +q[1]) > 12) continue; }
+      const l = out[out.length - 1];
+      if (l && (dist2(l[0], l[1], x, z) < 2.5 || !Sim.findPath(l[0], l[1], x, z, true))) continue;
+      out.push([Math.round(x * 10) / 10, Math.round(z * 10) / 10]);
+      if (out.length >= P.maxPts) break;
+    }
+    return out;
+  }
+  // Mehrere Leute verteilen sich über den Umlauf (versetzt), statt im Pulk zu gehen
+  function spread(p) {
+    const n = p.pts.length, L = p.loop ? n : Math.max(1, 2 * n - 2), k = p.members.length;
+    const used = {};   // sind es mehr Leute als Plätze im Umlauf, wartet der Nächste am ersten Punkt etwas länger (lag) – so entsteht Abstand
+    p.members.forEach((m, j) => { const pos = Math.floor(j * L / k) % L; if (pos < n) { m.i = pos; m.dir = 1; } else { m.i = 2 * n - 2 - pos; m.dir = -1; } m.at = false; m.wait = 0; m.lag = (used[pos] || 0) * P.lag; used[pos] = (used[pos] || 0) + 1; });
+  }
+  function unmember(id) {
+    for (const p of all()) { const i = p.members.findIndex(m => m.a === id); if (i >= 0) { p.members.splice(i, 1); return p; } }
+    return null;
+  }
+  // Ruhenden wieder in den Wehrdienst holen (der Auftrag lag in duty.back)
+  function wake(a) {
+    const d = a.duty; if (!d || d.k !== 'ruhe') return;
+    a.duty = d.back; a.asleep = false; a.plan = [];
+    if (a.duty) { a.duty.mode = 'guard'; a.duty.x = a.x; a.duty.z = a.z; a.duty.path = null; a.duty.auto = null; }
+  }
+  function leave(a) {   // aus der Streife nehmen, bleibt aber aufgeboten (hält Wache, wo er steht)
+    const p = unmember(a.id), d = wd(a);
+    wake(a);
+    if (d) { d.pat = null; d.scout = false; d.tired = 0; if (a.duty === d) { d.x = a.x; d.z = a.z; d.path = null; } }
+    return p;
+  }
+  function assign(pid, ids) {
+    const p = get(pid); if (!p) return 0; let n = 0;
+    for (const id of [].concat(ids === undefined || ids === null ? [] : ids)) {
+      const a = Sim.getA(id); if (!a) continue;
+      if (!wd(a) && !kf.muster(id)) continue;
+      const d = wd(a); if (!d) continue;
+      if (p.members.some(m => m.a === id)) { n++; continue; }
+      unmember(id);
+      p.members.push({ a: id, i: 0, dir: 1, wait: 0, at: false, tired: 0, on: !resting(a) });
+      d.pat = p.id; d.scout = !!p.scout; d.foe = null; d.eagle = false; if (d.mode !== 'guard') { d.mode = 'guard'; d.path = null; }
+      n++;
+    }
+    if (n) { spread(p); Bus.emit('kampf:patrol', p, 'change'); }
+    return n;
+  }
+  function apply(p, o) {
+    if (o.name !== undefined && String(o.name).trim()) p.name = String(o.name).trim().slice(0, 40);
+    if (o.loop !== undefined) p.loop = !!o.loop;
+    if (SHIFTS.includes(o.shift)) p.shift = o.shift;
+    if (o.scout !== undefined) p.scout = !!o.scout;
+    if (o.hold !== undefined) p.hold = !!o.hold;
+    if (o.relief !== undefined) p.relief = !!o.relief;
+    for (const m of p.members) { const d = wd(Sim.getA(m.a)); if (d) d.scout = p.scout; }
+  }
+  function set(ids, pts, opt = {}) {
+    const S = Sim.S, k = S.kampf; if (!k || !k.patrols) return null;
+    const route = clean(pts);
+    if (route.length < 2) return null;
+    let p = opt.id ? get(opt.id) : null;
+    if (!p) {
+      if (k.patrols.length >= P.max) return null;
+      p = { id: (k.patrolId = (k.patrolId || 0) + 1), name: '', pts: route, loop: false, shift: 'immer', scout: false, hold: false, relief: false, rot: 0, rotH: 0, members: [] };
+      p.name = 'Streife ' + p.id; k.patrols.push(p); Sim.addStat('kampf.streifen', 1);
+    }
+    p.pts = route; apply(p, opt);
+    assign(p.id, ids);
+    spread(p);
+    Bus.emit('kampf:patrol', p, 'set');
+    return p;
+  }
+  function update(pid, opt) {
+    const p = get(pid); if (!p || !opt) return false;
+    const loop = p.loop; apply(p, opt); if (loop !== p.loop) spread(p);
+    Bus.emit('kampf:patrol', p, 'change'); return true;
+  }
+  // clear(Streifen-Id) löst die Streife auf; clear([Bewohner-Ids]) nimmt nur diese Leute heraus. Die Leute bleiben aufgeboten.
+  function clear(x) {
+    if (Array.isArray(x)) { let n = 0; for (const id of x) { const a = Sim.getA(id), r = memberOf(id); if (!r) continue; if (a) leave(a); else unmember(id); Bus.emit('kampf:patrol', r[0], 'change'); n++; } return n; }
+    const p = get(x); if (!p) return 0;
+    for (const m of p.members.slice()) { const a = Sim.getA(m.a); if (a) leave(a); }
+    const k = Sim.S.kampf; k.patrols.splice(k.patrols.indexOf(p), 1);
+    Bus.emit('kampf:patrol', p, 'clear');
+    return 1;
+  }
+
+  // ----------------------------- vorgefertigte Wege -----------------------------
+  function centre(ref) {
+    const x = ref ? ref.x : 0, z = ref ? ref.z : 0;
+    const alm = Sim.almen && (Sim.almen.of(x, z) || Sim.almen.list().find(q => q.founded !== false) || Sim.almen.list()[0]);
+    if (alm) return { x: alm.x, z: alm.z, r: alm.radius || 60 };
+    const d = Sim.depot ? Sim.depot(x, z) : X.nearestB('almhaus', x, z);
+    return d ? { x: d.x, z: d.z, r: 60 } : { x, z, r: 60 };
+  }
+  function route(art, ref) {
+    const S = Sim.S, c = centre(ref), pts = [];
+    let loop = true;
+    if (art === 'alm') { for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; pts.push([c.x + Math.sin(a) * c.r * 0.8, c.z + Math.cos(a) * c.r * 0.8]); } }
+    else if (art === 'wald') {
+      for (let i = 0; i < 14; i++) {
+        const a = i / 14 * TAU;
+        for (let r = 14; r < c.r * 1.4; r += 2) { const x = c.x + Math.sin(a) * r, z = c.z + Math.cos(a) * r; if (!Terrain.inPlay(x, z)) break; if (X.forestAt(x, z) > 0) { if (r > 18) pts.push([c.x + Math.sin(a) * (r - 4), c.z + Math.cos(a) * (r - 4)]); break; } }
+      }
+    } else if (art === 'weide') {
+      let w = null, bd = 1e9; for (const b of S.buildings) if (b.type === 'weide' && b.prog >= 1) { const d = dist2(b.x, b.z, c.x, c.z); if (d < bd) { bd = d; w = b; } }
+      const home = Sim.depot ? Sim.depot(c.x, c.z) : null; if (!w || !home) return null;
+      const r = Sim.rectOf(w.type, w.x, w.z, w.rot), d = Sim.doorOf(home), m = 2.5;
+      const cs = [[r.x0 - m, r.z0 - m], [r.x1 + m, r.z0 - m], [r.x1 + m, r.z1 + m], [r.x0 - m, r.z1 + m]].sort((p, q) => dist2(p[0], p[1], d[0], d[1]) - dist2(q[0], q[1], d[0], d[1]));
+      pts.push([d[0], d[1] + 2], cs[0], cs[3]); loop = false;
+    } else if (art === 'palisade') {
+      const ws = S.buildings.filter(b => BUILDINGS[b.type].wall || BUILDINGS[b.type].gate); if (ws.length < 3) return null;
+      let cx = 0, cz = 0; for (const b of ws) { cx += b.x / ws.length; cz += b.z / ws.length; }
+      const N = 12, far = new Array(N).fill(0);
+      for (const b of ws) { const a = (Math.atan2(b.x - cx, b.z - cz) + TAU) % TAU, i = Math.floor(a / TAU * N) % N; far[i] = Math.max(far[i], dist2(b.x, b.z, cx, cz)); }
+      const mx = Math.max(...far);
+      for (let i = 0; i < N; i++) { const a = (i + 0.5) / N * TAU, r = (far[i] || Math.max(far[(i + 1) % N], far[(i + N - 1) % N]) || mx) + 4.5; pts.push([cx + Math.sin(a) * r, cz + Math.cos(a) * r]); }
+    } else return null;
+    const out = clean(pts);
+    if (out.length < 2) return null;
+    if (loop && out.length > 2 && !Sim.findPath(out[out.length - 1][0], out[out.length - 1][1], out[0][0], out[0][1], true)) loop = false;
+    return { pts: out, loop, name: NAMES[art] };
+  }
+  function preset(art, ids, opt = {}) {
+    const first = Sim.getA([].concat(ids || [])[0]), r = route(art, first || undefined);
+    return r ? set(ids, r.pts, Object.assign({ name: r.name, loop: r.loop }, opt)) : null;
+  }
+
+  // ---------------------------------- Ruhe ----------------------------------
+  X.DUTIES.ruhe = a => {
+    const home = (a.home && Sim.getB(a.home)) || (Sim.depot && Sim.depot(a.x, a.z)), d = home ? Sim.doorOf(home) : [a.x, a.z];
+    const wund = a.duty.why === 'wund';
+    if (dist2(a.x, a.z, d[0], d[1]) > 1.5) return [X.go(d[0], d[1], wund ? 'Geht verwundet heim' : 'Geht nach der Streife schlafen')];
+    return [X.act('kRuhe'), X.wait(3, wund ? 'Erholt sich von seinen Wunden' : a.duty.why === 'muede' ? 'Schläft sich nach der Streife aus' : 'Schläft bis zur nächsten Schicht')];
+  };
+  X.ACTIONS.kRuhe = a => { a.asleep = true; a.anim = 'idle'; };   // wer im Bett liegt, ist im Haus (wie nachts)
+  // Endet der Wehrauftrag (Entlassen, Entwarnung, Krankheit, Tod …), ist auch die Streife für diesen Mann vorbei
+  const endWehr = X.DUTY_END.wehr;
+  X.DUTY_END.wehr = (a, d, why) => { if (endWehr) endWehr(a, d, why); const p = unmember(a.id); if (p) Bus.emit('kampf:patrol', p, 'change'); };
+  X.DUTY_END.ruhe = (a, d, why) => { a.asleep = false; if (d.back) X.DUTY_END.wehr(a, d.back, why); };
+  // „Zurück an die Arbeit“ gilt auch für den, der gerade dienstfrei schläft
+  const dismiss0 = kf.dismiss;
+  function dismissResting(who) {
+    const S = Sim.S; let n = 0;
+    for (const a of who === 'all' ? S.agents.filter(resting) : [Sim.getA(who)].filter(resting)) { X.endDuty(a, 'entlassen'); a.plan = []; a.status = 'Ohne Arbeit'; n++; Bus.emit('kampf:dismiss', a); }
+    if (n) S.jobT = 0;
+    return n;
+  }
+  kf.dismiss = who => dismiss0(who) + dismissResting(who);
+  Bus.on('kampf:alarm', on => { if (!on && Sim.S && Sim.S.kampf) dismissResting('all'); });
+  // ein anderer Befehl (Marsch, Angriff, Stellung halten) beendet die Streife für die Angesprochenen
+  Bus.on('kampf:order', list => { for (const a of list || []) if (a && memberOf(a.id)) { const p = leave(a); if (p) Bus.emit('kampf:patrol', p, 'change'); } });
+  for (const ev of ['agent:dead', 'agent:died', 'agent:remove', 'agent:left']) Bus.on(ev, a => { if (a && Sim.S && Sim.S.kampf) { const p = unmember(a.id); if (p) Bus.emit('kampf:patrol', p, 'change'); } });
+  Bus.on('state:new', () => { told.clear(); lastClock = null; });
+
+  // --------------------------------- Meldungen ---------------------------------
+  const where = (x, z) => { let best = null, bd = 30; for (const b of Sim.S.buildings) { if (b.host || BUILDINGS[b.type].wall || BUILDINGS[b.type].gate) continue; const d = dist2(b.x, b.z, x, z); if (d < bd) { bd = d; best = b; } } return best ? `bei „${Sim.prop(best, 'name')}“` : 'draußen vor der Alm'; };
+  function sighting(a, f, p) {
+    Sim.addStat('kampf.sichtungen', 1);
+    Bus.emit('kampf:sighting', a, f, p);
+    if (!f) return;
+    const def = kf.defOf(f.kind), n = Sim.S.foes.filter(q => q.pack === f.pack && !q.dead && !q.gone).length;
+    toast(`Streife „${p.name}“: ${a.name} meldet ${n === 1 ? akkOf(def) : n + ' ' + (def.plural || [def.name, def.name])[1]} ${where(f.x, f.z)}!${p.scout ? ' Er beobachtet nur.' : ''}`, 'warn');
+  }
+  const akkOf = def => def.akk || 'einen ' + def.name;
+  // Vorwarnzeit, die die gerade gehenden Streifen bringen: je weiter draußen der Weg, desto früher
+  function reach(p) {
+    let far = 0;
+    for (const q of p.pts) { const d = Sim.depot ? Sim.depot(q[0], q[1]) : null; far = Math.max(far, d ? dist2(d.x, d.z, q[0], q[1]) : Math.hypot(q[0], q[1])); }
+    return P.warn * clamp((far - 15) / (P.warnFar - 15), 0.15, 1);
+  }
+  const best = () => { let b = null, bw = 0; for (const p of all()) { if (!p.members.some(m => m.on)) continue; const w = reach(p); if (w > bw) { bw = w; b = p; } } return [b, bw]; };
+  const warn = () => best()[1];
+  if (kf.warners) kf.warners.push(() => warn());
+  Bus.on('raid:warn', kind => {
+    if (!Sim.S || !Sim.S.kampf || !Sim.S.kampf.patrols) return;
+    const [p, w] = best(); if (!p || !(w > 0)) return;
+    const a = onDuty(p)[0]; if (!a) return;
+    sighting(a, null, p);
+    const def = kf.defOf(kind);
+    toast(`Die Streife „${p.name}“ hat ${(def.plural || [def.name, def.name])[1]} schon von Weitem bemerkt – ${Math.round(w)} Sekunden mehr Zeit.`, 'warn');
+  });
+
+  // ----------------------------------- Takt -----------------------------------
+  Sim.hooks.newGame.push(S => { if (S.kampf) { S.kampf.patrols = []; S.kampf.patrolId = 0; } });
+  Sim.hooks.migrate.push(S => {
+    const k = S.kampf; if (!k) return;
+    if (!Array.isArray(k.patrols)) k.patrols = [];   // alte Stände: keine Streifen
+    if (!(k.patrolId >= 0)) k.patrolId = k.patrols.reduce((m, p) => Math.max(m, p.id || 0), 0);
+    k.patrols = k.patrols.filter(p => p && Array.isArray(p.pts) && p.pts.length >= 2 && Array.isArray(p.members));
+    for (const p of k.patrols) p.members = p.members.filter(m => m && S.agents.some(a => a.id === m.a));
+  });
+  function slow(S, dt) {
+    // Spielstunden seit dem letzten Takt (für Schichten und Müdigkeit)
+    let dh = 0;
+    if (!S.frozenClock) { if (lastClock !== null) { dh = S.clock - lastClock; if (dh < 0) dh += 24; if (dh > 2) dh = 0; } lastClock = S.clock; }
+    const night = X.isNight(), alarm = kf.alarmed(), list = all();
+    for (const p of list) {
+      const active = p.shift === 'immer' || (p.shift === 'nacht') === night, shifts = p.relief && p.members.length >= 2, rally = alarm && !p.hold;
+      if (shifts && active) { p.rotH = (p.rotH || 0) + dh; if (p.rotH >= P.shiftHours) { p.rotH = 0; p.rot = p.rot ? 0 : 1; } }
+      for (let j = p.members.length - 1; j >= 0; j--) {
+        const m = p.members[j], a = Sim.getA(m.a), d = a && wd(a);
+        if (!a || !d || d.pat !== p.id) { p.members.splice(j, 1); Bus.emit('kampf:patrol', p, 'change'); continue; }   // gestorben, krank geworden, entlassen …
+        if (a.duty.k === 'down') { m.on = false; continue; }
+        const hp = kf.hpOf(a);
+        if (hp < P.hurt) m.wund = true; else if (hp >= P.healed) m.wund = false;
+        if (m.on) m.tired = Math.min(1, (m.tired || 0) + dh / P.tireHours); else m.tired = Math.max(0, (m.tired || 0) - dh / P.restHours);
+        if (m.tired >= 1 && !m.forced) { m.forced = true; toast(`${a.name} ist von der Streife „${p.name}“ erschöpft und legt sich hin – eine Ablösung oder ein Schichtplan (Tag/Nacht) hält die Leute frisch.`, 'warn'); }
+        else if (m.forced && m.tired <= 0.15) m.forced = false;
+        d.tired = m.tired > P.tiredFrom ? (m.tired - P.tiredFrom) / (1 - P.tiredFrom) : 0;
+        const want = !m.wund && (rally || (active && (!shifts || j % 2 === p.rot) && !m.forced));
+        if (want && resting(a)) { wake(a); m.on = true; m.at = false; }
+        else if (!want && a.duty.k === 'wehr' && (m.wund || !d.auto)) {   // Feierabend der Schicht – nicht mitten im Gefecht (Verwundete schon)
+          d.auto = null; d.path = null;
+          a.duty = { k: 'ruhe', back: d, why: m.wund ? 'wund' : m.forced ? 'muede' : 'schicht' }; a.plan = []; m.on = false;
+        } else m.on = a.duty.k === 'wehr';
+      }
+    }
+    if (!list.length) return;
+    // Was die Streifen unterwegs sehen: Feinde (melden, abschrecken), Kadaver, verirrtes Vieh, Brände
+    for (const p of list) for (const m of p.members) {
+      if (!m.on) continue;
+      const a = Sim.getA(m.a); if (!a) continue;
+      for (const f of S.foes) {
+        if (f.dead || f.gone) continue;
+        const dd = dist2(f.x, f.z, a.x, a.z), pack = S.kampf.packs[f.pack], def = kf.defOf(f.kind);
+        if (dd < P.sight * (X.forestAt && X.forestAt(f.x, f.z) > 0 ? P.sightWood : 1) && pack && !pack.seen) { pack.seen = true; sighting(a, f, p); }
+        if (!pack || f.state === 'flee') continue;
+        if (def.fearsFire && dd < P.deter) pack.t += dt * P.deterAge;   // Wölfe verlieren in der Nähe einer Streife schneller die Geduld
+        else if (def.shy && dd < P.thiefScare && f.state !== 'drive' && !f.loot && Math.random() < P.thiefQuit * dt) pack.flee = true;
+      }
+      const find = (key, what, thing, text) => { if (told.has(key)) return; told.add(key); Sim.addStat('kampf.funde', 1); Bus.emit('kampf:found', a, what, thing, p); toast(`Streife „${p.name}“: ${text}`, what === 'brand' ? 'warn' : undefined); };
+      if (Sim.kadaver) for (const c of Sim.kadaver.list()) if (!c.carried && dist2(c.x, c.z, a.x, a.z) < P.find) find('k' + c.id, 'kadaver', c, `${a.name} hat ${Sim.kadaver.label(c).replace(/^Toter /, 'einen toten ').replace(/^(Leichnam|Kadaver)/, m0 => 'den ' + m0).replace(/^Wolfskadaver/, 'einen Wolfskadaver')} gefunden (${where(c.x, c.z)}).`);
+      for (const c of S.cows) if (!c.stall && c.state !== 'gone' && c.next !== 'gone' && dist2(c.x, c.z, a.x, a.z) < P.find) find('c' + c.id, 'vieh', c, `${a.name} hat die herrenlose ${c.name} gefunden (${where(c.x, c.z)}).`);
+      for (const b of S.buildings) if (b.fire > 0 && dist2(b.x, b.z, a.x, a.z) < P.findFire) find('f' + b.id + ':' + S.day, 'brand', b, `${a.name} meldet Feuer – „${Sim.prop(b, 'name')}“ brennt!`);
+    }
+  }
+  Sim.hooks.update.push((dt, S) => {
+    const k = S.kampf; if (!k || !k.patrols || S.mode === 'menu') return;
+    slowT -= dt; if (slowT <= 0) { slow(S, 0.5 - slowT); slowT = 0.5; }
+    if (!k.patrols.length) return;
+    const night = X.isNight(), alarm = kf.alarmed();
+    for (const p of k.patrols) {
+      const halt = alarm && !p.hold;   // Sturmgeläut: sammeln und Wache halten, wo man steht
+      for (const m of p.members) {
+        if (!m.on) continue;
+        const a = Sim.getA(m.a), d = a && a.duty; if (!d || d.k !== 'wehr' || d.mode !== 'guard') continue;
+        if (halt) { if (!m.halt) { m.halt = true; d.x = a.x; d.z = a.z; d.path = null; } continue; }
+        m.halt = false;
+        if (m.i >= p.pts.length) m.i = p.pts.length - 1;
+        let wp = p.pts[m.i];
+        if (p.members.length > 1) {   // jeder hat seinen Platz am Wegpunkt, damit keine zwei auf demselben Fleck stehen
+          const j = p.members.indexOf(m), x = wp[0] + Math.sin(j * 2.4) * 1.3, z = wp[1] + Math.cos(j * 2.4) * 1.3;
+          if (okPoint(x, z)) wp = [x, z];
+        }
+        if (d.auto) { m.at = false; d.x = wp[0]; d.z = wp[1]; continue; }   // im Gefecht – danach geht es zurück auf den Weg
+        if (p.scout && S.foes.length) {   // Späher: stehen bleiben und beobachten
+          const f = kf.ai.nearestFoe(a.x, a.z, P.sight, q => q.state !== 'flee');
+          if (f) { d.x = a.x; d.z = a.z; d.path = null; kf.ai.face(a, f.x, f.z); a.anim = 'idle'; a.status = `Beobachtet ${akkOf(kf.defOf(f.kind))}`; m.at = false; continue; }
+        }
+        if (d.x !== wp[0] || d.z !== wp[1]) { d.x = wp[0]; d.z = wp[1]; }
+        if (dist2(a.x, a.z, wp[0], wp[1]) <= 1.3) {
+          if (!m.at) { m.at = true; m.wait = P.pause + (m.lag || 0); m.lag = 0; }
+          a.status = 'Hält Umschau'; a.hd += dt * 1.2;
+          if ((m.wait -= dt) <= 0) {
+            m.at = false;
+            const n = p.pts.length;
+            if (p.loop) m.i = (m.i + 1) % n;
+            else { if (m.i + m.dir < 0 || m.i + m.dir >= n) m.dir = -m.dir; m.i = clamp(m.i + m.dir, 0, n - 1); }
+          }
+        } else a.status = night ? `Geht Streife mit der Laterne („${p.name}“)` : `Geht Streife („${p.name}“)`;
+      }
+    }
+  });
+
+  return { set, preset, route, assign, update, clear, list: all, get, of, onDuty, warn, resting, SHIFTS };
 })();

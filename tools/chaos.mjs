@@ -42,6 +42,15 @@ for (const seed of SEEDS) {
     [2, () => 'muster ' + Sim.kampf.muster(R() < 0.5 ? 'all' : (pick(S.agents) || {}).id)],
     [2, () => 'dismiss ' + Sim.kampf.dismiss(R() < 0.5 ? 'all' : (pick(S.agents) || {}).id)],
     [1, () => 'alarm ' + Sim.kampf.alarm()], [1, () => 'allClear ' + Sim.kampf.allClear()],
+    // Streifen: einrichten (vorgefertigt oder frei), Dienstplan ändern, Leute herausnehmen, auflösen
+    [2, () => { const P = Sim.kampf.patrol, w = S.agents.filter(a => a.base !== 'vroni'); if (!w.length) return 'x'; const ids = [pick(w).id, pick(w).id], r = R(), p = pick(P.list());
+      const xy = () => [(R() - 0.5) * 120, (R() - 0.5) * 120], opt = { shift: pick(['immer', 'tag', 'nacht']), scout: R() < 0.3, relief: R() < 0.5, hold: R() < 0.3, loop: R() < 0.5 };
+      if (r < 0.3) return 'patrol preset ' + !!P.preset(pick(['alm', 'wald', 'weide', 'palisade']), ids, opt);
+      if (r < 0.55) return 'patrol set ' + !!P.set(ids, [xy(), xy(), xy(), xy()], opt);
+      if (!p) return 'x';
+      if (r < 0.7) return 'patrol update ' + P.update(p.id, opt);
+      if (r < 0.8) return 'patrol assign ' + P.assign(p.id, ids);
+      return 'patrol clear ' + P.clear(r < 0.9 ? p.id : ids); }],
     [1, () => { const w = Sim.kampf.wehr(); if (!w.length) return 'x'; const f = pick(S.foes); return 'order ' + Sim.kampf.order(w.map(a => a.id), R() < 0.3 && f ? { attack: f.id } : R() < 0.5 ? { move: [(R() - 0.5) * 100, (R() - 0.5) * 100] } : R() < 0.5 ? { hold: true } : { eagle: true }); }],
     [3, () => { const e = pick(evs); const r = Sim.events.trigger(e, R() < 0.5 ? { warn: 0 } : {}); return 'event ' + e + ' ' + !!r; }],
     [1, () => { const a = pick(S.agents); if (!a) return 'x'; Sim.kampf.hurtAgent(a, 30 + R() * 200, 'wolf'); return 'hurt ' + a.name; }],
@@ -130,7 +139,7 @@ for (const seed of SEEDS) {
         if (a.onTower && !(a.duty && a.duty.k === 'turm')) note('a.onTower', `${a.name} onTower ohne Turmdienst, duty=${JSON.stringify(a.duty)}`);
         const dk = a.duty ? a.duty.k : (a.asleep && !Sim.isNight() ? 'asleepDay' : '');
         const e = dutySince.get(a.id);
-        if (!e || e.k !== dk) dutySince.set(a.id, { k: dk, t: S.t }); else if (dk && S.t - e.t > (dk === 'wehr' || dk === 'turm' || dk === 'bruchholz' || dk === 'fuehrer' ? 1e9 : dk === 'fest' || dk === 'kater' ? 700 : dk === 'schwarz' ? 6 * 720 : 1500)) { note('duty.long.' + dk, `${a.name} seit ${(S.t - e.t).toFixed(0)} s in ${dk}: ${JSON.stringify(a.duty)} status=${a.status} sick=${a.sick} plan=${JSON.stringify(a.plan[0] || null).slice(0, 150)} x=${a.x.toFixed(0)} z=${a.z.toFixed(0)}`); e.t = S.t; }
+        if (!e || e.k !== dk) dutySince.set(a.id, { k: dk, t: S.t }); else if (dk && S.t - e.t > (dk === 'wehr' || dk === 'turm' || dk === 'bruchholz' || dk === 'fuehrer' || dk === 'ruhe' ? 1e9 : dk === 'fest' || dk === 'kater' ? 700 : dk === 'schwarz' ? 6 * 720 : 1500)) { note('duty.long.' + dk, `${a.name} seit ${(S.t - e.t).toFixed(0)} s in ${dk}: ${JSON.stringify(a.duty)} status=${a.status} sick=${a.sick} plan=${JSON.stringify(a.plan[0] || null).slice(0, 150)} x=${a.x.toFixed(0)} z=${a.z.toFixed(0)}`); e.t = S.t; }
       }
       for (const q of S.sheep || []) { if (!Number.isFinite(q.x) || !Number.isFinite(q.z) || !Number.isFinite(q.w)) note('schaf.pos', `Schaf ${q.id} ${q.x},${q.z} w=${q.w} st=${q.st}`); if (q.c && !(S.schafe.trieb && S.schafe.trieb.id === q.c) && !S.schafe.cars.some(c => c.id === q.c)) note('schaf.trupp', `Schaf ${q.id} folgt Trupp ${q.c}, den es nicht gibt`); }
       for (const d of S.dogs || []) if (!Number.isFinite(d.x) || !Number.isFinite(d.z) || !(d.hp > 0)) note('hund.pos', `${d.name} ${d.x},${d.z} hp=${d.hp}`);

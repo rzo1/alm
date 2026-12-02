@@ -13,6 +13,9 @@
 //   Alarm:    Knopf #kampf-alarm („Sturm läuten“ / „Entwarnung“) weckt und bietet alle Wehrfähigen auf – auch nachts, auch ohne Waffenkammer;
 //             bei Gefahr blinkt er. #kampf-roster öffnet die Wehr-Übersicht (jeden einzeln aufbieten, auch Schlafende). Beides steht auch
 //             im Infofenster von Kapelle, Wachturm und Waffenkammer.
+//   Streife:  Wehrleute auswählen, dann P oder „Streife festlegen“: Wegpunkte anklicken/antippen, Rechtsklick, Doppelklick oder „Fertig“ schließt ab,
+//             Esc bricht ab. Vorgefertigte Wege per Knopf (Um die Alm, Am Waldrand, Zur Weide, An der Palisade). Schichtplan, Späher, Ablösung im
+//             Auswahlfenster und in der Wehr-Übersicht. Der Weg ist sichtbar, solange die Streife ausgewählt ist (Einstellung „Streifen zeigen“: immer).
 //   Palisade: Wandstück wählen und mit gedrückter linker Maustaste eine Linie ziehen (Klick = ein Stück); auf Touch Stück für Stück.
 //
 // Feindarten: Aussehen und Texte kommen aus BALANCE.kampf.foes[kind] (model, look, weapon, plural, sub, states); eigene Modelle meldet ein
@@ -26,6 +29,7 @@ const KampfView = (() => {
   let ready = false, hooked = false, frame = 0, uiT = 0, howlT = 8, shiftDown = false;
   let hud = null, statusEl = null, allBtn = null, boxEl = null, lastStatus = '', lastBtn = '';
   let alarmBtn = null, rosterBtn = null, lineEl = null, lastAlarm = '';
+  let patrolBar = null, pMode = null, showAll = false, lastTap = 0;
 
   // ------------------------------- Aussehen --------------------------------
   Models.LOOKS.dieb = r => ({ shirt: 0x4a463c, vest: 0x2b2824, pants: 0x35302a, hair: 0x1d1612, sock: 0x2b2824, hat: 0x1f1c19, cape: r() < 0.5 ? 0x3a372f : 0 });
@@ -361,7 +365,7 @@ const KampfView = (() => {
     if (list.length === 1) { const a = list[0]; h = `<h3>${esc(a.name)}</h3><div class="sub">Wehrmann · ${wName(a)}</div><div class="status">${esc(a.status)}</div><div class="row"><span>Gesundheit</span>${hpBar(kf.hpOf(a))}</div>`; }
     else h = `<h3>${list.length} Wehrleute</h3><div class="sub">Aufgebot der Alm</div>` + list.slice(0, 9).map(a => `<div class="row sm"><span>${esc(a.name)} · ${K.weapons[d2(a)].name}</span>${hpBar(kf.hpOf(a))}</div>`).join('') + (list.length > 9 ? `<div class="row sm"><span>… und ${list.length - 9} weitere</span></div>` : '');
     if (list.some(a => a.duty.arm === 'gewehr')) h += `<div class="row"><span>${UI.ic('munition')} Munition</span><b class="${S.res.munition < 1 ? 'bad' : ''}">${Math.floor(S.res.munition)}</b></div>`;
-    return h + `<button class="btn wide" data-act="kHold">Stellung halten${IS_TOUCH ? '' : ' (H)'}</button><button class="btn gold wide" data-act="kDismissSel">Zurück an die Arbeit</button><div class="hint">${hintText()}</div>`;
+    return h + patrolBlock(list, S) + `<button class="btn wide" data-act="kHold">Stellung halten${IS_TOUCH ? '' : ' (H)'}</button><button class="btn gold wide" data-act="kDismissSel">Zurück an die Arbeit</button><div class="hint">${hintText()}</div>`;
   };
   const d2 = a => a.duty.arm;
   UI.ext.sel.foe = (sel, S) => {
@@ -420,10 +424,12 @@ const KampfView = (() => {
   const ROS = { wehr: 'aufgeboten', turm: 'auf dem Turm', verwundet: 'verwundet', krank: 'krank', versteckt: 'versteckt sich', schlaeft: 'schläft', arbeitet: 'arbeitet', beschaeftigt: 'beschäftigt', frei: 'ohne Arbeit' };
   // Liste aller Wehrfähigen mit Zustand und Knopf je Person (full = als Dialog mit Alarmknopf)
   function rosterHTML(S, full) {
-    const list = kf.roster(), on = kf.alarmed();
-    const rows = list.map(r => `<div class="kampf-ros"><span><b>${esc(r.name)}</b> <small>${ROS[r.state] || r.state}${r.state === 'wehr' || r.can ? ' · ' + ((K.weapons[r.weapon] || {}).name || '') : ''}</small></span>${r.state === 'wehr' ? `<button class="btn" data-kwho="${r.id}">Entlassen</button>` : `<button class="btn gold" data-kwho="${r.id}" ${r.can ? '' : 'disabled'}>Aufbieten</button>`}</div>`).join('');
+    const list = kf.roster(), on = kf.alarmed(), pats = full ? kf.patrol.list() : [];
+    for (const r of list) { const a = Sim.getA(r.id); r.pat = kf.patrol.of(r.id); if (kf.patrol.resting(a)) { r.state = 'wehr'; r.rest = true; r.weapon = (a.duty.back || {}).arm || r.weapon; } }
+    const patSel = r => !pats.length || !(r.state === 'wehr' || r.can) ? '' : `<select data-kpat="${r.id}" title="Streife zuteilen"><option value="0">– keine Streife –</option>${pats.map(p => `<option value="${p.id}" ${r.pat === p ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`;
+    const rows = list.map(r => `<div class="kampf-ros"><span><b>${esc(r.name)}</b> <small>${r.rest ? 'dienstfrei' : ROS[r.state] || r.state}${r.pat ? ' · ' + esc(r.pat.name) : ''}${r.state === 'wehr' || r.can ? ' · ' + ((K.weapons[r.weapon] || {}).name || '') : ''}</small></span>${patSel(r)}${r.state === 'wehr' ? `<button class="btn" data-kwho="${r.id}">Entlassen</button>` : `<button class="btn gold" data-kwho="${r.id}" ${r.can ? '' : 'disabled'}>Aufbieten</button>`}</div>`).join('');
     if (!full) return `<h4>Wehrfähige</h4>${rows || '<div class="hint">Niemand da.</div>'}`;
-    return `<button class="close">✕</button><h2>Wehr-Übersicht</h2>${rows || '<div class="hint">Es ist niemand auf der Alm, der zu den Waffen greifen könnte.</div>'}
+    return `<button class="close">✕</button><h2>Wehr-Übersicht</h2>${patrolsHTML(pats)}${rows || '<div class="hint">Es ist niemand auf der Alm, der zu den Waffen greifen könnte.</div>'}
       <button class="btn ${on ? '' : 'gold'} wide" data-k="alarm">🔔 ${on ? 'Entwarnung – alle entlassen' : 'Sturm läuten – alle wecken und aufbieten'}</button><button class="btn wide" data-k="close">Schließen</button>
       <div class="hint">Auch wer schläft, lässt sich hier aufbieten. Nach der Entwarnung gehen nachts alle wieder ins Bett.</div>`;
   }
@@ -433,7 +439,9 @@ const KampfView = (() => {
     const box = document.getElementById('modal-box');
     box.onclick = e => {
       const b = e.target.closest('[data-k],.close'); if (!b) return;
-      if (b.dataset && b.dataset.k === 'alarm') { toggleAlarm(); box.innerHTML = rosterHTML(Sim.S, true); } else UI.closeModal();
+      if (b.dataset && b.dataset.k === 'alarm') { toggleAlarm(); box.innerHTML = rosterHTML(Sim.S, true); }
+      else if (b.dataset && b.dataset.k && b.dataset.k.startsWith('p:')) { const [, id, what, val] = b.dataset.k.split(':'); patrolAct(+id, what, val); box.innerHTML = rosterHTML(Sim.S, true); }
+      else UI.closeModal();
     };
   }
   const alarmBlock = S => active(S) ? `<button class="btn ${kf.alarmed() ? '' : 'gold'} wide" data-act="kAlarm">🔔 ${kf.alarmed() ? 'Entwarnung' : 'Sturm läuten'}</button><button class="btn wide" data-act="kRoster">Wehr-Übersicht</button>` : '';
@@ -442,6 +450,122 @@ const KampfView = (() => {
   UI.ext.act.kSturmOn = sel => { kf.setSturm(sel.ref.id, true); UI.refresh(); };
   UI.ext.act.kSturmOff = sel => { kf.setSturm(sel.ref.id, false); UI.refresh(); };
   { const prevKap = UI.ext.info.kapelle; UI.ext.info.kapelle = (b, S) => (prevKap ? prevKap(b, S) || '' : '') + alarmBlock(S); }   // die Glocke der Kapelle läutet Sturm (verkettet mit anderen Zusätzen)
+
+  // -------------------------------- Streifen --------------------------------
+  const SHIFT = { immer: 'Immer', tag: 'Bei Tag', nacht: 'Bei Nacht' };
+  const PRE = [['alm', 'Um die Alm'], ['wald', 'Am Waldrand'], ['weide', 'Zur Weide'], ['palisade', 'An der Palisade']];
+  const patInfo = p => `${p.loop ? 'Rundgang' : 'hin und zurück'}, ${p.pts.length} Wegpunkte`;
+  const onOff = (id, what, on, label, title) => `<div class="seg" title="${title}"><button class="${on ? 'on' : ''}" data-k="p:${id}:${what}:${on ? 0 : 1}">${label}</button></div>`;
+  function patrolAct(id, what, val) {
+    if (what === 'x') kf.patrol.clear(id);
+    else if (what === 'shift') kf.patrol.update(id, { shift: val });
+    else kf.patrol.update(id, { [what]: val === '1' });
+    Sound.play('click');
+  }
+  // Abschnitt „Streifen“ der Wehr-Übersicht
+  function patrolsHTML(pats) {
+    if (!pats.length) return '';
+    return '<h4>Streifen</h4>' + pats.map(p => `<div class="kampf-pat"><b>${esc(p.name)}</b> <small>${patInfo(p)} · ${p.members.length} ${p.members.length === 1 ? 'Mann' : 'Mann'}, ${kf.patrol.onDuty(p).length} unterwegs</small><br>
+      <div class="seg">${kf.patrol.SHIFTS.map(k => `<button class="${p.shift === k ? 'on' : ''}" data-k="p:${p.id}:shift:${k}">${SHIFT[k]}</button>`).join('')}</div>
+      ${onOff(p.id, 'scout', p.scout, 'Späher', 'Nur melden und beobachten, nicht angreifen')}${onOff(p.id, 'relief', p.relief, 'Ablösung', 'Zwei Schichten lösen sich ab (ab zwei Mann)')}${onOff(p.id, 'hold', p.hold, 'Hält bei Sturm', 'Bei Sturmläuten den Abschnitt weiter begehen statt sich zu sammeln')}
+      <button class="btn" data-k="p:${p.id}:x:1">Auflösen</button></div>`).join('') + '<h4>Wehrfähige</h4>';
+  }
+  // Zusatz im Auswahlfenster der Wehrleute: Streife dieser Leute, Schichtplan, vorgefertigte Wege
+  function patrolBlock(list) {
+    const pats = [...new Set(list.map(a => kf.patrol.of(a)).filter(Boolean))], p = pats.length === 1 ? pats[0] : null, walls = Sim.X.wallCount() >= 3;
+    let h = '';
+    if (p) h += `<div class="row"><span>Streife</span><b>${esc(p.name)}</b></div><div class="row sm"><span>${patInfo(p)}</span><b>${SHIFT[p.shift]}${p.scout ? ' · Späher' : ''}${p.relief ? ' · Ablösung' : ''}</b></div>
+      <div class="seg" style="margin:2px 0 4px">${kf.patrol.SHIFTS.map(k => `<button style="flex:1;padding:6px 4px" class="${p.shift === k ? 'on' : ''}" data-act="kPShift_${k}">${SHIFT[k]}</button>`).join('')}</div>
+      <div class="seg" style="margin:2px 0 4px"><button style="flex:1;padding:6px 4px" class="${p.scout ? 'on' : ''}" data-act="kPScout">Späher</button><button style="flex:1;padding:6px 4px" class="${p.relief ? 'on' : ''}" data-act="kPRelief">Ablösung</button><button style="flex:1;padding:6px 4px" class="${p.hold ? 'on' : ''}" data-act="kPHold" title="Bei Sturmläuten den Abschnitt weiter begehen statt sich zu sammeln">Hält Posten</button></div>
+      <button class="btn wide" data-act="kPLeave">Aus der Streife nehmen</button>`;
+    else if (pats.length > 1) h += `<div class="row sm"><span>Streifen</span><b>${pats.map(q => esc(q.name)).join(', ')}</b></div>`;
+    h += `<button class="btn ${p ? '' : 'gold'} wide" data-act="kPatrol">Streife festlegen${IS_TOUCH ? '' : ' (P)'}</button>
+      <div class="seg" style="margin:2px 0 4px;flex-wrap:wrap">${PRE.filter(q => q[0] !== 'palisade' || walls).map(q => `<button style="flex:1 1 ${IS_TOUCH ? 22 : 45}%;padding:6px 4px" data-act="kPre_${q[0]}">${IS_TOUCH ? q[1].replace(/^(Um die|Am|Zur|An der) /, '') : q[1]}</button>`).join('')}</div>`;
+    return h;
+  }
+  const selPatrol = sel => { const ps = [...new Set(sel.ref.ids.map(id => kf.patrol.of(id)).filter(Boolean))]; return ps.length === 1 ? ps[0] : null; };
+  for (const k of ['immer', 'tag', 'nacht']) UI.ext.act['kPShift_' + k] = sel => { const p = selPatrol(sel); if (p) kf.patrol.update(p.id, { shift: k }); UI.refresh(); };
+  for (const k of ['scout', 'relief', 'hold']) UI.ext.act['kP' + k[0].toUpperCase() + k.slice(1)] = sel => { const p = selPatrol(sel); if (p) kf.patrol.update(p.id, { [k]: !p[k] }); UI.refresh(); };
+  UI.ext.act.kPLeave = sel => { kf.patrol.clear(sel.ref.ids.slice()); UI.refresh(); };
+  UI.ext.act.kPatrol = () => startPatrol();
+  for (const q of PRE) UI.ext.act['kPre_' + q[0]] = sel => {
+    const p = kf.patrol.preset(q[0], sel.ref.ids.slice());
+    if (p) { Sound.play('place'); UI.toast(`Streife „${p.name}“ eingerichtet: ${patInfo(p)}.`, 'good'); } else { Sound.play('error'); UI.toast(q[0] === 'weide' ? 'Dafür braucht es eine Weide.' : q[0] === 'palisade' ? 'Dafür muss eine Palisade stehen.' : 'Hier lässt sich dieser Weg nicht begehen.', 'warn'); }
+    UI.refresh();
+  };
+  // Streife von Hand festlegen: Wegpunkte anklicken
+  function showBar() {
+    if (!patrolBar) return;
+    patrolBar.classList.toggle('hidden', !pMode);
+    if (!pMode) return;
+    const n = pMode.pts.length;
+    patrolBar.innerHTML = `<span><b>Streife festlegen</b> – ${IS_TOUCH ? 'Wegpunkte antippen' : 'Wegpunkte anklicken (Rechtsklick oder Doppelklick: fertig, Esc: abbrechen)'} · ${n} ${n === 1 ? 'Punkt' : 'Punkte'}</span>
+      <div class="seg"><button class="${pMode.loop ? 'on' : ''}" data-pb="loop">Rundgang</button><button class="${pMode.loop ? '' : 'on'}" data-pb="line">Hin und zurück</button></div>
+      <button class="btn gold" data-pb="ok" id="kampf-patrol-ok" ${n >= 2 ? '' : 'disabled'}>Fertig</button><button class="btn" data-pb="undo" ${n ? '' : 'disabled'}>Zurück</button><button class="btn" data-pb="no">Abbrechen</button>`;
+    hud.classList.remove('hidden');
+  }
+  function startPatrol() {
+    const ids = selIds(); if (!ids.length) { UI.toast('Wähle zuerst die Wehrleute aus, die Streife gehen sollen.'); return; }
+    pMode = { ids: ids.slice(), pts: [], loop: true }; lastTap = 0; Sound.play('open'); showBar();
+    if (IS_TOUCH) UI.select(null);   // auf dem Handy verdeckt das Auswahlfenster die Karte – die Leute sind gemerkt
+  }
+  function cancelPatrol() { pMode = null; showBar(); }
+  function finishPatrol() {
+    const m = pMode; if (!m) return;
+    if (m.pts.length < 2) { UI.toast('Eine Streife braucht mindestens zwei Wegpunkte.', 'warn'); return; }
+    pMode = null; showBar();
+    const p = kf.patrol.set(m.ids, m.pts, { loop: m.loop });
+    if (!p) { Sound.play('error'); UI.toast('Dieser Weg ist nicht begehbar – setz die Wegpunkte auf freies Gelände.', 'warn'); return; }
+    Sound.play('place'); UI.toast(`Streife „${p.name}“ eingerichtet: ${patInfo(p)}${p.pts.length < m.pts.length ? ' (unerreichbare Punkte ausgelassen)' : ''}.`, 'good');
+    const ids = m.ids.filter(id => kf.isWehr(Sim.getA(id))); if (ids.length) UI.select(wehrSel(ids));
+  }
+  // Wege am Boden: Vorschau beim Festlegen, die Streife der Auswahl (kräftig), auf Wunsch alle (dezent)
+  const routes = new Map();
+  function drawRoute(key, pts, loop, bright) {
+    const sig = pts.map(q => q[0].toFixed(1) + ',' + q[1].toFixed(1)).join(';') + (loop ? 'L' : 'P');
+    let r = routes.get(key);
+    if (!r) { r = { l: new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ transparent: true, depthTest: false })), sig: '' }; r.l.frustumCulled = false; r.l.renderOrder = 7; Gfx.scene.add(r.l); routes.set(key, r); }
+    if (r.sig !== sig) {
+      r.sig = sig; const v = [], all = loop && pts.length > 2 ? pts.concat([pts[0]]) : pts;
+      for (let i = 0; i < all.length; i++) {
+        const a = all[i], b = all[i + 1] || a, path = i + 1 < all.length ? Sim.findPath(a[0], a[1], b[0], b[1]) : [];
+        let px = a[0], pz = a[1]; v.push(px, Terrain.h(px, pz) + 0.45, pz);
+        for (const q of path) { const n = Math.max(1, Math.ceil(Math.hypot(q[0] - px, q[1] - pz) / 2)); for (let j = 1; j <= n; j++) { const x = px + (q[0] - px) * j / n, z = pz + (q[1] - pz) * j / n; v.push(x, Terrain.h(x, z) + 0.45, z); } px = q[0]; pz = q[1]; }
+      }
+      r.l.geometry.dispose(); r.l.geometry = new THREE.BufferGeometry(); r.l.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(v), 3));
+    }
+    r.l.material.color.setRGB(bright ? 0.5 : 0.85, bright ? 1.5 : 0.95, bright ? 0.45 : 1.0); r.l.material.opacity = bright ? 0.95 : 0.35;
+    r.l.visible = true; r.seen = frame;
+  }
+  Gfx.hooks.reset.push(() => { for (const r of routes.values()) Gfx.scene.remove(r.l); routes.clear(); pMode = null; showBar(); });
+  Gfx.hooks.update.push((S, dt, night) => {
+    if (!ready || !S.kampf || !S.kampf.patrols) return;
+    const sel = selIds(), mine = new Set(sel.map(id => kf.patrol.of(id)).filter(Boolean));
+    if (pMode && pMode.pts.length) { if (pMode.pts.length > 1) drawRoute('neu', pMode.pts, pMode.loop, true); for (const q of pMode.pts) ring(q[0], q[1], 0.7, ringMats.move); }
+    for (const p of S.kampf.patrols) {
+      if (mine.has(p)) { drawRoute('p' + p.id, p.pts, p.loop, true); for (const q of p.pts) ring(q[0], q[1], 0.55, ringMats.move); }
+      else if (showAll && S.mode !== 'menu') drawRoute('p' + p.id, p.pts, p.loop, false);
+      // nachts tragen Streifengänger eine Laterne (leuchtende Requisite, keine Lichtquelle)
+      for (const m of p.members) {
+        const h = Gfx.agentObj(m.a); if (!h) continue;
+        const on = m.on && night > 0.3 && h.root.visible;
+        if (on && !h.kLamp) { h.kLamp = Models.partMesh(b => { b.box('metal', 0.12, 0.04, 0.12, 0, 0.1, 0, { c: 0x2a2a2c }); b.box('metal', 0.12, 0.03, 0.12, 0, -0.1, 0, { c: 0x2a2a2c }); b.ball('fire', 0.075, 0, 0, 0, { detail: 0 }); b.box('metal', 0.02, 0.14, 0.02, 0, 0.12, 0, { c: 0x2a2a2c }); }); h.kLamp.position.set(0, -0.72, 0.05); h.armL.add(h.kLamp); }
+        if (h.kLamp) { h.kLamp.visible = on; if (on) { h.armL.rotation.x = -0.75; h.armL.rotation.z = -0.1; } }
+      }
+    }
+    for (const [key, r] of routes) if (r.seen !== frame) { if (key === 'neu' || !S.kampf.patrols.some(p => 'p' + p.id === key)) { Gfx.scene.remove(r.l); r.l.geometry.dispose(); routes.delete(key); } else r.l.visible = false; }
+    // Lampen von Leuten, die keiner Streife mehr angehören
+    if ((frame & 31) === 0) for (const a of S.agents) { const h = Gfx.agentObj(a.id); if (h && h.kLamp && h.kLamp.visible && !kf.patrol.of(a)) h.kLamp.visible = false; }
+  });
+  UI.ext.settings.push({ key: 'patrolShow', type: 'toggle', label: 'Streifen zeigen', hint: 'Zeigt die Wege aller Streifen dezent am Boden – sonst nur den der gerade ausgewählten Streife.' });
+  Bus.on('settings', (k, v) => { if (k === 'patrolShow') showAll = !!v; });
+  Bus.on('kampf:sighting', () => { if (ready && Sim.S && Sim.S.mode !== 'menu') { Sound.play('alarm', 0.7); Sound.play('bell', 0.6, 520); uiT = 0; } });
+  UI.ext.almanach.push({ id: 'streifen', title: 'Streifen', html: () => { const P = K.patrol;
+    return `<h3>Streifen</h3>
+      <p>Aufgebotene Wehrleute müssen nicht am Fleck stehen: Als <b>Streife</b> gehen sie einen Weg ab – Wegpunkt für Wegpunkt, im Rundgang oder hin und zurück, mit ${P.pause} Sekunden Halt und Umschau an jedem Punkt, bis ein anderer Befehl kommt.</p>
+      <p><b>Einrichten:</b> Wehrleute auswählen, dann ${IS_TOUCH ? 'Knopf „Streife festlegen“' : '<b>P</b> oder „Streife festlegen“'} und die Wegpunkte ${IS_TOUCH ? 'antippen; „Fertig“ schließt ab' : 'anklicken; Rechtsklick, Doppelklick oder „Fertig“ schließt ab, Esc bricht ab'}. Fertige Wege gibt es per Knopf: „Um die Alm“, „Am Waldrand“, „Zur Weide“ und – wenn eine steht – „An der Palisade“. Mehrere Leute auf derselben Streife verteilen sich über den Weg. In der Wehr-Übersicht teilst du Leute zu, änderst den Dienstplan und löst Streifen auf.</p>
+      <p><b>Was eine Streife bringt:</b> Sie sieht Feinde auf ${P.sight} Meter (im Wald ${Math.round(P.sight * P.sightWood)}), meldet sie mit Glocke und greift an wie ein Wachposten; danach geht sie zurück auf ihren Weg. Als <b>Späher</b> meldet und beobachtet sie nur. Je weiter draußen ihr Weg führt (ab ${P.warnFar} Metern voll), desto früher bemerkt sie einen Überfall: bis zu ${P.warn} Sekunden zusätzliche Vorwarnzeit. Wölfe verlieren in ihrer Nähe schneller die Geduld, Diebe brechen eher ab. Unterwegs findet sie Kadaver, herrenloses Vieh und Brände.</p>
+      <p><b>Dienstplan:</b> „Bei Tag“, „Bei Nacht“ oder „Immer“. Wer Nachtstreife geht, schläft am Tag – und fehlt bei der Arbeit, das ist der Preis. Einer allein rund um die Uhr ist nach etwa ${P.tireHours} Stunden erschöpft (vorher wird er langsamer und trifft schlechter) und muss sich rund ${P.restHours} Stunden ausschlafen. Mit <b>Ablösung</b> wechseln sich zwei Schichten alle ${P.shiftHours} Stunden ab. Verwundete gehen heim und kommen wieder, wenn sie sich erholt haben. Bei Sturmläuten sammeln sich die Streifen wie alle Wehrleute – außer du lässt sie ihren Abschnitt halten. Mit der Entwarnung endet auch der Streifendienst; der Weg bleibt und lässt sich neu besetzen.</p>`; } });
 
   // -------------------------------- Palisade -------------------------------
   // Vorschaubild, Baugeist und Rückfall: eine gerade Reihe Stämme. In der Szene zeichnet rebuildWalls() alle Wandstücke gemeinsam
@@ -532,21 +656,32 @@ const KampfView = (() => {
       @keyframes kampf-blink{50%{filter:brightness(1.8);box-shadow:0 0 14px #ff5a3a}}
       .kampf-ros{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:14px}.kampf-ros span{flex:1}.kampf-ros small{opacity:.75}.kampf-ros .btn{padding:3px 9px;min-height:30px}
       #kampf-line{position:fixed;z-index:7;pointer-events:none;display:none;padding:3px 8px;font-size:13px;border-radius:5px;background:rgba(30,20,10,.85);color:#f4ecc4}
+      #kampf-patrolbar{padding:6px 10px;font-size:13.5px;line-height:1.35;display:flex;flex-wrap:wrap;gap:5px;align-items:center;pointer-events:auto}#kampf-patrolbar .btn{padding:3px 9px;min-height:32px}#kampf-patrolbar span{flex-basis:100%}
+      .kampf-pat{border-top:1px solid rgba(0,0,0,.35);padding:5px 0;font-size:14px}.kampf-pat .btn,.kampf-pat .seg button{padding:3px 8px;min-height:30px;font-size:13px}.kampf-pat .seg{display:inline-flex;vertical-align:middle;margin:2px 4px 2px 0}
+      .kampf-ros select{font:inherit;font-size:13px;max-width:130px;background:#3a2616;color:#f4ecc4;border:1px solid #000;border-radius:5px;padding:3px}
       #kampf-box{position:fixed;border:2px solid #a6f08a;background:rgba(150,230,120,.15);pointer-events:none;z-index:6;display:none;border-radius:3px}
       @media (max-height:520px){#kampf-hud{bottom:118px}#kampf-status{font-size:12.5px;padding:4px 9px}}`;
     document.head.appendChild(st);
     hud = document.createElement('div'); hud.id = 'kampf-hud'; hud.className = 'hidden';
-    hud.innerHTML = `<div id="kampf-status" class="wood hidden"></div><button class="btn hidden" id="kampf-alarm"></button><button class="btn hidden" id="kampf-roster">Wehr-Übersicht</button><button class="btn hidden" id="kampf-all"></button>`;
+    hud.innerHTML = `<div id="kampf-status" class="wood hidden"></div><button class="btn hidden" id="kampf-alarm"></button><button class="btn hidden" id="kampf-roster">Wehr-Übersicht</button><button class="btn hidden" id="kampf-all"></button><div id="kampf-patrolbar" class="wood hidden"></div>`;
     host.appendChild(hud);
     statusEl = hud.querySelector('#kampf-status'); allBtn = hud.querySelector('#kampf-all');
     allBtn.addEventListener('click', selectAll);
     alarmBtn = hud.querySelector('#kampf-alarm'); rosterBtn = hud.querySelector('#kampf-roster');
     alarmBtn.addEventListener('click', toggleAlarm); rosterBtn.addEventListener('click', openRoster);
     lineEl = document.createElement('div'); lineEl.id = 'kampf-line'; document.body.appendChild(lineEl);
+    patrolBar = hud.querySelector('#kampf-patrolbar');
+    patrolBar.addEventListener('click', e => { const b = e.target.closest('[data-pb]'); if (!b || !pMode) return; Sound.play('click'); const w = b.dataset.pb; if (w === 'ok') finishPatrol(); else if (w === 'no') cancelPatrol(); else if (w === 'undo') { pMode.pts.pop(); showBar(); } else { pMode.loop = w === 'loop'; showBar(); } });
+    document.addEventListener('change', e => {   // Wehr-Übersicht: Streife je Person zuteilen
+      const sl = e.target.closest && e.target.closest('[data-kpat]'); if (!sl || !Sim.S) return;
+      const id = +sl.dataset.kpat, pid = +sl.value;
+      if (pid) kf.patrol.assign(pid, [id]); else kf.patrol.clear([id]);
+      if (UI.modal === 'kampf') document.getElementById('modal-box').innerHTML = rosterHTML(Sim.S, true);
+    });
     document.addEventListener('click', e => {   // Knöpfe „Aufbieten/Entlassen“ je Person (Wehr-Übersicht im Dialog und in den Infofenstern)
       const b = e.target.closest('[data-kwho]'); if (!b || !Sim.S) return;
       const id = +b.dataset.kwho, a = Sim.getA(id); if (!a) return;
-      if (kf.isWehr(a)) kf.dismiss(id); else if (kf.muster(id)) Sound.play('place'); else Sound.play('error');
+      if (kf.isWehr(a) || kf.patrol.resting(a)) kf.dismiss(id); else if (kf.muster(id)) Sound.play('place'); else Sound.play('error');
       if (UI.modal === 'kampf') document.getElementById('modal-box').innerHTML = rosterHTML(Sim.S, true); else UI.refresh();
     });
     boxEl = document.createElement('div'); boxEl.id = 'kampf-box'; document.body.appendChild(boxEl);
@@ -592,6 +727,13 @@ const KampfView = (() => {
     if (!G || !G.hooks) return;
     hooked = true;
     G.hooks.click.push((sx, sy, hit, touch) => {
+      if (pMode) {   // Streife festlegen: jeder Klick setzt einen Wegpunkt, ein Doppelklick schließt ab
+        const g = Gfx.groundAt(sx, sy), now = performance.now(), l = pMode.pts[pMode.pts.length - 1];
+        if (g && l && now - lastTap < 380 && Math.hypot(g.x - l[0], g.z - l[1]) < 3) { finishPatrol(); return true; }
+        lastTap = now;
+        if (g) { pMode.pts.push([g.x, g.z]); Sound.play('click'); showBar(); }
+        return true;
+      }
       const cur = selIds();
       if (hit && hit.kind === 'agent' && kf.isWehr(hit.ref)) {
         const id = hit.ref.id; Sound.play('click');
@@ -619,6 +761,7 @@ const KampfView = (() => {
         cancel() { hideLine(); },
       };
     });
+    G.hooks.rclick.push(() => pMode ? (finishPatrol(), true) : false);
     G.hooks.rclick.push((sx, sy) => selIds().length ? (orderAt(sx, sy, Gfx.pick(sx, sy)), true) : false);
     // Auswahlrahmen: Umschalt + Ziehen oder Ziehen, das auf einem Wehrmann beginnt
     G.hooks.drag.push(e => {
@@ -646,6 +789,8 @@ const KampfView = (() => {
       const k = e.key.toLowerCase();
       if (k === 'l' && active(Sim.S)) { toggleAlarm(); if (ros) document.getElementById('modal-box').innerHTML = rosterHTML(Sim.S, true); }
       else if (ros) return;
+      else if (k === 'escape' && pMode) cancelPatrol();
+      else if (k === 'p' && (pMode || selIds().length)) { if (pMode) finishPatrol(); else startPatrol(); }
       else if (k === 'g' && kf.wehr().length) selectAll();
       else if (k === 'h' && selIds().length) { kf.order(selIds(), { hold: true }); Sound.play('click'); }
     });
