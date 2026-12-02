@@ -155,11 +155,14 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
   // Ausstieg Richtung Hausberg: begehbare Stelle am Nordrand der Spielfläche
   function northExit() {
     if (north) return north;
+    if (Terrain.pass) return north = [Terrain.pass.x, Terrain.pass.z + 3];   // Hochgebirge: der Übergang am Joch
     for (let z = -(Terrain.PLAY_R - 3); z < -60 && !north; z += 2) for (const x of [-22, -14, -30, -6, -38, 2, 10, -46]) {
       if (Terrain.inPlay(x, z) && Terrain.slope(x, z) < 0.5 && !Terrain.isWater(x, z)) { north = [x, z]; break; }
     }
     return north || (north = [-20, -70]);
   }
+  // Weg zum Nordausstieg: im Hochgebirge über den markierten Steig (Sim.berg), sonst geradewegs
+  const northPath = g => { const n = northExit(); return (Sim.berg && Sim.berg.pathTo && Sim.berg.pathTo(g.x, g.z, 'pass')) || Sim.findPath(g.x, g.z, n[0], n[1]); };
   function trailDown(x, z) {
     // wer schon auf dem Saumpfad ist, dreht an Ort und Stelle um
     const onTrail = z > 18 && Math.abs(x - Terrain.pathX(z)) < 5, p = onTrail ? [] : Sim.findPath(x, z, Terrain.pathX(20), 20);
@@ -219,7 +222,7 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
   function toSummit(g) {
     const n = northExit();
     g.seat = null;
-    go(g, Sim.findPath(g.x, g.z, n[0], n[1]), 'exitN', 'Steigt zum Hausberg auf');
+    go(g, northPath(g), 'exitN', 'Steigt zum Hausberg auf');
   }
   // Nach dem Essen: Gipfel, Bett oder Abstieg
   function afterMeal(g) {
@@ -324,7 +327,7 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
         } else {
           g.t -= dt;
           if (g.t > 0) break;
-          if (g.goal === 'durch' || g.cos) { if (Math.random() < 0.5) { const n = northExit(); go(g, Sim.findPath(g.x, g.z, n[0], n[1]), 'exitN', 'Wandert weiter zum Hausberg'); } else leave(g, 'Wandert zurück ins Tal'); }
+          if (g.goal === 'durch' || g.cos) { if (Math.random() < 0.5) { go(g, northPath(g), 'exitN', 'Wandert weiter zum Hausberg'); } else leave(g, 'Wandert zurück ins Tal'); }
           else leave(g);
         }
         break;

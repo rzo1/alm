@@ -76,7 +76,7 @@ Sim.nahrung = (() => {
     Terrain.streams.forEach((st, si) => {
       for (let z = -(Terrain.PLAY_R - 4); z <= Terrain.PLAY_R + 2; z += N.sectionLen) {
         const x = st.x(z);
-        if (Terrain.inPlay(x, z) && Math.hypot(x, z) < Terrain.PLAY_R - 4) SECTIONS.push(si ? { x, z, s: si } : { x, z });
+        if (Terrain.inPlay(x, z) && Math.hypot(x, z) < Terrain.PLAY_R - 4 && Terrain.isWater(x, z)) SECTIONS.push(si ? { x, z, s: si } : { x, z });
       }
     });
   }

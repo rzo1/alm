@@ -36,6 +36,8 @@ auf derselben Alm im Endlosspiel weiterspielen. Die Kampagnen „Speck und Gaudi
 - **Schafe:** Schäferei mit frei weidender Herde (keine Weide nötig), Schur im Frühsommer und Herbst, Spinn- und Webstube für Loden (ein Lodenjanker je Bewohner spart Brennholz), Hirtenhund mit Namen und Befehlen, Bergführer für Wanderer – und der Schaftrieb über den Pass oder ins Tal mit Unterstand, Wettersturz-Entscheidung, Sommerweide und Winterquartier.
 - **Grenzgebiet (Schmuggel)** – nur wenn eingeschaltet (Schalter im Startdialog des Endlosspiels, später Xavers Vorschlag, in Missionen `mission.schmuggel`): Grenzlinie mit Schwärzerpfaden und Grenzposten, Träger mit Kraxe holen Salz, Kaffee, Tabak und Saccharin von drüben; Zöllner auf Streife mit Sichtkegel, Kundschafter und Ausguck, Lockvogel; Verdacht in vier Stufen, Hausdurchsuchungen, Verstecke (doppelter Boden, Hohlraum im Keller, Almkreuz, Felsnische am Steig), Hehler, Bestechung, doppeltes Spiel, Helfer und Konkurrenz. Zöllner lassen sich auch bekämpfen (Bedeckung, Hinterhalt, Sturm auf den Posten) – das ruft Soldaten bis zur Strafexpedition. Bedienung im **Schwärzerbuch** (Kraxenkammer, Taste `K`).
 - **Unsichere Zeiten** (Option im Endlosspiel ab „Normal“, Grundlage der Kampagne V): Jahrgänge mit Vorzeichen (gutes Jahr, Missernte, Dürre, harter Winter mit Schneelast und zugeschneiten Wegen), Vorratsspeicher mit Notreserve und Dörren, Winterbericht mit Ampel, Requirierung, Einquartierung und Aushebung durch die Obrigkeit (liefern, verhandeln, verstecken, widersetzen), drei Nachbaralmen mit Boten, Tausch, Hilfe, Bündnis und Flüchtlingen, Bettler und Marodeure, Alarmplan – und mehrere Enden (`Sim.krise.ende()`).
+- **Hochgebirge:** zweite Landschaft neben der Alm (im Dialog vor dem Endlosspiel: „Landschaft: Alm · Hochgebirge“, Karten Mittel und Groß) – eine karge Hochalm über der Baumgrenze mit Felsriegeln und Geröll, Gletscher mit Spaltenzonen, Gletscherbach, Bergsee und einem Joch am Kartenrand, über das ein markierter Steig führt. Holz ist knapp (Zirben und Latschen statt Wald), geheizt wird länger. Gefahren: Sturz in die Spalte abseits des Steigs (mit **Bergung** am Seil), **Wettersturz** mit Nebel, Schneetreiben und Neuschnee, Steinschlagrinnen und Lawinenstriche (Lawinenverbau schützt).
+- **Wegsicherung und Gipfelkreuz** (auf beiden Landschaften): Die Steige bestehen aus Abschnitten, die ein Bautrupp mit Stangen, Drahtseil, Stegen, Verbau oder einer Biwakschachtel sichert – Winter, Lawinen und Steinschlag setzen den Sicherungen zu. Auf dem Gipfel lässt sich in Etappen ein Kreuz errichten (zimmern, hinauftragen, aufrichten, weihen); es hebt Glaube und Ruf und zieht Gipfelgeher an. Zugang: Abschnitt am Steig anklicken oder „Steig und Gipfel“ in der Bergkapelle.
 - Im Spiel erklärt der **Almanach** (`F1`) alle Regeln mit den aktuellen Zahlen.
 
 ## Steuerung
@@ -63,7 +65,8 @@ Der Quelltext liegt getrennt nach Zuständigkeit in `src/` und wird von `build.m
 
 | Datei | Inhalt |
 |---|---|
-| `00_core.js`, `05_terrain.js`, `06_world.js` | Mathe, Rauschen, Ereignisbus; Höhenfunktion und Kartengrößen (Klein/Mittel/Groß, im Endlosspiel wählbar); Bäume, Felsen, Sträucher |
+| `00_core.js`, `05_terrain.js`, `06_world.js` | Mathe, Rauschen, Ereignisbus; Höhenfunktion, Kartengrößen (Klein/Mittel/Groß) und Landschaftsarten (Alm, Hochgebirge mit Gletscher, Steig und Joch) – im Endlosspiel wählbar; Bäume, Felsen, Sträucher |
+| `2g_hochgebirge.js`, `6i_hochgebirge_view.js` | Hochgebirge: Spalten und Bergung, Wettersturz, Rinnen und Lahner, Heizen, Wegsicherung der Steige, Gipfelkreuz (`Sim.berg`); Darstellung, Fenster „Steig und Gipfel“, Almanach-Seite |
 | `10_data.js` | Waren, Gebäude, Wetter, Jahreszeiten, **Kampagnen und datengetriebene Missionen** |
 | `20_sim.js` | Spiellogik ohne Grafik/DOM (Zustand ist reines JSON → Speichern/Laden) |
 | `30_gfx_core.js` – `36_gfx.js` | Renderer, Himmel, Tag/Nacht, Post-Processing; prozedurale PBR-Texturen, Gelände, Bach, Gras, Wald (Jahreszeiten, Nässe, Schnee); Modelle, Szene |
@@ -93,6 +96,8 @@ node tools/probe-schafe.mjs /tmp/schafe high       # Schafe: Schäferei, Herde, 
 node tools/balance-schafe.mjs                      # Zahlen: Schafe + Loden gegen Kühe + Käse, Trieb mit/ohne Hund und Führer
 node tools/probe-schmuggel.mjs /tmp/schmuggel high # Schmuggel: Grenze, Schwärzerbuch per Klick/Touch, Gang, Streife, Gefecht, Soldaten, Razzia
 node tools/schmuggel-bilanz.mjs                    # Schmuggel in Zahlen: vorsichtig · gierig · mit Gewalt gegenüber dem Käsehandel
+node tools/probe-hochgebirge.mjs /tmp/hg high [perf] # Hochgebirge: Landschaft, Sturz und Bergung, Wegsicherung, Wettersturz, Gipfelkreuz, Wechsel Alm ↔ Hochgebirge (+ Bildrate)
+node tools/dauerlauf.mjs --land=hochgebirge        # derselbe Dauerlauf auf der Landschaft „Hochgebirge“ (ebenso: node tools/chaos.mjs --land=hochgebirge --map=mittel)
 ```
 
 Eine neue Mission ist ein weiterer Eintrag in `MISSIONS` (Startaufstellung, Schritte mit Dialogen, Zielen, Freischaltungen, Aktionen und Zeitgebern, dazu Stichtag und Niederlage-Bedingungen) plus ein Verweis in `CAMPAIGNS` – und ein Drehbuch in `tools/missionbot.mjs`, mit dem Tests und Browser-Skript sie bis zum Sieg durchspielen.

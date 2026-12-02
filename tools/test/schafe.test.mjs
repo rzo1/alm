@@ -18,10 +18,11 @@ const count = (g, ev) => { const l = []; g.Bus.on(ev, (...a) => l.push(a)); retu
 function mountain(g, d = {}) {
   const route = [[-14, -34], [-15, -52], [-17, -70], [-18, -86], [-18, -96]];
   g.Terrain.map.land = 'hochgebirge';
-  g.Terrain.pass = { x: -18, z: -96, name: 'Hochjoch' };
+  // Terrain.pass und Terrain.crevasses sind seit der Landschaft „Hochgebirge“ Abfragen (Getter) – die Attrappe überschreibt sie als Eigenschaft
+  Object.defineProperty(g.Terrain, 'pass', { value: { x: -18, z: -96, name: 'Hochjoch' }, writable: true, configurable: true });
   g.Terrain.route = k => (k === 'pass' ? route : []);
   g.Terrain.ice = (x, z) => (z < -45 ? 1 : 0);
-  g.Terrain.crevasses = [];
+  Object.defineProperty(g.Terrain, 'crevasses', { value: [], writable: true, configurable: true });
   g.Sim.berg = { open: true, danger: (x, z) => ({ ice: z < -45 ? 1 : 0, crevasse: z < -45 ? d.crevasse || 0 : 0, rockfall: z < -45 ? d.rockfall || 0 : 0, avalanche: 0 }), passOpen() { return this.open; }, snow: () => d.snow || 0, crevasseAt: () => false };
   return route;
 }

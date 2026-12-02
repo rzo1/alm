@@ -5,7 +5,7 @@
 const Sim = (() => {
   let S = null;
   // Erweiterungspunkte für Module in eigenen Dateien (siehe src/ERWEITERN.md)
-  const HOOKS = { newGame: [], migrate: [], update: Guard.list(), demolish: [], canPlace: [], market: [], marketSkip: [], clearSite: [], endless: [] };
+  const HOOKS = { newGame: [], migrate: [], update: Guard.list(), demolish: [], canPlace: [], market: [], marketSkip: [], clearSite: [], endless: [], heat: [], faith: [] };
   const DUTIES = {};   // Sonderaufträge: a.duty = { k, … } → DUTIES[k](a) liefert den Plan, geht Arbeit und Nachtruhe vor
   // Aufräumen je Auftragsart: DUTY_END[k](a, auftrag, grund) läuft, wenn ein Sonderauftrag über endDuty endet (Gewehr zurück, Vormerkung frei …)
   const DUTY_END = {};
@@ -975,7 +975,8 @@ const Sim = (() => {
       if (S.fed < 0.5 && S.hungerDay !== S.day) { S.hungerDay = S.day; Bus.emit('toast', 'Die Vorräte sind aufgebraucht – deine Leute hungern!', 'warn'); }   // einmal am Tag genügt
     }
     // Heizen: im Winter braucht jedes bewohnte Haus Brennholz, sonst frieren die Leute
-    const heat = SEASONS[S.season].heat || 0;
+    let heat = SEASONS[S.season].heat || 0;
+    for (const h of HOOKS.heat) heat = h(heat, S);   // heat-Haken: Module ändern den Brennholzbedarf (Hochgebirge: längere Heizzeit, Wettersturz)
     if (!heat) S.warm = 1;
     else {
       S.heatT -= dt;
@@ -994,6 +995,7 @@ const Sim = (() => {
     let hs = 0, cnt = 0;
     for (const a of S.agents) { if (a.arriving) continue; const h = a.home && getB(a.home); hs += h ? prop(h, 'comfort') - (h.stink || 0) : 20; cnt++; }   // h.stink: Geruch eines nahen Saustalls (2e_sau.js)
     let faith = 20; for (const b of S.buildings) if (b.prog >= 1 && BUILDINGS[b.type].faith) faith = Math.max(faith, BUILDINGS[b.type].faith);
+    for (const h of HOOKS.faith) faith = Math.max(faith, h(S) || 0);   // faith-Haken: Glaubensquellen, die keine Gebäude sind (Gipfelkreuz)
     const k = Math.min(1, dt * 0.35);
     n.food = lerp(n.food, foodT, k); n.housing = lerp(n.housing, (cnt ? hs / cnt : 50) * (0.35 + 0.65 * S.warm), k); n.faith = lerp(n.faith, faith, k); n.fest = lerp(n.fest, 40 + S.festBoost, k);
     S.festBoost = Math.max(0, S.festBoost - dt * 0.05);
@@ -1014,7 +1016,7 @@ const Sim = (() => {
     const st = mission.start;
     Terrain.configure(mission.map);   // Karte der Mission (fehlt = klein); baut Gelände, Welt und Wegegitter bei Bedarf neu
     S = {
-      v: SAVE_VERSION, map: { size: Terrain.map.size, seed: Terrain.map.seed }, mission: mission.id, mode: mission.mode || (mission.id === 'menu' ? 'menu' : 'tutorial'), season: mission.season || 'sommer', diff: mission.diff || 'normal',
+      v: SAVE_VERSION, map: { size: Terrain.map.size, seed: Terrain.map.seed, land: Terrain.map.land }, mission: mission.id, mode: mission.mode || (mission.id === 'menu' ? 'menu' : 'tutorial'), season: mission.season || 'sommer', diff: mission.diff || 'normal',
       t: 0, day: 1, clock: st.clock, frozenClock: !!st.frozenClock, nextId: 1,
       res: Object.assign(Object.fromEntries(RES_ORDER.map(k => [k, 0])), st.res),
       stats: {}, flags: {}, unlocked: (st.unlocked || []).slice(), buildings: [], agents: [], cows: [], trees: {}, holds: {},
@@ -1089,7 +1091,7 @@ const Sim = (() => {
       if ((S.v || 1) > SAVE_VERSION) throw new Error('Spielstand stammt aus einer neueren Spielversion');
       // Zuerst die Welt dieses Stands aufbauen (alte Stände: klein) – alles Weitere rechnet schon mit Gelände und Wegegitter
       cleanText(S);
-      const m = Terrain.sizeOf(S.map); S.map = { size: m.size, seed: m.seed };
+      S.map = Terrain.sizeOf(S.map);   // alte Stände: klein, Alm
       Terrain.configure(S.map);
       migrate();
       rebuildNav(); buildForest();

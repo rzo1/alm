@@ -7,6 +7,7 @@
 //     --leise       keine Tageszeilen
 //     --status      am Ende auflisten, womit die Bewohner ihre Zeit verbracht haben (Status nach Sekunden), und die häufigsten Meldungen
 //     --zombie      mit dem Easter Egg „Unheimliche Nächte“ (2b_zombie.js)
+//     --land=hochgebirge   spielt auf der Landschaft „Hochgebirge“ (Karte mittel; 2g_hochgebirge.js) statt auf der Alm
 //
 // Aufbau: eine ordentlich ausgebaute Heimalm (alle Betriebe, Einbauten in Almhaus und Gasthaus), dazu Brücke und zweite Alm
 // am Ostufer. Ein einfacher „Spieler“ handelt am Markttag, repariert, bietet bei Überfällen auf, schickt bei Wegsperre einen
@@ -20,6 +21,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 const arg = (k, d) => { const a = process.argv.find(q => q.startsWith('--' + k + '=')); return a ? a.split('=')[1] : d; };
 const flag = k => process.argv.includes('--' + k);
 const SEED = +arg('seed', 1), YEARS = +arg('jahre', 2), ALL = flag('alle'), FORCE = !flag('ohne-zwang'), QUIET = flag('leise'), DT = +arg('dt', 0.05);
+const LAND = arg('land', 'alm'), HGK = LAND === 'alm' ? 1 : 2;   // im Hochgebirge legt der „Spieler“ größere Vorräte an (kaum Holz, lange Heizzeit, wenig Fisch)
 
 const src = readdirSync(new URL('../src/', import.meta.url)).filter(f => /^[0-2][0-9a-z]_.*\.js$/.test(f)).sort().map(f => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8')).join('\n');
 function seeded(seed) {
@@ -52,9 +54,10 @@ const toastN = new Map();   // Meldung (Zahlen und Namen ausgeblendet) → Anzah
 Bus.on('toast', t => { if (!S) return; toasts.push([S.t, String(t)]); const k = String(t).replace(/\d+/g, '#'); toastN.set(k, (toastN.get(k) || 0) + 1); });
 
 // -------------------------------- Aufbau -----------------------------------
-Sim.newGame(MISSIONS.endlos);
+Sim.newGame(LAND === 'alm' ? MISSIONS.endlos : Object.assign({}, MISSIONS.endlos, { map: { size: arg('karte', 'mittel'), land: LAND } }));
 S = Sim.S;
-Object.assign(S.res, { taler: 800, bretter: 260, proviant: 300, mehl: 40, gewehr: 3, munition: 80, medizin: 3 });
+if (Terrain.map.land !== LAND) throw new Error('unbekannte Landschaft: ' + LAND);
+Object.assign(S.res, { taler: 800, bretter: 260, proviant: 300, mehl: 40, gewehr: 3, munition: 80, medizin: 3, eisen: 12 });
 function spot(type, cx, cz, rot = 0) {
   for (const opt of [undefined, { ignoreAlm: true }]) for (let r = 0; r < 60; r += 2) for (let a = 0; a < 6.28; a += 0.3) {
     const x = Math.round(cx + Math.cos(a) * r), z = Math.round(cz + Math.sin(a) * r);
@@ -119,7 +122,7 @@ function rebuild() {
   }
   relink();
 }
-console.log(`Dauerlauf: Seed ${SEED}, ${YEARS} Jahr(e), ${S.buildings.length} Gebäude (${S.buildings.filter(b => b.host).length} Einbauten), ${S.cows.length} Kühe, Almen: ${Sim.almen ? Sim.almen.list().map(a => a.name).join(', ') : '–'}`);
+console.log(`Dauerlauf: Seed ${SEED}, ${YEARS} Jahr(e), Landschaft ${Terrain.map.land} (${Terrain.map.size}), ${S.buildings.length} Gebäude (${S.buildings.filter(b => b.host).length} Einbauten), ${S.cows.length} Kühe, Almen: ${Sim.almen ? Sim.almen.list().map(a => a.name).join(', ') : '–'}`);
 
 // ------------------------------ der „Spieler“ ------------------------------
 let mustered = false, lastSave = 0, abtriebDone = 0;
@@ -140,7 +143,7 @@ function player() {
     for (const k of ['bergkaese', 'fell', 'kuchen']) Sim.sell(k, 99);
     for (const [k, keep] of [['speck', 8], ['schmalz', 6]]) if (S.res[k] > keep) Sim.sell(k, Math.floor(S.res[k] - keep));
     for (const [k, keep] of [['schnaps', 10], ['sirup', 6], ['kaese', 8], ['forelle', 10], ['wildbret', 10], ['ei', 12], ['bretter', 250], ['heu', 400]]) if (S.res[k] > keep) Sim.sell(k, Math.floor(S.res[k] - keep));
-    for (const [k, min, to] of [['proviant', 150, 320], ['mehl', 10, 30], ['munition', 20, 50], ['medizin', 2, 4], ['bretter', 40, 80]]) if (BALANCE.buy[k] && S.res[k] < min) Sim.buy(k, to - Math.floor(S.res[k]));
+    for (const [k, min, to] of [['proviant', 150 * HGK, 320 * HGK], ['mehl', 10, 30], ['munition', 20, 50], ['medizin', 2, 4], ['bretter', 40 * HGK * 2, 80 * HGK * 2]].map(q => LAND === 'alm' && q[0] === 'bretter' ? ['bretter', 40, 80] : q)) if (BALANCE.buy[k] && S.res[k] < min) Sim.buy(k, to - Math.floor(S.res[k]));
   }
   if (Math.floor(S.t) % 10 === 0) for (const b of S.buildings) if (Sim.hpOf(b) < 1 && !(b.fire > 0)) Sim.repair(b.id);
   if (E && E.blockade) { const bl = E.blockade(); if (bl && bl.fix && !bl.sent && !bl.cleared) E.dispatch(); }
@@ -173,8 +176,16 @@ function player() {
   }
   // Schafe: nachkaufen, Hund ersetzen, Bergführer bestellen; im Sommer ein Trieb ins Tal, im Herbst ins Winterquartier, im Frühling wieder herauf; bei Wettersturz entscheiden
   if (Sim.schafe && fold() && Math.floor(S.t) % 90 === 0) schafSpieler(fold());
+  // Berg (2g_hochgebirge.js): Eisenzeug kaufen, die Steige nach und nach sichern und ausbessern, Gipfelkreuz stiften und pflegen
+  const B = Sim.berg;
+  if (B && Math.floor(S.t) % 30 === 0) {
+    if (t && t.state === 'waiting' && S.res.eisen < 6) Sim.buy('eisen', 8);
+    if (S.day >= 3 && B.kreuz().st === 0 && S.res.bretter > 60) B.kreuzStart();
+    if (B.kreuz().st === 5 && B.kreuz().hp < 1 && !B.kreuz().fix) B.kreuzRepair();
+    if (S.res.bretter > 70 && !B.storm() && !B.segments().some(s => s.job)) { const s = B.segments().find(q => B.options(q.id).some(o => o.ok)); if (s) B.secure(s.id, B.options(s.id).find(o => o.ok).art); }
+  }
 }
-let triebTag = 0;
+let triebTag = 0, suehneTag = 0;
 function schafSpieler(f) {
   const sf = Sim.schafe, n = sf.flock(f.id).n;
   if (n < 8 && S.res.taler > 150) sf.buy(f.id, 4);
@@ -206,7 +217,8 @@ const FORCED = [
   [13, 10, () => Sim.events && bridge && Sim.events.trigger('bridge', { id: bridge.id, power: 0.7 })],
   [15, 11, () => Sim.events && Sim.events.trigger('avalanche', { x: alm.x + 20, z: alm.z - 20, power: 0.8, warn: 5 })],
   [14, 10, () => Sim.sau && Sim.sau.sicken()],                                                                         // Rotlauf im Saustall
-  [16, 12, () => Sim.events && Sim.events.trigger('famine', {})],
+  // Hochgebirge: mitten im Winter ohne Händler, mit wenig Fisch und Wild käme die Alm aus verdorbenen Vorräten tagelang nicht heraus (Meldungsflut) – dort nur die Hungerstufe
+  [16, 12, () => Sim.events && Sim.events.trigger('famine', LAND === 'alm' ? {} : { spoil: false, stage: 1 })],
   [18, 11, () => { const rk = S.buildings.find(b => b.type === 'raeucherkammer'); return Sim.sau && rk && Sim.sau.spark(rk.id, 20); }],   // Funkenflug an der Räucherkammer
   [20, 12, () => { const st = S.buildings.find(b => b.type === 'saustall'); return Sim.sau && st && Sim.kampf && (Sim.sau.addPig(st.id, { kg: 12 }), Sim.kampf.spawn('wolf', 2, { warn: 5 })); }],   // Wölfe am Tag: Ferkel im Auslauf
   [19, 10, () => Sim.events && Sim.events.trigger('rockfall', { warn: 3 })],
@@ -242,6 +254,14 @@ const FORCED = [
   [24, 10, () => Sim.krise && Sim.krise.setJahr('schlecht')],
   [26, 12, () => Sim.krise && Sim.krise.fordere({ art: 'abgabe' })],
   [28, 9, () => Sim.krise && Sim.krise.bettler(4)],
+  // Berg: Wettersturz (auch auf der Alm), Blitz ins Gipfelkreuz, im Hochgebirge Sturz in die Spalte, Steinschlag an der Rinne, Lawine am Lahner
+  [4, 15, () => Sim.berg && Sim.berg.wettersturz({})],
+  [6, 10, () => { const c = Terrain.crevasses[0], a = c && S.agents.find(q => !q.duty && !q.arriving && q.base === 'knecht'); if (!a) return false; a.plan = [Sim.X.go(c.x, c.z, 'Verirrt sich auf den Gletscher'), Sim.X.wait(120, 'Steht ratlos zwischen den Spalten')]; return true; }],
+  [8, 11, () => Sim.berg && Terrain.chutes.length && Sim.berg.hazard('rockfall')],
+  [14, 10, () => Sim.berg && Terrain.slides.length && (Sim.berg.setSnow(0.8), Sim.berg.hazard('avalanche'))],
+  [17, 14, () => Sim.berg && Sim.berg.wettersturz({ warn: 0, dur: 500 })],
+  [20, 12, () => Sim.berg && Sim.berg.kreuzHit(0.6)],
+  [24, 9, () => Sim.berg && (Sim.berg.winter(), true)],
 ];
 // Modul schmuggel: der „Spieler“ schickt jede Nacht eine Partie, versteckt die Ware, verkauft beim Hehler und zahlt Sühnegeld, wenn Blut geflossen ist
 let schmNacht = 0;
@@ -254,7 +274,7 @@ function schmuggler() {
   if (!M.hub() && S.day > 4) put('kraxenkammer', -20, 6);
   if (S.clock >= 22 && schmNacht !== S.day && !M.runs().length && S.res.taler > 120) { schmNacht = S.day; const st = M.stashes().find(q => q.fertig && !q.fern); M.send({ pfad: S.day % 2 ? 'w' : 'o', traeger: 2, ware: { kaffee: 5, tabak: 4, saccharin: 4 }, ziel: st ? st.id : 0 }); }
   if (M.fence().da) for (const k of M.WAREN) M.sellFence(k, 6);
-  if (M.blood() > 0 && S.res.taler > 300) M.atone(100);
+  if (M.blood() > 0 && S.res.taler > 300 && suehneTag !== S.day) { suehneTag = S.day; M.atone(100); }   // höchstens einmal am Tag
 }
 const forcedDone = new Set();
 function forced() {
@@ -272,7 +292,7 @@ const HEN_STATES = ['in', 'out', 'home'];
 const SHEEP_STATES = ['g', 's', 'd'];
 const GUEST_STATES = ['walk', 'eat', 'rest', 'away', 'sleep'];
 // Höchstdauer eines Sonderauftrags in Spielsekunden (ein Spieltag = 720 s Tag + kurze Nacht)
-const DUTY_MAX = { eier: 500, kadaver: 1200, feuer: 900, loeschen: 1200, krank: 4 * 720, leave: 600, wegbau: 2200, down: 300, wehr: 1e9, turm: 1e9, mahd: 1e9, fest: 700, kater: 200, fuehrer: 1e9, trieb: 3600, schwarz: 6 * 720, dach: 600, weg: 600, bote: 1500, heimzug: 900, ruhe: 1e9 };
+const DUTY_MAX = { eier: 500, kadaver: 1200, feuer: 900, loeschen: 1200, krank: 4 * 720, leave: 600, wegbau: 2200, down: 300, wehr: 1e9, turm: 1e9, mahd: 1e9, fest: 700, kater: 200, fuehrer: 1e9, trieb: 3600, schwarz: 6 * 720, dach: 600, weg: 600, bote: 1500, heimzug: 900, ruhe: 1e9, spalte: (BALANCE.berg ? BALANCE.berg.fall.freeze : 300) + 60, bergung: 700, steigbau: 4 * 720, kreuz: 8 * 720 };
 const fin = v => typeof v === 'number' && Number.isFinite(v);
 const STATUS = flag('status'), statusT = new Map();
 const track = new Map();      // Bewohner-Id → { duty, dutyT, step, stepT, empty, pos, posT }
@@ -467,7 +487,7 @@ while (S.day <= days) {
 }
 saveLoad();
 console.log(`\nFertig: ${S.day - 1} Spieltage, ${steps} Schritte in ${((Date.now() - t0) / 1000).toFixed(1)} s, ${rebuilt} Gebäude wieder aufgebaut. Statistik: ` +
-  ['produced.bretter', 'produced.milch', 'produced.bergkaese', 'produced.ei', 'cooked', 'hunted', 'hunted.wolf', 'caught.forelle', 'guests.served', 'guests.dishes', 'produced.molke', 'fed.molke', 'sau.geschlachtet', 'produced.speck', 'sold.speck', 'sau.ferkel', 'sau.wolf', 'sau.verendet', 'sau.funken', 'kampf.ueberfaelle', 'kampf.wolf', 'kadaver.verscharrt', 'kadaver.graeber', 'ev.fire', 'hof.wolfHens', ' ', 'gaudi.feste', 'gaudi.gelungen', 'gaudi.abgebrochen', 'gaudi.abende', 'gaudi.kater', 'produced.schnaps', 'earned.fest', 'gaudi.frischler', ' ', 'produced.wolle', 'produced.loden', 'schafe.trieb', 'schafe.lost', 'schafe.gefuehrt'].map(k => `${k}=${Sim.stat(k)}`).join(' '));
+  ['produced.bretter', 'produced.milch', 'produced.bergkaese', 'produced.ei', 'cooked', 'hunted', 'hunted.wolf', 'caught.forelle', 'guests.served', 'guests.dishes', 'produced.molke', 'fed.molke', 'sau.geschlachtet', 'produced.speck', 'sold.speck', 'sau.ferkel', 'sau.wolf', 'sau.verendet', 'sau.funken', 'kampf.ueberfaelle', 'kampf.wolf', 'kadaver.verscharrt', 'kadaver.graeber', 'ev.fire', 'hof.wolfHens', ' ', 'gaudi.feste', 'gaudi.gelungen', 'gaudi.abgebrochen', 'gaudi.abende', 'gaudi.kater', 'produced.schnaps', 'earned.fest', 'gaudi.frischler', ' ', 'produced.wolle', 'produced.loden', 'schafe.trieb', 'schafe.lost', 'schafe.gefuehrt', ' ', 'berg.wetterstuerze', 'berg.stuerze', 'berg.gerettet', 'berg.tote', 'berg.vieh', 'berg.gesichert', 'berg.gipfel', 'berg.kreuz', 'burned.bretter', 'bruchholz'].map(k => `${k}=${Sim.stat(k)}`).join(' '));
 if (STATUS) { console.log('\nHäufigste Meldungen im ganzen Lauf:'); for (const [k, v] of [...toastN].sort((a, b) => b[1] - a[1]).slice(0, 30)) console.log('  ' + String(v).padStart(5) + '  ' + k.slice(0, 150)); }
 if (STATUS) { console.log('\nZeit je Status (Bewohner-Sekunden):'); for (const [k, v] of [...statusT].sort((a, b) => b[1] - a[1]).slice(0, 90)) console.log('  ' + String(v).padStart(7) + '  ' + k); }
 if (notes.size) { console.log('\nAuffälligkeiten (kein Abbruch):'); for (const [k, e] of notes) console.log(`  [${k}] ×${e.n} – zuerst ${e.first}`); }

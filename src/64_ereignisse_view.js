@@ -195,7 +195,7 @@
     for (let i = 0; i < 10; i++) { const m = new THREE.Mesh(G.mark, G.markMat); m.visible = false; scene.add(m); marks.push(m); }
     // Hochwasser: braunes Band über dem Bach, in der Mitte am höchsten (wie Sim.events.flooded)
     const pos = [], side = [], idx = []; let n = 0;
-    for (let z = -(Terrain.PLAY_R + 48); z <= Terrain.PLAY_R + 134; z += 3) {
+    for (let z = Math.max(-(Terrain.PLAY_R + 48), Terrain.streams[0].from === undefined ? -1e9 : Terrain.streams[0].from + 1); z <= Terrain.PLAY_R + 134; z += 3) {   // from: Quelle des Bachs (Gletschertor im Hochgebirge)
       const x = Terrain.streamX(z), y = Terrain.waterY(z);
       for (const s of [-1, 0, 1]) { pos.push(x, y, z); side.push(s); }
       if (n > 0) { const a = (n - 1) * 3; idx.push(a, a + 3, a + 1, a + 1, a + 3, a + 4, a + 1, a + 4, a + 2, a + 2, a + 4, a + 5); }
