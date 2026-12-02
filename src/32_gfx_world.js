@@ -213,6 +213,7 @@ const GfxWorld = (() => {
     // Landschaftsart: uLand = 1 im Hochgebirge, uLandTex = R Eis · G Spaltenrisse · B Geröll · A Firn/Schneeflecken (2 Bildpunkte je Meter),
     // uTL = Obergrenze des Bergwalds an den fernen Hängen, uFresh = Neuschnee 0…1 (Wettersturz; setzt 6i_hochgebirge_view.js)
     uLand: { value: 0 }, uLandTex: { value: null }, uTL: { value: 120 }, uFresh: { value: 0 },
+    uFreshY: { value: -1000 },   // Neuschnee liegt erst ab dieser Höhe (Bergalm: nur über der Stufe; sonst überall); uLand = 2 auf der Bergalm
     uWet: U.uWet, uSkyRefl: U.uSkyRefl };
 
   // ------------------------------ Bodenmaske -------------------------------
@@ -223,7 +224,7 @@ const GfxWorld = (() => {
     if (maskT) maskT.dispose();
     MW = Terrain.HALF * 2; MS = MW * 2; WU.uMapW.value = MW; WU.uMapH.value = Terrain.HALF;
     const streams = Terrain.streams, pathEnd = Terrain.PLAY_R + 148;
-    const hgl = Terrain.map.land === 'hochgebirge', ways = Terrain.ways, lakes = Terrain.lakes, src = streams[0].from, steig = Terrain.route('pass');
+    const hgl = !!Terrain.glacier, ways = Terrain.ways, lakes = Terrain.lakes, src = streams[0].from, steig = Terrain.route('pass');
     const sgd = (x, z, ax, az, bx, bz) => { const dx = bx - ax, dz = bz - az, t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1); return Math.hypot(x - ax - dx * t, z - az - dz * t); };
     maskC = Tex.mk(MS); maskG = maskC.getContext('2d', { willReadFrequently: true });
     const im = maskG.createImageData(MS, MS), d = im.data;
@@ -266,8 +267,9 @@ const GfxWorld = (() => {
   let landT = null, landZero = null;
   function buildLand() {
     if (landT && landT !== landZero) landT.dispose();
-    const hgl = Terrain.map.land === 'hochgebirge';
-    WU.uLand.value = hgl ? 1 : 0; WU.uTL.value = Terrain.treeline - 30;
+    const hgl = !!Terrain.glacier, hz = Terrain.highZ;
+    WU.uLand.value = hgl ? (hz !== null ? 2 : 1) : 0; WU.uTL.value = Terrain.treeline - 30;
+    WU.uFreshY.value = hz !== null ? Terrain.treeline - 8 : -1000;
     if (!hgl) { landZero = landZero || new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat); landZero.needsUpdate = true; landT = WU.uLandTex.value = landZero; return; }
     const d = new Uint8Array(MS * MS * 4), N = Terrain.noise, G = Terrain.glacier, strips = (l, x, z, soft) => { let m = 0; for (const q of l) { const t = clamp((x - q.x) * -q.dx + (z - q.z) * -q.dz, -4, q.len), dd = Math.hypot(x - (q.x - q.dx * t), z - (q.z - q.dz * t)), w = q.w * (0.35 + 0.65 * (1 - Math.max(0, t) / q.len)); m = Math.max(m, (1 - smooth(w * 0.5, w * 0.5 + soft, dd)) * (1 - smooth(q.len * 0.7, q.len, t))); } return m; };
     for (let j = 0; j < MS; j++) for (let i = 0; i < MS; i++) {
@@ -275,7 +277,7 @@ const GfxWorld = (() => {
       const ice = Terrain.ice(x, z), n = N.fbm(x * 0.05 + 77, z * 0.05 + 3, 2);
       let firn = 0, scree = Terrain.scree(x, z);
       if (ice > 0) { const t = (G.zG - z) / (G.zG - G.zP); firn = smooth(0.45, 0.8, t + n * 0.5) * ice; }
-      else if (z < G.zS + 60) firn = smooth(0.2, 0.32, n) * smooth(G.zS + 60, G.zS + 10, z) * smooth(0.6, 0.2, Terrain.slope(x, z)) * (1 - scree * 0.5) * 0.9;
+      else if (z < G.zS + 60 && (hz === null || z < hz - 6)) firn = smooth(0.2, 0.32, n) * smooth(G.zS + 60, G.zS + 10, z) * smooth(0.6, 0.2, Terrain.slope(x, z)) * (1 - scree * 0.5) * 0.9;
       scree = Math.max(scree, strips(Terrain.chutes, x, z, 3) * (0.75 + n));
       firn = Math.max(firn, strips(Terrain.slides, x, z, 5) * (0.55 + n * 0.8) * (ice > 0.3 ? 1 : 0.75));
       d[o] = ice * 255; d[o + 1] = Terrain.crack(x, z) * 255; d[o + 2] = clamp(scree, 0, 1) * 255; d[o + 3] = clamp(firn, 0, 1) * 255;
@@ -320,7 +322,7 @@ const GfxWorld = (() => {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix*vec4(transformed,1.)).xyz; vWN = normalize(mat3(modelMatrix)*objectNormal);');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vWP; varying vec3 vWN; uniform sampler2D uNoiseTex, uMaskTex, uLandTex; uniform float uSnowS, uWet, uMapW, uMapH, uLand, uTL, uFresh; uniform vec3 uSkyRefl, uSeasonT; float tRough, tHgt, tSky;
+        varying vec3 vWP; varying vec3 vWN; uniform sampler2D uNoiseTex, uMaskTex, uLandTex; uniform float uSnowS, uWet, uMapW, uMapH, uLand, uTL, uFresh, uFreshY; uniform vec3 uSkyRefl, uSeasonT; float tRough, tHgt, tSky;
         ${GLSL_MEADOW}
         vec3 bumpN(vec3 sp, vec3 N, float h){
           vec3 sx = dFdx(sp), sy = dFdy(sp); vec3 r1 = cross(sy, N), r2 = cross(N, sx); float det = dot(sx, r1);
@@ -403,7 +405,7 @@ const GfxWorld = (() => {
             }
           }
           if (uFresh > 0.01) {     // Neuschnee (Wettersturz): dünne Decke auf allem, was nicht steil ist
-            float fs = uFresh*smoothstep(0.75, 0.3, slope)*smoothstep(0.25, 0.6, uFresh + n3*0.5);
+            float fs = uFresh*smoothstep(0.75, 0.3, slope)*smoothstep(0.25, 0.6, uFresh + n3*0.5)*smoothstep(uFreshY-5., uFreshY+7., wp.y + (n2-0.5)*6.);
             col = mix(col, vec3(0.86,0.90,0.96), fs*0.92); tRough = mix(tRough, 0.6, fs); tHgt *= 1.-fs*0.8;
           }
           float snow = smoothstep(uSnowS-12., uSnowS+26., wp.y + (n1-0.5)*90. + (n2-0.5)*26.) * smoothstep(0.82, 0.5, slope);
@@ -545,7 +547,7 @@ const GfxWorld = (() => {
   // Böen als wandernde Glanzwellen, Lichtdurchschein im Gegenlicht.
   const GRASS_HEAD = `
     attribute vec4 aOff; attribute vec3 aCol;
-    uniform sampler2D uHeightTex, uMaskTex, uNoiseTex; uniform vec2 uCenter; uniform float uGW, uGS, uTime, uWind, uGFar, uGWide, uSnowS, uFlower, uMapW, uMapH, uFresh; uniform vec3 uSeasonT;
+    uniform sampler2D uHeightTex, uMaskTex, uNoiseTex; uniform vec2 uCenter; uniform float uGW, uGS, uTime, uWind, uGFar, uGWide, uSnowS, uFlower, uMapW, uMapH, uFresh, uFreshY; uniform vec3 uSeasonT;
     varying float vTip;
     vec2 gW; float gSc, gH; vec3 gN;
     ${GLSL_MEADOW}`;
@@ -562,7 +564,7 @@ const GfxWorld = (() => {
       float nz = texture2D(uNoiseTex, gW*0.021).g, nl = texture2D(uNoiseTex, gW*0.0037).r;
       float keep = clamp(1.-max(msk.r*${kind === 'grass' ? '1.25' : '2.5'}, max(msk.g*2.5, msk.b*1.25)), 0., 1.);
       float gust = sin(dot(gW, vec2(0.05,0.03))-uTime*0.6)*0.5+0.5;
-      float snw = max(smoothstep(uSnowS-12., uSnowS+26., gH + (nl-0.5)*90. + (nz-0.5)*26.), uFresh*0.9);     // dieselbe Schneedecke wie am Boden (und Neuschnee)
+      float snw = max(smoothstep(uSnowS-12., uSnowS+26., gH + (nl-0.5)*90. + (nz-0.5)*26.), uFresh*0.9*smoothstep(uFreshY-5., uFreshY+7., gH));     // dieselbe Schneedecke wie am Boden (und Neuschnee)
       ${kind === 'grass'
         ? `gSc = aOff.w*edge*inb*keep*(0.6+0.75*nz)*(1.+uGFar*0.7)*(1.-0.72*snw);
            vec3 mc = meadowCol(nl, nz, texture2D(uNoiseTex, gW*0.0009+0.3).g)*uSeasonT; float t = uv.y;
@@ -902,12 +904,15 @@ const GfxWorld = (() => {
       seasonNow = sn; const lc = LARCH[sn] || LARCH.sommer;
       for (const m of treeMeshes) if (m.userData.type === 1 && m.userData.base) { const a = m.instanceColor.array, b = m.userData.base; for (let i = 0; i < a.length; i += 3) { a[i] = b[i] * lc[0]; a[i + 1] = b[i + 1] * lc[1]; a[i + 2] = b[i + 2] * lc[2]; } m.instanceColor.needsUpdate = true; }
     }
-    const g = MEADOW[sn] || def.grass || [1, 1, 1], hk = WU.uLand.value > 0.5 ? [1.12, 0.9, 0.7] : [1, 1, 1];   // Hochgebirge: kurzes, falbes Gras
+    const g = MEADOW[sn] || def.grass || [1, 1, 1], hk = WU.uLand.value === 1 ? [1.12, 0.9, 0.7] : [1, 1, 1];   // Hochgebirge: kurzes, falbes Gras
     t.r = lerp(t.r, g[0] * hk[0], k); t.g = lerp(t.g, g[1] * hk[1], k); t.b = lerp(t.b, g[2] * hk[2], k);
     WU.uFlower.value = lerp(WU.uFlower.value, FLOWER[sn] === undefined ? 1 : FLOWER[sn], k);
     // im Hochgebirge liegt die Schneegrenze auch im Sommer tief: die Grate ringsum bleiben weiß
-    WU.uSnowS.value = lerp(WU.uSnowS.value, WU.uLand.value > 0.5 ? Math.min(WU.uSnow.value, 138) : WU.uSnow.value, k);
-    U.uSnowAmt.value = Math.max(smooth(120, 45, WU.uSnowS.value), WU.uFresh.value * 0.85);   // Neuschnee liegt auch auf Dächern und Bäumen
+    // Bergalm: eigene Schneegrenze je Jahreszeit (Terrain.LANDS.x.snow) – im Herbst liegt oben schon Schnee, unten ist es noch grün
+    const ls = Terrain.LANDS[Terrain.map.land].snow, line = ls && ls[sn] !== undefined ? ls[sn] : WU.uLand.value === 1 ? Math.min(WU.uSnow.value, 138) : WU.uSnow.value;
+    WU.uSnowS.value = lerp(WU.uSnowS.value, line, k);
+    if (ls) U.uSnowAmt.value = lerp(U.uSnowAmt.value, smooth(120, 45, WU.uSnow.value), k);   // Schnee auf Dächern und Bäumen richtet sich nach der Jahreszeit im Tal
+    else U.uSnowAmt.value = Math.max(smooth(120, 45, WU.uSnowS.value), WU.uFresh.value * 0.85);   // Neuschnee liegt auch auf Dächern und Bäumen
     seasonSnap = false;
   }
   function update(dt, focus, wet, camDist) {

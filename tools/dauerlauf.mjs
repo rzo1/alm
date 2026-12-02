@@ -8,6 +8,9 @@
 //     --status      am Ende auflisten, womit die Bewohner ihre Zeit verbracht haben (Status nach Sekunden), und die häufigsten Meldungen
 //     --zombie      mit dem Easter Egg „Unheimliche Nächte“ (2b_zombie.js)
 //     --land=hochgebirge   spielt auf der Landschaft „Hochgebirge“ (Karte mittel; 2g_hochgebirge.js) statt auf der Alm
+//     --land=bergalm       spielt auf der „Bergalm“ (Stockwerke vom Tal zum Gipfel): Der „Spieler“ erschließt sie nach und nach – Schneise durch
+//                          den Bannwald, Stufen über die Geländestufe, Almhütte und Schäferei am Hochleger, Sicherung bis zum Joch, Gipfelkreuz.
+//                          Am Ende muss alles erschlossen sein (sonst Verstoß „erschliessung“).
 //
 // Aufbau: eine ordentlich ausgebaute Heimalm (alle Betriebe, Einbauten in Almhaus und Gasthaus), dazu Brücke und zweite Alm
 // am Ostufer. Ein einfacher „Spieler“ handelt am Markttag, repariert, bietet bei Überfällen auf, schickt bei Wegsperre einen
@@ -187,7 +190,33 @@ function player() {
     if (S.day >= 3 && B.kreuz().st === 0 && S.res.bretter > 60) B.kreuzStart();
     if (B.kreuz().st === 5 && B.kreuz().hp < 1 && !B.kreuz().fix) B.kreuzRepair();
     if (S.res.bretter > 70 && !B.storm() && !B.segments().some(s => s.job)) { const s = B.segments().find(q => B.options(q.id).some(o => o.ok)); if (s) B.secure(s.id, B.options(s.id).find(o => o.ok).art); }
+    if (Terrain.floors.length) erschliessen(B);
   }
+}
+// Bergalm: die Stockwerke von unten nach oben erschließen, wie es ein Spieler täte
+const ERSCH = { cut: 0, area: '', hut: 0, fold: 0, max: {} };
+Bus.on('berg:erschlossen', (id, z) => { if (!QUIET) console.log(`  Erschließung: ${id} → ${z} (Tag ${S.day})`); });
+function erschliessen(B) {
+  const er = B.erschlossen(), ho = er.find(e => e.id === 'hochleger');
+  for (const e of er) ERSCH.max[e.id] = Math.max(ERSCH.max[e.id] || 0, e.stufe);
+  if (!ho) return;
+  if (ho.stufe < 1 && Sim.wald) {   // Schneise: eine eigene Holzfällerhütte unter dem Bannwald, Arbeitsgebiet erst unten, dann auf der Stufe
+    let h = Sim.getB(ERSCH.cut);
+    if (!h) { h = put('holzfaeller', -12, -44); ERSCH.cut = h.id; ERSCH.area = ''; if (Sim.setStaff) Sim.setStaff(h.id, 3); }
+    const seg = B.segments(), want = seg.find(s => s.id === 'bannwald').sicher < 1 - BALANCE.berg.schneise ? '-12|-76' : '-12|-100';
+    if (ERSCH.area !== want) { const [x, z] = want.split('|').map(Number), r = Sim.wald.setArea(h.id, x, z); if (r.ok) { Sim.wald.setKeep(h.id, true); ERSCH.area = want; } }
+  }
+  if (ho.stufe === 2 && !Sim.getB(ERSCH.hut) && S.res.bretter >= 40) {   // zweite Alm am Hochleger
+    const sp = Terrain.spots.hoch[0];
+    for (let r = 0; r < 20 && !Sim.getB(ERSCH.hut); r += 2) for (let a = 0; a < 6.28; a += 0.4) { const x = Math.round(sp[0] + Math.cos(a) * r), z = Math.round(sp[1] + Math.sin(a) * r); if (Sim.canPlace('almhuette', x, z, 0).ok) { const b = Sim.place('almhuette', x, z, 0); if (b) { ERSCH.hut = b.id; break; } } }
+  }
+  if (ho.stufe === 3 && !Sim.getB(ERSCH.fold) && have('schaeferei') && Sim.schafe && S.res.bretter >= 40) {   // … mit Schäferei und Wohnhütte
+    const hut = Sim.getB(ERSCH.hut) || S.buildings.find(b => b.type === 'almhuette' && Terrain.region(b.x, b.z) === 'hoch');
+    if (hut) for (const t of ['schaeferei', 'wohnhuette', 'weide', 'stall']) for (let r = 12; r < 44; r += 3) { let ok = false; for (let a = 0; a < 6.28 && !ok; a += 0.4) { const x = Math.round(hut.x + Math.cos(a) * r), z = Math.round(hut.z + Math.sin(a) * r); if (Sim.canPlace(t, x, z, 0).ok) { const b = Sim.place(t, x, z, 0); if (b) { ok = true; if (t === 'schaeferei') ERSCH.fold = b.id; } } } if (ok) break; }
+  }
+  // Niederleger – Hochleger: im Sommer hinauf, im Herbst herunter
+  if (ho.stufe === 3 && S.clock > 8 && S.clock < 12) { if (S.season === 'sommer' && S.seasonDay >= 1) B.auftrieb(); else if (S.season === 'herbst') B.abtrieb(); }
+  const fo = Sim.getB(ERSCH.fold); if (fo && fo.prog >= 1 && fo.worker && Sim.schafe && !ERSCH.sheep) { ERSCH.sheep = 1; Sim.schafe.add(8, { f: fo.id }); }
 }
 let triebTag = 0, suehneTag = 0;
 function schafSpieler(f) {
@@ -416,7 +445,7 @@ function check() {
     if (T && (!fin(T.d) || !fin(T.x) || !fin(T.z) || T.d < -1 || T.d > T.len + 1)) fail('trieb-nan', 'Trieb mit ungültigen Zahlen', { d: T.d, len: T.len, phase: T.phase });
     if (T && S.t - T.t0 > 4000) fail('trieb-endlos', `Der Trieb ist seit ${(S.t - T.t0).toFixed(0)} s unterwegs (Phase ${T.phase})`, { d: T.d, len: T.len, dec: T.dec, crew: T.crew });
     for (const a of S.agents) { if (a.duty && a.duty.k === 'trieb' && !(T && T.crew.includes(a.id))) fail('trieb-auftrag', `${a.name} hat den Auftrag „trieb“ ohne Trieb`); if (a.roped && !T) fail('seil-ohne-trieb', `${a.name} hängt am Seil ohne Trieb`); }
-    if (S.schafe.guide && !(Sim.getA(S.schafe.guide) && Sim.getA(S.schafe.guide).duty && Sim.getA(S.schafe.guide).duty.k === 'fuehrer')) note('fuehrer-verweis', 'S.schafe.guide zeigt auf jemanden ohne Führer-Auftrag');
+    if (S.schafe.guide && !(Sim.getA(S.schafe.guide) && Sim.getA(S.schafe.guide).duty && (Sim.getA(S.schafe.guide).duty.k === 'fuehrer' || (Sim.getA(S.schafe.guide).duty.back || {}).k === 'fuehrer'))) note('fuehrer-verweis',   /* duty.back: an Bergung/Bautrupp/Kreuzbau ausgeliehen (2g_hochgebirge.js) */ 'S.schafe.guide zeigt auf jemanden ohne Führer-Auftrag');
   }
   // Gäste
   for (const q of S.guests || []) {
@@ -495,5 +524,9 @@ console.log(`\nFertig: ${S.day - 1} Spieltage, ${steps} Schritte in ${((Date.now
 if (STATUS) { console.log('\nHäufigste Meldungen im ganzen Lauf:'); for (const [k, v] of [...toastN].sort((a, b) => b[1] - a[1]).slice(0, 30)) console.log('  ' + String(v).padStart(5) + '  ' + k.slice(0, 150)); }
 if (STATUS) { console.log('\nZeit je Status (Bewohner-Sekunden):'); for (const [k, v] of [...statusT].sort((a, b) => b[1] - a[1]).slice(0, 90)) console.log('  ' + String(v).padStart(7) + '  ' + k); }
 if (notes.size) { console.log('\nAuffälligkeiten (kein Abbruch):'); for (const [k, e] of notes) console.log(`  [${k}] ×${e.n} – zuerst ${e.first}`); }
+if (Terrain.floors.length) {   // Bergalm: die Erschließung muss von unten bis oben gelungen sein
+  console.log('Erschließung (höchster Stand): ' + Object.keys(ERSCH.max).map(k => `${k}=${ERSCH.max[k]}/3`).join(' ') + ` · Gebäude am Hochleger: ${S.buildings.filter(b => Terrain.region(b.x, b.z) === 'hoch').map(b => b.type).join(', ') || '–'}`);
+  for (const k of ['hochleger', 'joch', 'gipfel']) if (!(ERSCH.max[k] >= 3)) fail('erschliessung', `Stockwerk „${k}“ wurde nicht vollständig erschlossen (Stand ${ERSCH.max[k] || 0}/3)`);
+}
 if (found.size) { console.log('\nVerstöße:'); for (const [k, e] of found) console.log(`  [${k}] ×${e.n} – zuerst ${e.first}`); process.exit(1); }
 console.log('\nKeine Verstöße gegen die Invarianten.');

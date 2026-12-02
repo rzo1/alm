@@ -143,7 +143,7 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
 
 - **Landschaftsart**: `mission.map = { size, seed?, land: 'alm' | 'hochgebirge' }` (eine bloße Größe wie `'mittel'` bleibt Alm). Sie steht in
   `Terrain.map.land` und im Spielstand `S.map.land` (alte Stände → `'alm'`); `Terrain.LANDS` nennt Name, Hinweis und erlaubte Größen
-  (Hochgebirge: mittel, groß – „klein“ wird zu „mittel“). Der Dialog vor dem Endlosspiel reicht die Wahl als `onStart({ …, map, land })` durch.
+  (Hochgebirge: mittel, groß – „klein“ wird zu „mittel“; Bergalm: nur groß, siehe unten). Der Dialog vor dem Endlosspiel reicht die Wahl als `onStart({ …, map, land })` durch.
 - **Niemand muss nach der Landschaft fragen** – diese Abfragen gibt es immer, auf der Alm mit Leerwerten: `Terrain.ice(x, z)` (Eis 0…1),
   `Terrain.scree(x, z)` (Geröllfeld 0…1, kein Baugrund), `Terrain.pass` (`{ x, z, name }` | `null`), `Terrain.route('pass' | 'gipfel')`
   (Wegpunkte; `[]` ohne Pass), `Terrain.routes` (mit Abschnitten `segs: [{ id, name, gefahr, a, b }]`), `Terrain.onRoute(x, z, breite)`,
@@ -180,6 +180,35 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
     Schwierigkeit: Schlüssel `berg` in `BALANCE.diff`. Neue Ware `eisen`, Bauverbote auf Eis und Geröll über `Sim.hooks.canPlace`.
 - Darstellung: `GfxWorld.WU.uLand` / `uLandTex` (Eis, Spaltenrisse, Geröll, Firn), `uFresh` (Neuschnee 0…1, legt sich auch auf Dächer und Bäume),
   `GfxCore.env.fog` (zusätzlicher Nebel 0…1 – setzt, wer Nebel braucht). Auswahl-Arten `'steig'` und `'kreuz'`, `BergView.open(segId?)`.
+
+## Bergalm – Stockwerke und Erschließung (`land: 'bergalm'`, `05_terrain.js`, `2g_hochgebirge.js`)
+
+- Dritte Landschaftsart: `mission.map = { size: 'gross', land: 'bergalm' }` (es gibt nur diese Größe). Alm unten wie gewohnt (Startgebäude an
+  den üblichen Stellen), darüber Bannwald und Geländestufe, Hochleger, Gletscher, Joch und Gipfel. Die Kenngrößen stehen in `Terrain.LANDS.bergalm`
+  (`R` Spielradius nach Norden, `south` Ausdehnung nach Süden, `xw` halbe Breite, `snow` Schneegrenze je Jahreszeit).
+- **Die Spielfläche ist kein Kreis mehr:** `Terrain.inPlay(x, z)` ist maßgeblich (`|x| < Terrain.xLimit`, `z < Terrain.playZ`); `Terrain.valleyZ` liegt
+  hier näher als `PLAY_R + 26`. Wer bisher nur `Math.hypot(x, z) < Terrain.PLAY_R` prüft, landet schlimmstenfalls auf gesperrten Zellen – für neue
+  Stellen `Terrain.inPlay` bzw. `X.blocked` nehmen.
+- Stockwerke: `Terrain.floor(x, z)` → `'tal' | 'alm' | 'bannwald' | 'hochleger' | 'gletscher' | 'joch'`, `Terrain.floors` (Liste mit Blickpunkt je
+  Stockwerk; auf den anderen Landschaften leer), `Terrain.region(x, z)` → `'west' | 'ost'` (Alm samt Bannwald), `'hoch'` (Hochleger, Standort einer
+  zweiten Alm ohne Brücke), `'kar'` (Gletscher und Joch – kein Baugrund). `Terrain.highZ` = z, nördlich dessen das Hochgebirgswetter gilt
+  (sonst `null`): Der Wettersturz setzt hier die Wetterlage `rain` und wirkt nur oben (`Sim.berg.storm()` fragen, nicht `S.weather.type`).
+- Steig: `Terrain.route('pass')` beginnt am oberen Rand der Alm; Abschnitte `bannwald` (Gefahr `'wald'` – seine „Sicherung“ ist die Walddichte,
+  also die Schneise der Holzknechte; `options()` ist leer), `stufe` (Gefahr `'stufe'`, Sicherung `stufen`), `hochleger`, danach wie im Hochgebirge.
+  Die Geländestufe ist im Wegegitter gesperrt, außer an der Rampe des Steigs.
+- Erschließung: `Sim.berg.erschlossen()` → `[{ id: 'alm' | 'hochleger' | 'joch' | 'gipfel', name, zustand, stufe 0…3, hinweis }]`
+  (Hochleger: unerschlossen → schneise → steig → besiedelt; Joch: unerschlossen → begonnen → markiert → gesichert; Gipfel: … → kreuz),
+  `Sim.berg.offen('hochleger')`. Solange der Hochleger nicht offen ist, verbietet der `canPlace`-Haken dort jeden Bau (außer mit
+  `{ ignoreAlm: true }` – Missionsaufbau), und Sicherungen oberhalb der Stufe sowie das Gipfelkreuz sind gesperrt. Bus `berg:erschlossen (id, zustand)`;
+  Statistik `berg.erschlossen` (Summe der Stufen), `berg.stockwerk.<id>` (0…3) – als Missionsziel z. B. `{ type: 'stat', key: 'berg.stockwerk.hochleger', n: 3 }`.
+  Für Missionsaufbau: `Sim.wald.clearing(x, z, r)` schlägt die Schneise, `S.berg.seg.stufe = { s: { stufen: 1 }, job: null }` setzt die Stufen.
+- Niederleger – Hochleger: `Sim.berg.soemmerung()` (`{ oben, unten, platzOben, platzUnten, bonus }`), `auftrieb()` / `abtrieb()` stellen Kühe über
+  `Sim.moveCow` zwischen den Ställen unten und denen in der Region `'hoch'` um; Kühe, die im Frühling/Sommer oben grasen, geben
+  `BALANCE.berg.alp.milk` mehr Milch. Bus `berg:soemmerung (hinauf, anzahl)`, Statistik `berg.auftrieb` / `berg.abtrieb`.
+- Tempo: Bewohner gehen auf gesicherten Abschnitten wirklich schneller (`BALANCE.berg.secure.x.fast`, sonst `BALANCE.berg.fast × Sicherung`);
+  für eigene Läufer liefert `Sim.berg.speed(x, z)` denselben Faktor.
+- Darstellung: `GfxWorld.WU.uLand` ist hier 2, `uFreshY` die Höhe, ab der Neuschnee liegt; Nebel und Schneetreiben richten sich danach, ob die
+  Kamera über `Terrain.highZ` schaut. `BergView.jump(stockwerkId)` setzt die Kamera auf ein Stockwerk (Sprungleiste im Fenster „Steig und Gipfel“).
 
 ## Wald und Rodung – `Sim.wald` (`2d_wald.js`), Waldraster im Kern
 

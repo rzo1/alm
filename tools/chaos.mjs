@@ -128,6 +128,7 @@ for (const seed of SEEDS) {
       if (r < 0.76) return 'hazard ' + !!B.hazard(pick(['rockfall', 'avalanche']));
       if (r < 0.82) { B.setSnow(R()); return 'snow'; }
       if (r < 0.9) { const c = pick(T.crevasses), a = pick(S.agents); if (!c || !a || a.duty) return 'x'; a.x = c.x; a.z = c.z; a.plan = [Sim.X.wait(60)]; return 'aufsEis ' + a.name; }
+      if (r < 0.93 && T.floors.length && Sim.wald) return 'schneise ' + Sim.wald.clearing(-12, R() < 0.5 ? -72 : -98, 8 + R() * 10) + JSON.stringify(B.erschlossen().map(e => e.stufe));
       if (r < 0.95) { B.autoRescue(R() < 0.7); return 'auto'; }
       return 'rescue ' + !!B.rescue(); }],
     [2, () => { if (NOLOAD) return 'x'; const j = JSON.stringify(S); const b = bad(S); if (b.length) note('json:' + b[0].replace(/\d+/g, '#'), 'nicht serialisierbar: ' + b.slice(0, 4)); Sim.load(JSON.parse(j)); S = Sim.S; return 'saveload'; }],

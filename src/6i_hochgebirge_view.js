@@ -11,6 +11,8 @@
 const BergView = (() => {
   const K = BALANCE.berg, B = () => Sim.berg;
   const hg = () => Terrain.map.land === 'hochgebirge';
+  // Bergalm: Wettersturz, Nebel und Schneetreiben gibt es nur über der Stufe – maßgeblich ist, wohin die Kamera schaut
+  const camHigh = () => Terrain.highZ === null || Gfx.Cam.z < Terrain.highZ + 14;
 
   // -------------------------------- Symbole --------------------------------
   Icons.D.eisen = g => {
@@ -96,6 +98,12 @@ const BergView = (() => {
           for (const s of [-2, 0, 2]) b.beam('wood', [x + 0.4, y - 0.3, z + s], [x - 0.5, y + 1.8, z + s], 0.15, { c: 0x5a4330 });
           for (const h of [0.5, 1.1, 1.6]) b.beam('wood', [x + 0.2 - h * 0.42, y + h, z - 2.4], [x + 0.2 - h * 0.42, y + h, z + 2.4], 0.12, { c: 0x7a5c3e, t2: 0.2 });
         }
+        if (has(sg.id, 'stufen')) for (let i = sg.a; i < sg.b; i++) {   // Holzstufen mit Handlauf über die Rampe
+          const p = pts[i], q = pts[i + 1], dx = q[0] - p[0], dz = q[1] - p[1], l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l;
+          for (let k = 0; k < l; k += 1.25) { const x = p[0] + dx / l * k, z = p[1] + dz / l * k, y = Y(x, z); b.beam('wood', [x - nx * 1.1, y + 0.1, z - nz * 1.1], [x + nx * 1.1, y + 0.1, z + nz * 1.1], 0.2, { c: 0x8a6a48, t2: 0.42 }); }
+          const ya = Y(p[0] + nx * 1.35, p[1] + nz * 1.35), yb = Y(q[0] + nx * 1.35, q[1] + nz * 1.35);
+          b.cyl('wood', 0.06, 0.07, 1.2, p[0] + nx * 1.35, ya - 0.1, p[1] + nz * 1.35, { c: 0x4a3524, seg: 5 }); b.beam('wood', [p[0] + nx * 1.35, ya + 1.0, p[1] + nz * 1.35], [q[0] + nx * 1.35, yb + 1.0, q[1] + nz * 1.35], 0.07, { c: 0x6a4a30 });
+        }
         if (has(sg.id, 'biwak')) { const p = pts[m], x = p[0] + 3.2, z = p[1], y = Y(x, z) - 0.2; b.at(x, y, z, 0.3, () => { b.box('stone', 3.2, 0.5, 2.6, 0, 0, 0, { c: 0x8f8b84 }); b.box('plain', 2.8, 1.5, 2.2, 0, 0.5, 0, { c: 0xb23a26 }); b.box('metal', 3.0, 0.14, 2.4, 0, 2.0, 0, { c: 0xaeb4bb }); b.box('plain', 0.7, 1.1, 0.06, 0, 0.55, 1.11, { c: 0x2a1c14 }); }); }
       } }
       // Gipfelkreuz: Balkenstapel → halb aufgerichtet → Kreuz (weithin sichtbar; bei Blitzschaden schief)
@@ -164,8 +172,8 @@ const BergView = (() => {
     if (weiheT > 0) { weiheT -= dt; if (weiheT <= 0) dirty = true; else if (fireAt && Math.random() < dt * 9) Gfx.smoke(fireAt[0], fireAt[1], fireAt[2], 1.6); }
     if (dirty) { const k = key(); dirty = false; if (k !== sceneKey) { sceneKey = k; buildScenery(); } }
     // Wettersturz: Nebel und Schneetreiben blenden weich ein und aus; der Neuschnee folgt der Logik
-    const ws = S.berg.ws, run = S.weather.type === 'wettersturz', kf = Math.min(1, dt * 0.35);
-    fogK = lerp(fogK, run ? 1 : 0, kf); snowK = lerp(snowK, run ? 1 : 0, Math.min(1, dt * 0.6));
+    const ws = S.berg.ws, storm = S.weather.type === 'wettersturz' || !!(ws && ws.phase === 'run'), run = storm && camHigh(), kf = Math.min(1, dt * (Terrain.highZ === null ? 0.35 : 1.2));
+    fogK = lerp(fogK, run ? 1 : storm ? 0.12 : 0, kf); snowK = lerp(snowK, run ? 1 : 0, Math.min(1, dt * (Terrain.highZ === null ? 0.6 : 1.5)));
     GfxCore.env.fog = fogK < 0.002 ? 0 : fogK;
     const U = GfxWorld.WU.uFresh; U.value = lerp(U.value, S.berg.snow, Math.min(1, dt * 0.5)); if (U.value < 0.004 && !S.berg.snow) U.value = 0;
     snowMesh.visible = snowK > 0.01;
@@ -203,11 +211,15 @@ const BergView = (() => {
   }
   function overview(S) {
     const bg = Sim.berg, segsL = bg.segments(), ws = bg.storm(), falls = bg.falls(), P = Terrain.pass;
-    let h = `<h3>Steig und Gipfel</h3><div class="sub">${hg() ? 'Hochgebirge' : 'Gipfelanstieg auf den ' + esc(Terrain.summit.name)}</div>`;
+    let h = `<h3>Steig und Gipfel</h3><div class="sub">${Terrain.floors.length ? 'Bergalm – vom Tal zum Gipfel' : hg() ? 'Hochgebirge' : 'Gipfelanstieg auf den ' + esc(Terrain.summit.name)}</div>`;
     if (ws) h += `<div class="status bad">${ws.phase === 'warn' ? 'Ein Wettersturz zieht auf!' : 'Wettersturz – wer oben ist, kehrt um.'}</div>`;
     if (P) h += `<div class="row"><span>${esc(P.name)}</span><b class="${bg.passOpen() ? '' : 'bad'}">${bg.passOpen() ? 'offen' : 'geschlossen'}</b></div>`;
     if (bg.snow() > 0.02) h += `<div class="row"><span>Neuschnee</span>${UI.bar(bg.snow() * 100)}</div>`;
     for (const f of falls) h += `<div class="status bad">${f.kind === 'gast' ? 'Ein Wanderer' : esc((Sim.getA(f.ref) || {}).name || 'Jemand')} liegt ${f.what === 'lawine' ? 'unter dem Schnee' : 'in einer Spalte'} – noch ${Math.ceil(f.t)} s${f.helper ? ', Hilfe ist unterwegs' : ''}.</div>${f.helper ? '' : `<button class="btn gold wide" data-berg="rescue:${f.id}">Bergung schicken</button>`}`;
+    const fl = Terrain.floors, er = bg.erschlossen();
+    if (fl.length) h += `<div class="row sm"><span>Springe zu</span></div><div class="seg" style="flex-wrap:wrap">${fl.map(q => `<button data-berg="jump:${q.id}">${esc(q.name)}</button>`).join('')}</div>`;
+    if (er.length > 1) h += '<div class="row"><span>Erschließung</span><b></b></div>' + er.map(e => `<div class="row sm"><span>${esc(e.name)}</span><b class="${e.stufe ? '' : 'bad'}">${esc(e.zustand)}</b></div>${UI.bar(e.stufe / 3 * 100, e.stufe ? '' : 'low')}`).join('') + (er.find(e => e.hinweis) ? `<div class="hint"><b>Nächster Schritt:</b> ${esc(er.find(e => e.hinweis).hinweis)}</div>` : '');
+    if (fl.length) { const so = bg.soemmerung(); if (so.oben + so.platzOben > 0) h += `<div class="row"><span>Vieh am Hochleger</span><b>${so.oben} oben · ${so.unten} unten</b></div><div class="row"><button class="btn" style="flex:1" data-berg="auf" ${so.unten && so.platzOben ? '' : 'disabled'}>Auftrieb</button><button class="btn" style="flex:1" data-berg="ab" ${so.oben && so.platzUnten ? '' : 'disabled'}>Abtrieb</button></div><div class="hint">${so.bonus ? `Sommerweide: oben geben die Kühe jetzt ${Math.round(so.bonus * 100)} % mehr Milch.` : 'Die Sommerweide oben lohnt im Frühling und Sommer; im Herbst gehört das Vieh herunter.'}</div>`; }
     h += kreuzBlock(S) + '<div class="row"><span>Abschnitte</span><b>Sicherung</b></div>';
     for (const s of segsL) h += `<button class="btn wide" data-berg="seg:${s.id}" style="display:flex;justify-content:space-between;gap:8px"><span>${esc(s.name)} <small>· ${K.seg[s.gefahr].name}</small></span><b>${s.job ? 'Bau …' : pct(s.sicher)}</b></button>`;
     return h + '<div class="hint">Abschnitt wählen (hier oder am Steig), um ihn zu sichern. Gesicherte Abschnitte sind bei Nebel und Neuschnee weniger gefährlich – Winter, Lawinen und Steinschlag setzen den Sicherungen zu.</div>';
@@ -221,6 +233,7 @@ const BergView = (() => {
       <div class="row"><span>Sicherung</span>${UI.bar(s.sicher * 100, s.sicher < 0.3 ? 'low' : '')}</div>
       <div class="row"><span>Gefahr gerade</span><b class="${s.risk > 0.001 ? 'bad' : ''}">${s.risk <= 0 ? 'keine' : s.risk < 0.001 ? 'gering' : s.risk < 0.003 ? 'erhöht' : 'hoch'}</b></div>`;
     if (s.job) h += `<div class="status">Bautrupp am Werk: ${K.secure[s.job.art].name}</div>${UI.bar((1 - s.job.left) * 100)}`;
+    if (s.gefahr === 'wald') h += `<div class="hint">Hier hilft kein Bautrupp: Leg das <b>Arbeitsgebiet einer Holzfällerhütte</b> auf den Steig und stell „Bleibt Wiese“ ein – die Holzknechte schlagen die Schneise. Die Sicherung oben zeigt, wie frei der Weg schon ist.</div>`;
     for (const o of Sim.berg.options(s.id)) {
       h += `<div class="row sm"><span>${o.repair && o.zustand >= 0.999 ? '✔ ' : ''}${o.name}</span><b>${o.repair ? pct(o.zustand) : ''}</b></div>`;
       if (!(o.repair && o.zustand >= 0.999)) h += `<button class="btn ${o.ok ? 'gold' : ''} wide" data-berg="sec:${s.id}:${o.art}" ${o.ok ? '' : 'disabled'} title="${esc(o.why || o.desc)}">${o.repair ? 'Ausbessern' : 'Bauen'} (${cost(o.cost)})</button><div class="hint">${o.desc}${o.why && !o.ok ? ' <b>' + o.why + '.</b>' : ''}</div>`;
@@ -228,13 +241,18 @@ const BergView = (() => {
     return h + '<button class="btn wide" data-berg="seg:">Übersicht: Steig und Gipfel</button>';
   };
   UI.ext.sel.kreuz = (sel, S) => S.berg && Sim.berg ? overview(S) : null;
+  // Sprung zu einem Stockwerk (Bergalm): Kamera dorthin, Abstand passend zur Größe des Stockwerks
+  function jump(id) { const q = Terrain.floors.find(o => o.id === id); if (q) Gfx.Cam.set({ x: q.x, z: q.z, dist: id === 'gletscher' || id === 'joch' ? 120 : 90 }); return !!q; }
   function open(id) { const s = id ? Sim.berg.segments().find(q => q.id === id) : null, P = Terrain.pass || Terrain.summit; UI.select({ kind: 'steig', ref: s ? refOf(s.id, s.mitte[0], s.mitte[1]) : refOf('', P.x, P.z) }); }
   document.addEventListener('click', e => {
     const b = e.target.closest && e.target.closest('[data-berg]'); if (!b || b.disabled || !Sim.S || !Sim.S.berg) return;
     const [cmd, a1, a2] = b.dataset.berg.split(':'); let r = null;
     if (cmd === 'seg') { Sound.play('click'); open(a1); return; }
     if (cmd === 'open') { Sound.play('click'); open(''); return; }
+    if (cmd === 'jump') { const q = Terrain.floors.find(o => o.id === a1); if (q) { Sound.play('click'); jump(q.id); } return; }
     if (cmd === 'sec') r = Sim.berg.secure(a1, a2);
+    else if (cmd === 'auf') r = { ok: Sim.berg.auftrieb() > 0, why: 'Oben ist kein Platz frei' };
+    else if (cmd === 'ab') r = { ok: Sim.berg.abtrieb() > 0, why: 'Unten ist kein Platz frei' };
     else if (cmd === 'kreuz') r = Sim.berg.kreuzStart();
     else if (cmd === 'fix') r = Sim.berg.kreuzRepair();
     else if (cmd === 'weihe') r = { ok: Sim.berg.kreuzWeihe(), why: 'Noch nicht so weit' };
@@ -243,7 +261,7 @@ const BergView = (() => {
     UI.refresh();
   });
   // Bergkapelle: Zugang zur Übersicht (hängt sich an vorhandene Zusätze an)
-  { const prev = UI.ext.info.kapelle; UI.ext.info.kapelle = (b, S) => (prev ? prev(b, S) || '' : '') + (S.berg && (S.mode !== 'menu') ? `<button class="btn wide" data-berg="open">Steig und Gipfel${S.berg.kreuz.st === 5 ? ' · Kreuz steht' : S.berg.kreuz.st ? ' · Kreuz im Bau' : ''}</button>` : ''); }
+  { const prev = UI.ext.info.kapelle; UI.ext.info.kapelle = (b, S) => (prev ? prev(b, S) || '' : '') + (S.berg && (S.mode !== 'menu') ? `<button class="btn wide" data-berg="open">${Terrain.floors.length ? 'Erschließung · ' : ''}Steig und Gipfel${S.berg.kreuz.st === 5 ? ' · Kreuz steht' : S.berg.kreuz.st ? ' · Kreuz im Bau' : ''}</button>` : ''); }
   UI.ext.info.lawinenverbau = (b, S) => {
     const l = Terrain.slides.map(q => [q, Sim.berg.guard(q.id)]).filter(q => dist2(b.x, b.z, q[0].x - q[0].dx * q[0].len / 2, q[0].z - q[0].dz * q[0].len / 2) < q[0].len);
     return l.length ? l.map(q => `<div class="row"><span>Schutz: ${esc(q[0].name)}</span>${UI.bar(q[1] * 100)}</div>`).join('') : '<div class="status">Steht in keinem Lawinenstrich – hier hält er nichts auf.</div>';
@@ -282,5 +300,26 @@ const BergView = (() => {
       <p>Auf dem Gipfel (im Hochgebirge der Eiskogel über dem Westufer des Gletschers, auf der Alm ein Vorgipfel des Hausbergs gleich hinter dem Nordrand – wer die Karte dorthin schiebt, sieht ihn) lässt sich ein Kreuz errichten: ${f.kosten(Z.cost)}. Die Balken werden gezimmert, in ${Z.balken} Traglasten hinaufgetragen (${Z.traeger} Träger), oben aufgerichtet und am nächsten Vormittag geweiht. Das geweihte Kreuz hebt den Glauben auf ${Z.faith} % (die Kapelle allein: ${BUILDINGS.kapelle.faith} %), den Ruf der Alm um ${Z.ruf} Punkte, und mehr Wanderer wollen auf den Gipfel; das Gipfelbuch zählt die Besteigungen. Ein Blitz kann es beschädigen – Ausbessern kostet ${f.kosten(Z.fix)}.</p>`;
   } });
 
-  return { open, info: () => ({ marks: scenery ? scenery.children.length : 0, falls: beacons ? beacons.count : 0, snowing: snowK, fog: fogK, key: sceneKey }) };
+  UI.ext.almanach.push({ id: 'bergalm', title: 'Bergalm: vom Tal zum Gipfel', html: () => {
+    const f = F(), SE = K.secure.stufen, L = Terrain.LANDS.bergalm, A = K.alp;
+    return `<h3>Bergalm: vom Tal zum Gipfel</h3>
+      ${f.zitat ? f.zitat('Aufi kimmst ned von alloa – an Weg muaßt da scho selber macha.', 'Sepp') : ''}
+      <p>Die dritte Landschaft (im Endlosspiel wählbar) legt Alm und Hochgebirge übereinander – eine Karte, höher als breit, in <b>Stockwerken</b>: unten das Tal mit dem Saumpfad, darüber die vertraute Alm, dann der <b>Bannwald</b> an der <b>Geländestufe</b>, der <b>Hochleger</b> an der Baumgrenze mit dem Bergsee, das Kar mit dem <b>Gletscher</b> und ganz oben <b>Joch</b> und <b>Gipfel</b>. Der Bergbach entspringt am Gletschertor und stürzt an der Stufe als Wasserfall herab.</p>
+      <h4>Der Weg hinauf will erschlossen sein</h4>
+      ${f.liste([
+        `<b>Schneise:</b> Durch den Bannwald führt kein Weg, und dichter Wald bremst. Leg das Arbeitsgebiet einer Holzfällerhütte auf den Steig (Abschnitte „Bannwald“ und „Geländestufe“) und stell „Bleibt Wiese“ ein – zweimal, bis über die Stufe. Die Schneise gilt als geschlagen, wenn die Walddichte am Steig unter ${pct(K.schneise)} liegt.`,
+        `<b>Stufen und Leitern:</b> Die Rampe über die Stufe ist die einzige Stelle, an der man hinaufkommt – unbefestigt steil und gefährlich, für Vieh und Lasten kein Weg. Ein Bautrupp setzt ${SE.name} (${f.kosten(SE.cost)}, ${f.sek(SE.work)} Arbeit); danach geht es dort ${pct(SE.fast)} schneller.`,
+        'Erst dann lässt sich am <b>Hochleger</b> bauen: Almhütte (zweite Alm mit eigener Gebäudegrenze), Schäferei, Stall und Weide – und erst dann kommt Material für Sicherungen am Gletscher und fürs Gipfelkreuz hinauf.',
+        '<b>Gletscher und Joch:</b> Steig markieren (Stangen), dann sichern (Stege, Lawinenverbau, Drahtseil, Biwak) – siehe „Hochgebirge“. Über das Joch gehen Schaftrieb und Wanderer.',
+        '<b>Gipfelkreuz</b> auf dem Eiskogel als Krönung.',
+      ])}
+      <p>Den Stand zeigt das Fenster <b>„Erschließung · Steig und Gipfel“</b> (Knopf in der Bergkapelle) mit dem nächsten sinnvollen Schritt; dort springst du auch von Stockwerk zu Stockwerk.</p>
+      <h4>Niederleger und Hochleger</h4>
+      <p>Steht oben ein Stall mit Weide, lässt sich das Vieh mit <b>Auftrieb</b> und <b>Abtrieb</b> zwischen unten und oben umstellen. Im ${A.seasons.map(k => SEASONS[k].name).join(' und ')} geben Kühe auf der Hochleger-Weide ${pct(A.milk)} mehr Milch. Oben sind auch die Schafe daheim: von der Schäferei am Hochleger ist es zum Joch nicht weit.</p>
+      <h4>Wetter und Schnee nach der Höhe</h4>
+      <p>Ein <b>Wettersturz</b> trifft nur die Stockwerke über der Stufe: oben Schneetreiben und Nebel, der Pass ist zu, das Vieh am Hochleger friert – unten regnet es bloß. Die Schneegrenze wandert mit den Jahreszeiten: Im Herbst liegt am Gletscher und über dem Hochleger schon Schnee, während die Alm noch grün ist.</p>
+      ${f.tabelle(['Jahreszeit', 'Schneegrenze (Höhe)', 'zum Vergleich'], SEASON_ORDER.map(k => [SEASONS[k].name, L.snow[k], k === 'sommer' ? 'Alm ≈ 40, Hochleger ≈ 72, Joch ≈ 95' : '']))}`;
+  } });
+
+  return { open, jump, info: () => ({ marks: scenery ? scenery.children.length : 0, falls: beacons ? beacons.count : 0, snowing: snowK, fog: fogK, key: sceneKey }) };
 })();
