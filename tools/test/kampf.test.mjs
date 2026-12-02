@@ -14,7 +14,9 @@ function shelterAll(g) {
 }
 function fireplace(g, x, z, lit) {
   g.BUILDINGS.feuerstelle ||= { name: 'Feuerstelle', size: [3, 3], h: 2, cost: { bretter: 2 }, buildTime: 3, open: true, desc: 'Test' };
-  const b = g.put('feuerstelle', x, z); b.lit = lit; return b;
+  const b = g.put('feuerstelle', x, z); b.lit = lit;
+  if (g.Sim.komfort) g.Sim.komfort.setFire(b.id, lit);   // mit dem echten Modul entscheidet der Schalter, ob nachts gebrannt wird
+  return b;
 }
 
 test('Daten: Waren, Preise und Gebäude sind angelegt', () => {
@@ -28,7 +30,8 @@ test('Daten: Waren, Preise und Gebäude sind angelegt', () => {
 });
 
 test('Wölfe reißen nachts eine Kuh auf der Weide', () => {
-  const g = boot(start({ clock: 22 }));
+  // ohne Knechte hat der Stall keinen Hirten, der das Vieh abends eintreibt (Modul komfort)
+  const g = boot(start({ clock: 22, knechte: 0 }));
   const ev = []; for (const e of ['raid:start', 'cow:dead', 'cow:panic', 'raid:over', 'foe:add']) g.Bus.on(e, () => ev.push(e));
   assert.ok(g.Sim.isNight());
   const w = g.Sim.kampf.spawn('wolf', 3, { x: 52, z: -44 });
@@ -62,7 +65,7 @@ test('Wölfe: Kühe im Stall sind sicher', () => {
 
 test('Wölfe meiden die brennende Feuerstelle – ohne Feuer holen sie die Kuh', () => {
   for (const lit of [true, false]) {
-    const g = boot(start({ clock: 22, cows: 3 }));
+    const g = boot(start({ clock: 22, cows: 3, knechte: 0 }));   // kein Hirte → die Kühe bleiben nachts draußen
     const fire = fireplace(g, 30, -50, lit), R = g.BALANCE.kampf.fireRadius;
     g.S().cows.forEach((c, i) => { c.x = fire.x + 3 + i; c.z = fire.z + 3; c.moving = false; c.state = 'graze'; c.t = 999; });
     g.Sim.kampf.spawn('wolf', 3, { x: fire.x + 34, z: fire.z + 6 });

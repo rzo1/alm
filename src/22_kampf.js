@@ -524,7 +524,8 @@ Sim.kampf = (() => {
       k.next -= dt;
       if (k.next <= 0) {
         if (!k.kind) k.kind = rollKind(S);
-        if (k.kind !== 'wolf' || X.isNight()) {   // das Rudel wartet auf die Nacht
+        // Das Rudel kommt in der Abenddämmerung – bevor die Hirten das Vieh um 21 Uhr eintreiben – oder nachts
+        if (k.kind !== 'wolf' || X.isNight() || S.clock >= 18.5) {
           const kind = k.kind, lead = K.warn[kind] + (towerManned() ? K.towerWarn : 0);
           k.kind = null; k.next = lerp(K.interval[0], K.interval[1], Math.random());
           spawn(kind, raidSize(kind, S), { warn: lead });
