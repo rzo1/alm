@@ -2365,6 +2365,450 @@ BUILDINGS.weide.pasture = true;
 })();
 
 
+/* ===================== 27_gaeste.js ===================== */
+// ---------------------------------------------------------------------------
+// GÄSTE: Berggasthaus, Matratzenlager, Wanderer und der Ruf der Alm (reine Logik).
+//
+// Wanderer steigen den Saumpfad herauf, kehren im Berggasthaus ein (der Wirt bringt ihnen, was die Alm hergibt –
+// aus dem gemeinsamen Vorrat, zu deutlich besseren Preisen als beim Händler), manche steigen weiter zum Hausberg
+// und übernachten. Zufriedene Gäste heben den Ruf der Alm, enttäuschte senken ihn; der Ruf bestimmt den Zustrom.
+// Wanderer sind keine Bewohner: Sie liegen in S.guests (nicht S.agents), essen nicht aus der Vorratskammer mit
+// und zählen nicht zur Bevölkerung.
+//
+// Zustand:  S.guests = [{ id, grp, name, from, v, x, z, hd, anim, state, goal, mood, paid, meals, inn, seat, sit, bed, status, … }]
+//             state: 'walk' | 'eat' | 'rest' | 'away' (am Hausberg, nicht auf der Spielfläche) | 'sleep'
+//             goal:  'einkehr' | 'gipfel' (will zum Hausberg und übernachtet) | 'durch' (Durchwanderer, bringt nichts ein)
+//             g.asleep / g.inside (Schutz vor dem Gewitter) = nicht sichtbar; g.cos = nur Belebung (Titelbild)
+//           S.inn = { on, rep, t, today, last, total, day, serve: { ware: false = gesperrt }, warned }
+//             on: null = Zustrom nur im Endlosspiel, true/false = von der Mission geschaltet
+//
+// API  Sim.gaeste:
+//   list()                Wanderer (Feld S.guests)
+//   reputation()          Ruf 0…100;  setReputation(v)
+//   spawn(n, opt)         Gruppe aus n Wanderern erzeugen → Feld der Gäste. opt: { goal: 'einkehr'|'gipfel'|'durch',
+//                         arrived: true (sitzen sofort im Gasthaus), cosmetic: true (ohne jede Wirkung) }
+//   beds()                { cap, used, free }
+//   income()              { today, yesterday, total } in Talern
+//   enable(on)            zufälligen Zustrom schalten (true/false; null = Vorgabe: nur im Endlosspiel);  enabled()
+//   rate()                erwartete Wandergruppen je Tag unter den jetzigen Bedingungen (0 = es kommt niemand)
+//   menu()                [{ res, price, on, stock }] – was ausgeschenkt werden kann;  price(res)
+//   setServe(res, on), serves(res)   Ausschank je Ware freigeben oder sperren
+//   seatOf(b, i), open(b), guestsAt(id), goalText(g)
+// Bus:  guest:add (g) · guest:arrived (g, gasthaus) · guest:paid (g, taler, 'bewirtung'|'bett') · guest:hungry (g)
+//       guest:nobed (g) · guest:rated (g, rufÄnderung) · guest:left (g) · guest:rep (ruf)
+// Statistik:  earned.gaeste, guests.arrived, guests.served, guests.nights, guests.happy, guests.unhappy, ausgeschenkt.<ware>
+// Missionen:  mission.gaeste = true schaltet den Zustrom ein, mission.start.ruf setzt den Anfangsruf.
+// ---------------------------------------------------------------------------
+BUILDINGS.wirtshaus = { name: 'Berggasthaus', size: [11, 9], h: 6.5, cost: { bretter: 30 }, buildTime: 14, worker: 'Wirt', look: 'knecht', beds: 4, seats: 8, terrace: 0.3,
+  desc: 'Wanderer kehren ein und zahlen gut für Käse, Milch und Sirup von der Alm. Vier Betten für Übernachtungsgäste. Braucht einen Wirt – und Vorräte.' };
+BUILDINGS.lager_gaeste = { name: 'Matratzenlager', size: [6, 5], h: 4, cost: { bretter: 12 }, buildTime: 8, beds: 6, small: true,
+  desc: 'Sechs einfache Schlafplätze für Wanderer. Gehört zum Berggasthaus – ohne Wirt bleibt es leer.' };
+BUILD_ORDER.push('wirtshaus', 'lager_gaeste');
+
+BALANCE.gaeste = {
+  from: 7.5, to: 15.5,       // in dieser Zeit brechen Wanderer im Tal auf
+  interval: 48,              // Sekunden zwischen zwei Gruppen bei Zustrom 1 (→ 5 Gruppen je Tag)
+  season: { fruehling: 0.55, sommer: 1, herbst: 0.6, winter: 0 },
+  weather: { clear: 1, cloudy: 0.8, rain: 0.25, brewing: 0.1, storm: 0 },
+  noInn: 0.25,               // ohne Gasthaus kommen nur vereinzelt Durchwanderer
+  repMin: 0.3, repMax: 1.6,  // Zustrom bei Ruf 0 bzw. 100
+  repStart: 35,
+  group: [0.45, 0.8],        // Anteil Einzelwanderer, bis hierher Paare, darüber zu dritt
+  speed: 2.7,
+  markup: 1.6,               // Aufschlag auf den Händlerpreis für Waren ohne eigenen Gasthauspreis
+  prices: { milch: 3, sirup: 13, kaese: 10, bergkaese: 28 },
+  bedPrice: 10,
+  patience: 60, serveTime: 2.5, eatTime: 32, restTime: 16,
+  summitShare: 0.35, summitUntil: 13, awayTime: 70,   // wer bis 13 Uhr oben ist, kann noch auf den Hausberg
+  lateFrom: 15.5, bedtime: 20.3, wakeFrom: 6,
+  choice: 3,                 // ab so vielen verschiedenen Waren im Ausschank gilt die Karte als reichhaltig
+  mood: { full: 25, half: 10, nothing: -30, unserved: -30, choice: 8, bed: 12, noBed: -35, chapel: 5, fire: 8, summit: 5, shelter: 5, trouble: -25, closed: -15 },
+  repGain: 0.012, repDrop: 0.04, repWin: 1, repLoss: 2.5,   // Ruf-Änderung je Gast = (Stimmung − 50) × repGain (Ärger wiegt schwerer: × repDrop), begrenzt
+  standing: 6,               // Stehplätze auf der Terrasse zusätzlich zu den Sitzplätzen
+  menuHikers: 3,             // Wanderer im Titelbild (nur Belebung)
+};
+NAMES.wanderer = ['Alois', 'Bärbel', 'Christa', 'Dieter', 'Erika', 'Fritz', 'Gerda', 'Heinz', 'Inge', 'Jakob', 'Karin', 'Ludwig', 'Monika', 'Norbert', 'Ottilie', 'Paul', 'Rosa', 'Sigi', 'Theres', 'Ulli', 'Vroni M.', 'Werner', 'Xaverl', 'Zita'];
+NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'München', 'Innsbruck', 'Lenggries', 'Schliersee', 'Salzburg', 'Augsburg', 'Reutte'];
+
+(() => {
+  const X = Sim.X, G = BALANCE.gaeste;
+  const st = () => Sim.S;
+  const FOODS = ['bergkaese', 'kaese', 'forelle', 'wildbret'], DRINKS = ['sirup', 'milch'], MENU = FOODS.concat(DRINKS);
+  const price = k => G.prices[k] || Math.max(2, Math.round((BALANCE.prices[k] || 5) * G.markup));
+  const serves = k => st().inn.serve[k] !== false;
+  const offered = k => !!RES[k] && serves(k) && st().res[k] >= 1;
+  const isInn = b => !!b && b.type === 'wirtshaus';
+  const wirt = b => { const a = b.worker && Sim.getA(b.worker); return a && !a.arriving ? a : null; };
+  const open = b => isInn(b) && Sim.usable(b) && !!wirt(b);
+  const mood = (g, d) => { g.mood = clamp(g.mood + d, 0, 100); };
+  const warnOnce = (key, text, kind) => { const I = st().inn; if (I.warned[key]) return; I.warned[key] = 1; Bus.emit('toast', text, kind || 'warn'); };
+  // Milch steht auch in den Ställen: über die Kernaktion entnehmen, damit die Stallbestände mitgekürzt werden
+  const takeRes = k => { if (k === 'milch') X.ACTIONS.take({ plan: [] }, { res: 'milch', n: 1 }); else st().res[k] -= 1; };
+
+  // ------------------------------- Plätze ----------------------------------
+  // Terrasse vor dem Haus (im Grundriss): zwei Tische mit je vier Sitzplätzen, dazu Stehplätze am Geländer
+  function seatLocal(i) {
+    const n = BUILDINGS.wirtshaus.seats;
+    if (i < n) { const tx = i >> 2 ? 3.1 : -3.1, sx = i & 1 ? 0.55 : -0.55, front = i & 2 ? 1 : -1; return [tx + sx, 2.1 + front * 0.8, front > 0 ? Math.PI : 0, 1]; }
+    return [[-4.4, 4.4, -2.0, 2.0, -3.2, 3.2][(i - n) % 6], 3.85, 0, 0];
+  }
+  function seatOf(b, i) {
+    const l = seatLocal(i), p = Sim.localToWorld(b, l[0], l[1]);
+    return { x: p[0], z: p[1], hd: l[2] + b.rot * Math.PI / 2, sit: l[3] };
+  }
+  function freeSeat(b) {
+    const S = st(), n = BUILDINGS.wirtshaus.seats + G.standing;
+    for (let i = 0; i < n; i++) if (!S.guests.some(g => g.inn === b.id && g.seat === i)) return i;
+    return null;
+  }
+  const guestsAt = id => st().guests.filter(g => g.inn === id && (g.state === 'eat' || g.state === 'rest'));
+  // Das Gasthaus mit den wenigsten Gästen (auch eines ohne Wirt – das merken die Wanderer erst oben)
+  function pickInn(except) {
+    let best = null, bn = 1e9;
+    for (const b of st().buildings) {
+      if (!isInn(b) || b === except || !Sim.usable(b)) continue;
+      const n = st().guests.filter(g => g.inn === b.id).length + (open(b) ? 0 : 100);
+      if (n < bn) { bn = n; best = b; }
+    }
+    return best;
+  }
+  // Betten gibt es nur, wo ein Wirt da ist: im Gasthaus selbst und in den Matratzenlagern dazu
+  function bedHouses(except) {
+    const S = st(), any = S.buildings.some(b => b !== except && open(b));
+    return any ? S.buildings.filter(b => b !== except && BUILDINGS[b.type].beds && Sim.usable(b) && (!isInn(b) || open(b))) : [];
+  }
+  function beds() {
+    const S = st(); let cap = 0;
+    for (const b of bedHouses()) cap += BUILDINGS[b.type].beds;
+    const used = S.guests.filter(g => g.bed).length;
+    return { cap, used, free: Math.max(0, cap - used) };
+  }
+  function freeBed(except) {
+    const S = st();
+    return bedHouses(except).find(b => S.guests.filter(g => g.bed === b.id).length < BUILDINGS[b.type].beds) || null;
+  }
+
+  // -------------------------------- Wege -----------------------------------
+  let north = null;
+  // Ausstieg Richtung Hausberg: begehbare Stelle am Nordrand der Spielfläche
+  function northExit() {
+    if (north) return north;
+    for (let z = -99; z < -60 && !north; z += 2) for (const x of [-22, -14, -30, -6, -38, 2, 10, -46]) {
+      if (Terrain.inPlay(x, z) && Terrain.slope(x, z) < 0.5 && !Terrain.isWater(x, z)) { north = [x, z]; break; }
+    }
+    return north || (north = [-20, -70]);
+  }
+  function trailDown(x, z) {
+    // wer schon auf dem Saumpfad ist, dreht an Ort und Stelle um
+    const onTrail = z > 18 && Math.abs(x - Terrain.pathX(z)) < 5, p = onTrail ? [] : Sim.findPath(x, z, Terrain.pathX(20), 20);
+    for (let q = onTrail ? Math.floor(z / 5) * 5 + 5 : 25; q <= X.VALLEY.z + 2; q += 5) p.push([Terrain.pathX(q), q]);
+    if (!p.length) p.push([Terrain.pathX(X.VALLEY.z + 2), X.VALLEY.z + 2]);
+    return p;
+  }
+  function go(g, path, then, status) { g.state = 'walk'; g.path = path; g.pi = 0; g.then = then; g.anim = 'walk'; g.sit = 0; if (status) g.status = status; }
+  function toInn(g, b, trail) {
+    const i = freeSeat(b), d = Sim.doorOf(b);
+    g.inn = b.id; g.seat = i;
+    const p = trail ? X.trailFromValley(d[0], d[1]) : Sim.findPath(g.x, g.z, d[0], d[1]);
+    if (i !== null) { const s = seatOf(b, i); p.push([s.x, s.z]); }
+    go(g, p, 'inn', trail ? 'Steigt den Saumpfad herauf' : 'Geht zum Berggasthaus');
+  }
+  function toLook(g, trail) {
+    const x = 6 + Math.random() * 14, z = 6 + Math.random() * 10;
+    go(g, trail ? X.trailFromValley(x, z) : Sim.findPath(g.x, g.z, x, z), 'look', trail ? 'Steigt den Saumpfad herauf' : 'Schaut sich auf der Alm um');
+  }
+
+  // ------------------------------- Ablauf ----------------------------------
+  function rate(g) {
+    if (g.cos || g.goal === 'durch' || g.rated) return;
+    g.rated = true;
+    const I = st().inn, d = clamp((g.mood - 50) * (g.mood < 50 ? G.repDrop : G.repGain), -G.repLoss, G.repWin);
+    I.rep = clamp(I.rep + d, 0, 100);
+    Sim.addStat(d >= 0 ? 'guests.happy' : 'guests.unhappy', 1);
+    Bus.emit('guest:rated', g, d); Bus.emit('guest:rep', I.rep);
+  }
+  function leave(g, status, hurry) {
+    g.seat = null; g.bed = null; g.inn = null; g.inside = false; g.asleep = false;
+    rate(g);
+    go(g, trailDown(g.x, g.z), 'exitS', status || 'Steigt ins Tal ab'); g.run = !!hurry;
+  }
+  function remove(g) {
+    const S = st(), i = S.guests.indexOf(g);
+    if (i >= 0) S.guests.splice(i, 1);
+    Bus.emit('guest:left', g);
+  }
+  function pay(g, n, what) {
+    const S = st();
+    S.res.taler += n; S.inn.today += n; S.inn.total += n; g.paid += n;
+    Sim.addStat('earned.gaeste', n);
+    Bus.emit('guest:paid', g, n, what);
+  }
+  function book(g, except) {
+    const b = freeBed(except);
+    if (!b) {
+      mood(g, G.mood.noBed); Bus.emit('guest:nobed', g);
+      warnOnce('bed', 'Im Berggasthaus ist kein Bett mehr frei – Wanderer steigen enttäuscht wieder ab. Ein Matratzenlager schafft Platz.');
+      return false;
+    }
+    g.bed = b.id; mood(g, G.mood.bed); pay(g, G.bedPrice, 'bett');
+    return true;
+  }
+  function evening(g) { g.state = 'rest'; g.evening = true; g.t = 0; g.anim = 'idle'; g.status = 'Genießt den Abend auf der Alm'; }
+  function toSummit(g) {
+    const n = northExit();
+    g.seat = null;
+    go(g, Sim.findPath(g.x, g.z, n[0], n[1]), 'exitN', 'Steigt zum Hausberg auf');
+  }
+  // Nach dem Essen: Gipfel, Bett oder Abstieg
+  function afterMeal(g) {
+    const S = st();
+    if (g.goal === 'gipfel' && !g.summited) {
+      if (S.clock > G.summitUntil + 1.5 || S.weather.type === 'storm' || S.weather.type === 'brewing') g.goal = 'einkehr';   // zu spät oder zu gefährlich
+      else {
+        if (!g.bed && !book(g)) { leave(g, 'Kein Bett frei – steigt wieder ab'); return; }
+        toSummit(g); return;
+      }
+    }
+    if (g.bed) { evening(g); return; }
+    if (S.clock >= G.lateFrom || S.clock < 5) {
+      if (book(g)) evening(g); else leave(g, 'Kein Bett frei – steigt wieder ab');
+      return;
+    }
+    g.state = 'rest'; g.evening = false; g.t = G.restTime * (0.6 + 0.8 * Math.random()); g.anim = 'idle'; g.status = 'Rastet und schaut ins Tal';
+  }
+  const ARRIVE = {
+    inn(g) {
+      const S = st(), b = Sim.getB(g.inn);
+      if (!isInn(b) || !Sim.usable(b)) { const o = pickInn(); if (o) toInn(g, o); else if (g.cos || g.goal === 'durch') toLook(g); else { mood(g, G.mood.closed); leave(g, 'Findet kein Gasthaus – steigt wieder ab'); } return; }
+      g.state = 'eat'; g.served = false; g.t = G.patience; g.anim = 'idle'; g.status = g.meals ? 'Hat Durst nach dem Gipfel' : 'Wartet auf die Brotzeit';
+      if (g.seat !== null) { const s = seatOf(b, g.seat); g.hd = s.hd; g.sit = s.sit; }
+      if (!g.was) {
+        g.was = true; Sim.addStat('guests.arrived', 1);
+        if (S.buildings.some(q => q.type === 'kapelle' && Sim.usable(q))) mood(g, G.mood.chapel);
+        if (g.goal === 'gipfel' && S.clock > G.summitUntil) g.goal = 'einkehr';
+        Bus.emit('guest:arrived', g, b);
+        if (!S.flags.gaesteDa) { S.flags.gaesteDa = true; Bus.emit('toast', 'Die ersten Wanderer kehren im Berggasthaus ein!', 'good'); }
+      }
+      if (X.isNight()) { g.served = true; g.t = 0; }   // der Wirt schläft schon
+    },
+    look(g) { g.state = 'rest'; g.evening = false; g.t = 8 + Math.random() * 12; g.anim = 'idle'; g.status = 'Schaut sich auf der Alm um'; },
+    exitN(g) {
+      if (g.goal === 'durch' || g.cos) { remove(g); return; }
+      g.state = 'away'; g.t = G.awayTime * (0.8 + 0.4 * Math.random()); g.status = 'Ist auf dem Hausberg unterwegs';
+    },
+    exitS(g) { remove(g); },
+  };
+  // Der Wirt bringt die Bestellung: eine Speise und ein Getränk aus dem freigegebenen Vorrat
+  function serve(g) {
+    const S = st();
+    g.served = true;
+    const foods = FOODS.filter(offered), drinks = DRINKS.filter(offered), order = [];
+    if (foods.length && !g.meals) order.push(pick(foods));
+    if (drinks.length) order.push(pick(drinks));
+    if (!order.length && foods.length) order.push(pick(foods));
+    if (!order.length) {
+      mood(g, G.mood.nothing); g.t = 3; g.status = 'Bekommt nichts – die Küche ist leer'; Sim.addStat('guests.hungry', 1);
+      Bus.emit('guest:hungry', g);
+      warnOnce('food', 'Im Berggasthaus gibt es nichts zu essen und zu trinken – die Wanderer ziehen enttäuscht ab.');
+      return 0;
+    }
+    let sum = 0;
+    const rich = MENU.filter(offered).length >= G.choice;
+    for (const k of order) { takeRes(k); sum += price(k); Sim.addStat('ausgeschenkt.' + k, 1); }
+    mood(g, order.length > 1 || g.meals ? G.mood.full : G.mood.half);
+    if (rich) mood(g, G.mood.choice);
+    g.meals++; g.t = G.eatTime * (0.8 + 0.4 * Math.random()); g.anim = 'eat';
+    g.status = 'Lässt sich ' + order.map(k => RES[k].name.replace(/ \(.*/, '')).join(' und ') + ' schmecken';
+    Sim.addStat('guests.served', 1);
+    pay(g, sum, 'bewirtung');
+    return sum;
+  }
+  function stepGuest(g, dt, S, storm, trouble) {
+    if (trouble && !g.saw && !g.cos && g.state !== 'away' && g.state !== 'sleep' && g.z < 100) {
+      g.saw = true; mood(g, G.mood.trouble);
+    }
+    switch (g.state) {
+      case 'walk':
+        g.anim = 'walk';
+        if (X.follow(g, g.path, G.speed * (g.run ? 1.7 : 1), dt)) ARRIVE[g.then](g);
+        break;
+      case 'eat': case 'rest': {
+        const b = g.inn && Sim.getB(g.inn);
+        if (storm && !b) { leave(g, 'Flieht vor dem Gewitter ins Tal', true); break; }
+        const inside = storm && open(b);
+        if (inside && !g.inside) { g.status = 'Sucht Schutz im Gasthaus'; if (!g.sheltered) { g.sheltered = true; mood(g, G.mood.shelter); } }
+        if (!inside && g.inside) g.status = g.state === 'eat' && !g.served ? 'Wartet auf die Brotzeit' : 'Sitzt wieder auf der Terrasse';
+        g.inside = inside;
+        if (inside) break;   // drinnen wartet man das Gewitter ab
+        if (g.state === 'eat') {
+          g.t -= dt;
+          if (g.t > 0) break;
+          if (!g.served) { mood(g, G.mood.unserved); g.status = 'Wurde nicht bedient'; Sim.addStat('guests.hungry', 1); warnOnce('wirt', 'Im Berggasthaus wartet man vergeblich auf die Bedienung – es fehlt ein Wirt.'); g.served = true; }
+          afterMeal(g);
+        } else if (g.evening) {
+          if (S.clock >= G.bedtime || X.isNight()) {
+            if (S.buildings.some(q => q.type === 'feuerstelle' && q.lit)) mood(g, G.mood.fire);
+            const h = Sim.getB(g.bed);
+            if (!h) { leave(g, 'Findet sein Bett nicht mehr – steigt ab'); break; }
+            const d = Sim.doorOf(h);
+            g.state = 'sleep'; g.asleep = true; g.seat = null; g.sit = 0; g.x = d[0]; g.z = d[1]; g.anim = 'idle'; g.wake = G.wakeFrom + Math.random() * 1.2; g.status = 'Schläft im ' + BUILDINGS[h.type].name;
+            Sim.addStat('guests.nights', 1);
+          }
+        } else {
+          g.t -= dt;
+          if (g.t > 0) break;
+          if (g.goal === 'durch' || g.cos) { if (Math.random() < 0.5) { const n = northExit(); go(g, Sim.findPath(g.x, g.z, n[0], n[1]), 'exitN', 'Wandert weiter zum Hausberg'); } else leave(g, 'Wandert zurück ins Tal'); }
+          else leave(g);
+        }
+        break;
+      }
+      case 'away': {
+        g.t -= dt;
+        if (g.t > 0 || storm) break;   // bei Gewitter wartet man oben in einer Felsnische
+        const n = northExit(); g.x = n[0]; g.z = n[1]; g.summited = true; mood(g, G.mood.summit);
+        const b = (isInn(Sim.getB(g.inn)) && Sim.usable(Sim.getB(g.inn)) && Sim.getB(g.inn)) || pickInn();
+        if (b) { toInn(g, b); g.status = 'Kommt vom Hausberg zurück'; } else leave(g, 'Kommt vom Hausberg und steigt ab');
+        break;
+      }
+      case 'sleep':
+        if (!S.frozenClock && S.clock >= g.wake && S.clock < 12) leave(g, 'Steigt nach der Nacht auf der Alm ins Tal ab');
+        break;
+    }
+  }
+
+  // ------------------------------- Zustrom ---------------------------------
+  const active = S => S.inn.on === null || S.inn.on === undefined ? S.mode === 'endless' : !!S.inn.on;
+  function factor() {
+    const S = st();
+    if (X.isNight() || S.clock < G.from || S.clock >= G.to || SEASONS[S.season].trader === false) return 0;
+    const se = G.season[S.season], w = G.weather[S.weather.type];
+    const f = (se === undefined ? 0.6 : se) * (w === undefined ? 1 : w);
+    if (!S.buildings.some(b => isInn(b) && Sim.usable(b))) return f * G.noInn;
+    return f * (G.repMin + (G.repMax - G.repMin) * S.inn.rep / 100);
+  }
+  function spawn(n, opt = {}) {
+    const S = st(), out = [];
+    const b = opt.goal === 'durch' || opt.cosmetic ? null : pickInn();
+    const goal = !b ? 'durch' : opt.goal || (Math.random() < G.summitShare ? 'gipfel' : 'einkehr');
+    const grp = S.nextId, from = pick(NAMES.orte);
+    for (let i = 0; i < (n || 1); i++) {
+      const g = { id: S.nextId++, grp, name: pick(NAMES.wanderer), from, v: Math.floor(Math.random() * 1e6), x: Terrain.pathX(X.VALLEY.z) + (i % 2) * 0.9, z: X.VALLEY.z + i * 1.7, hd: Math.PI, anim: 'walk',
+        state: 'walk', path: [], pi: 0, then: 'look', t: 0, goal, mood: 50, paid: 0, meals: 0, inn: null, seat: null, sit: 0, bed: null, status: '', cos: !!opt.cosmetic };
+      S.guests.push(g);
+      if (b && opt.arrived) {
+        g.inn = b.id; g.seat = freeSeat(b);
+        const p = g.seat !== null ? seatOf(b, g.seat) : { x: Sim.doorOf(b)[0], z: Sim.doorOf(b)[1] };
+        g.x = p.x; g.z = p.z; ARRIVE.inn(g);
+      } else if (b) toInn(g, b, true);
+      else toLook(g, true);
+      Bus.emit('guest:add', g); out.push(g);
+    }
+    return out;
+  }
+  const groupSize = () => { const r = Math.random(); return r < G.group[0] ? 1 : r < G.group[1] ? 2 : 3; };
+  function inflow(dt, S) {
+    const f = factor(); if (f <= 0) return;
+    const I = S.inn; I.t -= dt * f; if (I.t > 0) return;
+    I.t = G.interval * (0.6 + 0.8 * Math.random());
+    const inn = S.buildings.filter(b => isInn(b) && Sim.usable(b)).length;
+    if (S.guests.filter(g => g.state !== 'away' && g.state !== 'sleep').length >= (inn ? inn * (BUILDINGS.wirtshaus.seats + G.standing) : 4)) return;
+    spawn(groupSize());
+  }
+  // Titelbild: ein paar Wanderer als Belebung, ohne Wirkung auf Vorräte, Kasse oder Ruf
+  function ambience(dt, S) {
+    const I = S.inn; I.t -= dt; if (I.t > 0) return;
+    I.t = 14 + Math.random() * 18;
+    if (S.guests.length < G.menuHikers) spawn(1 + (Math.random() < 0.4 ? 1 : 0), { cosmetic: true });
+  }
+
+  // -------------------------------- Wirt -----------------------------------
+  const walkTo = (x, z, s) => ({ k: 'go', x, z, s, path: [[x, z]] });   // kurzer Weg auf der Terrasse (liegt im Grundriss, daher ohne Wegsuche)
+  X.ACTIONS.gaestePi = a => { a.pi = 0; };
+  X.ACTIONS.bewirten = (a, s) => {
+    a.carry = null;
+    const g = st().guests.find(q => q.id === s.guest);
+    if (g && g.state === 'eat' && !g.served && !g.inside) serve(g);
+  };
+  X.PLANNERS.wirtshaus = (a, b) => {
+    const S = st(), d = Sim.doorOf(b), home = Sim.localToWorld(b, 0.9, 0.5), plan = [];
+    if (dist2(a.x, a.z, b.x, b.z) > 8) plan.push(X.go(d[0], d[1], 'Geht zum Gasthaus'));
+    const g = S.guests.find(q => q.inn === b.id && q.state === 'eat' && !q.served && !q.inside);
+    if (!g) {
+      const n = guestsAt(b.id).length;
+      plan.push(X.act('gaestePi'), walkTo(home[0], home[1], 'Geht zur Schank'), X.wait(2.5, n ? 'Schaut nach den Gästen' : SEASONS[S.season].trader === false ? 'Wartet auf den Frühling – im Winter kommt niemand herauf' : 'Wartet auf Gäste'));
+      return plan;
+    }
+    const food = FOODS.some(offered), any = food || DRINKS.some(offered);
+    plan.push(X.act('gaestePi'), walkTo(home[0], home[1], 'Holt die Brotzeit aus der Küche'), X.anim('work', 1.5, 'Richtet die Brotzeit her', { busy: b.id, fx: b.x, fz: b.z }));
+    if (any) plan.push(X.act('carry', { what: food ? 'kaese' : 'milch' }));
+    plan.push(X.act('gaestePi'), walkTo(g.x - Math.sin(g.hd) * 0.8, g.z - Math.cos(g.hd) * 0.8, any ? 'Trägt auf' : 'Muss die Gäste vertrösten'),
+      X.anim('idle', G.serveTime, 'Bewirtet ' + g.name, { fx: g.x, fz: g.z, busy: b.id }), X.act('bewirten', { guest: g.id }));
+    return plan;
+  };
+
+  // ------------------------------- Hooks -----------------------------------
+  const freshInn = (mission) => ({ on: mission && mission.gaeste !== undefined ? !!mission.gaeste : null, rep: mission && mission.start && mission.start.ruf !== undefined ? mission.start.ruf : G.repStart,
+    t: G.interval * 0.4, today: 0, last: 0, total: 0, day: 1, serve: { bergkaese: false }, warned: {} });
+  Sim.hooks.newGame.push((S, mission) => { S.guests = []; S.inn = freshInn(mission); troubleT = 0; trouble = false; });
+  Sim.hooks.migrate.push(S => {
+    if (!Array.isArray(S.guests)) S.guests = [];
+    if (!S.inn) { S.inn = freshInn(null); S.inn.day = S.day; }
+    if (!S.inn.serve) S.inn.serve = { bergkaese: false };
+    if (!S.inn.warned) S.inn.warned = {};
+  });
+  let troubleT = 0, trouble = false;
+  Sim.hooks.update.push((dt, S) => {
+    const I = S.inn; if (!I) return;
+    if (I.day !== S.day) { I.day = S.day; I.last = I.today; I.today = 0; I.warned = {}; }
+    if (S.mode === 'menu') ambience(dt, S); else if (active(S)) inflow(dt, S);
+    if (!S.guests.length) return;
+    // Brand, Überfall oder Seuche auf der Alm verderben den Gästen den Tag (Module ereignisse/kampf können fehlen)
+    troubleT -= dt;
+    if (troubleT <= 0) { troubleT = 2; trouble = S.buildings.some(b => b.fire > 0) || (Array.isArray(S.foes) && S.foes.length > 0) || S.agents.some(a => a.sick > 0); }
+    const storm = S.weather.type === 'storm';
+    for (let i = S.guests.length - 1; i >= 0; i--) { const g = S.guests[i]; if (g) stepGuest(g, dt, S, storm, trouble); }
+  });
+  // Abriss oder Zerstörung: Gäste an diesem Haus weichen aus oder steigen ab (b steht hier noch in S.buildings)
+  Sim.hooks.demolish.push(b => {
+    if (!isInn(b) && b.type !== 'lager_gaeste') return;
+    const S = st(), d = Sim.doorOf(b);
+    for (const g of S.guests.slice()) {
+      const hadBed = g.bed === b.id, here = g.inn === b.id;
+      if (!hadBed && !here) continue;
+      if (hadBed) g.bed = null;
+      if (here) { g.inn = null; g.seat = null; g.sit = 0; }
+      if (g.state === 'away') continue;                    // merkt es erst bei der Rückkehr
+      if (g.inside || g.asleep) { g.x = d[0]; g.z = d[1]; g.inside = false; }
+      const other = here ? pickInn(b) : null;
+      if (g.state === 'sleep') {
+        const nb = freeBed(b);
+        if (nb) { g.bed = nb.id; const nd = Sim.doorOf(nb); g.x = nd[0]; g.z = nd[1]; continue; }   // zieht mitten in der Nacht um
+        mood(g, G.mood.noBed); leave(g, 'Steht ohne Bett da – steigt in der Nacht ab');
+      } else if (here && other && open(other)) toInn(g, other);
+      else if (here) { mood(g, G.mood.closed); leave(g, 'Das Gasthaus ist weg – steigt wieder ab'); }
+      else if (hadBed) { const nb = freeBed(b); if (nb) g.bed = nb.id; else { mood(g, G.mood.noBed); if (g.state !== 'walk') leave(g, 'Steht ohne Bett da – steigt wieder ab'); } }
+    }
+  });
+
+  Sim.gaeste = {
+    list: () => st().guests,
+    reputation: () => st().inn.rep,
+    setReputation(v) { st().inn.rep = clamp(v, 0, 100); Bus.emit('guest:rep', st().inn.rep); },
+    spawn, beds,
+    income: () => ({ today: st().inn.today, yesterday: st().inn.last, total: st().inn.total }),
+    enable(on) { st().inn.on = on === null || on === undefined ? null : !!on; },
+    enabled: () => active(st()),
+    rate: () => factor() * (G.to - G.from) / 24 * BALANCE.dayLength / G.interval,
+    menu: () => MENU.filter(k => RES[k]).map(k => ({ res: k, price: price(k), on: serves(k), stock: Math.floor(st().res[k] || 0) })),
+    price, serves,
+    setServe(res, on) { st().inn.serve[res] = !!on; },
+    seatOf, open, guestsAt,
+    goalText: g => g.cos || g.goal === 'durch' ? 'Wandert nur durch' : g.goal === 'gipfel' ? (g.summited ? 'War auf dem Hausberg, bleibt über Nacht' : 'Will auf den Hausberg und über Nacht bleiben') : g.bed ? 'Bleibt über Nacht' : 'Will einkehren und wieder absteigen',
+    MENU,
+  };
+})();
+
+
 /* ===================== 30_gfx_core.js ===================== */
 // ---------------------------------------------------------------------------
 // RENDERING – KERN: Renderer, Grafikstufen, Himmel, Tag/Nacht, Licht,
@@ -4444,7 +4888,7 @@ const UI = (() => {
     bb.innerHTML = `<div class="bb-title">Bauen</div>` + BUILD_ORDER.filter(t => unlocked.includes(t)).map(t => {
       const d = BUILDINGS[t]; if (!thumbs[t]) thumbs[t] = Gfx.thumbnail(t);
       return `<button class="bbtn" data-build="${t}" title="${d.desc}"><img src="${thumbs[t]}"><span>${d.name}</span><em>${Object.keys(d.cost).map(k => `${ic(k)}${d.cost[k]}`).join(' ')}</em></button>`;
-    }).join('') + `<div class="bbtn soon" title="Räucherkammer, Sägewerk, Brennerei, Wirtshaus, Markt, Lager, Wachturm – in späteren Kampagnen">${ic('lock')}<span>Weitere</span><em>Demnächst</em></div>`;
+    }).join('') + `<div class="bbtn soon" title="Räucherkammer, Sägewerk, Brennerei, Markt, Lager – in späteren Kampagnen">${ic('lock')}<span>Weitere</span><em>Demnächst</em></div>`;
     show('#buildbar', true);
   }
   function setPlacing(type, why) {
@@ -5378,6 +5822,188 @@ const UI = (() => {
     for (const a of S.agents) { const y = Sim.almen.deckY(a.x, a.z); if (y !== null) { const o = Gfx.agentObj(a.id); if (o) o.root.position.y = y; } }
     for (const c of S.cows) { const y = Sim.almen.deckY(c.x, c.z); if (y !== null) { const o = Gfx.cowObj(c.id); if (o) { o.root.position.y = y; o.root.rotation.x = 0; } } }
   });
+})();
+
+
+/* ===================== 68_gaeste_view.js ===================== */
+// ---------------------------------------------------------------------------
+// GÄSTE – DARSTELLUNG: Berggasthaus mit Terrasse, Matratzenlager, Wanderer als Figuren,
+// Infofenster (Gäste, Betten, Ruf, Einnahmen, Ausschank-Schalter), „+ Taler“-Einblendung.
+// Logik und Zustand: 27_gaeste.js (Sim.gaeste, S.guests, S.inn).
+// ---------------------------------------------------------------------------
+(() => {
+  const TY = BUILDINGS.wirtshaus.terrace;   // Höhe der Terrasse über der Gebäudebasis
+
+  // ------------------------------- Modelle ---------------------------------
+  Models.B.wirtshaus = b => {
+    // Haus (hinten im Grundriss): gemauertes Erdgeschoss, Holz darüber, Giebel zur Terrasse
+    b.at(0, 0, -2.5, 0, () => {
+      b.base(10.2, 3.8, 0.4);
+      b.box('plaster', 9.8, 2.3, 3.6, 0, 0.4, 0, { c: 0xf2ecdf });
+      const r = b.house({ w: 10.0, d: 3.8, h: 1.6, y: 2.7, pitch: 2.1, ov: 1.0, wc: 0x7a5234, rc: 0x5f554b, gc: 0x70492d });
+      b.door(0, 0.4, 1.8, 0, { w: 1.2, h: 2.0, c: 0x4f6b4a });
+      for (const x of [-3.3, 3.3]) b.window(x, 1.3, 1.8, 0, { w: 1.0, h: 0.9, shutter: 0x2f6b3f, flowers: 0xd12a2a });
+      for (const x of [-3.0, 0, 3.0]) b.window(x, 3.15, 1.92, 0, { w: 0.7, h: 0.75, shutter: 0x2f6b3f });
+      b.window(0, 4.75, 1.93, 0, { w: 0.6, h: 0.6 });
+      b.window(4.92, 1.3, 0, Math.PI / 2, { shutter: 0x2f6b3f }); b.window(-4.92, 1.3, 0, -Math.PI / 2, { shutter: 0x2f6b3f });
+      b.window(5.02, 3.15, 0, Math.PI / 2, { w: 0.7, h: 0.75, shutter: 0x2f6b3f }); b.window(-5.02, 3.15, 0, -Math.PI / 2, { w: 0.7, h: 0.75, shutter: 0x2f6b3f });
+      b.balcony(8.6, 2.72, 1.9, { flowers: 0xd12a2a });
+      b.chimney(3.0, r.roofAt(3.0) - 0.5, -0.5, 1.7, { rate: 1.3 });
+      b.stones(8, 9.5, 3.6, r.roofAt, 17);
+      // Wirtshausschild am schmiedeeisernen Ausleger
+      b.beam('metal', [-1.55, 2.5, 1.85], [-1.55, 2.5, 3.35], 0.07, { c: 0x26262a }); b.beam('metal', [-1.55, 2.05, 1.85], [-1.55, 2.5, 2.7], 0.05, { c: 0x26262a });
+      for (const z of [2.85, 3.25]) b.box('metal', 0.03, 0.22, 0.03, -1.55, 2.26, z, { c: 0x26262a });
+      b.box('plain', 0.08, 0.62, 0.74, -1.55, 1.64, 3.05, { c: 0x3b2a1c }); b.box('plain', 0.1, 0.5, 0.62, -1.55, 1.7, 3.05, { c: 0xdcb44c });
+      b.cyl('plain', 0.17, 0.17, 0.12, 0, 0, 0, { rz: Math.PI / 2, x: -1.55, y: 1.95, z: 3.05, c: 0x2f6b3f, seg: 10 }); b.cyl('plain', 0.09, 0.09, 0.13, 0, 0, 0, { rz: Math.PI / 2, x: -1.55, y: 1.95, z: 3.05, c: 0xf1e7cf, seg: 8 });
+      b.woodpile(-5.15, 0.4, -0.4, Math.PI / 2, 7, 0.5);
+    });
+    // Terrasse: Steinsockel, Dielen, Geländer mit Blumenkästen, Stufen
+    b.box('stone', 11, 2.55 + TY, 5.2, 0, -2.6, 1.9, { c: 0x9c978d });
+    b.box('wood', 10.8, 0.06, 5.0, 0, TY - 0.06, 1.9, { c: 0x9a7650 });
+    b.box('stone', 2.6, 2.6 + TY * 0.5, 0.8, 0, -2.6, 4.85, { c: 0x8f8a80 });
+    const post = (x, z) => b.box('wood', 0.12, 0.95, 0.12, x, TY, z, { c: 0x5a3e28 });
+    for (const s of [-1, 1]) {
+      for (const x of [1.4, 3.35, 5.3]) post(s * x, 4.35);
+      for (const z of [-0.5, 1.9]) post(s * 5.3, z);
+      for (const y of [0.45, 0.9]) { b.box('wood', 3.9, 0.08, 0.07, s * 3.35, TY + y, 4.35, { c: 0x6b4a2f }); b.box('wood', 0.07, 0.08, 4.85, s * 5.3, TY + y, 1.92, { c: 0x6b4a2f }); }
+      b.box('wood', 3.4, 0.2, 0.26, s * 3.35, TY + 0.98, 4.35, { c: 0x4d3623 });
+      const r = mulberry32(s > 0 ? 5 : 9);
+      for (let i = 0; i < 12; i++) b.ball('plain', 0.12 + r() * 0.05, s * (1.8 + i * 0.28), TY + 1.22 + r() * 0.08, 4.33 + (r() - 0.5) * 0.12, { c: r() < 0.7 ? 0xd12a2a : r() < 0.5 ? 0x3d7a2c : 0xf2c230, detail: 0 });
+    }
+    // zwei Tische mit Bänken, gedeckt mit Krügen, Käsebrett und Sirupflasche
+    for (const tx of [-3.1, 3.1]) b.at(tx, TY, 2.1, 0, () => {
+      b.box('wood', 2.3, 0.07, 0.76, 0, 0.72, 0, { c: 0x8a6a45 });
+      for (const x of [-0.9, 0.9]) b.box('wood', 0.1, 0.72, 0.6, x, 0, 0, { c: 0x5a4330 });
+      for (const z of [-0.8, 0.8]) { b.box('wood', 2.3, 0.06, 0.3, 0, 0.42, z, { c: 0x7d6044 }); for (const x of [-0.95, 0.95]) b.box('wood', 0.08, 0.42, 0.26, x, 0, z, { c: 0x5a4330 }); }
+      for (const [x, z] of [[-0.7, -0.2], [0.55, 0.22], [0.1, -0.25]]) { b.cyl('plain', 0.06, 0.065, 0.15, x, 0.79, z, { c: 0xb9b4a8, seg: 8 }); b.box('plain', 0.03, 0.08, 0.02, x + 0.08, 0.82, z, { c: 0xb9b4a8 }); }
+      b.cyl('wood', 0.2, 0.2, 0.03, -0.15, 0.79, 0.14, { c: 0x6b4c30, seg: 10 }); b.cyl('plain', 0.13, 0.13, 0.08, -0.15, 0.82, 0.14, { c: 0xf0c95a, seg: 10 });
+      b.cyl('plain', 0.045, 0.05, 0.2, 0.8, 0.79, -0.15, { c: 0x5b1f55, seg: 7 }); b.cyl('plain', 0.02, 0.03, 0.09, 0.8, 0.99, -0.15, { c: 0x5b1f55, seg: 6 });
+    });
+    // Speisetafel, Fass, Laterne
+    b.at(1.75, TY, 3.75, -0.5, () => { b.beam('wood', [-0.3, 0, 0.25], [-0.3, 1.05, 0], 0.06, { c: 0x4a3323 }); b.beam('wood', [0.3, 0, 0.25], [0.3, 1.05, 0], 0.06, { c: 0x4a3323 });
+      b.add('plain', new THREE.BoxGeometry(0.7, 0.8, 0.04), { y: 0.62, z: 0.12, rx: -0.23, c: 0x1f2a22 });
+      for (let i = 0; i < 4; i++) b.add('plain', new THREE.BoxGeometry(0.42 - (i % 2) * 0.1, 0.03, 0.01), { y: 0.86 - i * 0.14, z: 0.09 + i * 0.033, rx: -0.23, c: 0xeee8d6 }); });
+    b.barrel(4.6, TY, 0.1); b.barrel(4.0, TY, -0.2, 0.8);
+    b.box('wood', 0.12, 2.3, 0.12, -5.3, TY, 4.35, { c: 0x4a3323 }); b.box('metal', 0.26, 0.34, 0.26, -5.3, TY + 2.3, 4.35, { c: 0x2a2a2c }); b.box('window', 0.2, 0.24, 0.2, -5.3, TY + 2.35, 4.35);
+  };
+  Models.B.lager_gaeste = b => {
+    b.base(5.6, 4.4, 0.4);
+    const r = b.house({ w: 5.2, d: 4.0, h: 1.9, y: 0.4, pitch: 1.3, ov: 0.7, wc: 0x86623f, rc: 0x62574d, gc: 0x7a5836 });
+    b.door(-1.2, 0.4, 2.0, 0, { h: 1.75, w: 0.9, c: 0x4f6b4a }); b.window(1.2, 1.35, 2.0, 0, { w: 0.8, h: 0.65, shutter: 0x2f6b3f });
+    b.window(2.6, 1.35, -0.2, Math.PI / 2, { w: 0.7, h: 0.6, shutter: 0x2f6b3f }); b.window(-2.6, 1.35, -0.2, -Math.PI / 2, { w: 0.7, h: 0.6, shutter: 0x2f6b3f });
+    b.stones(4, 5, 3.8, r.roofAt, 21);
+    // Luke im Giebel: Strohsäcke und Decken
+    b.box('wood', 1.3, 0.75, 0.08, 0, 2.4, 2.0, { c: 0x2c2018 }); b.box('plain', 1.1, 0.3, 0.2, 0, 2.42, 2.0, { c: 0xd9c79a }); b.box('plain', 0.5, 0.2, 0.22, -0.25, 2.72, 2.0, { c: 0xb8322a }); b.box('plain', 0.45, 0.18, 0.22, 0.3, 2.72, 2.0, { c: 0x3f6a9a });
+    // Schild mit Bett über der Tür
+    b.box('plain', 0.8, 0.42, 0.05, -1.2, 2.3, 2.04, { c: 0xeee6cf }); b.box('plain', 0.5, 0.07, 0.06, -1.2, 2.42, 2.05, { c: 0x5a3e28 }); b.box('plain', 0.07, 0.2, 0.06, -1.43, 2.42, 2.05, { c: 0x5a3e28 }); b.box('plain', 0.3, 0.07, 0.06, -1.1, 2.49, 2.05, { c: 0xb8322a });
+    // Wäscheleine mit gelüfteten Decken, Bank mit Rucksack
+    for (const z of [-1.7, 1.9]) b.box('wood', 0.1, 2.0, 0.1, 2.85, -0.3, z, { c: 0x5a4330 });
+    b.box('plain', 0.02, 0.02, 3.6, 2.85, 1.62, 0.1, { c: 0x2a2a2c });
+    [[0xb8322a, -1.1], [0xe9e4d8, -0.3], [0x3f6a9a, 0.5], [0xd9a441, 1.3]].forEach(([c, z], i) => b.box('plain', 0.05, 0.75 - (i % 2) * 0.15, 0.62, 2.85, 0.88 + (i % 2) * 0.15, z, { c }));
+    b.box('wood', 1.4, 0.07, 0.36, 1.2, 0.85, 2.32, { c: 0x6b4c30 }); for (const x of [0.6, 1.8]) b.box('wood', 0.08, 0.45, 0.32, x, 0.4, 2.32, { c: 0x5a4330 });
+    b.box('plain', 0.34, 0.42, 0.24, 1.55, 0.92, 2.32, { c: 0x2f6b4a, ry: 0.2 }); b.cyl('plain', 0.09, 0.09, 0.4, 0, 0, 0, { rz: Math.PI / 2, x: 1.55, y: 1.42, z: 2.32, c: 0x8a7a5a, seg: 8 });
+    b.woodpile(-2.85, 0.4, -0.3, Math.PI / 2, 5, 0.5);
+  };
+
+  // ------------------------------- Wanderer --------------------------------
+  const JACKETS = [0xd23b2e, 0x2e7fd2, 0xe8a21c, 0x2fa36b, 0x8a4fc7, 0xe86a9a, 0x1fa3a8, 0xf06a2a];
+  const PACKS = [0x2f6b4a, 0x8a2f25, 0x3a4a6a, 0x7a5a2a, 0x4a4a4a];
+  Models.LOOKS.wanderer = r => ({
+    shirt: JACKETS[Math.floor(r() * JACKETS.length)], vest: 0, pants: [0x3a3f4a, 0x5a4a3a, 0x70644a, 0x2f3a2f][Math.floor(r() * 4)],
+    hair: [0x4a3222, 0x2b2019, 0x8a5a2e, 0xc9a23a, 0x9a9a94][Math.floor(r() * 5)], sock: r() < 0.6 ? 0xb8322a : 0xe6dfcf,
+    hat: r() < 0.65 ? [0x6b6f52, 0x8a7a5a, 0x3f4a3a, 0xe9e2cf][Math.floor(r() * 4)] : 0, beard: r() < 0.2 ? 0x4a3222 : 0,
+  });
+  const objs = new Map();   // Gast-ID → { h, y, stick }
+  function add(g) {
+    const h = Models.human('wanderer', g.v % 9973), c = PACKS[g.v % PACKS.length];
+    // Rucksack mit Deckenrolle
+    h.body.add(Models.partMesh(b => {
+      b.box('plain', 0.34, 0.44, 0.2, 0, 0.86, -0.23, { c }); b.box('plain', 0.24, 0.2, 0.07, 0, 0.9, -0.36, { c: 0x2a2a2c });
+      b.cyl('plain', 0.08, 0.08, 0.42, 0, 0, 0, { rz: Math.PI / 2, y: 1.37, z: -0.22, c: 0x9a8a62, seg: 8 });
+    }));
+    let stick = null;
+    if (g.v % 3 !== 1) { stick = Models.partMesh(b => b.cyl('wood', 0.02, 0.026, 1.35, 0, -0.95, 0.07, { c: 0x6b4c30, seg: 6 })); stick.position.set(0, -0.56, 0); h.armR.add(stick); }
+    const o = { h, y: null, stick };
+    Gfx.scene.add(h.root); objs.set(g.id, o);
+    return o;
+  }
+  // Lage im Grundriss eines Gasthauses: liefert die Terrassenhöhe, wenn (x, z) auf Terrasse oder Stufen liegt
+  function terraceY(b, x, z) {
+    const o = Gfx.buildingObj(b.id); if (!o || b.prog < 1) return -1e9;
+    const a = b.rot * Math.PI / 2, c = Math.cos(a), s = Math.sin(a), dx = x - b.x, dz = z - b.z, lx = dx * c - dz * s, lz = dx * s + dz * c;
+    return Math.abs(lx) < 5.5 && lz > -0.8 && lz < 4.6 ? o.y0 + TY : Math.abs(lx) < 1.4 && lz >= 4.6 && lz < 5.3 ? o.y0 + TY * 0.5 : -1e9;
+  }
+  Gfx.hooks.reset.push(() => { for (const o of objs.values()) Gfx.scene.remove(o.h.root); objs.clear(); });
+  Gfx.hooks.update.push((S, dt) => {
+    const list = S.guests || [];
+    for (const g of list) {
+      const o = objs.get(g.id) || add(g), h = o.h;
+      h.root.visible = !(g.asleep || g.inside || g.state === 'away');
+      if (!h.root.visible) { o.y = null; continue; }
+      const inn = g.inn && Sim.getB(g.inn), sit = g.sit && g.state !== 'walk';
+      const y = Math.max(Terrain.h(g.x, g.z), inn ? terraceY(inn, g.x, g.z) : -1e9) - (sit ? 0.47 : 0);
+      o.y = o.y === null ? y : lerp(o.y, y, Math.min(1, dt * 9));
+      h.root.position.set(g.x, o.y, g.z);
+      h.root.rotation.y = angLerp(h.root.rotation.y, g.hd, Math.min(1, dt * 9));
+      const walking = g.state === 'walk';
+      Models.animateHuman(h, walking ? 'walk' : 'idle', dt, null, g.run ? 1.5 : 0.85);
+      if (o.stick) o.stick.visible = walking;
+      if (walking && o.stick) h.armR.rotation.x = -0.45 + Math.sin(h.t * 9.5) * 0.25;
+      if (sit) { h.legL.rotation.x = h.legR.rotation.x = -1.5; h.body.rotation.x = 0.04; }
+      if (g.anim === 'eat' && !walking) { const s = Math.sin(h.t * 2.4 + g.id); h.armR.rotation.x = s > 0.2 ? -1.9 : -0.9; h.armL.rotation.x = -0.7; h.head.rotation.y = 0; h.head.rotation.x = s > 0.2 ? -0.1 : 0.2; }
+    }
+    if (objs.size > list.length) for (const [id, o] of objs) if (!list.some(g => g.id === id)) { Gfx.scene.remove(o.h.root); objs.delete(id); }
+    // der Wirt steht auf der Terrasse, nicht im Sockel
+    for (const b of S.buildings) {
+      if (b.type !== 'wirtshaus' || !b.worker) continue;
+      const a = Sim.getA(b.worker), h = a && Gfx.agentObj(a.id); if (!h || !h.root.visible) continue;
+      const y = terraceY(b, a.x, a.z); if (y > h.root.position.y) h.root.position.y = y;
+    }
+  });
+  Gfx.hooks.pick.push((ray, test, sphereT, big) => {
+    const S = Sim.S; if (!S.guests) return;
+    for (const g of S.guests) { const o = objs.get(g.id); if (o && o.h.root.visible) test(sphereT(ray, g.x, o.h.root.position.y + 1.1, g.z, 1.0 * big) - 3, 'guest', g); }
+  });
+
+  // ------------------------------ Oberfläche -------------------------------
+  const short = k => RES[k].name.replace(/ \(.*/, '');
+  function inflowText(S) {
+    const G = Sim.gaeste, r = G.rate();
+    if (!G.enabled()) return 'noch ist die Alm im Tal unbekannt';
+    if (SEASONS[S.season].trader === false) return 'Winter – der Saumpfad ist verschneit';
+    if (S.weather.type === 'storm') return 'Gewitter – niemand steigt auf';
+    if (r <= 0) return Sim.isNight() || S.clock >= BALANCE.gaeste.to ? 'heute bricht niemand mehr auf' : 'am Vormittag kommen die ersten';
+    return (r < 2 ? 'spärlich' : r < 4.5 ? 'mäßig' : r < 6.5 ? 'rege' : 'in Scharen') + ` (etwa ${Math.max(1, Math.round(r))} ${Math.round(r) > 1 ? 'Gruppen' : 'Gruppe'} am Tag)`;
+  }
+  const repText = v => v < 15 ? 'verrufen' : v < 35 ? 'kaum bekannt' : v < 55 ? 'man kennt sie' : v < 75 ? 'beliebt' : v < 92 ? 'weitum gerühmt' : 'berühmt';
+  UI.ext.info.wirtshaus = (b, S) => {
+    if (!S.inn) return '';
+    const G = Sim.gaeste, bd = G.beds(), inc = G.income(), here = G.guestsAt(b.id).length, coming = S.guests.filter(g => g.inn === b.id && g.state === 'walk').length, away = S.guests.filter(g => g.state === 'away').length;
+    return `<div class="row"><span>Gäste am Haus</span><b>${here}${coming ? ` <small>+ ${coming} unterwegs</small>` : ''}${away ? ` <small>· ${away} am Berg</small>` : ''}</b></div>
+      <div class="row"><span>Betten belegt</span><b>${bd.used} / ${bd.cap}</b></div>
+      <div class="row"><span>Ruf der Alm</span>${UI.bar(S.inn.rep, S.inn.rep < 25 ? 'low' : '')}</div><div class="row sm"><span>${repText(S.inn.rep)}</span><b>${S.inn.rep.toFixed(0)} / 100</b></div>
+      <div class="row"><span>${UI.ic('taler')} Heute eingenommen</span><b>${inc.today}</b></div><div class="row sm"><span>gestern</span><b>${inc.yesterday}</b></div>
+      <div class="row"><span>Zustrom</span></div><div class="status">${inflowText(S)}</div>
+      <div class="row big"><span>Ausschank</span><small>Vorrat · Preis</small></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px">${G.menu().map(m => `<div class="seg"><button style="flex:1;padding:5px 6px;white-space:nowrap${m.on ? '' : ';opacity:.6'}" class="${m.on ? 'on' : ''}" data-act="ausschank_${m.res}" title="${short(m.res)}: ${m.on ? 'wird ausgeschenkt – zum Sperren klicken' : 'gesperrt – zum Freigeben klicken'}">${m.on ? '✔' : '✕'} ${UI.ic(m.res)} ${m.stock} · ${m.price} T</button></div>`).join('')}</div>
+      <div class="row sm"><span>${G.menu().filter(m => !m.on).map(m => short(m.res)).join(', ') || 'Alles'} ${G.menu().some(m => !m.on) ? 'gesperrt' : 'freigegeben'}</span></div>
+      <div class="hint">Jeder Gast bestellt eine Speise und ein Getränk aus dem Vorrat der Alm – zu besseren Preisen als beim Händler (Bergkäse ${G.price('bergkaese')} statt ${BALANCE.prices.bergkaese}). Ein Bett kostet ${BALANCE.gaeste.bedPrice} Taler. Zufriedene Gäste mehren den Ruf, und der lockt mehr Wanderer herauf.</div>`;
+  };
+  UI.ext.info.lager_gaeste = (b, S) => {
+    if (!S.inn) return '';
+    const n = S.guests.filter(g => g.bed === b.id).length, ok = S.buildings.some(q => Sim.gaeste.open(q));
+    return `<div class="row"><span>Schlafplätze belegt</span><b>${n} / ${BUILDINGS.lager_gaeste.beds}</b></div>${ok ? '' : '<div class="status bad">Ohne Berggasthaus mit Wirt bleibt das Lager leer.</div>'}<div class="hint">Bergsteiger und späte Gäste zahlen ${BALANCE.gaeste.bedPrice} Taler für die Nacht.</div>`;
+  };
+  for (const k of Sim.gaeste.MENU) UI.ext.act['ausschank_' + k] = () => Sim.gaeste.setServe(k, !Sim.gaeste.serves(k));
+  UI.ext.sel.guest = (sel, S) => {
+    const g = sel.ref; if (!S.guests || !S.guests.includes(g) || g.state === 'away') return null;
+    const plain = g.cos || g.goal === 'durch';
+    return `<h3>${g.name}</h3><div class="sub">${plain ? 'Wanderer' : 'Gast'} aus ${g.from}</div><div class="status">${g.status || 'Ist unterwegs'}</div>
+      <div class="row"><span>Vorhaben</span><b style="text-align:right">${Sim.gaeste.goalText(g)}</b></div>
+      ${plain ? '' : `<div class="row"><span>Stimmung</span>${UI.bar(g.mood, g.mood < 40 ? 'low' : '')}</div><div class="row"><span>${UI.ic('taler')} Dagelassen</span><b>${g.paid}</b></div>`}
+      <div class="hint">${plain ? 'Durchwanderer bringen nichts ein. Ein Berggasthaus lädt sie zur Einkehr.' : 'Gut bewirtete Gäste erzählen im Tal von der Alm – enttäuschte auch.'}</div>`;
+  };
+  Bus.on('guest:paid', (g, n) => { if (Sim.S.mode === 'menu') return; UI.floater(`+${n} ${UI.ic('taler')}`, g.x, g.z); Sound.playAt('coin', g.x, g.z, 120); });
 })();
 
 

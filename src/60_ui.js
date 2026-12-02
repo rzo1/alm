@@ -174,7 +174,7 @@ const UI = (() => {
     bb.innerHTML = `<div class="bb-title">Bauen</div>` + BUILD_ORDER.filter(t => unlocked.includes(t)).map(t => {
       const d = BUILDINGS[t]; if (!thumbs[t]) thumbs[t] = Gfx.thumbnail(t);
       return `<button class="bbtn" data-build="${t}" title="${d.desc}"><img src="${thumbs[t]}"><span>${d.name}</span><em>${Object.keys(d.cost).map(k => `${ic(k)}${d.cost[k]}`).join(' ')}</em></button>`;
-    }).join('') + `<div class="bbtn soon" title="Räucherkammer, Sägewerk, Brennerei, Wirtshaus, Markt, Lager, Wachturm – in späteren Kampagnen">${ic('lock')}<span>Weitere</span><em>Demnächst</em></div>`;
+    }).join('') + `<div class="bbtn soon" title="Räucherkammer, Sägewerk, Brennerei, Markt, Lager – in späteren Kampagnen">${ic('lock')}<span>Weitere</span><em>Demnächst</em></div>`;
     show('#buildbar', true);
   }
   function setPlacing(type, why) {
