@@ -166,6 +166,7 @@ BUILDINGS.weide.pasture = true;
       spans.push({ x: b.x, z: b.z, c: Math.cos(a), s: Math.sin(a), ya: Terrain.h(A[0], A[1]) + DECK, yb: Terrain.h(B[0], B[1]) + DECK, ok: Sim.usable(b) });
     }
     const any = spans.some(p => p.ok);
+    const before = W.slice();
     for (let c = 0; c < W.length; c++) W[c] = baseWater[c] ? (any ? CFG.wade : 1) : 0;
     // unter dem Belag ist der Weg trocken
     for (const p of spans) {
@@ -177,7 +178,9 @@ BUILDINGS.weide.pasture = true;
         if (Math.abs(lx) <= L / 2 + 0.5 && Math.abs(lz) <= D / 2 + 0.3) W[c] = 0;
       }
     }
-    for (const a of S.agents) if (a.plan.length && a.plan[0].k === 'go') a.plan[0].path = null;   // Wege neu suchen
+    // Wege nur dann neu suchen, wenn sich am Wasser wirklich etwas geändert hat (sonst bleibt ein geladener Stand unverändert)
+    let changed = false; for (let c = 0; c < W.length; c++) if (W[c] !== before[c]) { changed = true; break; }
+    if (changed) for (const a of S.agents) if (a.plan.length && a.plan[0].k === 'go') a.plan[0].path = null;
   }
   function deckY(x, z) {
     if (!spans.length) return null;

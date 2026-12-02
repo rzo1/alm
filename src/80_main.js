@@ -106,7 +106,7 @@ const Game = (() => {
     return null;
   }
   // Im Endlosspiel steht alles Baubare zur Verfügung
-  function unlockAll(S) { for (const t of BUILD_ORDER) if (BUILDINGS[t] && BUILDINGS[t].cost && !S.unlocked.includes(t)) S.unlocked.push(t); }
+  const unlockAll = () => Sim.unlockAll();
   function afterVictory(choice) {
     const S = Sim.S; S.celebrate = false; S.frozenClock = false; Cam.dofBoost = 0; clockTween = null;
     if (choice === 'next') {

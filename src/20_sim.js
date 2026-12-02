@@ -791,6 +791,7 @@ const Sim = (() => {
         const p = pasturePoint(c); c.x = p[0]; c.z = p[1]; S.cows.push(c);
       }
     }
+    if (S.mode === 'endless') unlockAll();
     for (const h of HOOKS.newGame) h(S, mission);
     stepNeeds(0.01);
     Bus.emit('state:new', S);
@@ -808,8 +809,11 @@ const Sim = (() => {
     for (const k of RES_ORDER) if (S.res[k] === undefined) S.res[k] = 0;
     if (S.warm === undefined) { S.warm = 1; S.heatT = BALANCE.heatInterval; }
     if (S.nextMarket === undefined) { S.nextMarket = S.day + 1; S.seasonDay = 0; S.seasons = S.mode === 'endless'; if (S.trader && S.trader.t < 1e6 && S.mode !== 'endless') S.trader.t = 1e9; }
+    if (S.mode === 'endless') unlockAll();   // auch Gebäude, die es beim Speichern noch nicht gab
     for (const h of HOOKS.migrate) h(S);   // jedes Modul ergänzt seine Felder selbst (muss mehrfach aufrufbar sein)
   }
+  // Im Endlosspiel steht alles Baubare zur Verfügung
+  function unlockAll() { for (const t of BUILD_ORDER) if (BUILDINGS[t] && BUILDINGS[t].cost && !S.unlocked.includes(t)) S.unlocked.push(t); }
   function migrate1() {
     for (const b of S.buildings) if (b.type === 'stall' && b.milk === undefined) b.milk = 0;
     if (S.trader) for (const k in BALANCE.prices) if (S.trader.prices[k] === undefined) S.trader.prices[k] = BALANCE.prices[k];
@@ -877,7 +881,8 @@ const Sim = (() => {
     buyCow, cowBlock, milkCow, milkBlock, adoptStrays, isNight, setShelter, cowsSheltered, cowsGrazing, setWeather, spawnTrader, sell, buy, setRation,
     stat, addStat, housing, findPath, MARKET, marketIn,
     // Übergang ins Endlosspiel (nach einer Mission): Jahreslauf und Markttage beginnen
-    goEndless() { S.mode = 'endless'; S.seasons = true; S.nextMarket = Math.max(S.nextMarket || 0, S.day + 1); },
+    unlockAll,
+    goEndless() { S.mode = 'endless'; unlockAll(); S.seasons = true; S.nextMarket = Math.max(S.nextMarket || 0, S.day + 1); },
     damage, repair, repairCost, hpOf, usable, SAVE_VERSION,
     prop, upgrade, nextLevel, annexesOf, annexOptions, addAnnex,
     hooks: HOOKS,
