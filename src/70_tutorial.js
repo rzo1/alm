@@ -176,6 +176,7 @@ const Tutorial = (() => {
   }
   // CHECK/ACT: eigene Zielarten und Aktionen ergänzen (Tutorial.CHECK.art = (g, S) => [erfüllt, 'Fortschritt'])
   // delay: Tests ersetzen es durch den sofortigen Aufruf
+  Object.assign(CHECK, MISSION_EXT.check); Object.assign(ACT, MISSION_EXT.act);   // Beiträge der Missionsdateien (6?_missionen*.js)
   const api = { start, stop, update, CHECK, ACT, delay: (fn, ms) => setTimeout(fn, ms), get active() { return !!M; }, get mission() { return M; } };
   return api;
 })();

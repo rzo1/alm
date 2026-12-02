@@ -223,6 +223,10 @@ export const BOTS = {
 
 // Spielt eine Mission ohne Browser bis zum Sieg (oder bis max Sekunden Spielzeit): g = boot(id, seed, { missions: true }) aus dem Test-Harness.
 // Liefert { won, lost, t, steps: [[schrittId, sekunden]] }.
+// Drehbücher weiterer Kampagnen liegen in eigenen Dateien (tools/missionbot3.mjs …: `export const BOTS = { missionsId(A) { … } }`)
+for (const f of ['./missionbot3.mjs', './missionbot4.mjs', './missionbot5.mjs']) {
+  try { Object.assign(BOTS, (await import(f)).BOTS); } catch (e) { if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e; }
+}
 export function playHeadless(g, id, max = 6000, log) {
   const A = makeApi(g, false), bot = BOTS[id], steps = [];
   let t = 0, last = null, t0 = 0;
