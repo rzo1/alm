@@ -18,6 +18,7 @@
 //   game()               lebendes Wild (Liste der Objekte aus S.game)
 //   spawnGame(n, opt)    setzt n Tiere aus (opt: { x, z, kind, rad }); liefert die neuen Tiere; hartes Limit gameHard
 //   clearGame()          entfernt alles Wild (Tests/Missionen)
+//   killGame(g)          ein Stück Wild sofort erlegen (bleibt als Beute liegen) → bool
 //   fishStock(i)         Forellen im Abschnitt i, ohne Argument: im ganzen Bach
 //   setFish(n, i)        Bestand setzen (alle Abschnitte oder nur i)
 //   sections()           Bachabschnitte [{ x, z }]
@@ -164,6 +165,8 @@ Sim.nahrung = (() => {
   }
   function removeGame(g) { const i = S().game.indexOf(g); if (i >= 0) { S().game.splice(i, 1); Bus.emit('game:remove', g); } }
   function clearGame() { for (const g of S().game.slice()) removeGame(g); }
+  // Wild sofort erlegen (Sim.entf): bleibt wie ein geschossenes Stück liegen, bis es geholt wird oder verschwindet
+  function killGame(g) { if (!S().game.includes(g) || g.state === 'dead') return false; g.state = 'dead'; g.anim = 'dead'; g.t = N.carcass; g.hold = null; return true; }
   const getG = id => S().game.find(g => g.id === id);
 
   // geradeaus zum Ziel; true = angekommen oder Weg versperrt
@@ -461,6 +464,6 @@ Sim.nahrung = (() => {
     }
     return { game: alive().filter(g => dist2(g.x, g.z, b.x, b.z) <= N.huntRange).length };
   }
-  return { game: alive, spawnGame, clearGame, fishStock, setFish, sections: () => SECTIONS, waterDist, reach, flood, season, wolfAlarm,
+  return { game: alive, spawnGame, clearGame, killGame, fishStock, setFish, sections: () => SECTIONS, waterDist, reach, flood, season, wolfAlarm,
     hunters: () => workersOf('jagdhuette'), fishers: () => workersOf('fischer') };
 })();

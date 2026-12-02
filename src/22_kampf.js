@@ -23,6 +23,7 @@
 //   wehr()                alle aufgebotenen Bewohner
 //   isWehr(a), hpOf(a), weaponOf(a)   Abfragen (weaponOf liefert den Schlüssel aus BALANCE.kampf.weapons)
 //   hurtAgent(a, punkte, ursache), hurtFoe(f, punkte, vonAgent)   Schaden von außen (Missionen, andere Module)
+//   killAgent(a, ursache, meldung?)   Bewohner sofort tot (ohne Schonung von Vroni und Sepp) – Leichnam, agent:dead, Meldung
 //   nearFire(x, z)        brennende Feuerstelle, in deren Schutzkreis der Punkt liegt (oder null)
 //   sight(ax, az, bx, bz, augenhöhe?, eigenesGebäude?)   freie Schussbahn? Gebäude verdecken sie (Palisaden, Kleinbauten und offene Anlagen nicht)
 //   cover(ax, az, bx, bz, vonFeind?)                     Faktor auf die Trefferchance: Bäume in der Schussbahn (und die Palisade vor den eigenen Leuten)
@@ -261,12 +262,18 @@ Sim.kampf = (() => {
       Bus.emit('agent:down', a, cause); toast(`${a.name} ist verwundet zu Boden gegangen!`, 'warn');
       return;
     }
+    killAgent(a, cause);
+  }
+  // Tod eines Bewohners (auch von außen, z. B. Sim.entf): text ersetzt die Meldung „… ist im Kampf gefallen“
+  function killAgent(a, cause, text) {
+    const S = Sim.S; if (!a || !S.agents.includes(a)) return false;
     const job = jobOf(a);   // die Stelle merken, bevor sie frei wird (drittes Argument von agent:dead)
     X.endDuty(a, 'tod'); leaveTower(a); X.freeAgent(a);   // Auftrag (das Gewehr geht zurück ins Lager), Stelle, Vormerkungen und – über a.home – das Bett werden frei
     S.agents.splice(S.agents.indexOf(a), 1); S.jobT = 0;
     Sim.addStat('kampf.gefallen', 1);
     Bus.emit('agent:dead', a, cause, job);
-    toast(`${a.name} ist ${(K.foes[cause] && K.foes[cause].kills) || 'im Kampf gefallen'}.`, 'warn');
+    toast(text || `${a.name} ist ${(K.foes[cause] && K.foes[cause].kills) || 'im Kampf gefallen'}.`, 'warn');
+    return true;
   }
   function hurtFoe(f, pts, by) {
     if (!alive(f) || !(pts > 0)) return;
@@ -1067,7 +1074,7 @@ Sim.kampf = (() => {
   Sim.hooks.update.push(update);
 
   return { spawn, muster, dismiss, order, foes: () => Sim.S.foes, threat: () => Sim.S.foes.length > 0, pending: () => Sim.S.kampf.pending,
-    wehr: () => Sim.S.agents.filter(isWehr), isWehr, hpOf: hpA, weaponOf, meleeFor, eligible, hurtAgent, hurtFoe, hasArmory, towerManned,
+    wehr: () => Sim.S.agents.filter(isWehr), isWehr, hpOf: hpA, weaponOf, meleeFor, eligible, hurtAgent, killAgent, hurtFoe, hasArmory, towerManned,
     nearFire: (x, z) => { refreshFires(); return nearFire(x, z); },
     sight, cover, hiding: () => Sim.S.agents.filter(isHiding), isHiding, jobOf, wallLine, buildLine, enclosed,
     alarm, allClear, alarmed, setSturm, roster, lures: LURES, shootEagle, warners: WARNERS, towerLead, signalLit,

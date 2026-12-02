@@ -26,9 +26,10 @@
 //   smell(x, z) → 0…1                Geruchsbelastung durch Saustallungen an dieser Stelle
 //   sicken(id?) → Schwein | null     Rotlauf ausbrechen lassen · treat(id) → bool (kostet 1 Medizin)
 //   litter(sowId) → [Ferkel]         Wurf sofort auslösen (Missionen, Tests; nur soweit Platz ist)
+//   kill(schwein) → bool             sofort töten (Sim.entf): Kadaver bleibt liegen, pig:lost mit Ursache 'entf'
 //
 // Bus-Ereignisse:
-//   'pig:add' (schwein) · 'pig:grown' (schwein – schlachtreif geworden) · 'pig:lost' (schwein, ursache: 'wolf' | 'hunger' | 'krank' | 'abriss' | 'schlachtung')
+//   'pig:add' (schwein) · 'pig:grown' (schwein – schlachtreif geworden) · 'pig:lost' (schwein, ursache: 'wolf' | 'hunger' | 'krank' | 'abriss' | 'schlachtung' | 'entf')
 //   'pig:litter' (sau, ferkel[]) · 'pig:grunt' (schwein) · 'pig:squeal' (schwein) · 'pig:sick' (schwein) · 'pig:cured' (schwein)
 //   'slaughter' (schwein, { fleisch, schmalz }, bewohner | null) · 'smoked' (anzahl, gebäude, bewohner) · 'sau:feed' (stufe 0…3)
 //   'sau:glut' (gebäude, an) · 'produced' ('molke' | 'fleisch' | 'schmalz' | 'speck', n, …) wie im Kern
@@ -287,6 +288,15 @@ BUILD_ORDER.push('saustall', 'raeucherkammer');
     removePig(p, cause); Sim.addStat('sau.verendet', 1);
     if (Sim.kadaver) Sim.kadaver.add('sau', p.x, p.z, { name: p.name, hue: p.hue, seed: p.id, hd: p.hd, cause: cause === 'krank' ? 'plague' : 'hunger', tainted: cause === 'krank', kg: p.kg });
     warn(cause === 'krank' ? `${p.name} ist am Rotlauf verendet.` : `${p.name} ist im Saustall verhungert.`, 'warn');
+  }
+  // Sofort töten (Sim.entf): Kadaver bleibt liegen wie beim Verenden, ohne Seuche
+  function kill(p) {
+    if (!S().pigs.includes(p)) return false;
+    const b = stallOf(p);
+    if (!p.o && b) { const d = Sim.localToWorld(b, GATE_OUT[0] + (p.id % 5 - 2) * 0.7, GATE_OUT[1] + 0.4); p.x = d[0]; p.z = d[1]; }
+    removePig(p, 'entf');
+    if (Sim.kadaver) Sim.kadaver.add('sau', p.x, p.z, { name: p.name, hue: p.hue, seed: p.id, hd: p.hd, cause: 'entf', kg: p.kg });
+    return true;
   }
   // Mast, Hunger, Mist, Würfe – einmal je Sekunde, gerechnet in Spieltagen (dd)
   function stepHerd(s, dd) {
@@ -609,6 +619,6 @@ BUILD_ORDER.push('saustall', 'raeucherkammer');
   });
 
   Sim.sau = { pigs: () => S().pigs, pigsOf: id => { const b = Sim.getB(id); return b ? pigsOf(b) : []; }, buyPig, pigBlock, addPig, setWeight, ripe, slaughter, unmark, setAuto, auto: id => { const b = Sim.getB(id); return isSty(b) ? autoOf(b) : null; },
-    setSow, setShut, feed, smokehouse, setSafe, spark, smell, sicken, treat, litter, yieldOf, room: id => { const b = Sim.getB(id); return isSty(b) ? room(b) : 0; },
+    setSow, setShut, feed, smokehouse, setSafe, spark, smell, sicken, treat, litter, yieldOf, kill, room: id => { const b = Sim.getB(id); return isSty(b) ? room(b) : 0; },
     SPOTS: { PEN, DOOR, GATE_IN, GATE_OUT, MUD, TROUGH } };
 })();

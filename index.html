@@ -235,7 +235,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 <script>
 (function(){
 'use strict';
-const VERSION = "2026-12-02 · fe36509";
+const VERSION = "2026-12-02 · f659e8d";
 
 /* ===================== 00_core.js ===================== */
 // ---------------------------------------------------------------------------
@@ -3021,6 +3021,7 @@ __MOD = '22_kampf';
 //   wehr()                alle aufgebotenen Bewohner
 //   isWehr(a), hpOf(a), weaponOf(a)   Abfragen (weaponOf liefert den Schlüssel aus BALANCE.kampf.weapons)
 //   hurtAgent(a, punkte, ursache), hurtFoe(f, punkte, vonAgent)   Schaden von außen (Missionen, andere Module)
+//   killAgent(a, ursache, meldung?)   Bewohner sofort tot (ohne Schonung von Vroni und Sepp) – Leichnam, agent:dead, Meldung
 //   nearFire(x, z)        brennende Feuerstelle, in deren Schutzkreis der Punkt liegt (oder null)
 //   sight(ax, az, bx, bz, augenhöhe?, eigenesGebäude?)   freie Schussbahn? Gebäude verdecken sie (Palisaden, Kleinbauten und offene Anlagen nicht)
 //   cover(ax, az, bx, bz, vonFeind?)                     Faktor auf die Trefferchance: Bäume in der Schussbahn (und die Palisade vor den eigenen Leuten)
@@ -3259,12 +3260,18 @@ Sim.kampf = (() => {
       Bus.emit('agent:down', a, cause); toast(`${a.name} ist verwundet zu Boden gegangen!`, 'warn');
       return;
     }
+    killAgent(a, cause);
+  }
+  // Tod eines Bewohners (auch von außen, z. B. Sim.entf): text ersetzt die Meldung „… ist im Kampf gefallen“
+  function killAgent(a, cause, text) {
+    const S = Sim.S; if (!a || !S.agents.includes(a)) return false;
     const job = jobOf(a);   // die Stelle merken, bevor sie frei wird (drittes Argument von agent:dead)
     X.endDuty(a, 'tod'); leaveTower(a); X.freeAgent(a);   // Auftrag (das Gewehr geht zurück ins Lager), Stelle, Vormerkungen und – über a.home – das Bett werden frei
     S.agents.splice(S.agents.indexOf(a), 1); S.jobT = 0;
     Sim.addStat('kampf.gefallen', 1);
     Bus.emit('agent:dead', a, cause, job);
-    toast(`${a.name} ist ${(K.foes[cause] && K.foes[cause].kills) || 'im Kampf gefallen'}.`, 'warn');
+    toast(text || `${a.name} ist ${(K.foes[cause] && K.foes[cause].kills) || 'im Kampf gefallen'}.`, 'warn');
+    return true;
   }
   function hurtFoe(f, pts, by) {
     if (!alive(f) || !(pts > 0)) return;
@@ -4065,7 +4072,7 @@ Sim.kampf = (() => {
   Sim.hooks.update.push(update);
 
   return { spawn, muster, dismiss, order, foes: () => Sim.S.foes, threat: () => Sim.S.foes.length > 0, pending: () => Sim.S.kampf.pending,
-    wehr: () => Sim.S.agents.filter(isWehr), isWehr, hpOf: hpA, weaponOf, meleeFor, eligible, hurtAgent, hurtFoe, hasArmory, towerManned,
+    wehr: () => Sim.S.agents.filter(isWehr), isWehr, hpOf: hpA, weaponOf, meleeFor, eligible, hurtAgent, killAgent, hurtFoe, hasArmory, towerManned,
     nearFire: (x, z) => { refreshFires(); return nearFire(x, z); },
     sight, cover, hiding: () => Sim.S.agents.filter(isHiding), isHiding, jobOf, wallLine, buildLine, enclosed,
     alarm, allClear, alarmed, setSturm, roster, lures: LURES, shootEagle, warners: WARNERS, towerLead, signalLit,
@@ -5293,6 +5300,7 @@ __MOD = '24_nahrung';
 //   game()               lebendes Wild (Liste der Objekte aus S.game)
 //   spawnGame(n, opt)    setzt n Tiere aus (opt: { x, z, kind, rad }); liefert die neuen Tiere; hartes Limit gameHard
 //   clearGame()          entfernt alles Wild (Tests/Missionen)
+//   killGame(g)          ein Stück Wild sofort erlegen (bleibt als Beute liegen) → bool
 //   fishStock(i)         Forellen im Abschnitt i, ohne Argument: im ganzen Bach
 //   setFish(n, i)        Bestand setzen (alle Abschnitte oder nur i)
 //   sections()           Bachabschnitte [{ x, z }]
@@ -5439,6 +5447,8 @@ Sim.nahrung = (() => {
   }
   function removeGame(g) { const i = S().game.indexOf(g); if (i >= 0) { S().game.splice(i, 1); Bus.emit('game:remove', g); } }
   function clearGame() { for (const g of S().game.slice()) removeGame(g); }
+  // Wild sofort erlegen (Sim.entf): bleibt wie ein geschossenes Stück liegen, bis es geholt wird oder verschwindet
+  function killGame(g) { if (!S().game.includes(g) || g.state === 'dead') return false; g.state = 'dead'; g.anim = 'dead'; g.t = N.carcass; g.hold = null; return true; }
   const getG = id => S().game.find(g => g.id === id);
 
   // geradeaus zum Ziel; true = angekommen oder Weg versperrt
@@ -5736,7 +5746,7 @@ Sim.nahrung = (() => {
     }
     return { game: alive().filter(g => dist2(g.x, g.z, b.x, b.z) <= N.huntRange).length };
   }
-  return { game: alive, spawnGame, clearGame, fishStock, setFish, sections: () => SECTIONS, waterDist, reach, flood, season, wolfAlarm,
+  return { game: alive, spawnGame, clearGame, killGame, fishStock, setFish, sections: () => SECTIONS, waterDist, reach, flood, season, wolfAlarm,
     hunters: () => workersOf('jagdhuette'), fishers: () => workersOf('fischer') };
 })();
 
@@ -6466,6 +6476,7 @@ __MOD = '27_gaeste';
 //                         richtet sich die Köchin der Almküche; leer, wenn kein Gast da oder unterwegs ist
 //   MENU                  die ganze Karte (wächst um Gerichte, sobald ein Modul welche kennzeichnet)
 //   seatOf(b, i), open(b), guestsAt(id), goalText(g)
+//   kill(g)               Gast sofort entfernen (Sim.entf, Taste Entf) → bool; meldet guest:left
 //   addMenu(ware, getränk?)   weitere Ware auf die Karte setzen (z. B. Schnaps aus 2f_gaudi.js); mods: Faktoren auf den Zustrom (mods.push(S => zahl))
 //   spawn(n, { stay: nächte, rich: faktor })   Sommerfrischler: bleiben mehrere Nächte (g.stay), zahlen je Nacht bedPrice × rich; jeden Morgen kommt
 //                         Bus 'guest:morning' (g) – wer sie verwöhnt oder vergrault, ändert ihre Stimmung mit mood(g, änderung)
@@ -6919,6 +6930,7 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     price, serves,
     setServe(res, on) { st().inn.serve[res] = !!on; },
     seatOf, open, guestsAt, addMenu, mods: MODS, mood,
+    kill(g) { if (!st().guests.includes(g)) return false; remove(g); return true; },   // Gast sofort entfernen (Sim.entf) – meldet guest:left
     goalText: g => g.stay ? `Sommerfrische – bleibt noch ${g.stay} ${g.stay === 1 ? 'Nacht' : 'Nächte'}` : g.cos || g.goal === 'durch' ? 'Wandert nur durch' : g.goal === 'gipfel' ? (g.summited ? 'War auf dem Hausberg, bleibt über Nacht' : 'Will auf den Hausberg und über Nacht bleiben') : g.bed ? 'Bleibt über Nacht' : 'Will einkehren und wieder absteigen',
     get MENU() { return syncMenu(); },
   };
@@ -8824,9 +8836,10 @@ __MOD = '2e_sau';
 //   smell(x, z) → 0…1                Geruchsbelastung durch Saustallungen an dieser Stelle
 //   sicken(id?) → Schwein | null     Rotlauf ausbrechen lassen · treat(id) → bool (kostet 1 Medizin)
 //   litter(sowId) → [Ferkel]         Wurf sofort auslösen (Missionen, Tests; nur soweit Platz ist)
+//   kill(schwein) → bool             sofort töten (Sim.entf): Kadaver bleibt liegen, pig:lost mit Ursache 'entf'
 //
 // Bus-Ereignisse:
-//   'pig:add' (schwein) · 'pig:grown' (schwein – schlachtreif geworden) · 'pig:lost' (schwein, ursache: 'wolf' | 'hunger' | 'krank' | 'abriss' | 'schlachtung')
+//   'pig:add' (schwein) · 'pig:grown' (schwein – schlachtreif geworden) · 'pig:lost' (schwein, ursache: 'wolf' | 'hunger' | 'krank' | 'abriss' | 'schlachtung' | 'entf')
 //   'pig:litter' (sau, ferkel[]) · 'pig:grunt' (schwein) · 'pig:squeal' (schwein) · 'pig:sick' (schwein) · 'pig:cured' (schwein)
 //   'slaughter' (schwein, { fleisch, schmalz }, bewohner | null) · 'smoked' (anzahl, gebäude, bewohner) · 'sau:feed' (stufe 0…3)
 //   'sau:glut' (gebäude, an) · 'produced' ('molke' | 'fleisch' | 'schmalz' | 'speck', n, …) wie im Kern
@@ -9085,6 +9098,15 @@ BUILD_ORDER.push('saustall', 'raeucherkammer');
     removePig(p, cause); Sim.addStat('sau.verendet', 1);
     if (Sim.kadaver) Sim.kadaver.add('sau', p.x, p.z, { name: p.name, hue: p.hue, seed: p.id, hd: p.hd, cause: cause === 'krank' ? 'plague' : 'hunger', tainted: cause === 'krank', kg: p.kg });
     warn(cause === 'krank' ? `${p.name} ist am Rotlauf verendet.` : `${p.name} ist im Saustall verhungert.`, 'warn');
+  }
+  // Sofort töten (Sim.entf): Kadaver bleibt liegen wie beim Verenden, ohne Seuche
+  function kill(p) {
+    if (!S().pigs.includes(p)) return false;
+    const b = stallOf(p);
+    if (!p.o && b) { const d = Sim.localToWorld(b, GATE_OUT[0] + (p.id % 5 - 2) * 0.7, GATE_OUT[1] + 0.4); p.x = d[0]; p.z = d[1]; }
+    removePig(p, 'entf');
+    if (Sim.kadaver) Sim.kadaver.add('sau', p.x, p.z, { name: p.name, hue: p.hue, seed: p.id, hd: p.hd, cause: 'entf', kg: p.kg });
+    return true;
   }
   // Mast, Hunger, Mist, Würfe – einmal je Sekunde, gerechnet in Spieltagen (dd)
   function stepHerd(s, dd) {
@@ -9407,7 +9429,7 @@ BUILD_ORDER.push('saustall', 'raeucherkammer');
   });
 
   Sim.sau = { pigs: () => S().pigs, pigsOf: id => { const b = Sim.getB(id); return b ? pigsOf(b) : []; }, buyPig, pigBlock, addPig, setWeight, ripe, slaughter, unmark, setAuto, auto: id => { const b = Sim.getB(id); return isSty(b) ? autoOf(b) : null; },
-    setSow, setShut, feed, smokehouse, setSafe, spark, smell, sicken, treat, litter, yieldOf, room: id => { const b = Sim.getB(id); return isSty(b) ? room(b) : 0; },
+    setSow, setShut, feed, smokehouse, setSafe, spark, smell, sicken, treat, litter, yieldOf, kill, room: id => { const b = Sim.getB(id); return isSty(b) ? room(b) : 0; },
     SPOTS: { PEN, DOOR, GATE_IN, GATE_OUT, MUD, TROUGH } };
 })();
 
@@ -11149,6 +11171,7 @@ __MOD = '2h_schafe';
 //   dog(id)                 Hund (über seine Id oder die seiner Schäferei) oder null · dogs() alle
 //   buyDog(schaefereiId)    Hirtenhund kaufen (einer je Schäferei) → Hund | null · dogBlock(id) Hinderungsgrund
 //   dogMode(id, 'herde' | 'hof')   Befehl an den Hund
+//   killDog(hund)           Hund sofort entfernen (Sim.entf, Taste Entf) → bool; meldet dog:gone
 //   guide()                 der Bergführer (Bewohner) oder null · setGuide(bewohnerId | null) → bool · guideBlock(id)
 //   tour()                  laufende Führung/Bergung ({ st: 'auf' | 'oben' | 'bergung', … }) oder null
 //   accident(gastId?)       ein Wanderer am Berg versteigt sich (Missionen, Tests) → Gast | null · lostGuests() Verstiegene
@@ -11539,6 +11562,8 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
     const g = gate(b), d = { id: S.nextId++, name: o.name || X.freshName(NAMES.hund, S.dogs.map(q => q.name)), f: b.id, x: g[0] + 1, z: g[1] + 1, hd: 0, anim: 'idle', hp: 1, mode: 'herde', st: 'idle', tg: 0, cd: 0, tr: 0, a: Math.random() * TAU, status: 'Bei der Herde' };
     S.dogs.push(d); Bus.emit('dog:add', d); return d;
   }
+  // Hund sofort entfernen (Sim.entf) – wie beim Abriss der letzten Schäferei: dog:gone
+  function killDog(d) { const S = st(), i = S.dogs.indexOf(d); if (i < 0) return false; S.dogs.splice(i, 1); Bus.emit('dog:gone', d); return true; }
   function buyDog(id) { if (dogBlock(id)) return null; st().res.taler -= ZD.price; const d = addDog(id); if (d) warn(`${d.name}, der neue Hirtenhund, gehört jetzt zur Schäferei.`, 'good'); return d; }
   function dogMode(id, mode) { const d = getDog(id); if (!d || (mode !== 'herde' && mode !== 'hof')) return false; d.mode = mode; d.tg = 0; return true; }
   const foesNear = (x, z, r) => { const S = st(); let best = null, bd = r; for (const f of S.foes || []) { if (f.dead || f.gone || f.state === 'flee' || f.kind === 'soeldner') continue; const q = dist2(f.x, f.z, x, z); if (q < bd) { bd = q; best = f; } } return best; };
@@ -12225,7 +12250,7 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
   });
 
   Sim.schafe = { flock, buy, buyBlock, sell, slaughter, shear, shearSeason, keep: (id, on) => { const b = Sim.getB(id); if (!isFold(b)) return false; b.keep = !!on; st().schafe.tick = 0; return true; },
-    dog: getDog, dogs: () => st().dogs, buyDog, addDog, dogBlock, dogMode, guide, setGuide, guideBlock, tour: () => st().schafe.tour, accident, lostGuests: () => st().schafe.lostG.slice(),
+    dog: getDog, dogs: () => st().dogs, buyDog, killDog, addDog, dogBlock, dogMode, guide, setGuide, guideBlock, tour: () => st().schafe.tour, accident, lostGuests: () => st().schafe.lostG.slice(),
     trieb: { plan: opt => { const p = plan(opt); delete p.list; delete p.route; return p; }, start, abort, status: triebStatus, decide, last: () => st().schafe.last },
     away: () => st().schafe.away, secured, rescueFactor, janker, setJanker: on => { st().schafe.janker = !!on; }, add, lose, lambs, scatter, wettersturz, room: id => { const b = Sim.getB(id); return isFold(b) ? room(b) : 0; },
     gate, PEN };
@@ -14756,6 +14781,93 @@ if (BALANCE.kampf) {
     nachbarn, nachbar, stelle, bote, canSend, buendnis: id => id ? !!(Sim.S.krise.nb[id] && Sim.S.krise.nb[id].bund && !Sim.S.krise.nb[id].tot) : buende(Sim.S.krise), verbuendete, streit, schlichten, not,
     fluechtlinge, aufnehmen, abweisen: () => abweisen(false), bettler, bettelzug: () => { const b = Sim.S.krise.bettel; return b ? Object.assign({}, b, { frist: b.st === 'da' ? Math.max(0, b.bis - Sim.S.t) : 0 }) : null; }, almosen,
     alarmplan, kennzahlen, ende, merke, fortschritt, figuren: () => Sim.S.krise.zug, KEY };
+})();
+
+
+/* ===================== 2k_entf.js ===================== */
+__MOD = '2k_entf';
+// ---------------------------------------------------------------------------
+// ENTF (Logik): Ausgewähltes sofort töten bzw. zerstören – Bewohner, Wehrleute (auch mehrere), Vieh, Feinde, Wild, Gäste, Gebäude.
+// Kein DOM, kein three.js – die Taste Entf sitzt in 6s_entf_view.js.
+//
+// Öffentliche API  Sim.entf
+//   kill(auswahl)        auswahl = { kind, ref } wie UI.selection → { n, why }: n = Anzahl erledigt, why = Grund, wenn nichts ging
+//   can(auswahl)         true, wenn es für diese Art einen Eintrag gibt (sagt nichts über den Erfolg)
+//   kinds                Register: kinds[art] = (ref, S) => true (erledigt) | Zahl (so viele erledigt) | Text (Grund, warum nicht) | false
+//                        Eigene Arten meldet ein Modul hier an: Sim.entf.kinds.meinding = (ref, S) => …
+//
+// Was bleibt, wie es ist:
+//   Vroni und Sepp sterben auch hier nie – sie gehen zu Boden wie im Kampf (das Spiel braucht sie).
+//   Almhaus, Kapelle und Stadel (BUILDINGS.x.fixed) bleiben als Ruine stehen, wie wenn sie im Spiel zerstört werden.
+//   Händler, Hehler, Sträucher, Kadaver, Gräber, Steig und Gipfelkreuz lassen sich nicht beseitigen.
+//
+// Ursache 'entf' in den Ereignissen: agent:dead, cow:dead, pig:lost, building:destroyed (Feinde und Untote sterben wie im Kampf: foe:dead, zombie:dead).
+// ---------------------------------------------------------------------------
+Sim.entf = (() => {
+  const CAUSE = 'entf';
+  const toast = (t, k) => Bus.emit('toast', t, k);
+  const has = (list, x) => Array.isArray(list) && list.includes(x);
+  const pull = (list, x) => { const i = Array.isArray(list) ? list.indexOf(x) : -1; if (i < 0) return false; list.splice(i, 1); return true; };
+
+  function killAgent(a, S) {
+    if (!has(S.agents, a)) return false;
+    const K = Sim.kampf;
+    if (a.base === 'vroni' || a.base === 'sepp') {   // die beiden sterben nie: zu Boden wie im Kampf
+      if (a.duty && a.duty.k === 'down') return `${a.name} liegt schon am Boden.`;
+      K.hurtAgent(a, 1e6, CAUSE);
+      return true;
+    }
+    return K.killAgent(a, CAUSE, `${a.name} ist tot.`);
+  }
+
+  const KINDS = {
+    agent: killAgent,
+    wehr: (ref, S) => { let n = 0, why = ''; for (const id of ref.ids.slice()) { const a = Sim.getA(id), r = a ? killAgent(a, S) : false; if (r === true) n++; else if (typeof r === 'string') why = r; } return n || why || false; },
+    cow: (c, S) => {
+      if (!has(S.cows, c)) return false;
+      Sim.removeCow(c, CAUSE); Sim.addStat('entf.kuh', 1);
+      Bus.emit('cow:dead', c, CAUSE);   // Kadaver bleibt liegen (25_kadaver.js)
+      toast(`${c.name} ist tot.`, 'warn');
+      return true;
+    },
+    foe: (f, S) => { const K = Sim.kampf; if (!has(S.foes, f) || !K.ai.alive(f)) return false; K.hurtFoe(f, f.hp + 1); return !!f.dead; },   // stirbt im nächsten Schritt wie im Kampf (foe:dead, Kadaver)
+    eagle: () => Sim.hof && Sim.hof.hurtEagle ? Sim.hof.hurtEagle(Infinity) === 'down' : false,
+    game: g => Sim.nahrung && Sim.nahrung.killGame ? Sim.nahrung.killGame(g) : false,
+    zombie: (u, S) => { const Z = Sim.zombie; if (!Z || !has(S.zombies, u) || u.dead || u.state === 'dust') return false; Z.hurt(u, u.hp + 1); return !!u.dead; },
+    guest: g => Sim.gaeste && Sim.gaeste.kill ? Sim.gaeste.kill(g) : false,
+    sau: p => Sim.sau && Sim.sau.kill ? Sim.sau.kill(p) : false,
+    dog: d => Sim.schafe && Sim.schafe.killDog ? Sim.schafe.killDog(d) : false,
+    gdleut: (l, S) => !!S.gaudi && pull(S.gaudi.leut, l),   // Musikanten und Festgäste aus dem Tal
+    zoll: (z, S) => pull(S.zoll, z),                        // Nebenleute ohne Streifenführer gehen von selbst zum Posten zurück
+    krise: (f, S) => !!S.krise && pull(S.krise.zug, f),    // Flüchtlinge, Bettler, Soldaten am Rand der Alm
+    building: (b, S) => {
+      if (!has(S.buildings, b)) return false;
+      const name = Sim.prop(b, 'name');
+      if (BUILDINGS[b.type].fixed && !b.host) {
+        if (Sim.hpOf(b) <= 0.05) return `${name} liegt schon in Trümmern.`;
+        Sim.damage(b.id, 1e9, CAUSE);   // feste Bauten bleiben als Ruine stehen
+        toast(`${name} liegt in Trümmern.`, 'warn');
+        return true;
+      }
+      if (!Sim.damage(b.id, 1e9, CAUSE) || has(S.buildings, b)) Sim.demolish(b.id, true);   // zerstört, ohne Bretter zurück
+      toast(`${name} ist zerstört.`, 'warn');
+      return !has(S.buildings, b);
+    },
+  };
+  const NOPE = { trader: 'Den Händler braucht die Alm noch.', hehler: 'Den Hehler braucht man noch.' };
+
+  function kill(sel) {
+    const S = Sim.S;
+    if (!S || !sel || !sel.kind || S.mode === 'menu') return { n: 0, why: '' };
+    const f = KINDS[sel.kind];
+    if (!f) return { n: 0, why: NOPE[sel.kind] || 'Das lässt sich nicht beseitigen.' };
+    const r = f(sel.ref, S);
+    const n = r === true ? 1 : typeof r === 'number' ? r : 0;
+    if (n) Sim.addStat('entf', n);
+    return { n, why: typeof r === 'string' ? r : '' };
+  }
+
+  return { kill, can: sel => !!sel && !!KINDS[sel.kind], kinds: KINDS };
 })();
 
 
@@ -20864,7 +20976,7 @@ const KadaverView = (() => {
   });
 
   // ------------------------------ Oberfläche -------------------------------
-  const CAUSE = { wolf: 'von Wölfen gerissen', soeldner: 'von Söldnern erschlagen', dieb: 'von Dieben erschlagen', plague: 'an der Seuche gestorben', cull: 'notgeschlachtet', kampf: 'im Kampf gefallen' };
+  const CAUSE = { wolf: 'von Wölfen gerissen', soeldner: 'von Söldnern erschlagen', dieb: 'von Dieben erschlagen', plague: 'an der Seuche gestorben', cull: 'notgeschlachtet', kampf: 'im Kampf gefallen', entf: 'getötet' };
   const ageText = h => h < 1 ? 'eben erst' : h < 24 ? `${Math.floor(h)} Std.` : `${Math.floor(h / 24)} ${h < 48 ? 'Tag' : 'Tage'}${Math.floor(h % 24) ? ` ${Math.floor(h % 24)} Std.` : ''}`;
   UI.ext.sel.kadaver = (sel, S) => {
     const c = sel.ref; if (!S.corpses || !S.corpses.includes(c)) return null;
@@ -22539,7 +22651,7 @@ const Almanach = (() => {
       ${tabelle(['Ration', 'Essen je Kopf und Mahlzeit', 'Bedürfnis Nahrung'], B.rationNames.map((n, i) => [n, num(B.eatPerHead * B.rations[i]), `bis ${B.rationFood[i]} %`]))}
       <p>Das Vorratsfenster (Knopf „Vorrat“ oben, Taste <b>V</b>) rechnet dir vor, für wie viele Mahlzeiten das Essen reicht.</p>
       <h4>Bedienung</h4>
-      ${tabelle(['Taste', 'Wirkung'], [['W A S D / Pfeile', 'Karte verschieben'], ['Q / E', 'Kamera drehen'], ['+ / − / Mausrad', 'Näher heran, weiter weg'], ['Leertaste', 'Pause'], ['1 · 2 · 3', 'Spieltempo'], ['B', 'Bauen'], ['R', 'Gebäude beim Setzen drehen'], ['Tab', 'Nächste Kategorie der Bauleiste'], ['V', 'Vorrat'], ['M', 'Meldungen'], ['F1', 'Almanach'], ['Esc', 'Schließen, abbrechen, Pausenmenü']])}
+      ${tabelle(['Taste', 'Wirkung'], [['W A S D / Pfeile', 'Karte verschieben'], ['Q / E', 'Kamera drehen'], ['+ / − / Mausrad', 'Näher heran, weiter weg'], ['Leertaste', 'Pause'], ['1 · 2 · 3', 'Spieltempo'], ['B', 'Bauen'], ['R', 'Gebäude beim Setzen drehen'], ['Tab', 'Nächste Kategorie der Bauleiste'], ['V', 'Vorrat'], ['M', 'Meldungen'], ['F1', 'Almanach'], ['Entf', 'Ausgewähltes töten bzw. Gebäude zerstören'], ['Esc', 'Schließen, abbrechen, Pausenmenü']])}
       <p>Am Handy: mit einem Finger schieben, mit zweien drehen und zoomen. Ist etwas ausgewählt, macht die Bauleiste dem Infofenster Platz – ✕ schließt es wieder.</p>` },
 
     { id: 'vieh', title: 'Vieh und Milch', html: () => `<h3>Vieh und Milch</h3>
@@ -28906,6 +29018,36 @@ const Dev = (() => {
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else setTimeout(init, 0);
   return { on: true, go, toggle, VARIANTEN };
+})();
+
+
+/* ===================== 6s_entf_view.js ===================== */
+__MOD = '6s_entf_view';
+// ---------------------------------------------------------------------------
+// ENTF (Bedienung): Taste Entf (Delete) tötet bzw. zerstört, was gerade ausgewählt ist – auch alle Wehrleute einer Mehrfachauswahl.
+// Logik und Ausnahmen (Vroni und Sepp gehen nur zu Boden, feste Bauten werden zur Ruine): 2k_entf.js (Sim.entf).
+// Gesperrt, solange ein Dialog, ein Fenster, die Zwischensequenz oder das Bauen läuft und wenn ein Eingabefeld den Fokus hat.
+// ---------------------------------------------------------------------------
+const EntfView = (() => {
+  // Ort der Auswahl für Staub und Klang (bei mehreren Wehrleuten: der erste)
+  function spot(sel) {
+    const r = sel.ref;
+    if (sel.kind === 'wehr') { const a = r.ids.map(id => Sim.getA(id)).find(Boolean); return a ? [a.x, a.z] : null; }
+    return r && typeof r.x === 'number' && typeof r.z === 'number' && Math.abs(r.x) < 1e4 ? [r.x, r.z] : null;
+  }
+  window.addEventListener('keydown', e => {
+    if (e.key !== 'Delete' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    let G; try { G = Game; } catch (err) { return; }   // Game entsteht erst nach dieser Datei
+    if (!G || G.state !== 'game' || G.placing || UI.modal || UI.dialogOpen() || document.body.classList.contains('cine')) return;
+    const sel = UI.selection; if (!sel) return;
+    e.preventDefault();
+    const at = spot(sel), r = Sim.entf.kill(sel);
+    if (!r.n) { Sound.play('error'); if (r.why) UI.toast(r.why); return; }
+    if (at) { Gfx.dust(at[0], Terrain.h(at[0], at[1]) + 0.5, at[1], 10, 1.5); Sound.playAt('hit', at[0], at[1], 200); }
+    UI.select(null);
+  });
+  return { spot };
 })();
 
 

@@ -18,6 +18,7 @@
 //   dog(id)                 Hund (über seine Id oder die seiner Schäferei) oder null · dogs() alle
 //   buyDog(schaefereiId)    Hirtenhund kaufen (einer je Schäferei) → Hund | null · dogBlock(id) Hinderungsgrund
 //   dogMode(id, 'herde' | 'hof')   Befehl an den Hund
+//   killDog(hund)           Hund sofort entfernen (Sim.entf, Taste Entf) → bool; meldet dog:gone
 //   guide()                 der Bergführer (Bewohner) oder null · setGuide(bewohnerId | null) → bool · guideBlock(id)
 //   tour()                  laufende Führung/Bergung ({ st: 'auf' | 'oben' | 'bergung', … }) oder null
 //   accident(gastId?)       ein Wanderer am Berg versteigt sich (Missionen, Tests) → Gast | null · lostGuests() Verstiegene
@@ -408,6 +409,8 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
     const g = gate(b), d = { id: S.nextId++, name: o.name || X.freshName(NAMES.hund, S.dogs.map(q => q.name)), f: b.id, x: g[0] + 1, z: g[1] + 1, hd: 0, anim: 'idle', hp: 1, mode: 'herde', st: 'idle', tg: 0, cd: 0, tr: 0, a: Math.random() * TAU, status: 'Bei der Herde' };
     S.dogs.push(d); Bus.emit('dog:add', d); return d;
   }
+  // Hund sofort entfernen (Sim.entf) – wie beim Abriss der letzten Schäferei: dog:gone
+  function killDog(d) { const S = st(), i = S.dogs.indexOf(d); if (i < 0) return false; S.dogs.splice(i, 1); Bus.emit('dog:gone', d); return true; }
   function buyDog(id) { if (dogBlock(id)) return null; st().res.taler -= ZD.price; const d = addDog(id); if (d) warn(`${d.name}, der neue Hirtenhund, gehört jetzt zur Schäferei.`, 'good'); return d; }
   function dogMode(id, mode) { const d = getDog(id); if (!d || (mode !== 'herde' && mode !== 'hof')) return false; d.mode = mode; d.tg = 0; return true; }
   const foesNear = (x, z, r) => { const S = st(); let best = null, bd = r; for (const f of S.foes || []) { if (f.dead || f.gone || f.state === 'flee' || f.kind === 'soeldner') continue; const q = dist2(f.x, f.z, x, z); if (q < bd) { bd = q; best = f; } } return best; };
@@ -1094,7 +1097,7 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
   });
 
   Sim.schafe = { flock, buy, buyBlock, sell, slaughter, shear, shearSeason, keep: (id, on) => { const b = Sim.getB(id); if (!isFold(b)) return false; b.keep = !!on; st().schafe.tick = 0; return true; },
-    dog: getDog, dogs: () => st().dogs, buyDog, addDog, dogBlock, dogMode, guide, setGuide, guideBlock, tour: () => st().schafe.tour, accident, lostGuests: () => st().schafe.lostG.slice(),
+    dog: getDog, dogs: () => st().dogs, buyDog, killDog, addDog, dogBlock, dogMode, guide, setGuide, guideBlock, tour: () => st().schafe.tour, accident, lostGuests: () => st().schafe.lostG.slice(),
     trieb: { plan: opt => { const p = plan(opt); delete p.list; delete p.route; return p; }, start, abort, status: triebStatus, decide, last: () => st().schafe.last },
     away: () => st().schafe.away, secured, rescueFactor, janker, setJanker: on => { st().schafe.janker = !!on; }, add, lose, lambs, scatter, wettersturz, room: id => { const b = Sim.getB(id); return isFold(b) ? room(b) : 0; },
     gate, PEN };
