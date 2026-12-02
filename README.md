@@ -29,6 +29,18 @@ Kampagne II „Speck und Gaudi“ (wird frei, sobald Kampagne I gemeistert ist):
 | 4 **Musikantenstadl** | Tanzboden, Brennerei und Schnaps, Feierabendmusik, Tanzabend, Kater | ein gelungenes Fest feiern und trotzdem 18 Flaschen Schnaps und 14 Seiten Speck liefern | die Kapelle sagt ab, Gewitter am Festabend, Katzenjammer am Liefertag |
 | 5 **Das größte Almfest** | alles zusammen: die Almkirchweih | ein rauschendes Fest (Wertung 80) mit großer Kapelle und 16 Talgästen, Ruf „Weitum berühmt“ | Wölfe am Saustall, Fieber, Diebe |
 
+Kampagne IV „Schmugglerwaren“ (Grenzgebiet; in drei Missionen führen mehrere Wege zum Ziel – List, Geld oder Gewalt – je mit eigener Folge):
+
+| Mission | Neu | Ziel | Bedrohung |
+|---|---|---|---|
+| 1 **Die Grenze** | Kraxenkammer und Schwärzerbuch, Kundschafter, Ausguck, der erste Gang | einen Steig finden, 12 Salz herüberbringen und unter der Hand verkaufen | die Streife und ihr Sichtkegel |
+| 2 **Salz bei Nacht** | Tausch statt Taler, der Hehler, Mond, Nebel und Sicht, abwerfen oder rennen | 30 Salz und 8 Kaffee bis zum Abend des dritten Tages | Vollmond, ein Knecht im Arrest, satter Salzmarkt |
+| 3 **Das Versteck** | Verdacht, Almkreuz, doppelter Boden, Felsnische und Etappen | eine Hausdurchsuchung ohne Fund überstehen und 24 Stück weiterliefern | ein Zeuge, ein Finanzer in Zivil, Durchsuchung unter Zeitdruck |
+| 4 **Doppeltes Spiel** | Hinhalten, Schmieren, Konkurrenzbande, Lockvogel | den Verdacht drücken – verraten, schmieren oder mit List – und 14 Tabak und 6 Saccharin liefern | Rache der Verratenen, Schweigegeld, eine Falle am helllichten Tag |
+| 5 **Die Bande** | Helfer aus dem Tal, Ablenkung, bewaffnete Bedeckung | 68 Stück in fünf Tagen – schleichend oder im Durchbruch | ein Verräter, dichte Streifen, nach dem Gefecht die Warnung des Militärs |
+| 6 **Der Zöllner** | Oberaufseher Griesbacher, Sturm auf den Posten, Wachturm und Palisade | den Zöllner loswerden: kaufen, bloßstellen oder vertreiben | strenge Durchsuchungen, bei Gewalt ein Soldatentrupp mit Karabinern |
+| 7 **Über alle Berge** | Jochalm im Hochgebirge, der Pass als Übergang | ein letzter Coup über das Schafjoch – und die Entscheidung: reinwaschen, kämpfen oder fortgehen | Wettersturz, Gletscherspalten, die Strafexpedition |
+
 Eine Mission wird frei, sobald die vorige gemeistert ist (`?alle` an der Adresse schaltet zum Testen alle frei). Nach jedem Sieg lässt sich
 auf derselben Alm im Endlosspiel weiterspielen. Die Kampagnen „Schafe und Gletscher“, „Schmugglerwaren“ und
 „Unsichere Zeiten“ sind im Hauptmenü als „Demnächst“ sichtbar.

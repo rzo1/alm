@@ -40,6 +40,8 @@
 //   stormPost()                         Grenzposten ausheben (Besatzung tritt als Gegner an)
 //   military() · blood()                { st, t, stufe, ruheBis, n } der Eskalation · Blutzoll
 //   atone(taler?) · surrender(bewohnerId)   Sühnegeld · einen „Schuldigen“ ausliefern
+//   setBlood(n) · milFrist(sek, opt) · arrest(bewohnerId, tage, text)   Auslöser für Missionen: Blutzoll setzen · Frist bis zum Ausrücken
+//                                       neu stellen ({ stufe, n, still }) · einen Bewohner im Tal festsetzen
 //   rival(wahl) · dismissHelpers() · trigger(id)   Bande: 'verraten' | 'partner' · Helfer heimschicken · Ereignis auslösen
 //                                       (trigger: 'helfer' | 'konkurrenz' | 'verraeter' | 'rache' | 'zollgast' | 'hehler' | 'nebel' | 'streife' | 'militaer')
 //   status()                            Zusammenfassung für die Oberfläche
@@ -1214,13 +1216,30 @@ Sim.schmuggel = (() => {
     s.blut = Math.max(0, s.blut - C.mil.ausliefern);
     return true;
   }
+  // Auslöser für Missionen: Blutzoll setzen · Frist bis zum Ausrücken neu stellen (opt.stufe = Stufe der Eskalation, opt.n = feste Truppstärke, opt.still = ohne Meldung) ·
+  // einen Bewohner im Tal festsetzen (z. B. einen, der auf eigene Faust gegangen ist)
+  function setBlood(n) { const s = M(); if (!on()) return 0; s.blut = Math.max(0, Math.round(n * 10) / 10); s.blutTag = st().day; return s.blut; }
+  function milFrist(sek, opt) {
+    const S = st(), s = M(), o = opt || {}; if (!on() || s.mil.st === 'da') return false;
+    if (o.stufe !== undefined) s.mil.stufe = clamp(o.stufe, 0, C.mil.stufen.length - 1);
+    s.mil.st = 'frist'; s.mil.t = S.t + Math.max(0, sek);
+    if (o.n > 0) s.mil.fix = Math.round(o.n); else delete s.mil.fix;
+    if (!o.still) Bus.emit('schmuggel:militaer', 'warnung', { frist: s.mil.t - S.t, blut: s.blut });
+    return true;
+  }
+  function arrest(agentId, tage, text) {
+    const s = M(), a = Sim.getA(agentId); if (!on() || !a || a.arriving || a.base === 'vroni' || (a.duty && a.duty.k === 'schwarz' && a.duty.role === 'arrest')) return false;
+    for (const r of s.runs) for (const m of r.m) if (m.a === a.id && (m.st === 'ok' || m.st === 'frei')) { verlust(r, m); m.st = 'weg'; }
+    festnahme(a, tage || C.arrest[0], text); delete a.duty.schuld; stat('erwischt');
+    return true;
+  }
   function stepMil(S, s) {
     const m = s.mil;
     if (m.st === 'ruhe') { if (s.blut >= 1 && S.day >= m.ruheBis) milWarnung(); return; }
     if (m.st === 'frist') {
       if (S.t < m.t) return;
       if (s.blut < 1) { m.st = 'ruhe'; toast('Das Militär bleibt im Tal: Die Sache ist bereinigt.', 'good'); Bus.emit('schmuggel:militaer', 'abgesagt', {}); return; }
-      m.st = 'trommel'; m.t = S.t + C.mil.trommel; m.n = milN();
+      m.st = 'trommel'; m.t = S.t + C.mil.trommel; m.n = m.fix || milN(); delete m.fix;   // m.fix: vom Drehbuch festgelegte Truppstärke (milFrist)
       toast(`Trommeln vom Saumweg: ${C.mil.stufen[milStufe()].name} – ${m.n} Mann rücken an!`, 'warn');
       Bus.emit('schmuggel:militaer', 'trommel', { n: m.n, stufe: milStufe() }); Bus.emit('schmuggel:signal', 'trommel', Terrain.pathX(X.VALLEY.z - 20), X.VALLEY.z - 20);
       return;
@@ -1317,6 +1336,6 @@ Sim.schmuggel = (() => {
     lage, risk, sichtweite, sees, moon, suspicion: () => on() ? M().verdacht : 0, level: () => on() ? M().stufe : 0, addSuspicion: (n, why) => on() ? addV(n, why) : 0,
     bribe, stall, informant, stashes, stash, hide, take, stashOptions, buildStash, dig, raid, fence, fenceCome, sellFence, price, cost, tauschWert, tauschWaren, vorrat,
     setHouse, house: () => on() ? Object.assign({}, M().haus) : {}, attack, stormPost, engage, military: () => on() ? Object.assign({ n: milN(), stufeJetzt: milStufe() }, M().mil) : null, blood: () => on() ? M().blut : 0,
-    atone, surrender, rival, dismissHelpers, trigger, status, canCarry, hub, treffpunkt, WAREN, BAUTEN, schussF,
+    atone, surrender, setBlood, milFrist, arrest, rival, dismissHelpers, trigger, status, canCarry, hub, treffpunkt, WAREN, BAUTEN, schussF,
     member: ent };
 })();

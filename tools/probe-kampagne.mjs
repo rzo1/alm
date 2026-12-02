@@ -157,6 +157,71 @@ m = await menu({ tutorial: true, sommer: true, bluete: true, schulden: true, mar
 check('Menü: „Das größte Almfest“ wird nach vier Missionen frei', m.almfest === true);
 await ev(() => localStorage.removeItem('almsim.progress.v1'));
 
+// ------------------------------ Kampagne IV „Schmugglerwaren“ ------------------------------
+// Schwärzerbuch auf einem Reiter öffnen und nachsehen, ob die Knöpfe da sind, auf die die Missionen zeigen
+const buch = async (tab, label, selectors) => {
+  await ev(tab => { SchmuggelView.close(); SchmuggelView.open(tab); }, tab); await page.waitForTimeout(300);
+  for (const q of selectors) check(`${label}: Schwärzerbuch „${tab}“ → ${q}`, await visible(q));
+};
+const k4hl = id => ev(id => ALM.MISSIONS[id].steps.every(st => st.goals.every(g => !g.hl || g.hl.split(',').every(q => { try { document.querySelector(q); return true; } catch (e) { return false; } }))), id);
+await start('grenze');
+check('grenze: erstes Ziel hebt die Kraxenkammer in der Bauleiste hervor', (await hlNow()) === '[data-build="kraxenkammer"]' && await visible('[data-build="kraxenkammer"]'));
+check('grenze: Hervorhebungen sind gültige Selektoren', await k4hl('grenze'));
+await sel('kraxenkammer', [-30, -20]); await has('Kraxenkammer', '[data-act="swBuch"]');
+await page.click('[data-act="swBuch"]'); await page.waitForTimeout(300);
+check('grenze: Schwärzerbuch offen, Kundschafter-Knopf da', await visible('[data-s^="scout:"]')); check('grenze: Ausguck-Knopf', await visible('[data-s="watch"]'));
+await page.screenshot({ path: `${out}/probe-grenze-buch.png` });
+await page.click('[data-s^="scout:"]'); await page.waitForTimeout(200); check('grenze: Kundschafter unterwegs', await ev(() => ALM.Sim.S.agents.some(a => a.duty && a.duty.role === 'kund')));
+await ev(() => SchmuggelView.close());
+
+await start('salz');
+check('salz: Liefertermin in der Aufgabenliste', await ev(() => /Liefertermin: Tag 3, 18 Uhr/.test(document.querySelector('#objectives').textContent)));
+await buch('gaenge', 'salz', ['.sw-lage', '[data-s="n:1"]', '[data-s="w_salz:1"]', '[data-s^="t_bergkaese"]', '[data-s^="alarm:"]', '[data-s="los"]']);
+await ev(() => ALM.Sim.schmuggel.fenceCome(300)); await buch('ware', 'salz', ['[data-s="tab:ware"]', '[data-s^="sell:salz"]']);
+await page.screenshot({ path: `${out}/probe-salz-hehler.png` }); await ev(() => SchmuggelView.close());
+
+await start('versteck');
+check('versteck: erstes Ziel hebt das Almkreuz in der Bauleiste hervor', (await hlNow()) === '[data-build="versteck_kreuz"]' && await visible('[data-build="versteck_kreuz"]'));
+await rich(); await buch('verstecke', 'versteck', ['[data-s^="bau:versteck_boden"]', '[data-s^="dig:"]']);
+await sel('versteck_kreuz', [-22, -34]); await buch('verstecke', 'versteck (mit Almkreuz)', ['[data-s^="hide:"]']);
+await buch('ware', 'versteck', ['[data-s="haus_kaffee:0"]', '[data-s="haus_tabak:0"]']);
+await ev(() => ALM.Sim.schmuggel.raid({ warn: 100 })); await buch('verdacht', 'versteck (Razzia angesagt)', ['[data-s="hinhalten"]']);
+await page.screenshot({ path: `${out}/probe-versteck-razzia.png` }); await ev(() => SchmuggelView.close());
+
+await start('doppelspiel');
+check('doppelspiel: Stichtag in der Aufgabenliste', await ev(() => /Der Herr aus der Stadt: Tag 4, 18 Uhr/.test(document.querySelector('#objectives').textContent)));
+await buch('bande', 'doppelspiel', ['[data-s="rival:verraten"]', '[data-s="rival:partner"]']);
+await buch('verdacht', 'doppelspiel', ['[data-s^="bribe:"]', '[data-s="spitzel"]']);
+await buch('gaenge', 'doppelspiel', ['[data-s^="lock:"]', '[data-s^="ziel:"]']);
+await page.screenshot({ path: `${out}/probe-doppelspiel-gaenge.png` }); await ev(() => SchmuggelView.close());
+
+await start('bande');
+check('bande: Viehmarkt als Stichtag', await ev(() => /Viehmarkt: Tag 5, 18 Uhr/.test(document.querySelector('#objectives').textContent)));
+await buch('gaenge', 'bande', ['[data-s="helfer:1"]', '[data-s^="ablenk:"]', '[data-s="bed:1"]']);
+await page.click('[data-s="bed:1"]'); await page.waitForTimeout(200); check('bande: Haltung „durchbrechen“ wählbar', await visible('[data-s="modus:durchbrechen"]'));
+await buch('bande', 'bande', ['[data-s="heim"]']);
+await ev(() => { SchmuggelView.close(); ALM.Sim.schmuggel.setBlood(3); ALM.Sim.schmuggel.milFrist(200); }); await buch('verdacht', 'bande (Militär gewarnt)', ['[data-s="suehne"]', '[data-s="ausliefern"]']);
+await page.screenshot({ path: `${out}/probe-bande-militaer.png` }); await ev(() => SchmuggelView.close());
+
+await start('zoellner');
+await ev(() => ALM.UI.dialog([{ who: 'griesbacher', text: 'Finanzwach-Oberaufseher Griesbacher.' }])); await page.waitForTimeout(500);
+check('zoellner: Porträt des Oberaufsehers', await ev(() => document.querySelector('#dlg-name').textContent === 'Oberaufseher Griesbacher' && document.querySelector('#dlg-portrait').src.length > 2000));
+await page.screenshot({ path: `${out}/probe-zoellner-griesbacher.png` });
+await ev(() => { ALM.UI.nextDialog(); ALM.UI.nextDialog(); });
+check('zoellner: Hausdurchsuchung angesagt, Stufe „Der Zöllner sitzt im Tal“', await ev(() => { const st = ALM.Sim.schmuggel.status(); return !!st.razzia && st.stufe === 3; }));
+await ev(() => ALM.Sim.kampf.muster('all')); await buch('verdacht', 'zoellner', ['[data-s^="bribe:"]', '[data-s="spitzel"]', '[data-s="sturm"]']);
+await ev(() => { SchmuggelView.close(); ALM.Sim.kampf.dismiss('all'); });
+check('zoellner: Wachturm, Palisade und Tor sind freigeschaltet (Kategorie „Wehr & Schutz“)', await ev(() => ['wachturm', 'palisade', 'tor'].every(t => ALM.Sim.S.unlocked.includes(t)) && /Wehr/.test(document.querySelector('#buildbar').textContent)));
+await ev(() => { ALM.UI.select({ kind: 'agent', ref: ALM.Sim.S.agents.find(a => a.base === 'sepp') }); }); await has('Sepp', '[data-act="kMuster"]');
+
+await start('ueberberge');
+check('ueberberge: Hochgebirge, der Pass ist ein bekannter Übergang', await ev(() => ALM.Terrain.map.land === 'hochgebirge' && ALM.Sim.schmuggel.paths().some(p => p.id === 'pass' && p.known)));
+await buch('gaenge', 'ueberberge', ['[data-s="pfad:pass"]', '[data-s="w_saccharin:1"]']);
+await buch('verdacht', 'ueberberge', ['[data-s="suehne"]', '[data-s="ausliefern"]']);
+check('ueberberge: Die Frist der Strafexpedition läuft', await ev(() => ALM.Sim.schmuggel.military().st === 'frist' && ALM.Sim.schmuggel.blood() === 6));
+await ev(() => SchmuggelView.close()); await page.screenshot({ path: `${out}/probe-ueberberge.png` });
+for (const id of ['salz', 'versteck', 'doppelspiel', 'bande', 'zoellner', 'ueberberge']) check(`${id}: Hervorhebungen sind gültige Selektoren`, await k4hl(id));
+
 console.log(bad ? `${bad} Prüfung(en) fehlgeschlagen` : 'alle Prüfungen bestanden', '· Konsolenfehler:', errors);
 await browser.close();
 process.exit(bad || errors ? 1 : 0);

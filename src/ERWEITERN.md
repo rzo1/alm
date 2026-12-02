@@ -276,7 +276,7 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
   Freischalten in Missionen: `unlock: ['kraxenkammer', 'versteck_kreuz']`; Einbau-Verstecke und Felsnischen entstehen über `buildStash(typ, wirtId)` / `dig(pfadId)`.
 - Auslöser und Abfragen für Missionen: `reveal(pfadId | 'alle')`, `scout`, `watch`, `send({ pfad, traeger, ware, tausch, ziel, modus, alarm, bedeckung, um })`, `abort`, `order`, `fetch`, `decoy`, `distract`,
   `addSuspicion(n)`, `suspicion()`, `level()`, `raid({ warn, streng, tip, sofort })`, `fenceCome(sek)`, `sellFence`, `bribe`, `stall`, `informant`, `attack(zollId, wehrIds)`, `stormPost()`,
-  `military()`, `blood()`, `atone()`, `surrender(id)`, `trigger('helfer' | 'konkurrenz' | 'verraeter' | 'rache' | 'zollgast' | 'hehler' | 'nebel' | 'streife' | 'militaer')`, `status()`.
+  `military()`, `blood()`, `atone()`, `surrender(id)`, `setBlood(n)`, `milFrist(sek, { stufe, n, still })` (Frist bis zum Ausrücken des Militärs stellen), `arrest(bewohnerId, tage, text)`, `trigger('helfer' | 'konkurrenz' | 'verraeter' | 'rache' | 'zollgast' | 'hehler' | 'nebel' | 'streife' | 'militaer')`, `status()`.
 - Bus: `schmuggel:enable | scouted | observed | run | alarm | drop | caught | released | home (gang, ertrag) | lost | raid | found (ware, wo) | raidEnd (razzia, gefunden) | suspicion (stufe, wert) |`
   `fence | gefecht (feinde, grund) | militaer (phase, info) | posten | almrecht | event | signal`. Phasen des Militärs: `warnung → trommel → da → stillgehalten | abgezogen | abgewehrt`, sonst `abgesagt`.
 - Statistik für Missionsziele (`type: 'stat'`): `schmuggel.gaenge`, `schmuggel.heimgebracht`, `schmuggel.ware.<sorte>`, `schmuggel.verkauft.<sorte>`, `schmuggel.gewinn`, `schmuggel.erwischt`,
