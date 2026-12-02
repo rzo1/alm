@@ -48,7 +48,8 @@ export function makeApi(ALM, browser) {
         const w = K.wehr(); if (!w.length || !S.foes.length) return;
         const cx = w.reduce((s, a) => s + a.x, 0) / w.length, cz = w.reduce((s, a) => s + a.z, 0) / w.length;
         let best = null, bd = 1e9; for (const f of S.foes) { const d = Math.hypot(f.x - cx, f.z - cz); if (d < bd) { bd = d; best = f; } }
-        K.order(w.map(a => a.id), { attack: best.id });
+        // nur wer noch nicht auf diesen Feind angesetzt ist: Jeder Angriffsbefehl setzt die Schlagpause neu – wer ihn ständig wiederholt, schlägt nie zu
+        const ids = w.filter(a => !(a.duty.mode === 'attack' && a.duty.foe === best.id)).map(a => a.id); if (ids.length) K.order(ids, { attack: best.id });
       } else if (K.wehr().length && Sim.stat('kampf.ueberfaelle') > 0) K.dismiss('all');
     },
     shelter() { if (!Sim.cowsSheltered()) Sim.komfort.ringAll(true); },

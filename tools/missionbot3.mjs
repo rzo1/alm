@@ -33,7 +33,7 @@ export const BOTS = {
     const fold = A.built('schaeferei')[0];
     A.repairAll();
     if (A.trader() && S.res.proviant < 60) A.buyTo('proviant', 110);
-    const attack = () => { const w = K.wehr(); if (!w.length || !S.foes.length) return; let best = null, bd = 1e9; for (const f of S.foes) { const d = Math.hypot(f.x - w[0].x, f.z - w[0].z); if (d < bd) { bd = d; best = f; } } K.order(w.map(a => a.id), { attack: best.id }); };
+    const attack = () => { const w = K.wehr(); if (!w.length || !S.foes.length) return; let best = null, bd = 1e9; for (const f of S.foes) { const d = Math.hypot(f.x - w[0].x, f.z - w[0].z); if (d < bd) { bd = d; best = f; } } const ids = w.filter(a => !(a.duty.mode === 'attack' && a.duty.foe === best.id)).map(a => a.id); if (ids.length) K.order(ids, { attack: best.id }); };
     if (id === 'hund' && fold && !S.dogs.length) Sim.schafe.buyDog(fold.id);
     if (id === 'herde' && fold && S.sheep.length < 22) Sim.schafe.buy(fold.id, 22 - S.sheep.length);
     if (id === 'anschlagen') A.defend(2);
