@@ -68,7 +68,7 @@ const have = t => !!BUILDINGS[t] && !BUILDINGS[t].future;
 const ref = b => b ? { id: b.id, get b() { return Sim.getB(this.id); } } : { id: 0, b: null };
 let alm = S.buildings.find(b => b.type === 'almhaus'); alm.lvl = 2;
 for (const [t, x, z] of [['holzfaeller', -40, -6], ['wohnhuette', 9, -19], ['wohnhuette', -22, -22], ['weide', 30, -24], ['stall', 28, -8], ['sudhuette', 17, 20],
-  ['fischer', 30, 8], ['jagdhuette', -38, 22], ['wirtshaus', -6, 24], ['lager_gaeste', -20, 30], ['huehnerstall', 4, 12], ['feuerstelle', -14, 10], ['wetterhahn', 0, -12], ['wachturm', 14, -34], ['saustall', 44, 14], ['raeucherkammer', 20, 34]]) if (have(t)) put(t, x, z);
+  ['fischer', 30, 8], ['jagdhuette', -38, 22], ['wirtshaus', -6, 24], ['lager_gaeste', -20, 30], ['huehnerstall', 4, 12], ['feuerstelle', -14, 10], ['wetterhahn', 0, -12], ['wachturm', 14, -34], ['saustall', 44, 14], ['raeucherkammer', 20, 34], ['tanzboden', -24, 2], ['brennerei', 22, 30]]) if (have(t)) put(t, x, z);
 for (const b of S.buildings) if (b.type === 'wohnhuette') b.lvl = 1;
 // Brücke: Stelle und Drehung suchen, an der sie den Bach überspannt
 let bridge = null;
@@ -130,7 +130,7 @@ function player() {
   if (t && t.state === 'waiting') {
     for (const k of ['bergkaese', 'fell', 'kuchen']) Sim.sell(k, 99);
     for (const [k, keep] of [['speck', 8], ['schmalz', 6]]) if (S.res[k] > keep) Sim.sell(k, Math.floor(S.res[k] - keep));
-    for (const [k, keep] of [['sirup', 6], ['kaese', 8], ['forelle', 10], ['wildbret', 10], ['ei', 12], ['bretter', 250], ['heu', 400]]) if (S.res[k] > keep) Sim.sell(k, Math.floor(S.res[k] - keep));
+    for (const [k, keep] of [['schnaps', 10], ['sirup', 6], ['kaese', 8], ['forelle', 10], ['wildbret', 10], ['ei', 12], ['bretter', 250], ['heu', 400]]) if (S.res[k] > keep) Sim.sell(k, Math.floor(S.res[k] - keep));
     for (const [k, min, to] of [['proviant', 150, 320], ['mehl', 10, 30], ['munition', 20, 50], ['medizin', 2, 4], ['bretter', 40, 80]]) if (BALANCE.buy[k] && S.res[k] < min) Sim.buy(k, to - Math.floor(S.res[k]));
   }
   if (Math.floor(S.t) % 10 === 0) for (const b of S.buildings) if (Sim.hpOf(b) < 1 && !(b.fire > 0)) Sim.repair(b.id);
@@ -143,7 +143,18 @@ function player() {
   // Schweine: Ferkel nachkaufen, kranke behandeln, nach einem Abriss die Automatik wieder einschalten
   if (Sim.sau && Math.floor(S.t) % 90 === 0) for (const st of S.buildings) if (st.type === 'saustall' && st.prog >= 1) { if (!Sim.sau.auto(st.id).on) Sim.sau.setAuto(st.id, { on: true, kg: 100, keep: 1 }); if (Sim.sau.pigsOf(st.id).length < 4 && S.res.taler > 60 && !Sim.sau.pigBlock(st.id)) Sim.sau.buyPig(st.id); for (const p of Sim.sau.pigsOf(st.id)) if (p.sick > 0 && S.res.medizin >= 2) Sim.sau.treat(p.id); }
   if (hs && Sim.hof && Math.floor(S.t) % 120 === 0 && !Sim.hof.henBlock(hs.id) && S.hens.filter(h => h.stall === hs.id).length < 4) Sim.hof.buyHen(hs.id);
+  // Gaudi (2f_gaudi.js): alle vier Tage ein Fest (reihum Tanzabend/Kirchweih, mal mit Schnaps und Musikanten aus dem Tal), dazwischen ab und zu
+  // Musikanten für einen Abend; im zweiten Jahr eine Woche lang jeden Abend (Schlendrian, Hocker im Gasthaus)
+  const GA = Sim.gaudi;
+  if (GA && S.clock > 9 && S.clock < 9.2 && gaudiDay !== S.day) {
+    gaudiDay = S.day;
+    const binge = year() >= 1 && S.season === 'sommer';
+    if (!GA.fest() && (binge || S.day % 4 === 2)) { const art = S.day % 8 === 2 ? 'kirchweih' : 'tanz', opt = { tafel: S.day % 3, schnaps: S.day % 2 === 0, musi: S.day % 3 }; if (!GA.block(art, opt)) GA.plan(art, opt); else if (!GA.block('tanz', {})) GA.plan('tanz', {}); }
+    else if (!GA.fest() && S.day % 4 === 0 && !GA.hireBlock(2)) GA.hire(2);
+    const tb = S.buildings.find(b => b.type === 'tanzboden'); if (tb) GA.setEvening(tb.id, S.day % 5 === 1);
+  }
 }
+let gaudiDay = 0;
 const yearLen = SEASON_ORDER.reduce((s, k) => s + SEASONS[k].days, 0);
 const year = () => Math.floor((S.day - 1) / yearLen);
 
@@ -172,6 +183,12 @@ const FORCED = [
   [25, 14, () => Sim.kadaver && Sim.kadaver.add('kuh', alm.x + 14, alm.z + 14, { name: 'Testkuh', age: 30 })],          // verwesender Kadaver → Wölfe in der Nacht
   [27, 10, () => Sim.kampf && Sim.kampf.spawn('soeldner', 3, {})],
   [30, 12, () => Sim.events && Sim.events.trigger('flood', { warn: 5, level: 1 })],
+  // Gaudi: Überfall, Gewitter und Brand mitten im Fest, Abriss des Tanzbodens im Fest (der Wiederaufbau stellt ihn am Morgen wieder hin)
+  [6, 19.5, () => Sim.gaudi && Sim.kampf && Sim.gaudi.fest() && Sim.kampf.spawn('wolf', 3, {}).length],
+  [10, 18, () => Sim.gaudi && Sim.gaudi.fest() && (Sim.setWeather('storm', 60), true)],
+  [14, 19, () => Sim.gaudi && Sim.gaudi.start('tanz', { schnaps: true }) && Sim.events && inn && Sim.events.ignite(inn.id, 'test')],
+  [18, 19, () => { const tb = S.buildings.find(b => b.type === 'tanzboden'); return Sim.gaudi && tb && Sim.gaudi.start('kirchweih', { tafel: 2, schnaps: true, gaeste: 6 }) && Sim.demolish(tb.id); }],
+  [22, 20, () => Sim.gaudi && Sim.kampf && Sim.gaudi.start('tanz', { schnaps: true }) && (Sim.kampf.alarm(), Sim.kampf.allClear(), true)],
 ];
 const forcedDone = new Set();
 function forced() {
@@ -188,7 +205,7 @@ const COW_STATES = ['path', 'graze', 'wait', 'panic', 'inStall', 'gone', 'tal', 
 const HEN_STATES = ['in', 'out', 'home'];
 const GUEST_STATES = ['walk', 'eat', 'rest', 'away', 'sleep'];
 // Höchstdauer eines Sonderauftrags in Spielsekunden (ein Spieltag = 720 s Tag + kurze Nacht)
-const DUTY_MAX = { eier: 500, kadaver: 1200, feuer: 900, loeschen: 1200, krank: 4 * 720, leave: 600, wegbau: 2200, down: 300, wehr: 1e9, turm: 1e9, mahd: 1e9 };
+const DUTY_MAX = { eier: 500, kadaver: 1200, feuer: 900, loeschen: 1200, krank: 4 * 720, leave: 600, wegbau: 2200, down: 300, wehr: 1e9, turm: 1e9, mahd: 1e9, fest: 700, kater: 200 };
 const fin = v => typeof v === 'number' && Number.isFinite(v);
 const STATUS = flag('status'), statusT = new Map();
 const track = new Map();      // Bewohner-Id → { duty, dutyT, step, stepT, empty, pos, posT }
@@ -304,6 +321,21 @@ function check() {
     if (!seen.has(q.id)) seen.set(q.id, S.t); else if (S.t - seen.get(q.id) > 3 * 900) fail('gast-ewig', `Gast ${q.name} ist seit über drei Tagen auf der Alm (Zustand ${q.state}, „${q.status}“)`, q);
   }
   if (S.inn && (!fin(S.inn.rep) || S.inn.rep < 0 || S.inn.rep > 100)) fail('ruf', `Ruf der Alm ungültig: ${S.inn.rep}`);
+  // Gaudi: Leute aus dem Tal, Fest, Kater, Schlendrian
+  const GS = S.gaudi;
+  if (GS) {
+    for (const l of GS.leut) {
+      if (!fin(l.x) || !fin(l.z) || !fin(l.hd)) fail('gaudi-leut-nan', 'Musikant/Festgast mit ungültigen Zahlen', l);
+      if (!['wart', 'kommt', 'da', 'geht'].includes(l.st)) fail('gaudi-leut-zustand', `Musikant/Festgast im unbekannten Zustand „${l.st}“`, l);
+      if (!seen.has('gl' + l.id)) seen.set('gl' + l.id, S.t); else if (S.t - seen.get('gl' + l.id) > 900) fail('gaudi-leut-ewig', `${l.k === 'musi' ? 'Musikant' : 'Festgast'} ${l.name} ist seit über 900 s unterwegs (Zustand ${l.st}, „${l.status}“)`, l);
+    }
+    for (const k in GS.kater) if (!fin(GS.kater[k]) || GS.kater[k] < 0 || GS.kater[k] > 1) fail('gaudi-kater', `Kater außerhalb 0…1: ${GS.kater[k]}`);
+    if (!fin(GS.gewohnt) || !fin(GS.schlendrian) || GS.schlendrian < 0 || GS.schlendrian > 1) fail('gaudi-schlendrian', `Schlendrian/Gewöhnung ungültig: ${GS.schlendrian} / ${GS.gewohnt}`);
+    const f = GS.fest;
+    if (f) { if (!ids.has(f.b)) fail('gaudi-fest-ort', `Fest (${f.art}, ${f.phase}) an einem Ort, den es nicht mehr gibt`); const k = 'gf' + f.id + f.phase; if (!seen.has(k)) seen.set(k, S.t); else if (S.t - seen.get(k) > 900) fail('gaudi-fest-haengt:' + f.phase, `Das Fest (${f.art}) hängt seit über 900 s in der Phase „${f.phase}“`, f); }
+    for (const a of S.agents) if (a.duty && a.duty.k === 'fest' && a.duty.r !== 'hocker' && !f) fail('gaudi-auftrag-ohne-fest', `${a.name} hat einen Festauftrag (${a.duty.r}), aber es läuft kein Fest`);
+    if (!f && !GS.plan && GS.leut.some(l => l.k === 'gast' && l.st !== 'geht')) fail('gaudi-gast-ohne-fest', 'Festgäste aus dem Tal stehen herum, obwohl kein Fest läuft');
+  }
   // Feinde
   for (const f of S.foes || []) {
     if (!fin(f.x) || !fin(f.z) || !fin(f.hp)) fail('feind-nan', `Feind ${f.kind} mit ungültigen Zahlen`, f);
@@ -353,7 +385,7 @@ while (S.day <= days) {
 }
 saveLoad();
 console.log(`\nFertig: ${S.day - 1} Spieltage, ${steps} Schritte in ${((Date.now() - t0) / 1000).toFixed(1)} s, ${rebuilt} Gebäude wieder aufgebaut. Statistik: ` +
-  ['produced.bretter', 'produced.milch', 'produced.bergkaese', 'produced.ei', 'cooked', 'hunted', 'hunted.wolf', 'caught.forelle', 'guests.served', 'guests.dishes', 'produced.molke', 'fed.molke', 'sau.geschlachtet', 'produced.speck', 'sold.speck', 'sau.ferkel', 'sau.wolf', 'sau.verendet', 'sau.funken', 'kampf.ueberfaelle', 'kampf.wolf', 'kadaver.verscharrt', 'kadaver.graeber', 'ev.fire', 'hof.wolfHens'].map(k => `${k}=${Sim.stat(k)}`).join(' '));
+  ['produced.bretter', 'produced.milch', 'produced.bergkaese', 'produced.ei', 'cooked', 'hunted', 'hunted.wolf', 'caught.forelle', 'guests.served', 'guests.dishes', 'produced.molke', 'fed.molke', 'sau.geschlachtet', 'produced.speck', 'sold.speck', 'sau.ferkel', 'sau.wolf', 'sau.verendet', 'sau.funken', 'kampf.ueberfaelle', 'kampf.wolf', 'kadaver.verscharrt', 'kadaver.graeber', 'ev.fire', 'hof.wolfHens', ' ', 'gaudi.feste', 'gaudi.gelungen', 'gaudi.abgebrochen', 'gaudi.abende', 'gaudi.kater', 'produced.schnaps', 'earned.fest', 'gaudi.frischler'].map(k => `${k}=${Sim.stat(k)}`).join(' '));
 if (STATUS) { console.log('\nHäufigste Meldungen im ganzen Lauf:'); for (const [k, v] of [...toastN].sort((a, b) => b[1] - a[1]).slice(0, 30)) console.log('  ' + String(v).padStart(5) + '  ' + k.slice(0, 150)); }
 if (STATUS) { console.log('\nZeit je Status (Bewohner-Sekunden):'); for (const [k, v] of [...statusT].sort((a, b) => b[1] - a[1]).slice(0, 90)) console.log('  ' + String(v).padStart(7) + '  ' + k); }
 if (notes.size) { console.log('\nAuffälligkeiten (kein Abbruch):'); for (const [k, e] of notes) console.log(`  [${k}] ×${e.n} – zuerst ${e.first}`); }

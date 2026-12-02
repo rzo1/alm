@@ -5465,6 +5465,9 @@ __MOD = '27_gaeste';
 //                         richtet sich die Köchin der Almküche; leer, wenn kein Gast da oder unterwegs ist
 //   MENU                  die ganze Karte (wächst um Gerichte, sobald ein Modul welche kennzeichnet)
 //   seatOf(b, i), open(b), guestsAt(id), goalText(g)
+//   addMenu(ware, getränk?)   weitere Ware auf die Karte setzen (z. B. Schnaps aus 2f_gaudi.js); mods: Faktoren auf den Zustrom (mods.push(S => zahl))
+//   spawn(n, { stay: nächte, rich: faktor })   Sommerfrischler: bleiben mehrere Nächte (g.stay), zahlen je Nacht bedPrice × rich; jeden Morgen kommt
+//                         Bus 'guest:morning' (g) – wer sie verwöhnt oder vergrault, ändert ihre Stimmung mit mood(g, änderung)
 // Bus:  guest:add (g) · guest:arrived (g, gasthaus) · guest:paid (g, taler, 'bewirtung'|'bett') · guest:hungry (g)
 //       guest:nobed (g) · guest:rated (g, rufÄnderung) · guest:left (g) · guest:rep (ruf)
 // Statistik:  earned.gaeste, guests.arrived, guests.served, guests.nights, guests.happy, guests.unhappy, ausgeschenkt.<ware>
@@ -5513,6 +5516,8 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     for (const k of RES_ORDER) if (RES[k].dish && !DISHES.includes(k)) { DISHES.push(k); FOODS.unshift(k); MENU.unshift(k); }
     return MENU;
   }
+  const MODS = [];   // Faktoren anderer Module auf den Zustrom (Ruf-Stufen, Festtage)
+  function addMenu(k, drink) { if (MENU.includes(k)) return; (drink ? DRINKS : FOODS).push(k); MENU.push(k); }
   const isDish = k => !!RES[k] && !!RES[k].dish;
   const price = k => G.prices[k] || Math.max(2, Math.round((BALANCE.prices[k] || 5) * (isDish(k) ? G.dishMarkup : G.markup)));
   // RES.x.when(S): die Ware gibt es auf dieser Alm (noch) nicht – dann steht sie nicht auf der Karte und niemand fragt danach
@@ -5642,10 +5647,10 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
       warnOnce('bed', 'Im Berggasthaus ist kein Bett mehr frei – Wanderer steigen enttäuscht wieder ab. Ein Matratzenlager schafft Platz.');
       return false;
     }
-    g.bed = b.id; mood(g, G.mood.bed); pay(g, G.bedPrice, 'bett');
+    g.bed = b.id; mood(g, G.mood.bed); pay(g, Math.round(G.bedPrice * (g.rich || 1)), 'bett');
     return true;
   }
-  function evening(g) { g.state = 'rest'; g.evening = true; g.t = 0; g.anim = 'idle'; g.status = 'Genießt den Abend auf der Alm'; }
+  function evening(g) { g.state = 'rest'; g.evening = true; g.t = 0; g.anim = 'idle'; g.status = g.stay ? 'Genießt die Sommerfrische' : 'Genießt den Abend auf der Alm'; }
   function toSummit(g) {
     const n = northExit();
     g.seat = null;
@@ -5662,6 +5667,7 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
       }
     }
     if (g.bed) { evening(g); return; }
+    if (g.stay) { if (book(g)) evening(g); else leave(g, 'Kein Zimmer frei – reist wieder ab'); return; }   // Sommerfrischler nehmen gleich ein Zimmer
     if (S.clock >= G.lateFrom || S.clock < 5) {
       if (book(g)) evening(g); else leave(g, 'Kein Bett frei – steigt wieder ab');
       return;
@@ -5767,7 +5773,13 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
         break;
       }
       case 'sleep':
-        if (!S.frozenClock && S.clock >= g.wake && S.clock < 12) leave(g, 'Steigt nach der Nacht auf der Alm ins Tal ab');
+        if (S.frozenClock || !(S.clock >= g.wake && S.clock < 12)) break;
+        // Sommerfrischler (g.stay = Nächte) bleiben: Frühstück im Gasthaus, den Tag über auf der Terrasse, am Abend wieder ins Bett
+        if (g.stay > 1 && Sim.getB(g.bed) && pickInn()) {
+          g.stay--; g.asleep = false; g.meals = 0; g.evening = false; Bus.emit('guest:morning', g);
+          if (g.mood < 25) { leave(g, 'Hat genug von dieser Sommerfrische – reist vorzeitig ab'); break; }
+          pay(g, Math.round(G.bedPrice * (g.rich || 1)), 'bett'); toInn(g, pickInn()); g.status = 'Geht zum Frühstück';
+        } else leave(g, 'Steigt nach der Nacht auf der Alm ins Tal ab');
         break;
     }
   }
@@ -5780,7 +5792,8 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     const se = G.season[S.season], w = G.weather[S.weather.type];
     const f = (se === undefined ? 0.6 : se) * (w === undefined ? 1 : w);
     if (!S.buildings.some(b => isInn(b) && Sim.usable(b))) return f * G.noInn;
-    return f * (G.repMin + (G.repMax - G.repMin) * S.inn.rep / 100);
+    let m = 1; for (const h of MODS) { const v = h(S); if (typeof v === 'number') m *= v; }
+    return f * m * (G.repMin + (G.repMax - G.repMin) * S.inn.rep / 100);
   }
   function spawn(n, opt = {}) {
     const S = st(), out = [];
@@ -5790,6 +5803,7 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     for (let i = 0; i < (n || 1); i++) {
       const g = { id: S.nextId++, grp, name: pick(NAMES.wanderer), from, v: Math.floor(Math.random() * 1e6), x: Terrain.pathX(X.VALLEY.z) + (i % 2) * 0.9, z: X.VALLEY.z + i * 1.7, hd: Math.PI, anim: 'walk',
         state: 'walk', path: [], pi: 0, then: 'look', t: 0, goal, mood: 50, paid: 0, meals: 0, inn: null, seat: null, sit: 0, bed: null, status: '', cos: !!opt.cosmetic };
+      if (opt.stay > 0 && b) { g.stay = opt.stay; g.rich = opt.rich || 1; g.goal = 'einkehr'; }
       S.guests.push(g);
       if (b && opt.arrived) {
         g.inn = b.id; g.seat = freeSeat(b);
@@ -5899,8 +5913,8 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     dishes: () => { syncMenu(); return DISHES.slice(); }, demand,
     price, serves,
     setServe(res, on) { st().inn.serve[res] = !!on; },
-    seatOf, open, guestsAt,
-    goalText: g => g.cos || g.goal === 'durch' ? 'Wandert nur durch' : g.goal === 'gipfel' ? (g.summited ? 'War auf dem Hausberg, bleibt über Nacht' : 'Will auf den Hausberg und über Nacht bleiben') : g.bed ? 'Bleibt über Nacht' : 'Will einkehren und wieder absteigen',
+    seatOf, open, guestsAt, addMenu, mods: MODS, mood,
+    goalText: g => g.stay ? `Sommerfrische – bleibt noch ${g.stay} ${g.stay === 1 ? 'Nacht' : 'Nächte'}` : g.cos || g.goal === 'durch' ? 'Wandert nur durch' : g.goal === 'gipfel' ? (g.summited ? 'War auf dem Hausberg, bleibt über Nacht' : 'Will auf den Hausberg und über Nacht bleiben') : g.bed ? 'Bleibt über Nacht' : 'Will einkehren und wieder absteigen',
     get MENU() { return syncMenu(); },
   };
 })();
@@ -8187,6 +8201,808 @@ BUILD_ORDER.push('saustall', 'raeucherkammer');
   Sim.sau = { pigs: () => S().pigs, pigsOf: id => { const b = Sim.getB(id); return b ? pigsOf(b) : []; }, buyPig, pigBlock, addPig, setWeight, ripe, slaughter, unmark, setAuto, auto: id => { const b = Sim.getB(id); return isSty(b) ? autoOf(b) : null; },
     setSow, setShut, feed, smokehouse, setSafe, spark, smell, sicken, treat, litter, yieldOf, room: id => { const b = Sim.getB(id); return isSty(b) ? room(b) : 0; },
     SPOTS: { PEN, DOOR, GATE_IN, GATE_OUT, MUD, TROUGH } };
+})();
+
+
+/* ===================== 2f_gaudi.js ===================== */
+__MOD = '2f_gaudi';
+// ---------------------------------------------------------------------------
+// GAUDI (Logik): Musikanten, Almfeste, Schnaps – und die Kehrseite davon (Kampagne II „Speck und Gaudi“).
+// Kein DOM, kein three.js – Modelle, Figuren, Klang und Fenster stehen in 6g_gaudi_view.js, die Festmusik in 50_audio.js.
+//
+// Feste sind planbare Ereignisse: Der Spieler setzt am Tanzboden oder am Berggasthaus ein Fest an (heute Abend oder in einigen
+// Tagen). Am Nachmittag wird aufgebaut, am Abend gefeiert (über die Nachtruhe hinaus – Sonderauftrag 'fest'), am Morgen danach
+// abgebaut. Die Tafel kommt aus dem gemeinsamen Vorrat, Musik machen Bewohner mit Talent und/oder Musikanten aus dem Tal,
+// Gäste aus dem Tal zahlen Eintritt und Zeche. Bewertet wird nach Tafel, Musik, Trunk, Feuer, Wetter und Stimmung (0…100);
+// ein gelungenes Fest hebt den Ruf (27_gaeste.js) und das Bedürfnis „Feiern“, ein blamables schadet dem Ruf.
+// Die Kehrseite: Kater am nächsten Tag (S.gaudi.kater je Bewohner), Gewöhnung (S.gaudi.gewohnt) und – bei gehäuften Festen –
+// Schlendrian (S.gaudi.schlendrian): Die Arbeitsleistung S.workSpeed wird in jedem Schritt ANTEILIG gedrückt, nie überschrieben.
+// Von selbst geschieht nichts: kein Fest, keine Musik ohne Auftrag des Spielers (auch nicht im Tutorial oder Titelbild) – einzige
+// Ausnahme sind Sommerfrischler, die wie die Wanderer nur kommen, wenn der Zustrom der Gäste läuft (Sim.gaeste.enabled()).
+//
+// Öffentliche API  Sim.gaudi
+//   plan(art, opt)        Fest ansetzen → Fest oder null. art: 'tanz' | 'kirchweih' | 'sautanz' (Daten: BALANCE.gaudi.feste).
+//                         opt: { in: Tage ab heute (0 = heute Abend) | day: Spieltag, tafel: 0…2 (Brotzeit/Ordentlich/Festtafel),
+//                                schnaps: bool, musi: Zahl der Musikanten aus dem Tal (0…4, kosten Taler) }
+//   block(art, opt)       warum sich das Fest gerade nicht ansetzen lässt ('' = geht)
+//   preview(art, opt)     { name, heads, gaeste, tafel: { take, q, essen, trinken, kinds }, schnaps, holz, kosten, wetter, band, score } – Vorschau fürs Fenster
+//   cancel()              angesetztes oder laufendes Fest absagen → true/false (vor dem Aufbau gibt es das Geld der Musikanten zurück)
+//   fest()                laufendes bzw. angesetztes Fest (mit phase: 'geplant' | 'aufbau' | 'fest' | 'abbau') oder null
+//   start(art, opt)       Fest SOFORT beginnen (Tests, Missionen): ohne Aufbau, Talgäste sind gleich da. opt wie plan, dazu
+//                         { gaeste: n (statt der errechneten Zahl), dauer: Spielstunden }. art 'abend' = Feierabendmusik
+//   finish()              laufendes Fest sofort regulär beenden und werten → Ergebnis oder null
+//   kater(agentId?)       Kater eines Bewohners 0…1 bzw. Mittel über alle;  setKater(v, agentId?)  setzen (ohne Id: allen)
+//   moral()               { faktor (auf die Arbeitsleistung, 1 = ungetrübt), wert (0…100), kater, schlendrian, gewohnt, tief (niedrigster Wert bisher) }
+//   setGewohnt(v)         Gewöhnung setzen (Tests, Missionen) · resetMoral() merkt den Tiefstwert neu
+//   talent(a)             Instrument eines Bewohners ('harmonika' | 'klarinette' | 'hackbrett' | 'tuba' | 'gstanzl') oder null – aus dem Namen abgeleitet
+//   musicians()           { talente: [{ id, name, inst }], tal: [Musikanten aus dem Tal], spielen: [Instrumente, die gerade erklingen], on: bool }
+//   band()                Instrumente, die gerade spielen (für Klang und Bewertung)
+//   hire(n)               n Musikanten aus dem Tal für heute Abend verpflichten → Anzahl (0 = geht nicht); hireCost(n), hireBlock()
+//   setEvening(id, an)    Feierabendmusik am Tanzboden: Bewohner mit Talent spielen abends von selbst auf (b.musi)
+//   milestone()           { stufe (0…n), def (Datensatz der erreichten Stufe oder null), next (nächste Stufe oder null), ruf }
+//   venue()               { b, k: 'boden' | 'wirt' | 'stube' } – wo gerade gefeiert würde (Winter: Stubenmusi) – oder null
+//   leut()                Leute aus dem Tal (S.gaudi.leut): Musikanten und Festgäste, keine Bewohner
+//   spot(fest, art, i)    [x, z, modus] eines Platzes (für die Darstellung);  stats()  { feste, gelungen, best, last, einnahmen, gaeste, schnaps }
+//   outlook()             { now, hours, then, text, sure } – Wetteraussicht (genau nur mit Wetterhahn)
+//
+// Bus:  fest:plan (fest) · fest:aufbau (fest) · fest:start (fest) · fest:end (fest, ergebnis) · fest:cancel (fest, grund) · fest:abbau (fest)
+//       musik:on (instrumente, fest) · musik:off () · kater (bewohner[], mittel) · ruf:stufe (stufe, datensatz | null, vorher)
+//       gaudi:leut (eintrag) · gaudi:paid (eintrag, taler) · gaudi:schlendrian (an)
+//       ergebnis = { art, name, score, note: 'rauschend' | 'gelungen' | 'maessig' | 'blamabel' | 'verregnet' | 'abgebrochen', grund, ruf, kasse, gaeste, teile }
+// Statistik (Sim.stat):  gaudi.feste, gaudi.feste.<art>, gaudi.gelungen (Bewertung ≥ 58, auch die rauschenden), gaudi.rauschend, gaudi.blamabel, gaudi.abgebrochen, gaudi.verregnet,
+//       gaudi.note.<note> (Feste je Wertung), gaudi.best (höchste Bewertung), gaudi.gaeste, earned.fest, gaudi.ausgaben, gaudi.musikanten, gaudi.kater, gaudi.abende, gaudi.stufe,
+//       gaudi.frischler, produced.schnaps, ausgeschenkt.schnaps (Gasthaus), gaudi.schnaps (bei Festen getrunken)
+//
+// Zustand (JSON):  S.gaudi = { clock, plan, fest, leut: [], kater: { id: 0…1 }, gewohnt, schlendrian, stufe, best, tief, last, grossS, grossDay,
+//                              night, hired, laut (Tag, an dem es spät laut war), musik (Tag mit Unterhaltung), fr (Zähler Sommerfrischler), seq }
+//                    freude = Festfreude (Punkte Zufriedenheit, klingt über Tage ab)
+//   Fest:      { id, art, day, von, dauer, phase, b (Ort), vk, opt, paid, h (Spielstunden seit Beginn), acc, tafel, schn, holz, kasse, kamen, mus }
+//   Bewohner:  a.duty = { k: 'fest', r: 'aufbau' | 'abbau' | 'musi' | 'gast' | 'hocker', s: Platz, h, late } · a.duty = { k: 'kater', h }
+//   Tanzboden: b.musi (Feierabendmusik an) · Ware „schnaps“ · Schwierigkeit: Sim.diff('kater'), Sim.diff('gaudi') (Gewöhnung)
+// Abgesprochen mit dem Modul „sau“: dessen Waren (fleisch, speck, schmalz, wurst) kommen auf die Festtafel, sobald es sie gibt.
+// ---------------------------------------------------------------------------
+RES.schnaps = { name: 'Schnaps', group: 'handel', use: 'Teure Handelsware; im Gasthaus und bei Festen sehr gefragt – hebt die Stimmung, aber auch den Kater. Sättigt nicht.', from: 'Brennerei (aus Holundersirup und Brennholz).' };
+if (!RES_ORDER.includes('schnaps')) RES_ORDER.push('schnaps');
+BALANCE.prices.schnaps = 26;
+if (BALANCE.gaeste) BALANCE.gaeste.prices.schnaps = 36;
+
+BUILDINGS.tanzboden = { name: 'Tanzboden mit Musikpavillon', size: [12, 9], h: 4.6, cost: { bretter: 18 }, buildTime: 10, open: true, small: true, cat: 'gaeste',
+  desc: 'Bretterboden mit überdachtem Podium für die Musikanten. Hier setzt du Feste an: Tanzabend, Almkirchweih, Sautanz. Feste bringen Ruf, Gäste und Taler – aber wer zu oft feiert, dem bleibt die Arbeit liegen.' };
+BUILDINGS.brennerei = { name: 'Brennerei', size: [6, 5], h: 4.5, cost: { bretter: 12, taler: 25 }, buildTime: 10, worker: 'Brenner', look: 'knecht', cat: 'handwerk',
+  annexOf: ['wirtshaus', 'almhaus', 'almhuette'].filter(t => BUILDINGS[t] && !BUILDINGS[t].future),
+  desc: 'In der Kupferblase wird aus Holundersirup über dem Holzfeuer Schnaps gebrannt – haltbar, teuer und bei Gästen wie bei Festen begehrt. Lässt sich auch ins Gasthaus oder Almhaus einbauen.' };
+BUILD_ORDER.push('tanzboden', 'brennerei');
+
+BALANCE.gaudi = {
+  talent: 0.4,               // Anteil der Knechte mit einem Instrument (Vroni singt, Sepp spielt Ziehharmonika)
+  spieler: 3,                // von je so vielen Feiernden spielt höchstens einer auf (die anderen wollen tanzen) – mehr Musik kommt aus dem Tal
+  instr: { harmonika: 'Ziehharmonika', klarinette: 'Klarinette', hackbrett: 'Hackbrett', tuba: 'Tuba', gstanzl: 'Gstanzlgesang' },
+  band: [0, 11, 18, 23, 27, 30],   // Punkte für Musik nach Zahl der verschiedenen Instrumente (doppelte zählen halb)
+  // von = Beginn (Uhr), dauer/aufbau in Spielstunden, gaeste = Talgäste bei Ruf 50, ruf = größte Rufänderung, boost = „Feiern“ (S.festBoost),
+  // gewohnt = Gewicht für die Gewöhnung, kater = Grundkater, helfer = Leute für Auf- und Abbau
+  feste: {
+    tanz:      { name: 'Tanzabend', winter: 'Stubenmusi', von: 19.5, dauer: 4, aufbau: 1.5, gaeste: 5, eintritt: 4, holz: 2, ruf: 3, boost: 45, gewohnt: 1, kater: 0.1, helfer: 2 },
+    kirchweih: { name: 'Almkirchweih', von: 18, dauer: 6.5, aufbau: 2.5, gaeste: 13, eintritt: 8, holz: 5, ruf: 8, boost: 60, gewohnt: 1.4, kater: 0.15, helfer: 3, gross: true },
+    sautanz:   { name: 'Sautanz', von: 18, dauer: 6, aufbau: 2.5, gaeste: 9, eintritt: 6, holz: 4, ruf: 6, boost: 55, gewohnt: 1.2, kater: 0.15, helfer: 3, season: 'herbst', fleisch: 4, bonus: 8 },
+    abend:     { name: 'Feierabendmusik', dauer: 1.75, aufbau: 0, gaeste: 0, eintritt: 0, holz: 0, ruf: 0, boost: 50, gewohnt: 0.45, kater: 0, helfer: 0, intern: true },
+  },
+  freude: 16, freudeTage: 4, // Festfreude: so viele Punkte Zufriedenheit bringt ein rauschendes Fest, über so viele Tage klingt sie ab
+  planMax: 5,                // so viele Tage im Voraus lässt sich ein Fest ansetzen
+  tafel: [{ name: 'Brotzeit', essen: 1, trinken: 0.4, f: 0.55 }, { name: 'Ordentlich', essen: 1.6, trinken: 0.7, f: 0.8 }, { name: 'Festtafel', essen: 2.4, trinken: 1, f: 1 }],
+  // Was auf die Tafel kommt: Ware → [Wert je Stück, ab welcher Tafel]. Waren anderer Module zählen, sobald es sie gibt.
+  speisen: { proviant: [0.5, 0], ei: [0.5, 0], kaese: [1.5, 0], schmalz: [1, 0], forelle: [2, 1], wildbret: [2.5, 1], fleisch: [2, 1], wurst: [2.5, 1], nocken: [3, 1], schmarrn: [3, 1], bergkaese: [3, 2], speck: [3.5, 2], kuchen: [4, 2] },
+  getraenke: { milch: [0.5, 0], sirup: [2, 1] },
+  anteil: 0.6,               // höchstens dieser Teil eines Vorrats wandert auf die Tafel
+  schnapsJe: 0.25,           // Flaschen je Kopf für „reichlich Schnaps“
+  winter: 0.5,               // Stubenmusi im Winter: halbe Wirkung, keine Talgäste
+  wirt: 0.75,                // Fest am Gasthaus ohne Tanzboden
+  ohneWirt: 0.5, zeche: 0.6, // ohne Gasthaus kommen weniger Talgäste und lassen weniger da
+  score: { tafel: 38, trunk: 5, schnaps: 7, feuer: 5, wetter: 10, laune: 5, regen: -10, trauer: 15 },
+  noten: [[80, 'rauschend'], [58, 'gelungen'], [35, 'maessig'], [0, 'blamabel']],
+  zecheJe: [6, 20, 12],       // Zeche eines Talgasts: Grundbetrag + × Tafelgüte + × Schnapsanteil
+  festZulauf: 1.35,          // am Festtag steigen auch mehr Wanderer herauf
+  // Kater: Grundkater des Fests + je Stunde über katerFrei Stunden nach Feierabend + Schnaps − gutes Essen
+  katerSpaet: 0.15, katerFrei: 2.5, katerSchnaps: 0.35, katerEssen: 0.2, katerAb: 0.2, ausschlafen: 1.75, katerDauer: 540, katerArbeit: 0.4,
+  // Gewöhnung: jedes Fest zählt mit seinem Gewicht, je Spieltag klingt gewohntAb ab. Über gewohntFrei beginnt der Schlendrian.
+  gewohntAb: 0.33, gewohntMax: 5, gewohntFrei: 2, gewohntVoll: 3.4, abnutz: 0.5, satt: 0.35,
+  schlendrianArbeit: 0.18, schlendrianSat: 8, schlendrianTempo: 1 / 900, festSchwund: 0.03,
+  hocker: 0.3, hockerBis: 2, hockerKater: 0.3,
+  musiPreis: 14, musiMax: 4, musiSpeed: 2.7,
+  brenn: { sirup: 2, holz: 1, time: 22, n: 1, beeren: 9, beerenZeit: 34, keep: 2 },   // Vogelbeeren (nur im Herbst): sammeln statt Sirup, brennt länger
+  frischler: { rate: 0.7, stay: [2, 3], rich: 2, max: 4, season: ['sommer'], from: 9, to: 13, laerm: -14, musik: 10, fad: -5, stall: -10, stallDist: 34, ohneGericht: -8, lautAb: 22.5, lautNah: 280 },
+  // Ruf-Stufen: ab = Ruf, zurück geht es erst 8 Punkte darunter. gaeste = Zustrom der Wanderer, preise = Verkaufspreise beim Händler,
+  // musi = Preis der Musikanten, festgaeste = Talgäste bei Festen, frischler = Sommerfrischler kommen
+  stufen: [
+    { ab: 50, id: 'bekannt', name: 'Bekannt im Tal', gaeste: 1.15, preise: 1, musi: 1, festgaeste: 1.1, frischler: true, text: 'Es steigen mehr Wanderer herauf, und im Sommer quartieren sich Sommerfrischler ein.' },
+    { ab: 75, id: 'ausflug', name: 'Ausflugsziel', gaeste: 1.3, preise: 1.1, musi: 0.75, festgaeste: 1.25, frischler: true, text: 'Der Händler zahlt besser, Musikanten spielen billiger auf.' },
+    { ab: 90, id: 'beruehmt', name: 'Weitum berühmt', gaeste: 1.5, preise: 1.2, musi: 0.5, festgaeste: 1.5, frischler: true, text: 'Zu den Festen strömt das halbe Tal, und der Händler reißt sich um die Ware.' },
+  ],
+  stufeZurueck: 8,
+  stallTypen: ['saustall', 'schweinestall', 'sauenstall', 'schweinekoben', 'koben'],   // was Sommerfrischler in der Nase stört (Modul sau)
+};
+// Schwierigkeit: kater = Stärke des Katers, gaudi = Tempo der Gewöhnung (Sim.diff liefert 1, wo nichts steht)
+if (BALANCE.diff) for (const [k, v] of [['friedlich', [0.6, 0.6]], ['sanft', [0.6, 0.6]], ['normal', [1, 1]], ['hart', [1.2, 1.2]]]) if (BALANCE.diff[k]) Object.assign(BALANCE.diff[k], { kater: v[0], gaudi: v[1] });
+NAMES.musikant = ['Bartl', 'Kilian', 'Wolferl', 'Sepperl', 'Lois', 'Hartl', 'Nazl', 'Poldi', 'Rudl', 'Stoffl'];
+
+(() => {
+  const X = Sim.X, G = BALANCE.gaudi, FESTE = G.feste;
+  const st = () => Sim.S;
+  const GD = () => Sim.S.gaudi;
+  const toast = (t, k) => Bus.emit('toast', t, k);
+  const hasGaeste = () => !!Sim.gaeste && !!Sim.S.inn;
+  const repOf = S => hasGaeste() ? S.inn.rep : 35;
+  if (Sim.gaeste && Sim.gaeste.addMenu) Sim.gaeste.addMenu('schnaps', true);
+
+  // ------------------------------- Talente ---------------------------------
+  const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
+  const INSTR = Object.keys(G.instr);
+  function talent(a) {
+    if (!a) return null;
+    if (a.base === 'vroni') return 'gstanzl';
+    if (a.base === 'sepp') return 'harmonika';
+    let h = hash('i' + String(a.name)); h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d) >>> 0; h ^= h >>> 12;
+    return (h % 100) < G.talent * 100 ? INSTR[(h >>> 9) % INSTR.length] : null;
+  }
+  // Stubenmusi: wer „drin“ ist, spielt (die Figur ist im Haus)
+  const inStube = a => !!a.asleep && !!a.duty && a.duty.k === 'fest' && a.duty.r === 'musi';
+  const playing = a => !!a.duty && a.duty.k === 'fest' && a.duty.r === 'musi' && a.anim === 'musi';
+  function band() {
+    const S = st(), out = []; if (!S.gaudi) return out;
+    for (const a of S.agents) if (playing(a) || inStube(a)) out.push(a.duty.i);
+    for (const l of S.gaudi.leut) if (l.k === 'musi' && l.st === 'da' && l.anim === 'musi') out.push(l.inst);
+    return out;
+  }
+  function bandScore(list) {
+    const seen = {}; let n = 0;
+    for (const i of list) { n += seen[i] ? 0.5 : 1; seen[i] = 1; }
+    const lo = Math.min(G.band.length - 1, Math.floor(n)), hi = Math.min(G.band.length - 1, lo + 1);
+    return lerp(G.band[lo], G.band[hi], n - Math.floor(n));
+  }
+  // Wer von den Bewohnern aufspielen würde (jedes Instrument einmal, von je G.spieler Feiernden höchstens einer) – und welches
+  // Instrument der nächste Musikant aus dem Tal mitbringt: eines, das noch fehlt
+  const eigene = S => { const l = S.agents.filter(a => !a.arriving); return Array.from(new Set(l.map(talent).filter(Boolean))).slice(0, Math.min(6, Math.max(1, Math.floor(l.length / G.spieler)))); };
+  const fehlt = (have, i) => INSTR.find(k => !have.includes(k)) || INSTR[i % INSTR.length];
+
+  // --------------------------------- Ort -----------------------------------
+  const isWinter = S => S.season === 'winter';
+  const trailOpen = S => SEASONS[S.season].trader !== false;
+  const innOf = S => S.buildings.find(b => b.type === 'wirtshaus' && Sim.usable(b)) || null;
+  function venue() {
+    const S = st(), inn = innOf(S);
+    if (isWinter(S)) { const h = inn || Sim.depot(0, 0); return h && Sim.usable(h) ? { b: h, k: 'stube' } : null; }
+    const tb = S.buildings.find(b => b.type === 'tanzboden' && Sim.usable(b));
+    return tb ? { b: tb, k: 'boden' } : inn ? { b: inn, k: 'wirt' } : null;
+  }
+  // Plätze in Gebäudekoordinaten. art: 'musi' (Podium), 'res' (Bewohner), 'tal' (Talgäste), 'bau' (Helfer). Liefert [x, z, modus, blickX, blickZ]
+  const dancing = (f, pair) => !!f.mus && (Math.floor(st().t / 45) + pair) % 3 !== 0;
+  function spot(f, art, i) {
+    const b = Sim.getB(f.b); if (!b) return null;
+    const boden = f.vk === 'boden', oz = boden ? 0 : BUILDINGS[b.type].size[1] / 2 + 6, ox = boden ? 0 : 0;
+    const L = (lx, lz, m, fx, fz) => { const p = Sim.localToWorld(b, lx + ox, lz + oz), q = Sim.localToWorld(b, (fx === undefined ? lx : fx) + ox, (fz === undefined ? lz + 3 : fz) + oz); return [p[0], p[1], m, q[0], q[1]]; };
+    if (f.vk === 'stube') { const d = Sim.doorOf(b); return [d[0], d[1], 'drin', b.x, b.z]; }
+    if (art === 'musi') return L((i % 6 - 2.5) * 1.05, -3.35 + (i >= 6 ? 0.8 : 0), 'musi', (i % 6 - 2.5) * 1.05, 2);
+    if (art === 'bau') return L((i % 2 ? 1 : -1) * 4.4, -1 + (i >> 1) * 2.2, 'bau', (i % 2 ? 1 : -1) * 5, -1 + (i >> 1) * 2.2);
+    const tal = art === 'tal', pair = i >> 1;
+    if (dancing(f, pair) && (!tal || pair < 3)) {
+      const p = tal ? 6 + pair % 3 : pair % 6, cx = (p % 3 - 1) * 2.1, cz = -0.9 + Math.floor(p / 3) * 1.7;
+      return L(cx + (i & 1 ? 0.42 : -0.42), cz, 'tanz', cx, cz);
+    }
+    if (i < 10) { const side = tal ? 1 : -1, inner = i & 1, row = i >> 1, tx = side * 5.0; return L(tx + (inner ? -0.55 : 0.55) * side, -2.3 + row * 1.25, 'sitz', tx, -2.3 + row * 1.25); }
+    const k = i - 10; return L((tal ? 1 : -1) * (0.8 + (k % 4) * 0.95), 3.9 + (k >> 2) * 0.8, 'steh', (tal ? 1 : -1) * (0.8 + (k % 4) * 0.95), 0);
+  }
+
+  // ------------------------------- Vorschau --------------------------------
+  const outdoor = f => f.vk !== 'stube';
+  const klein = (S, vk) => vk === 'stube' ? G.winter : vk === 'wirt' ? G.wirt : 1;
+  function stufeDef(S) { const n = (S.gaudi && S.gaudi.stufe) || 0; return n > 0 ? G.stufen[Math.min(n, G.stufen.length) - 1] : null; }
+  const stufeVal = (S, key) => { const d = stufeDef(S); return d && typeof d[key] === 'number' ? d[key] : 1; };
+  function guestCount(S, def, vk) {
+    if (!def.gaeste || !trailOpen(S) || vk === 'stube') return 0;
+    const w = { clear: 1, cloudy: 0.9, rain: 0.5, brewing: 0.3, storm: 0 }[S.weather.type];
+    const n = def.gaeste * (0.4 + 1.2 * repOf(S) / 100) * (innOf(S) ? 1 : G.ohneWirt) * (w === undefined ? 1 : w) * stufeVal(S, 'festgaeste') * klein(S, vk) / (1 + G.satt * S.gaudi.gewohnt);
+    return Math.max(0, Math.round(n));
+  }
+  const residents = S => S.agents.filter(a => !a.arriving);
+  // Was käme auf den Tisch? Reihum von allem Erlaubten (das Wertvollste zuerst), höchstens G.anteil eines Vorrats.
+  function tafelPlan(S, level, heads) {
+    const T = G.tafel[clamp(level | 0, 0, 2)], take = {}, out = { take, q: 0, essen: 0, trinken: 0, kinds: 0, need: heads * T.essen, needDrink: heads * T.trinken };
+    const fill = (tab, need) => {
+      const list = Object.keys(tab).filter(k => RES[k] && tab[k][1] <= level && Math.floor((S.res[k] || 0) * G.anteil) >= 1).sort((p, q) => tab[q][0] - tab[p][0]);
+      const left = {}; for (const k of list) left[k] = Math.floor(S.res[k] * G.anteil);
+      let got = 0, any = true;
+      while (got < need && any) { any = false; for (const k of list) { if (got >= need) break; if (left[k] < 1) continue; left[k]--; take[k] = (take[k] || 0) + 1; got += tab[k][0]; any = true; } }
+      return got;
+    };
+    const e = fill(G.speisen, out.need), kinds = Object.keys(take).length, t = fill(G.getraenke, out.needDrink);
+    out.essen = out.need > 0 ? Math.min(1, e / out.need) : 0; out.trinken = out.needDrink > 0 ? Math.min(1, t / out.needDrink) : 0; out.kinds = kinds;
+    out.q = clamp(out.essen * T.f + (out.essen > 0 ? Math.min(0.15, Math.max(0, kinds - 2) * 0.05) : 0), 0, 1);
+    return out;
+  }
+  const norm = (art, opt) => { const o = opt || {}; return { tafel: clamp(o.tafel === undefined ? 1 : o.tafel | 0, 0, 2), schnaps: !!o.schnaps, musi: clamp(o.musi | 0, 0, G.musiMax) }; };
+  const hireCost = n => Math.max(0, Math.round((n | 0) * G.musiPreis * stufeVal(st(), 'musi')));
+  function outlook() {
+    const S = st(), w = S.weather, vane = !!Sim.komfort && Sim.komfort.hasVane(), hours = w.t > 1e6 ? 99 : w.t / (BALANCE.dayLength / 24);
+    const bad = w.type === 'storm' || w.type === 'brewing' || w.then === 'storm', wet = w.type === 'rain';
+    const text = bad ? 'Gewitter – ein Fest im Freien fiele ins Wasser' : wet ? 'Regen – ohne Dach wird das nichts Rechtes' : vane ? (hours > 6 ? 'beständig' : `${WEATHER[w.type].name}, kann in etwa ${Math.max(1, Math.round(hours))} Stunden umschlagen`) : `${WEATHER[w.type].name} – wie es abends wird, weiß nur der Wetterhahn`;
+    return { now: w.type, hours, then: w.then, text, sure: vane && hours > 6, bad, wet };
+  }
+  function preview(art, opt) {
+    const S = st(), def = FESTE[art]; if (!def || !S.gaudi) return null;
+    const o = norm(art, opt), v = venue(), vk = v ? v.k : 'boden';
+    const gaeste = opt && opt.gaeste !== undefined ? opt.gaeste : guestCount(S, def, vk), heads = residents(S).length + gaeste;
+    const tafel = def.intern ? { take: {}, q: 0, essen: 0, trinken: 0, kinds: 0 } : tafelPlan(S, o.tafel, heads);
+    const sn = o.schnaps && !def.intern ? Math.min(Math.floor(S.res.schnaps || 0), Math.ceil(heads * G.schnapsJe)) : 0;
+    const tal = trailOpen(S) && vk !== 'stube' ? o.musi : 0, instr = eigene(S).concat(S.gaudi.leut.filter(l => l.k === 'musi' && l.st !== 'geht').map(l => l.inst));
+    for (let i = 0; i < tal; i++) instr.push(fehlt(instr, i));
+    return { art, name: isWinter(S) && def.winter ? def.winter : def.name, vk, heads, gaeste, tafel, schnaps: sn, schnapsSoll: Math.ceil(heads * G.schnapsJe), holz: Math.min(def.holz, Math.floor(S.res.bretter)), holzSoll: def.holz,
+      kosten: hireCost(tal), musi: tal, band: instr, musik: bandScore(instr), wetter: outlook(), von: def.von, dauer: def.dauer, o };
+  }
+
+  // -------------------------------- Planen ---------------------------------
+  const danger = S => (Sim.kampf && (Sim.kampf.threat() || Sim.kampf.pending())) || (Sim.zombie && Sim.zombie.enabled() && Sim.zombie.list().length) ? 'Gefahr auf der Alm – jetzt denkt niemand ans Feiern.'
+    : S.buildings.some(b => b.fire > 0) ? 'Es brennt – erst löschen, dann feiern.'
+    : (Sim.events && Sim.events.is && Sim.events.is('plague')) || S.agents.filter(a => a.sick > 0).length >= 2 ? 'Das Fieber geht um – ein Fest verbietet sich.' : '';
+  const sameSeason = (S, g) => g.grossS === S.season && g.grossDay !== undefined && S.day - g.grossDay < (S.seasons ? SEASONS[S.season].days : 6);
+  const dayOf = (S, opt) => opt && opt.day !== undefined ? opt.day : S.day + clamp((opt && opt.in) | 0, 0, G.planMax);
+  function block(art, opt) {
+    const S = st(), g = S.gaudi, def = FESTE[art];
+    if (!g || S.mode === 'menu') return 'Hier wird nicht gefeiert.';
+    if (!def || def.intern) return 'Dieses Fest gibt es nicht.';
+    if (g.plan || (g.fest && g.fest.art !== 'abend' && g.fest.phase !== 'abbau')) return 'Es ist schon ein Fest angesetzt.';
+    const v = venue(); if (!v) return isWinter(S) ? 'Für die Stubenmusi fehlt eine Stube (Gasthaus oder Almhaus).' : 'Es fehlt ein Tanzboden oder ein Berggasthaus.';
+    const d = danger(S); if (d) return d;
+    if (isWinter(S) && art !== 'tanz') return 'Im Winter gibt es nur die Stubenmusi im Warmen.';
+    if (def.gross && sameSeason(S, g)) return `${def.name} ist nur einmal je Jahreszeit.`;
+    if (def.season && S.seasons && S.season !== def.season) return `${def.name} ist im ${SEASONS[def.season].name}.`;
+    if (def.fleisch && !(RES.fleisch && (S.res.fleisch || 0) >= def.fleisch)) return RES.fleisch ? `Für den ${def.name} braucht es ${def.fleisch} × ${RES.fleisch.name} – erst schlachten.` : `Für den ${def.name} braucht es Schweine.`;
+    const day = dayOf(S, opt);
+    if (day < S.day || day > S.day + G.planMax) return 'Dieser Tag lässt sich nicht ansetzen.';
+    if (day === S.day && S.clock > def.von - 0.25) return 'Für heute ist es zu spät – setz das Fest für morgen an.';
+    const o = norm(art, opt);
+    if (o.musi && !trailOpen(S)) return 'Der Saumpfad ist verschneit – aus dem Tal kommt kein Musikant herauf.';
+    if (o.musi && S.res.taler < hireCost(o.musi)) return `Die Musikanten verlangen ${hireCost(o.musi)} Taler – so viel ist nicht in der Kasse.`;
+    return '';
+  }
+  function plan(art, opt) {
+    const S = st(); if (block(art, opt)) return null;
+    const g = S.gaudi, def = FESTE[art], o = norm(art, opt), v = venue(), cost = hireCost(o.musi);
+    S.res.taler -= cost; if (cost) Sim.addStat('gaudi.ausgaben', cost);
+    g.plan = { id: ++g.seq, art, day: dayOf(S, opt), von: def.von, dauer: def.dauer, phase: 'geplant', b: v.b.id, vk: v.k, opt: o, paid: cost };
+    if (def.gross) { g.grossS = S.season; g.grossDay = g.plan.day; }
+    Bus.emit('fest:plan', g.plan);
+    return g.plan;
+  }
+  function refund(S, f) { if (f.paid) { S.res.taler += f.paid; Sim.addStat('gaudi.ausgaben', -f.paid); f.paid = 0; } }
+  function cancel(why) {
+    const S = st(), g = S.gaudi; if (!g) return false;
+    if (g.plan) {
+      const f = g.plan; g.plan = null; refund(S, f);
+      if (FESTE[f.art].gross && g.grossDay === f.day) { g.grossS = null; g.grossDay = undefined; }
+      Bus.emit('fest:cancel', f, why || 'abgesagt'); return true;
+    }
+    const f = g.fest; if (!f || f.phase === 'abbau') return false;
+    if (f.phase === 'aufbau') {
+      freeAll(S, 'abgesagt'); sendHome(S, true); g.fest = null; if (FESTE[f.art].gross && g.grossDay === f.day) { g.grossS = null; g.grossDay = undefined; }
+      Bus.emit('fest:cancel', f, why || 'abgesagt');
+      if (f.kamen || g.leut.some(l => l.k === 'gast')) { rufDelta(S, -1.5); toast('Das Fest ist abgesagt – die Gäste aus dem Tal kehren verärgert um.', 'warn'); }
+      return true;
+    }
+    end(S, 'abgebrochen', why || 'abgesagt'); return true;
+  }
+
+  // ---------------------------- Leute aus dem Tal ---------------------------
+  function trailDown(x, z) {
+    const onTrail = z > 18 && Math.abs(x - Terrain.pathX(z)) < 5, p = onTrail ? [] : Sim.findPath(x, z, Terrain.pathX(20), 20);
+    for (let q = onTrail ? Math.floor(z / 5) * 5 + 5 : 25; q <= X.VALLEY.z + 2; q += 5) p.push([Terrain.pathX(q), q]);
+    if (!p.length) p.push([Terrain.pathX(X.VALLEY.z + 2), X.VALLEY.z + 2]);
+    return p;
+  }
+  function addLeut(S, k, i, o) {
+    const g = S.gaudi, used = g.leut.filter(l => l.k === k).map(l => l.s); let s = 0; while (used.includes(s)) s++;
+    const l = { id: S.nextId++, k, s, inst: k === 'musi' ? fehlt(eigene(S).concat(g.leut.filter(q => q.k === 'musi').map(q => q.inst)), s) : null, name: pick(k === 'musi' ? NAMES.musikant : NAMES.wanderer || NAMES.musikant), v: Math.floor(Math.random() * 1e6),
+      x: Terrain.pathX(X.VALLEY.z) + (i % 2) * 0.9, z: X.VALLEY.z + (i % 4) * 1.6, hd: Math.PI, st: 'wart', w: (o && o.w) || 0, path: null, pi: 0, anim: 'walk', paid: 0, status: 'Steigt den Saumpfad herauf' };
+    if (o && o.at) { l.x = o.at[0]; l.z = o.at[1]; l.st = 'da'; l.anim = 'idle'; }
+    g.leut.push(l); Bus.emit('gaudi:leut', l);
+    return l;
+  }
+  function sendHome(S, hurry, only) {
+    const g = S.gaudi;
+    for (let i = g.leut.length - 1; i >= 0; i--) {
+      const l = g.leut[i];
+      if (l.st === 'geht' || (only && l.k !== only)) continue;
+      if (l.st === 'wart') { g.leut.splice(i, 1); continue; }   // noch gar nicht aufgebrochen
+      l.st = 'geht'; l.run = !!hurry; l.anim = 'walk'; l.path = trailDown(l.x, l.z); l.pi = 0; l.status = hurry ? 'Eilt ins Tal' : 'Steigt ins Tal ab';
+    }
+  }
+  function payLeut(S, l, n) {
+    n = Math.round(n); if (n <= 0) return;
+    S.res.taler += n; l.paid += n; Sim.addStat('earned.fest', n);
+    const f = S.gaudi.fest; if (f) f.kasse = (f.kasse || 0) + n;
+    if (hasGaeste()) { S.inn.today += n; S.inn.total += n; }
+    Bus.emit('gaudi:paid', l, n);
+  }
+  function stepLeut(dt, S, g) {
+    const f = g.fest, live = f && (f.phase === 'fest' || f.phase === 'aufbau') ? f : null;
+    for (let i = g.leut.length - 1; i >= 0; i--) {
+      const l = g.leut[i];
+      if (l.st === 'wart') { l.w -= dt; if (l.w <= 0) { l.st = 'kommt'; l.path = null; } continue; }
+      if (l.st === 'geht') { l.anim = 'walk'; if (X.follow(l, l.path, G.musiSpeed * (l.run ? 1.6 : 1), dt)) g.leut.splice(i, 1); continue; }
+      const ref = live || (g.hired ? g.hired : null), p = ref && ref.b && Sim.getB(ref.b) ? spot(ref, l.k === 'musi' ? 'musi' : 'tal', l.s) : null;
+      if (!p) { if (l.st === 'kommt' && !l.path) { l.path = X.trailFromValley(6, 12); l.pi = 0; } if (l.st === 'da') { l.anim = 'idle'; continue; } }
+      if (l.st === 'kommt') {
+        if (!l.path) { l.path = X.trailFromValley(p[0], p[1]); l.pi = 0; }
+        l.anim = 'walk';
+        if (X.follow(l, l.path, G.musiSpeed, dt)) {
+          l.st = 'da'; l.path = null; l.anim = 'idle';
+          if (l.k === 'gast' && f) { f.kamen = (f.kamen || 0) + 1; Sim.addStat('gaudi.gaeste', 1); payLeut(S, l, FESTE[f.art].eintritt); }
+        }
+        continue;
+      }
+      // am Ort: Platz einnehmen, spielen, tanzen, sitzen
+      if (dist2(l.x, l.z, p[0], p[1]) > 0.5) { l.anim = 'walk'; l.pi = 0; X.follow(l, [[p[0], p[1]]], G.musiSpeed * 0.8, dt); l.status = 'Sucht sich einen Platz'; continue; }
+      l.hd = angLerp(l.hd, Math.atan2(p[3] - l.x, p[4] - l.z), Math.min(1, dt * 6));
+      const run = !!live && live.phase === 'fest';
+      if (l.k === 'musi') { l.anim = run ? 'musi' : 'idle'; l.status = run ? 'Spielt ' + G.instr[l.inst] : 'Stimmt das Instrument'; }
+      else { l.anim = !run ? 'idle' : p[2] === 'tanz' ? 'tanz' : p[2] === 'sitz' ? 'sitz' : 'steh'; l.status = !run ? 'Wartet auf das Fest' : p[2] === 'tanz' ? 'Tanzt' : p[2] === 'sitz' ? 'Sitzt an der Festtafel' : 'Schaut dem Treiben zu'; }
+    }
+  }
+  const hireBlock = n => {
+    const S = st(), g = S.gaudi;
+    if (!g || S.mode === 'menu') return 'Hier spielt niemand auf.';
+    if (!trailOpen(S)) return 'Der Saumpfad ist verschneit – aus dem Tal kommt kein Musikant herauf.';
+    if (S.weather.type === 'storm') return 'Bei Gewitter steigt kein Musikant herauf.';
+    if (!venue()) return 'Es fehlt ein Tanzboden oder ein Berggasthaus.';
+    if (danger(S)) return danger(S);
+    if (S.clock >= 21.5 || S.clock < 5) return 'Für heute ist es zu spät.';
+    if (g.leut.filter(l => l.k === 'musi' && l.st !== 'geht').length + (n || 1) > G.musiMax) return 'Mehr Musikanten sind im Tal nicht aufzutreiben.';
+    if (S.res.taler < hireCost(n || 1)) return `Das kostet ${hireCost(n || 1)} Taler – so viel ist nicht in der Kasse.`;
+    return '';
+  };
+  function spawnMusi(S, n, at) {
+    const out = [], v = venue();
+    for (let i = 0; i < n; i++) { const l = addLeut(S, 'musi', i, at ? { at: [at[0] + i * 0.8, at[1]] } : { w: i * 1.2 }); out.push(l); }
+    if (n) { Sim.addStat('gaudi.musikanten', n); if (!S.gaudi.hired && v) S.gaudi.hired = { b: v.b.id, vk: v.k, day: S.day }; }
+    return out;
+  }
+  function hire(n) {
+    const S = st(); n = clamp(n | 0, 1, G.musiMax);
+    if (hireBlock(n)) return 0;
+    const c = hireCost(n); S.res.taler -= c; Sim.addStat('gaudi.ausgaben', c);
+    spawnMusi(S, n);
+    return n;
+  }
+
+  // ------------------------------ Sonderauftrag -----------------------------
+  const can = a => !a.arriving && !a.asleep && !(a.sick > 0) && !(a.hp < 0.5) && (!a.duty || a.duty.k === 'feuer');
+  function give(a, d) { X.endDuty(a, 'fest'); X.releaseHolds(a); a.carry = null; a.plan = []; a.duty = Object.assign({ k: 'fest', h: 0, late: 0 }, d); }
+  const festler = (S, r) => S.agents.filter(a => a.duty && a.duty.k === 'fest' && (!r || a.duty.r === r));
+  function freeAll(S, why, r) { for (const a of festler(S, r)) { if (a.duty.r === 'hocker' && !r) continue; X.endDuty(a, why); a.plan = []; a.anim = 'idle'; a.status = 'Geht heim'; } }
+  // Kater entsteht, wenn der Auftrag endet – auch wenn ein anderes Modul ihn beendet (Sturmläuten, Krankheit …)
+  X.DUTY_END.fest = (a, d) => {
+    a.asleep = false; if (a.carry === 'stamm') a.carry = null;
+    const S = st(), g = S.gaudi; if (!g) return;
+    let k = 0;
+    if (d.r === 'hocker') k = G.hockerKater + (d.sn ? G.katerSchnaps * 0.6 : 0);
+    else if ((d.r === 'gast' || d.r === 'musi') && g.fest && d.h > 0.4) {
+      const f = g.fest, def = FESTE[f.art];
+      k = def.kater + G.katerSpaet * Math.max(0, d.late - G.katerFrei) + G.katerSchnaps * (f.schnQ || 0) - G.katerEssen * ((f.tafel && f.tafel.q) || 0);
+    }
+    k = clamp(k * Sim.diff('kater'), 0, 1);
+    if (k > 0.02) g.kater[a.id] = Math.max(g.kater[a.id] || 0, k);
+  };
+  X.DUTY_END.kater = a => { a.asleep = false; };
+  X.ACTIONS.gaudiRuhe = a => { a.asleep = true; };
+  X.ACTIONS.gaudiBau = a => { const f = GD() && GD().fest; if (f && (f.phase === 'aufbau' || f.phase === 'abbau')) f.bau = (f.bau || 0) + 1; a.carry = null; };
+  X.DUTIES.fest = a => {
+    const S = st(), g = S.gaudi, d = a.duty, f = g && g.fest;
+    if (d.r === 'hocker') {
+      const b = Sim.getB(d.b); if (!b || d.h >= G.hockerBis || !X.isNight()) { X.endDuty(a, 'heim'); return null; }
+      const p = Sim.doorOf(b);
+      return dist2(a.x, a.z, p[0], p[1]) > 1.6 ? [X.go(p[0], p[1], 'Kehrt nach Feierabend im Gasthaus ein')] : [X.act('gaudiRuhe'), X.wait(3, 'Bleibt im Gasthaus hängen')];
+    }
+    if (!f || !Sim.getB(f.b)) { a.duty = null; return null; }
+    if (d.r === 'aufbau' || d.r === 'abbau') {
+      if (f.phase !== d.r) { a.duty = null; a.carry = null; return null; }
+      const dep = Sim.depot(a.x, a.z) || Sim.getB(f.b), dd = Sim.doorOf(dep), p = spot(f, 'bau', d.s) || [dd[0], dd[1]], auf = d.r === 'aufbau';
+      const there = [X.go(p[0], p[1], auf ? 'Trägt Bänke zum Fest' : 'Räumt nach dem Fest auf'), X.anim('work', 5, auf ? 'Baut für das Fest auf' : 'Baut die Tafel ab', { fx: p[3], fz: p[4] })];
+      return auf ? [X.go(dd[0], dd[1], 'Holt Tische und Bänke'), X.act('carry', { what: 'stamm' })].concat(there, [X.act('gaudiBau')])
+        : there.concat([X.act('carry', { what: 'stamm' }), X.go(dd[0], dd[1], 'Trägt die Bänke zurück'), X.act('gaudiBau')]);
+    }
+    if (f.phase !== 'fest') { a.duty = null; return null; }
+    const p = spot(f, d.r === 'musi' ? 'musi' : 'res', d.s);
+    if (p[2] === 'drin') return dist2(a.x, a.z, p[0], p[1]) > 1.6 ? [X.go(p[0], p[1], 'Geht zur Stubenmusi')] : [X.act('gaudiRuhe'), X.wait(3, d.r === 'musi' ? 'Spielt in der Stube auf' : 'Feiert in der Stube')];
+    if (dist2(a.x, a.z, p[0], p[1]) > 0.7) return [X.go(p[0], p[1], d.r === 'musi' ? 'Geht aufs Podium' : 'Geht zum Fest')];
+    if (d.r === 'musi') return [X.anim('musi', 5, 'Spielt ' + G.instr[d.i], { fx: p[3], fz: p[4] })];
+    return [X.anim(p[2] === 'tanz' ? 'tanz' : p[2] === 'sitz' ? 'sitz' : 'steh', 4, p[2] === 'tanz' ? 'Tanzt' : p[2] === 'sitz' ? (f.schn ? 'Sitzt beim Schnaps an der Festtafel' : 'Sitzt an der Festtafel') : f.mus ? 'Schaut den Tanzenden zu' : 'Steht herum – es fehlt die Musik', { fx: p[3], fz: p[4] })];
+  };
+  X.DUTIES.kater = a => {
+    const d = a.duty; if (!(d.h > 0) || a.sick > 0) { a.duty = null; return null; }
+    const home = (a.home && Sim.getB(a.home)) || Sim.depot(a.x, a.z), p = home ? Sim.doorOf(home) : [a.x, a.z];
+    return dist2(a.x, a.z, p[0], p[1]) > 1.6 ? [X.go(p[0], p[1], 'Schleppt sich ins Bett')] : [X.act('gaudiRuhe'), X.wait(4, 'Schläft den Rausch aus')];
+  };
+
+  // Wer mitfeiert: alle, die können. Talente spielen auf (höchstens sechs, jedes Instrument möglichst einmal), die übrigen tanzen.
+  function join(S, f) {
+    const used = festler(S).filter(a => a.duty.r === 'gast').map(a => a.duty.s), mus = festler(S, 'musi');
+    const venueB = Sim.getB(f.b), cap = Math.min(6, Math.max(1, Math.floor((used.length + mus.length + S.agents.filter(can).length) / G.spieler)));
+    for (const a of S.agents) {
+      if (!can(a)) continue;
+      if (f.art === 'abend' && venueB && dist2(a.x, a.z, venueB.x, venueB.z) > 70) continue;
+      // Der Wirt kommt erst, wenn kein Gast mehr auf seine Brotzeit wartet oder noch im Anstieg ist
+      const jb = a.job && Sim.getB(a.job);
+      if (jb && jb.type === 'wirtshaus' && S.guests && S.guests.some(q => q.inn === jb.id && !q.cos && (q.state === 'walk' || (q.state === 'eat' && !q.served)))) continue;
+      const t = talent(a);
+      if (t && mus.length < cap && !mus.some(m => m.duty.i === t)) { let s = 0; while (mus.some(m => m.duty.s === s)) s++; give(a, { r: 'musi', s, i: t }); mus.push(a); continue; }
+      let s = 0; while (used.includes(s)) s++; used.push(s);
+      give(a, { r: 'gast', s });
+    }
+  }
+
+  // --------------------------------- Ablauf --------------------------------
+  function rufDelta(S, d) { if (!hasGaeste() || !d) return 0; const was = S.inn.rep; Sim.gaeste.setReputation(was + d); return S.inn.rep - was; }
+  function aufbau(S, g) {
+    const f = g.plan, def = FESTE[f.art], v = venue();
+    g.plan = null;
+    if (!v) { refund(S, f); Bus.emit('fest:cancel', f, 'ort'); toast('Das angesetzte Fest fällt aus – es gibt keinen Ort mehr dafür.', 'warn'); return; }
+    const d = danger(S);
+    if (d) { refund(S, f); Bus.emit('fest:cancel', f, 'gefahr'); toast(`Das Fest fällt aus: ${d}`, 'warn'); return; }
+    if (S.weather.type === 'storm' && v.k !== 'stube') { refund(S, f); Bus.emit('fest:cancel', f, 'gewitter'); toast('Bei dem Gewitter baut niemand ein Fest auf – es fällt aus.', 'warn'); rufDelta(S, -0.5); return; }
+    f.b = v.b.id; f.vk = v.k; f.phase = 'aufbau'; f.bau = 0; f.kamen = 0; f.kasse = 0;
+    if (!trailOpen(S) || v.k === 'stube') { refund(S, f); f.opt.musi = 0; }
+    g.fest = f;
+    f.gaeste = guestCount(S, def, f.vk);
+    spawnMusi(S, f.opt.musi); g.hired = null;
+    for (let i = 0; i < f.gaeste; i++) addLeut(S, 'gast', i, { w: 4 + i * 2.2 + Math.random() * 6 });
+    let n = 0; for (const a of S.agents.filter(can).sort((p, q) => (p.job ? 1 : 0) - (q.job ? 1 : 0))) { if (n >= def.helfer) break; give(a, { r: 'aufbau', s: n++ }); }
+    Bus.emit('fest:aufbau', f);
+    toast(`${nameOf(S, f)}: Am ${v.k === 'boden' ? 'Tanzboden' : 'Gasthaus'} wird aufgebaut${f.gaeste ? ` – ${f.gaeste} Gäste aus dem Tal machen sich auf den Weg` : ''}.`, 'good');
+  }
+  const nameOf = (S, f) => (f.vk === 'stube' && FESTE[f.art].winter) || FESTE[f.art].name;
+  function begin(S, g, f) {
+    const def = FESTE[f.art];
+    freeAll(S, 'beginn', 'aufbau');
+    f.phase = 'fest'; f.h = 0; f.acc = { t: 0, mus: 0, wet: 0, rain: 0 }; f.mus = false; f.kasse = f.kasse || 0; f.kamen = f.kamen || 0;
+    f.laune = S.sat; f.gew = g.gewohnt;
+    const heads = residents(S).length + g.leut.filter(l => l.k === 'gast' && l.st !== 'geht').length;
+    f.heads = heads;
+    if (!def.intern) {
+      const t = tafelPlan(S, f.opt.tafel, heads);
+      for (const k in t.take) { S.res[k] -= t.take[k]; Sim.addStat('gaudi.tafel.' + k, t.take[k]); }
+      if (t.take.milch) X.trimMilk();
+      f.tafel = { q: t.q, essen: t.essen, trinken: t.trinken, kinds: t.kinds, take: t.take };
+      const soll = Math.max(1, Math.ceil(heads * G.schnapsJe)), sn = f.opt.schnaps ? Math.min(Math.floor(S.res.schnaps || 0), soll) : 0;
+      S.res.schnaps -= sn; f.schn = sn; f.schnQ = sn / soll; if (sn) Sim.addStat('gaudi.schnaps', sn);
+      const holz = Math.min(def.holz, Math.floor(S.res.bretter)); S.res.bretter -= holz; f.holz = def.holz ? holz / def.holz : 1; if (holz) Sim.addStat('burned.bretter', holz);
+      if (def.fleisch && RES.fleisch) { const n = Math.min(def.fleisch, Math.floor(S.res.fleisch || 0)); S.res.fleisch -= n; f.sau = n / def.fleisch; }
+    } else { f.tafel = { q: 0, essen: 0, trinken: 0, kinds: 0, take: {} }; f.schn = 0; f.schnQ = 0; f.holz = 0; }
+    join(S, f);
+    Sim.addStat(def.intern ? 'gaudi.abende' : 'gaudi.feste', 1); if (!def.intern) Sim.addStat('gaudi.feste.' + f.art, 1);
+    Bus.emit('fest:start', f);
+    if (!def.intern) toast(`${nameOf(S, f)}! ${f.tafel.essen <= 0 ? 'Die Tafel ist leer' : f.tafel.q > 0.7 ? 'Die Tafel biegt sich' : 'Es ist aufgetragen'}${f.schn ? ', der Schnaps macht die Runde' : ''} – ${festler(S, 'musi').length + g.leut.filter(l => l.k === 'musi').length ? 'die Musik spielt auf.' : 'nur Musik gibt es keine.'}`, f.tafel.essen > 0 ? 'good' : 'warn');
+  }
+  function score(S, f, grund) {
+    const def = FESTE[f.art], W = G.score, t = Math.max(0.001, f.acc.t), teile = {};
+    teile.tafel = W.tafel * f.tafel.q; teile.musik = f.acc.mus / t;
+    teile.trunk = W.trunk * f.tafel.trinken + W.schnaps * f.schnQ;
+    teile.feuer = W.feuer * f.holz;
+    teile.wetter = outdoor(f) ? W.wetter * f.acc.wet / t + W.regen * f.acc.rain / t : W.wetter * 0.8;
+    teile.laune = W.laune * clamp(f.laune / 100, 0, 1) - Math.min(W.trauer, Sim.kadaver ? Sim.kadaver.malus() : 0);
+    if (def.bonus) teile.sau = def.bonus * (f.sau || 0);
+    let s = 0; for (const k in teile) s += teile[k];
+    if (grund === 'gewitter') s = Math.min(s, 15); else if (grund) s = Math.min(s, 30);
+    return { s: clamp(Math.round(s), 0, 100), teile };
+  }
+  // Fest beenden und werten. grund: '' (regulär) | 'gewitter' | 'ueberfall' | 'brand' | 'seuche' | 'abriss' | 'abgesagt'
+  function end(S, mode, grund) {   // mode nur zur Lesbarkeit an den Aufrufstellen
+    const g = S.gaudi, f = g.fest; if (!f || f.phase !== 'fest') return null;
+    const def = FESTE[f.art], sc = score(S, f, grund || '');
+    const note = grund === 'gewitter' ? 'verregnet' : grund ? 'abgebrochen' : G.noten.find(n => sc.s >= n[0])[1];
+    const guests = g.leut.filter(l => l.k === 'gast' && l.st === 'da');
+    // Zeche der Talgäste (bei Abbruch zahlt niemand mehr)
+    if (!grund) { const z = G.zecheJe; for (const l of guests) payLeut(S, l, (z[0] + z[1] * f.tafel.q + z[2] * f.schnQ) * (innOf(S) ? 1 : G.zeche) * klein(S, f.vk)); }
+    // Wirkung auf die Bewohner: nimmt mit der Gewöhnung ab
+    const eff = (def.intern ? clamp(0.5 + sc.teile.musik / 40, 0.5, 1) : 0.35 + 0.65 * sc.s / 100) * klein(S, f.vk) / (1 + G.abnutz * f.gew);
+    if (!grund || grund === 'gewitter') S.festBoost = Math.max(S.festBoost, def.boost * eff);
+    if (!grund && !def.intern) g.freude = Math.max(g.freude || 0, G.freude * eff);
+    // Ruf: nur, wenn es ein Fest war – ohne Talgäste spricht es sich kaum herum
+    let ruf = 0;
+    if (!def.intern) {
+      const k = (sc.s - 45) / 35, heard = (f.kamen || 0) > 0 ? 1 : 0.35;
+      ruf = def.ruf * clamp(k, -1, 1.3) * heard * klein(S, f.vk) * (k > 0 ? 1 / (1 + G.satt * f.gew) : 1);
+      ruf = rufDelta(S, ruf);
+    }
+    g.gewohnt = Math.min(G.gewohntMax, g.gewohnt + def.gewohnt * Sim.diff('gaudi') * (grund && grund !== 'gewitter' ? 0.3 : 1));
+    g.musik = S.t;
+    const res = { art: f.art, name: nameOf(S, f), score: sc.s, note, grund: grund || '', ruf, kasse: f.kasse || 0, gaeste: f.kamen || 0, teile: sc.teile, day: S.day };
+    freeAll(S, 'ende');   // setzt den Kater (DUTY_END.fest liest das Fest noch)
+    sendHome(S, grund === 'gewitter' || grund === 'ueberfall' || grund === 'brand'); g.hired = null;
+    if (f.mus) { f.mus = false; Bus.emit('musik:off'); }
+    if (!def.intern) {
+      g.last = res; g.best = Math.max(g.best || 0, sc.s); S.stats['gaudi.best'] = g.best;
+      Sim.addStat(grund ? (grund === 'gewitter' ? 'gaudi.verregnet' : 'gaudi.abgebrochen') : 'gaudi.note.' + note, 1);
+      if (!grund) { if (sc.s >= G.noten[1][0]) Sim.addStat('gaudi.gelungen', 1); if (note === 'rauschend') Sim.addStat('gaudi.rauschend', 1); if (note === 'blamabel') Sim.addStat('gaudi.blamabel', 1); }
+      const T = { rauschend: ['Ein rauschendes Fest! Davon redet das Tal noch lange', 'good'], gelungen: ['Ein gelungenes Fest', 'good'], maessig: ['Ein mäßiges Fest – da wäre mehr gegangen', undefined], blamabel: ['Was für eine Blamage – so ein Fest spricht sich herum', 'warn'],
+        verregnet: ['Das Fest ist im Gewitter untergegangen', 'warn'], abgebrochen: ['Das Fest ist abgebrochen', 'warn'] }[note];
+      toast(`${res.name}: ${T[0]} (Bewertung ${sc.s}${res.kasse ? `, ${res.kasse} Taler eingenommen` : ''}${Math.abs(ruf) >= 0.5 ? `, Ruf ${ruf > 0 ? '+' : '−'}${Math.abs(ruf).toFixed(0)}` : ''}).`, T[1]);
+    }
+    if (def.intern || grund === 'abriss' || !Sim.getB(f.b)) g.fest = null; else { f.phase = 'abbau'; f.bau = 0; f.abT = 0; }
+    Bus.emit('fest:end', f, res);
+    return res;
+  }
+  function start(art, opt) {
+    const S = st(), g = S.gaudi, def = FESTE[art]; if (!g || !def || S.mode === 'menu') return null;
+    if (g.fest && g.fest.phase === 'fest') end(S, 'abgebrochen', 'abgesagt');
+    if (g.fest) { freeAll(S, 'neu'); g.fest = null; }
+    const v = art === 'abend' ? (() => { const tb = S.buildings.find(b => b.type === 'tanzboden' && Sim.usable(b)); return tb ? { b: tb, k: 'boden' } : venue(); })() : venue(); if (!v) return null;
+    const o = norm(art, opt), f = { id: ++g.seq, art, day: S.day, von: S.clock, dauer: (opt && opt.dauer) || def.dauer, phase: 'aufbau', b: v.b.id, vk: v.k, opt: o, paid: 0, kamen: 0, kasse: 0, bau: 99 };
+    if (g.plan && art !== 'abend') { refund(S, g.plan); g.plan = null; }
+    g.fest = f;
+    const n = opt && opt.gaeste !== undefined ? opt.gaeste : guestCount(S, def, f.vk);
+    if (v.k !== 'stube') {
+      for (let i = 0; i < o.musi; i++) { const p = spot(f, 'musi', i); addLeut(S, 'musi', i, { at: p }); }
+      for (let i = 0; i < n; i++) { const l = addLeut(S, 'gast', i, { at: spot(f, 'tal', i) }); f.kamen++; Sim.addStat('gaudi.gaeste', 1); payLeut(S, l, def.eintritt); }
+    }
+    if (def.gross) { g.grossS = S.season; g.grossDay = S.day; }
+    begin(S, g, f);
+    return f;
+  }
+  const finish = () => end(st(), '', '');
+
+  // ----------------------------- Kater und Moral ---------------------------
+  function meanKater(S) { const g = S.gaudi, l = residents(S); if (!l.length) return 0; let s = 0; for (const a of l) s += g.kater[a.id] || 0; return s / l.length; }
+  const faktor = S => (1 - G.katerArbeit * meanKater(S)) * (1 - G.schlendrianArbeit * S.gaudi.schlendrian);
+  function moral() {
+    const S = st(), g = S.gaudi, f = faktor(S);
+    return { faktor: f, wert: Math.round(f * 100), kater: meanKater(S), schlendrian: g.schlendrian, gewohnt: g.gewohnt, tief: Math.round((g.tief === undefined ? 1 : g.tief) * 100) };
+  }
+  function morning(S, g) {
+    const list = [];
+    for (const a of S.agents) {
+      const k = g.kater[a.id] || 0; if (k < G.katerAb || a.arriving) continue;
+      list.push(a);
+      if (!a.duty && !(a.sick > 0)) { X.releaseHolds(a); a.plan = []; a.duty = { k: 'kater', h: k * G.ausschlafen }; }
+    }
+    if (!list.length) return;
+    Sim.addStat('gaudi.kater', list.length);
+    const worst = list.slice().sort((p, q) => g.kater[q.id] - g.kater[p.id])[0], fem = worst.base === 'vroni';
+    toast(list.length === 1 ? `${fem ? 'Die' : 'Der'} ${worst.name} hat einen Brummschädel – heute geht die Arbeit langsam von der Hand.`
+      : `${fem ? 'Die' : 'Der'} ${worst.name} hat einen Brummschädel, und ${list.length - 1 === 1 ? 'ein Weiterer schläft' : (list.length - 1) + ' Weitere schlafen'} den Rausch aus – heute geht die Arbeit langsam von der Hand.`, 'warn');
+    Bus.emit('kater', list, meanKater(S));
+  }
+  // Nach Feierabend: Wer den Schlendrian hat, bleibt im Gasthaus hängen
+  function evening(S, g) {
+    const inn = S.buildings.find(b => b.type === 'wirtshaus' && Sim.usable(b));
+    if (inn && g.schlendrian >= G.hocker && !(g.fest && g.fest.phase === 'fest') && !danger(S)) {
+      const pool = S.agents.filter(a => can(a) && a.base !== 'vroni'), n = Math.min(pool.length, Math.ceil(g.schlendrian * residents(S).length * 0.3)), names = [];
+      for (const a of pool.sort((p, q) => hash(p.name + S.day) - hash(q.name + S.day)).slice(0, n)) {
+        const sn = (S.res.schnaps || 0) >= 1; if (sn) { S.res.schnaps -= 1; Sim.addStat('gaudi.schnaps', 1); }
+        give(a, { r: 'hocker', b: inn.id, sn }); names.push(a.name);
+      }
+      if (names.length) toast(`${names.length === 1 ? 'Der ' + names[0] + ' bleibt' : names.slice(0, 3).join(', ') + (names.length > 3 ? ' und andere bleiben' : ' bleiben')} nach Feierabend im Gasthaus hängen.`, 'warn');
+    }
+    // Feierabendmusik: am Tanzboden eingeschaltet – oder es sind bezahlte Musikanten da
+    if (g.fest || danger(S) || isWinter(S) || S.weather.type === 'storm' || S.weather.type === 'rain') return;
+    const tb = S.buildings.find(b => b.type === 'tanzboden' && Sim.usable(b) && b.musi), paid = g.leut.some(l => l.k === 'musi' && l.st !== 'geht');
+    if (!paid && !(tb && S.agents.some(a => can(a) && talent(a) && dist2(a.x, a.z, tb.x, tb.z) < 70))) return;
+    start('abend');
+  }
+  function setKater(v, id) {
+    const S = st(), g = S.gaudi; v = clamp(+v || 0, 0, 1);
+    for (const a of S.agents) if (id === undefined || a.id === id) { if (v > 0) g.kater[a.id] = v; else delete g.kater[a.id]; }
+  }
+  function stepMoral(dt, dh, S, g, night) {
+    // Kater klingt über den Tag ab (nicht in der Festnacht)
+    if (!night) for (const id in g.kater) { g.kater[id] -= dt / G.katerDauer; if (g.kater[id] <= 0) delete g.kater[id]; }
+    if (g.gewohnt > 0) g.gewohnt = Math.max(0, g.gewohnt - G.gewohntAb * dt / BALANCE.dayLength);
+    const want = clamp((g.gewohnt - G.gewohntFrei) / (G.gewohntVoll - G.gewohntFrei), 0, 1), was = g.schlendrian;
+    g.schlendrian = want > was ? Math.min(want, was + dt * G.schlendrianTempo * 2) : Math.max(want, was - dt * G.schlendrianTempo);
+    if (was < 0.3 && g.schlendrian >= 0.3 && !g.schl) { g.schl = true; toast('Auf der Alm reißt der Schlendrian ein: Die Leute erwarten Gaudi und bummeln bei der Arbeit. Ein paar Tage ohne Fest bringen sie wieder auf Trab.', 'warn'); Bus.emit('gaudi:schlendrian', true); }
+    if (g.schl && g.schlendrian < 0.05) { g.schl = false; toast('Der Schlendrian ist verflogen – es wird wieder ordentlich gearbeitet.', 'good'); Bus.emit('gaudi:schlendrian', false); }
+    // Wer Gaudi gewohnt ist, dem wird schneller fad: „Feiern“ sinkt rascher, und ohne Fest drückt es auf die Stimmung
+    if (g.gewohnt > 0.5 && S.festBoost > 0) S.festBoost = Math.max(0, S.festBoost - dt * G.festSchwund * g.gewohnt);
+    const f = faktor(S);
+    // Festfreude: ein gelungenes Fest hebt die Zufriedenheit für ein paar Tage (und damit anteilig die Arbeitsleistung)
+    if (g.freude > 0) { g.freude = Math.max(0, g.freude - dt * G.freude / (G.freudeTage * BALANCE.dayLength)); const sw = S.sat; S.sat = Math.min(100, S.sat + g.freude); S.workSpeed *= (0.7 + 0.5 * S.sat / 100) / (0.7 + 0.5 * sw / 100); }
+    if (g.schlendrian > 0.01) { const m = g.schlendrian * G.schlendrianSat * (1 - Math.min(1, S.festBoost / 40)); if (m > 0) { const sw = S.sat; S.sat = Math.max(0, S.sat - m); S.workSpeed *= (0.7 + 0.5 * S.sat / 100) / (0.7 + 0.5 * sw / 100); } }
+    if (f < 1) S.workSpeed *= f;   // anteilig: der Kern rechnet S.workSpeed in jedem Schritt neu
+    if (g.tief === undefined || f < g.tief) g.tief = f;
+    // Wehrleute mit Kater kommen langsamer zum Schuss/Schlag (Abklingzeit a.duty.cd aus 22_kampf.js läuft für sie langsamer ab)
+    for (const id in g.kater) { const k = g.kater[id]; if (k < G.katerAb) continue; const a = Sim.getA(+id); if (a && a.duty && a.duty.k === 'wehr' && a.duty.cd > 0) a.duty.cd += dt * Math.min(0.6, k * 0.6); }
+    for (const a of S.agents) if (a.duty && a.duty.k === 'kater') { a.duty.h -= dh; if (!(a.duty.h > 0)) { X.endDuty(a, 'wach'); a.plan = []; a.status = 'Hat einen Brummschädel'; } }
+  }
+
+  // ----------------------------- Ruf und Tourismus --------------------------
+  function stepStufe(S, g) {
+    if (!hasGaeste()) return;
+    const rep = S.inn.rep, was = g.stufe; let n = was;
+    while (n < G.stufen.length && rep >= G.stufen[n].ab) n++;
+    while (n > 0 && rep < G.stufen[n - 1].ab - G.stufeZurueck) n--;
+    if (n === was) return;
+    g.stufe = n; const d = stufeDef(S);
+    if (n > was) { Sim.addStat('gaudi.stufe', n - was); toast(`Die Alm ist jetzt „${d.name}“ (Ruf ${rep.toFixed(0)}): ${d.text}`, 'good'); }
+    else toast(`Der Ruf der Alm hat gelitten – ${d ? `sie gilt nur noch als „${d.name}“` : 'im Tal spricht man kaum noch von ihr'}.`, 'warn');
+    Bus.emit('ruf:stufe', n, d, was);
+  }
+  function milestone() { const S = st(), g = S.gaudi; return { stufe: g.stufe, def: stufeDef(S), next: G.stufen[g.stufe] || null, ruf: repOf(S) }; }
+  if (Sim.gaeste && Sim.gaeste.mods) Sim.gaeste.mods.push(S => {
+    const g = S.gaudi; if (!g) return 1;
+    const f = g.fest || g.plan, today = f && f.art !== 'abend' && f.day === S.day && (f.phase === 'geplant' || f.phase === 'aufbau');
+    return stufeVal(S, 'gaeste') * (today ? G.festZulauf : 1);
+  });
+  // Bessere Preise beim Händler ab der Stufe „Ausflugsziel“
+  Bus.on('trader:spawn', t => {
+    const S = st(), k = S && S.gaudi ? stufeVal(S, 'preise') : 1;
+    if (t && t.prices && t.prices.schnaps === undefined) t.prices.schnaps = BALANCE.prices.schnaps;
+    if (k > 1 && t && t.prices && !t.gd) { t.gd = k; for (const r in t.prices) t.prices[r] = Math.max(1, Math.round(t.prices[r] * k)); }
+  });
+  // Sommerfrischler: bleiben mehrere Nächte, zahlen gut, sind anspruchsvoll
+  const stinkt = (S, inn) => S.buildings.some(b => b.prog >= 1 && (G.stallTypen.includes(b.type) || BUILDINGS[b.type].stink) && dist2(b.x, b.z, inn.x, inn.z) < G.frischler.stallDist);
+  function stepFrischler(S, g) {
+    const F = G.frischler, d = stufeDef(S);
+    if (!hasGaeste() || !d || !d.frischler || !Sim.gaeste.enabled() || !F.season.includes(S.season) || S.clock < F.from || S.clock >= F.to) return;
+    if (S.weather.type !== 'clear' && S.weather.type !== 'cloudy') return;
+    if (Math.random() >= F.rate * 0.5 / ((F.to - F.from) * BALANCE.dayLength / 24)) return;   // Prüfung alle 0,5 s
+    const inn = S.buildings.find(b => Sim.gaeste.open(b)); if (!inn || danger(S)) return;
+    const n = Math.random() < 0.6 ? 2 : 1;
+    if (Sim.gaeste.beds().free < n || S.guests.filter(q => q.stay).length + n > F.max) return;
+    const l = Sim.gaeste.spawn(n, { stay: F.stay[0] + (Math.random() < 0.4 ? F.stay[1] - F.stay[0] : 0), rich: F.rich, goal: 'einkehr' });
+    if (l.length && l[0].stay) { Sim.addStat('gaudi.frischler', l.length); if (!S.flags.gaudiFrischler) { S.flags.gaudiFrischler = true; toast('Sommerfrischler aus der Stadt quartieren sich im Berggasthaus ein. Sie bleiben ein paar Tage und zahlen gut – wollen aber Ruhe bei Nacht, gutes Essen und etwas Unterhaltung.', 'good'); } }
+  }
+  Bus.on('guest:morning', q => {
+    const S = st(), g = S && S.gaudi; if (!g || !Sim.gaeste || !Sim.gaeste.mood) return;
+    const F = G.frischler, inn = Sim.getB(q.bed) || Sim.getB(q.inn);
+    if (S.t - g.laut < F.lautNah) Sim.gaeste.mood(q, F.laerm);          // Lärm bis spät in der letzten Nacht
+    else if (S.t - g.musik < BALANCE.dayLength) Sim.gaeste.mood(q, F.musik); else Sim.gaeste.mood(q, F.fad);
+    if (inn && stinkt(S, inn)) Sim.gaeste.mood(q, F.stall);
+    if (!Sim.gaeste.dishes().some(k => (S.res[k] || 0) >= 1 && Sim.gaeste.serves(k))) Sim.gaeste.mood(q, F.ohneGericht);
+  });
+  // Wanderer, die über Nacht bleiben, freuen sich über Musik am Abend
+  function cheerGuests(S, f) { if (!hasGaeste() || !f.mus) return; for (const q of S.guests) if (!q.gdFest && !q.cos && (q.state === 'rest' || q.state === 'eat') && !q.stay) { q.gdFest = f.id; Sim.gaeste.mood(q, 8); } }
+
+  // -------------------------------- Brennerei ------------------------------
+  X.ACTIONS.brennNimm = (a, s) => {
+    const S = st(), B = G.brenn, keep = S.gaudi ? S.gaudi.keepSirup : B.keep;
+    if (S.res.bretter < B.holz || (!s.beeren && S.res.sirup < B.sirup + keep)) { a.plan = [X.wait(2, S.res.bretter < B.holz ? 'Wartet auf Brennholz' : 'Wartet auf Holundersirup')]; a.carry = null; return; }
+    S.res.bretter -= B.holz; Sim.addStat('burned.bretter', B.holz);
+    if (!s.beeren) S.res.sirup -= B.sirup;
+    a.carry = 'korb';
+  };
+  X.PLANNERS.brennerei = (a, b) => {
+    const S = st(), B = G.brenn, d = Sim.doorOf(b), keep = S.gaudi ? S.gaudi.keepSirup : B.keep, at = { busy: b.id, fx: b.x, fz: b.z, snd: 'stir' };
+    const idle = s => dist2(a.x, a.z, d[0], d[1]) > 2.5 ? [X.go(d[0], d[1], 'Geht zur Brennerei')] : [X.wait(3, s)];
+    if (S.res.bretter < B.holz) return idle('Wartet auf Brennholz für die Blase');
+    if (S.res.sirup >= B.sirup + keep) {
+      const dep = Sim.depot(b.x, b.z), dd = dep && dep.id !== b.host ? Sim.doorOf(dep) : d;
+      return [X.go(dd[0], dd[1], 'Holt Sirup und Brennholz'), X.act('brennNimm'), X.go(d[0], d[1], 'Trägt die Maische zur Brennblase'),
+        X.anim('work', B.time, 'Brennt Schnaps', at), X.act('deliver', { res: 'schnaps', n: B.n })];
+    }
+    // Herbst: Vogelbeeren vom nächsten Baum – brennt länger, braucht aber keinen Sirup
+    if (S.seasons && S.season === 'herbst') {
+      const i = X.treesNear(b.x, b.z, 45)[0];
+      if (i !== undefined) { const t = World.trees[i]; return [X.go(t.x + 1.2, t.z + 0.6, 'Geht Vogelbeeren brocken'), X.anim('gather', B.beeren, 'Brockt Vogelbeeren', { fx: t.x, fz: t.z, snd: 'rustle' }), X.act('brennNimm', { beeren: true }),
+        X.go(d[0], d[1], 'Trägt die Vogelbeeren zur Brennblase'), X.anim('work', B.beerenZeit, 'Brennt Vogelbeerschnaps', at), X.act('deliver', { res: 'schnaps', n: B.n })]; }
+    }
+    return idle(keep ? `Wartet auf Holundersirup (${keep} bleiben im Vorrat)` : 'Wartet auf Holundersirup');
+  };
+
+  // --------------------------------- Zustand -------------------------------
+  const fresh = S => ({ clock: S.clock, plan: null, fest: null, leut: [], kater: {}, gewohnt: 0, schlendrian: 0, freude: 0, stufe: 0, best: 0, last: null, night: false, hired: null, laut: -1e9, musik: -1e9, seq: 0, keepSirup: G.brenn.keep });
+  Sim.hooks.newGame.push(S => { S.gaudi = fresh(S); tick = 0; });
+  Sim.hooks.migrate.push(S => {
+    const f = fresh(S); if (!S.gaudi || typeof S.gaudi !== 'object') { S.gaudi = f; S.gaudi.night = false; }
+    for (const k in f) if (S.gaudi[k] === undefined) S.gaudi[k] = f[k];
+    const g = S.gaudi;
+    if (!Array.isArray(g.leut)) g.leut = [];
+    if (!g.kater || typeof g.kater !== 'object') g.kater = {};
+    if (g.fest && (!FESTE[g.fest.art] || !S.buildings.some(b => b.id === g.fest.b))) g.fest = null;
+    if (g.plan && !FESTE[g.plan.art]) g.plan = null;
+    if (S.trader && S.trader.prices && S.trader.prices.schnaps === undefined) S.trader.prices.schnaps = BALANCE.prices.schnaps;
+    for (const a of S.agents) if (a.duty && a.duty.k === 'fest' && a.duty.r !== 'hocker' && !g.fest) { a.duty = null; a.plan = []; a.asleep = false; }
+    tick = 0;
+  });
+  Sim.hooks.endless.push(S => { if (S.gaudi) S.gaudi.night = X.isNight(); });
+  // Der Tanzboden braucht halbwegs ebenen Grund (offene Anlagen dürften sonst am Steilhang stehen)
+  Sim.hooks.canPlace.push((type, x, z, rot, r) => {
+    if (type !== 'tanzboden') return;
+    let lo = 1e9, hi = -1e9;
+    for (let i = 0; i <= 3; i++) for (let j = 0; j <= 3; j++) { const px = lerp(r.x0, r.x1, i / 3), pz = lerp(r.z0, r.z1, j / 3); if (!Terrain.inPlay(px, pz)) return; const h = Terrain.h(px, pz); lo = Math.min(lo, h); hi = Math.max(hi, h); }
+    if (hi - lo > 2.4) return 'Der Tanzboden braucht ebenen Grund';
+  });
+  Sim.hooks.demolish.push(b => {
+    const S = st(), g = S.gaudi; if (!g) return;
+    if (g.fest && g.fest.b === b.id) {
+      const f = g.fest;
+      if (f.phase === 'fest') { end(S, 'abgebrochen', 'abriss'); toast('Mitten im Fest ist der Festplatz weg – die Leute gehen kopfschüttelnd heim.', 'warn'); rufDelta(S, -2); }
+      else { freeAll(S, 'abriss'); if (f.phase === 'aufbau') { sendHome(S, false); Bus.emit('fest:cancel', f, 'abriss'); } }
+      g.fest = null;
+    }
+    if (g.hired && g.hired.b === b.id) g.hired = null;
+    for (const a of S.agents) if (a.duty && a.duty.k === 'fest' && a.duty.r === 'hocker' && a.duty.b === b.id) { X.endDuty(a, 'abriss'); a.plan = []; }
+  });
+  // Sturmläuten: Wer feiert oder seinen Rausch ausschläft, wird wach und halbwegs nüchtern – und tritt mit an
+  Bus.on('kampf:alarm', on => {
+    const S = st(), g = S && S.gaudi; if (!on || !g) return;
+    const list = S.agents.filter(a => a.duty && (a.duty.k === 'kater' || a.duty.k === 'fest'));
+    if (g.fest && g.fest.phase === 'fest') end(S, 'abgebrochen', 'ueberfall');
+    for (const a of list) { if (a.duty && (a.duty.k === 'kater' || a.duty.k === 'fest')) { X.endDuty(a, 'alarm'); a.plan = []; } if (!a.duty && Sim.kampf) Sim.kampf.muster(a.id); }
+    for (const id in g.kater) g.kater[id] *= 0.6;
+  });
+
+  let tick = 0;
+  Sim.hooks.update.push((dt, S) => {
+    const g = S.gaudi; if (!g || S.mode === 'menu') return;
+    let dh = S.frozenClock ? 0 : S.clock - g.clock; if (dh < 0) dh += 24; if (dh > 0.5) dh = 0; g.clock = S.clock;
+    const night = X.isNight();
+    if (g.leut.length) stepLeut(dt, S, g);
+    const f = g.fest;
+    if (f && f.phase === 'fest') {
+      f.h += dh; f.acc.t += dt;
+      f.acc.mus += dt * bandScore(band());
+      const w = S.weather.type; f.acc.wet += dt * (w === 'clear' ? 1 : w === 'cloudy' ? 0.85 : w === 'brewing' ? 0.4 : 0); if (w === 'rain' || w === 'storm') f.acc.rain += dt;
+      for (const a of S.agents) if (a.duty && a.duty.k === 'fest' && (a.duty.r === 'gast' || a.duty.r === 'musi')) { a.duty.h += dh; if (night) a.duty.late += dh; }
+      S.festBoost = Math.max(S.festBoost, Math.min(FESTE[f.art].boost * 0.6 * klein(S, f.vk) / (1 + G.abnutz * f.gew), 30 * f.h));   // schon während des Fests hebt sich die Stimmung
+    }
+    for (const a of S.agents) if (a.duty && a.duty.k === 'fest' && a.duty.r === 'hocker') a.duty.h += dh;
+    stepMoral(dt, dh, S, g, night);
+    tick -= dt; if (tick > 0) return; tick = 0.5;
+    // Übergänge Tag ↔ Nacht
+    if (night !== g.night) { g.night = night; if (night && S.clock >= 12) evening(S, g); else if (!night) morning(S, g); }
+    for (const id in g.kater) if (!Sim.getA(+id)) delete g.kater[id];
+    // angesetztes Fest: Aufbau beginnt
+    const p = g.plan;
+    if (p && !g.fest) {
+      const def = FESTE[p.art];
+      if (S.day > p.day) { g.plan = null; refund(S, p); Bus.emit('fest:cancel', p, 'verpasst'); toast(`${def.name}: Der Tag ist verstrichen – das Fest fällt aus.`, 'warn'); }
+      else if (S.day === p.day && S.clock >= p.von - def.aufbau) aufbau(S, g);
+    } else if (p && g.fest && g.fest.phase === 'abbau' && S.day === p.day && S.clock >= p.von - FESTE[p.art].aufbau) { freeAll(S, 'neu'); g.fest = null; }
+    const cur = g.fest;
+    if (cur) {
+      const def = FESTE[cur.art];
+      if (!Sim.getB(cur.b) || !Sim.usable(Sim.getB(cur.b))) { if (cur.phase === 'fest') { end(S, 'abgebrochen', 'abriss'); toast('Der Festplatz ist nicht mehr zu gebrauchen – das Fest ist aus.', 'warn'); } freeAll(S, 'abriss'); sendHome(S, false); g.fest = null; }
+      else if (cur.phase === 'aufbau') {
+        const d = danger(S);
+        if (d) { cancel('gefahr'); toast(`Das Fest fällt aus: ${d}`, 'warn'); }
+        else if (S.clock >= cur.von || S.day > cur.day) begin(S, g, cur);
+      } else if (cur.phase === 'fest') {
+        const d = danger(S), w = S.weather.type;
+        if (d) { end(S, 'abgebrochen', /brennt/.test(d) ? 'brand' : /Fieber/.test(d) ? 'seuche' : 'ueberfall'); if (!def.intern) toast(`Das Fest ist jäh zu Ende: ${d}`, 'warn'); }
+        else if (w === 'storm' && outdoor(cur)) end(S, 'verregnet', 'gewitter');
+        else if (cur.h >= cur.dauer) end(S, '', '');
+        else {
+          join(S, cur); cheerGuests(S, cur);
+          const on = band().length > 0;
+          if (on !== !!cur.mus) { cur.mus = on; if (on) Bus.emit('musik:on', band(), cur); else Bus.emit('musik:off'); }
+          if (on) { g.musik = S.t; if (S.clock >= G.frischler.lautAb || S.clock < 5) g.laut = S.t; }
+        }
+      } else if (cur.phase === 'abbau') {
+        // Abbau am Morgen danach: ein paar Leute räumen auf
+        if (!night) {
+          cur.abT = (cur.abT || 0) + 0.5;
+          if (!cur.abOn) { cur.abOn = true; let n = 0; for (const a of S.agents.filter(can).sort((p, q) => (g.kater[p.id] || 0) - (g.kater[q.id] || 0))) { if (n >= def.helfer) break; give(a, { r: 'abbau', s: n++ }); } Bus.emit('fest:abbau', cur); }
+          if ((cur.bau || 0) >= def.helfer * 2 || cur.abT > 75) { freeAll(S, 'fertig', 'abbau'); g.fest = null; }
+        }
+      }
+    }
+    // bezahlte Musikanten ohne Fest: gehen spät am Abend wieder
+    if (!g.fest && g.leut.length && (S.clock >= 23.5 || S.clock < 6 && night || S.weather.type === 'storm')) { sendHome(S, S.weather.type === 'storm'); g.hired = null; }
+    if (g.hired && !Sim.getB(g.hired.b)) g.hired = null;
+    stepStufe(S, g);
+    if (S.guests) stepFrischler(S, g);
+  });
+
+  Sim.gaudi = {
+    plan, block, preview, cancel: () => cancel('abgesagt'), start, finish, venue, outlook, spot, band, talent, hire, hireCost, hireBlock, milestone, moral, setKater,
+    fest: () => { const g = GD(); return !g ? null : g.fest && g.fest.phase !== 'abbau' ? g.fest : g.plan || g.fest; },
+    kater: id => { const S = st(); return id === undefined ? meanKater(S) : S.gaudi.kater[id] || 0; },
+    setGewohnt(v) { GD().gewohnt = clamp(+v || 0, 0, G.gewohntMax); },
+    resetMoral() { GD().tief = faktor(st()); },
+    musicians() { const S = st(); return { talente: residents(S).filter(talent).map(a => ({ id: a.id, name: a.name, inst: talent(a) })), tal: S.gaudi.leut.filter(l => l.k === 'musi'), spielen: band(), on: !!(S.gaudi.fest && S.gaudi.fest.mus) }; },
+    setEvening(id, on) { const b = Sim.getB(id); if (!b || b.type !== 'tanzboden') return false; b.musi = !!on; return true; },
+    setKeepSirup(n) { GD().keepSirup = clamp(Math.round(n), 0, 20); },
+    leut: () => GD().leut,
+    stats() { const g = GD(); return { feste: Sim.stat('gaudi.feste'), gelungen: Sim.stat('gaudi.gelungen'), best: g.best || 0, last: g.last, einnahmen: Sim.stat('earned.fest'), gaeste: Sim.stat('gaudi.gaeste'), schnaps: Sim.stat('produced.schnaps') }; },
+    nameOf: f => nameOf(st(), f), bandScore,
+  };
 })();
 
 
@@ -10755,10 +11571,11 @@ const Gfx = (() => {
 __MOD = '50_audio';
 // ---------------------------------------------------------------------------
 // AUDIO: alles prozedural mit der Web Audio API – Wind, Bach, Regen, Vögel,
-// Kuhglocken, Donner, ferner Jodler, Ländler-Melodie und Oberflächentöne
+// Kuhglocken, Donner, ferner Jodler, Ländler-Melodie und Oberflächentöne.
+// Festmusik (Polka, Boarischer, Zwiefacher) für das Gaudi-Modul: Sound.setBand({ on, instr, x, z }) – siehe „Festmusik“ unten.
 // ---------------------------------------------------------------------------
 const Sound = (() => {
-  let ctx = null, master, sfx, amb, music, rev, noiseBuf;
+  let ctx = null, master, sfx, amb, music, rev, noiseBuf, fest;
   let wind, stream, rain, vol = { master: 0.8, music: 0.6, sfx: 0.8 };
   let birdT = 3, yodelT = 40, mooT = 15, musicOn = false, nextBar = 0, bar = 0, musicPause = 0, listener = { x: 0, z: 0, dist: 60 };
 
@@ -10784,6 +11601,8 @@ const Sound = (() => {
     rev = ctx.createConvolver(); const len = ctx.sampleRate * 2.8, ir = ctx.createBuffer(2, len, ctx.sampleRate);
     for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6) * (i < 400 ? i / 400 : 1); }
     rev.buffer = ir; const rg = ctx.createGain(); rg.gain.value = 0.5; rev.connect(rg); rg.connect(comp);
+    // Festmusik: eigener Regler (Lautstärke nach Entfernung zum Tanzboden), hängt an der Musiklautstärke und bekommt etwas Hall
+    fest = ctx.createGain(); fest.gain.value = 0; fest.connect(music); const fr = ctx.createGain(); fr.gain.value = 0.3; fest.connect(fr); fr.connect(rev);
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate); const nd = noiseBuf.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
     const loop = (type, freq, q, to) => { const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true; const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q; const g = ctx.createGain(); g.gain.value = 0; s.connect(f); f.connect(g); g.connect(to); s.start(0, Math.random() * 2); return { f, g }; };
     wind = loop('bandpass', 420, 0.6, amb); stream = loop('bandpass', 1500, 0.7, amb); rain = loop('highpass', 1800, 0.4, amb);
@@ -10878,15 +11697,15 @@ const Sound = (() => {
   ];
   const SCALE = [0, 2, 4, 5, 7, 9, 11];   // G-Dur relativ zu G
   function thirdBelow(m) { const rel = ((m - 67) % 12 + 12) % 12, oct = Math.floor((m - 67) / 12), i = SCALE.indexOf(rel); if (i < 0) return m - 3; const j = i - 2; return 67 + oct * 12 + (j < 0 ? SCALE[j + 7] - 12 : SCALE[j]); }
-  function accordion(m, t, dur, peak) {
+  function accordion(m, t, dur, peak, dest) {
     const g = ctx.createGain(), f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2100; f.Q.value = 0.6;
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + 0.045); g.gain.setValueAtTime(peak * 0.85, t + dur * 0.8); g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.06);
     for (const [type, det, oct] of [['sawtooth', -6, 1], ['sawtooth', 7, 1], ['square', 0, 0.5]]) { const o = ctx.createOscillator(); o.type = type; o.frequency.value = mtof(m) * oct; o.detune.value = det; o.connect(f); o.start(t); o.stop(t + dur + 0.1); }
-    f.connect(g); g.connect(music); g.connect(rev);
+    f.connect(g); if (dest) g.connect(dest); else { g.connect(music); g.connect(rev); }
   }
-  function pluck(m, t, peak, dur = 0.5) { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'triangle'; o.frequency.value = mtof(m); env(g, t, 0.004, dur, peak); o.connect(g); g.connect(music); g.connect(rev); o.start(t); o.stop(t + dur + 0.1); const o2 = ctx.createOscillator(), g2 = ctx.createGain(); o2.type = 'sine'; o2.frequency.value = mtof(m) * 2; env(g2, t, 0.003, dur * 0.4, peak * 0.4); o2.connect(g2); g2.connect(music); o2.start(t); o2.stop(t + dur); }
+  function pluck(m, t, peak, dur = 0.5, dest) { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'triangle'; o.frequency.value = mtof(m); env(g, t, 0.004, dur, peak); o.connect(g); if (dest) g.connect(dest); else { g.connect(music); g.connect(rev); } o.start(t); o.stop(t + dur + 0.1); const o2 = ctx.createOscillator(), g2 = ctx.createGain(); o2.type = 'sine'; o2.frequency.value = mtof(m) * 2; env(g2, t, 0.003, dur * 0.4, peak * 0.4); o2.connect(g2); g2.connect(dest || music); o2.start(t); o2.stop(t + dur); }
   function scheduleMusic() {
-    if (!musicOn || !ctx) return;
+    if (!musicOn || !ctx || festLoud) return;   // spielt am Tanzboden die Kapelle, schweigt der Ländler
     const beat = 60 / 100, t = now();
     if (nextBar < t) nextBar = t + 0.15;
     while (nextBar < t + 0.6) {
@@ -10902,6 +11721,66 @@ const Sound = (() => {
   }
   function setMusic(on) { musicOn = on; if (on) { bar = 0; musicPause = 1; nextBar = 0; } }
 
+  // ------------------------------- Festmusik -------------------------------
+  // Spielt am Tanzboden eine Kapelle (2f_gaudi.js), erklingt statt des Ländlers Tanzmusik: Polka, Boarischer und Zwiefacher im Wechsel.
+  // Besetzung = die Instrumente, die gerade gespielt werden (band.instr): Die Ziehharmonika führt die Melodie (ab drei Spielern in Terzen),
+  // sonst Klarinette, Hackbrett oder der Gstanzlsänger; die Tuba gibt den Bass, Harmonika oder Hackbrett den Nachschlag. Eine einzelne
+  // Ziehharmonika klingt dünn, die volle Kapelle satt. Laut ist es nahe am Tanzboden (band.x/z), fern davon verklingt die Musik.
+  // Takt: [Akkord, Schläge, [[Ton, Dauer in Schlägen], …]] – beim Zwiefacher wechseln Dreier und Zweier.
+  const FEST = [
+    { name: 'Polka', bpm: 118, bass: [0, 1], chord: [0.5, 1.5], bars: [
+      ['G', 2, [[79, .5], [83, .5], [86, .5], [83, .5]]], ['G', 2, [[79, .5], [74, .5], [71, 1]]], ['D', 2, [[78, .5], [81, .5], [84, .5], [81, .5]]], ['D', 2, [[78, .5], [74, .5], [72, 1]]],
+      ['G', 2, [[79, .5], [83, .5], [86, .5], [83, .5]]], ['C', 2, [[88, .5], [84, .5], [79, 1]]], ['D', 2, [[81, .5], [78, .5], [74, .5], [78, .5]]], ['G', 2, [[79, 1], [0, 1]]],
+      ['C', 2, [[76, .5], [79, .5], [84, 1]]], ['C', 2, [[83, .5], [84, .5], [88, 1]]], ['G', 2, [[86, .5], [83, .5], [79, 1]]], ['G', 2, [[74, .5], [79, .5], [83, 1]]],
+      ['D', 2, [[81, .5], [84, .5], [81, .5], [78, .5]]], ['D', 2, [[74, .5], [78, .5], [81, 1]]], ['G', 2, [[83, .5], [86, .5], [83, .5], [79, .5]]], ['G', 2, [[79, 1], [0, 1]]]] },
+    { name: 'Boarischer', bpm: 104, bass: [0, 2], chord: [1, 3], bars: [
+      ['G', 4, [[74, .75], [79, .25], [83, 1], [79, .75], [83, .25], [86, 1]]], ['D', 4, [[84, .75], [81, .25], [78, 1], [74, 2]]], ['D', 4, [[72, .75], [74, .25], [78, 1], [81, .75], [84, .25], [81, 1]]], ['G', 4, [[83, .75], [79, .25], [74, 1], [71, 2]]],
+      ['G', 4, [[74, .75], [79, .25], [83, 1], [79, .75], [83, .25], [86, 1]]], ['C', 4, [[88, .75], [84, .25], [79, 1], [76, 2]]], ['D', 4, [[78, .75], [81, .25], [84, 1], [81, .75], [78, .25], [74, 1]]], ['G', 4, [[79, 2], [0, 2]]]] },
+    { name: 'Zwiefacher', bpm: 152, bass: [0], chord: [1, 2], bars: [
+      ['G', 3, [[79, 1], [83, 1], [86, 1]]], ['G', 3, [[83, 1], [79, 2]]], ['D', 2, [[81, 1], [78, 1]]], ['D', 2, [[74, 1], [72, 1]]], ['D', 3, [[72, 1], [78, 1], [81, 1]]], ['D', 3, [[84, 1], [81, 2]]], ['G', 2, [[83, 1], [79, 1]]], ['G', 2, [[79, 2]]],
+      ['C', 3, [[76, 1], [79, 1], [84, 1]]], ['C', 3, [[88, 1], [84, 2]]], ['G', 2, [[86, 1], [83, 1]]], ['G', 2, [[79, 1], [74, 1]]], ['D', 3, [[78, 1], [81, 1], [84, 1]]], ['D', 3, [[81, 1], [78, 1], [74, 1]]], ['G', 2, [[79, 1], [83, 1]]], ['G', 2, [[79, 2]]]] },
+  ];
+  let band = { on: false, instr: [], x: 0, z: 0 }, festLoud = false, fBar = 0, fNext = 0, fPiece = 0, fRep = 0, fPause = 0, fNotes = 0, fGain = 0;
+  function setBand(o) { const was = band.on; band = o && o.on ? o : { on: false, instr: [], x: 0, z: 0 }; if (band.on && !was) { fBar = 0; fNext = 0; fRep = 0; fPause = 0; if (o.piece !== undefined) fPiece = o.piece; } if (!band.on) festLoud = false; }
+  // Stimmen: Klarinette (gefiltertes Rechteck mit Vibrato), Tuba (tiefer, dumpfer Sägezahn), Gesang (Formant)
+  function reed(m, t, dur, peak) { const o = ctx.createOscillator(), g = ctx.createGain(), f = ctx.createBiquadFilter(), l = ctx.createOscillator(), lg = ctx.createGain(); o.type = 'square'; o.frequency.value = mtof(m); f.type = 'lowpass'; f.frequency.value = 1700; f.Q.value = 1.2; l.frequency.value = 5.5; lg.gain.value = 3; l.connect(lg); lg.connect(o.frequency); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + 0.03); g.gain.setValueAtTime(peak * 0.8, t + dur * 0.75); g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.04); o.connect(f); f.connect(g); g.connect(fest); o.start(t); l.start(t); o.stop(t + dur + 0.08); l.stop(t + dur + 0.08); }
+  function brass(m, t, dur, peak) { const o = ctx.createOscillator(), g = ctx.createGain(), f = ctx.createBiquadFilter(); o.type = 'sawtooth'; o.frequency.setValueAtTime(mtof(m) * 0.97, t); o.frequency.linearRampToValueAtTime(mtof(m), t + 0.04); f.type = 'lowpass'; f.frequency.value = 330; f.Q.value = 0.8; env(g, t, 0.025, dur, peak); o.connect(f); f.connect(g); g.connect(fest); o.start(t); o.stop(t + dur + 0.12); }
+  function voice(m, t, dur, peak) { const o = ctx.createOscillator(), g = ctx.createGain(), f = ctx.createBiquadFilter(), l = ctx.createOscillator(), lg = ctx.createGain(); o.type = 'sawtooth'; o.frequency.value = mtof(m); f.type = 'bandpass'; f.frequency.value = 880; f.Q.value = 1.1; l.frequency.value = 5.2; lg.gain.value = 4; l.connect(lg); lg.connect(o.frequency); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + 0.06); g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.05); o.connect(f); f.connect(g); g.connect(fest); o.start(t); l.start(t); o.stop(t + dur + 0.1); l.stop(t + dur + 0.1); }
+  function scheduleFest() {
+    if (!ctx || !band.on || !band.instr || !band.instr.length) return;
+    try {
+      const P = FEST[fPiece % FEST.length], beat = 60 / P.bpm, t = now(), I = band.instr, has = k => I.includes(k), n = I.length;
+      const lead = has('harmonika') ? 'harmonika' : has('klarinette') ? 'klarinette' : has('hackbrett') ? 'hackbrett' : has('gstanzl') ? 'gstanzl' : 'tuba';
+      if (fNext < t) fNext = t + 0.12;
+      while (fNext < t + 0.5) {
+        if (fPause > 0) { fPause--; fNext += beat * 2; continue; }
+        const [ch, beats, mel] = P.bars[fBar], c = CH[ch], zw = P.name === 'Zwiefacher' && beats === 2;
+        // Bass: Tuba – ohne sie zupft das Hackbrett einen leisen Bass, die Harmonika allein lässt ihn weg
+        (zw ? [0] : P.bass).forEach((b, i) => { const m = c[0] + (i % 2 ? 7 : 0); if (has('tuba') && lead !== 'tuba') { brass(m, fNext + b * beat, beat * 0.8, 0.3); fNotes++; } else if (has('hackbrett') && lead !== 'hackbrett') { pluck(m + 12, fNext + b * beat, 0.12, 0.5, fest); fNotes++; } });
+        // Nachschlag: Hackbrett gezupft, sonst die Harmonika (erst, wenn sie nicht allein ist)
+        for (const b of (zw ? [1] : P.chord)) for (const nt of c[1]) { if (has('hackbrett') && lead !== 'hackbrett') { pluck(nt + 12, fNext + b * beat, 0.05, 0.25, fest); fNotes++; } else if (has('harmonika') && n >= 2) { accordion(nt, fNext + b * beat, beat * 0.3, 0.013, fest); fNotes++; } }
+        let bt = 0;
+        for (const [m, d] of mel) {
+          if (m) {
+            const tt = fNext + bt * beat, du = d * beat * 0.9;
+            if (lead === 'harmonika') { accordion(m, tt, du, 0.045, fest); if (n >= 3) accordion(thirdBelow(m), tt, du, 0.028, fest); }
+            else if (lead === 'klarinette') reed(m, tt, du, 0.07);
+            else if (lead === 'hackbrett') { pluck(m, tt, 0.16, du + 0.3, fest); pluck(m - 12, tt, 0.07, du + 0.3, fest); }
+            else if (lead === 'gstanzl') voice(m - 12, tt, du, 0.1);
+            else brass(m - 24, tt, du, 0.3);
+            fNotes++;
+            if (has('klarinette') && lead !== 'klarinette') { reed(n >= 4 ? m : thirdBelow(m) + 12, tt, du, 0.035); fNotes++; }
+            if (has('gstanzl') && lead !== 'gstanzl' && d >= 1) { voice(m - 12, tt, du, 0.06); fNotes++; }
+            if (has('hackbrett') && lead !== 'hackbrett' && d <= 0.5 && n >= 4) { pluck(m, tt, 0.05, 0.2, fest); fNotes++; }
+          }
+          bt += d;
+        }
+        fNext += beat * beats; fBar++;
+        if (fBar >= P.bars.length) { fBar = 0; if (++fRep >= 2) { fRep = 0; fPiece++; fPause = 2; } }
+      }
+    } catch (e) { /* Audio darf nie das Spiel stören */ }
+  }
+
   // ---------------------------- Atmosphäre je Frame ------------------------
   function update(dt, S, cam) {
     if (!ctx || ctx.state !== 'running') return;
@@ -10912,7 +11791,10 @@ const Sound = (() => {
     const sd = Math.abs(cam.x - Terrain.streamNear(cam.x, cam.z).x(cam.z));
     stream.g.gain.setTargetAtTime(0.16 * clamp(1 - sd / 75, 0, 1) ** 2 * zoom, t, 0.4);
     rain.g.gain.setTargetAtTime(w.rain * 0.3, t, 0.5);
-    scheduleMusic();
+    // Festmusik: laut am Tanzboden, fern davon leise (near rechnet den Abstand der Kamera mit ein)
+    fGain = band.on && band.instr && band.instr.length ? near(band.x, band.z, 170) * (band.muffled ? 0.5 : 1) : 0; festLoud = fGain > 0.1;
+    fest.gain.setTargetAtTime(fGain * 1.5, t, 0.3);
+    scheduleFest(); scheduleMusic();
     birdT -= dt; if (birdT <= 0) { birdT = (2 + Math.random() * 7) * (1 + w.dark * 3); if (night < 0.4 && w.rain < 0.3) play('bird'); }
     yodelT -= dt; if (yodelT <= 0) { yodelT = 70 + Math.random() * 90; if (night < 0.3 && w.dark < 0.3) play('yodel'); }
     mooT -= dt; if (mooT <= 0) { mooT = 14 + Math.random() * 25; const c = S.cows.filter(c => c.state !== 'inStall'); if (c.length) { const cow = pick(c); playAt('moo', cow.x, cow.z, 140); } }
@@ -10926,7 +11808,9 @@ const Sound = (() => {
   Bus.on('building:done', b => { if (Sim.S && Sim.S.t > 0.5 && !BUILDINGS[b.type].wall) playAt('produce', b.x, b.z, 200); });   // Wandstücke werden reihenweise fertig: stumm
   Bus.on('sold', () => play('coin')); Bus.on('bought', () => play('coin'));
   // FX: eigene Klänge ergänzen (Sound.FX.name = (a, b) => { … } mit Sound.kit)
-  return { init, play, playAt, update, setVolume, setMusic, get ready() { return !!ctx; }, FX, kit: { tone, noise, now, env, get ctx() { return ctx; }, get sfx() { return sfx; } } };
+  return { init, play, playAt, update, setVolume, setMusic, get ready() { return !!ctx; }, FX,
+    // Festmusik: setBand({ on, instr: ['harmonika', …], x, z, muffled, piece }); festInfo() für Prüfungen; festNode = Regler (zum Messen)
+    setBand, festInfo: () => ({ on: band.on, instr: (band.instr || []).slice(), piece: FEST[fPiece % FEST.length].name, bar: fBar, notes: fNotes, gain: fGain, laendler: !festLoud }), get festNode() { return fest; }, near, kit: { tone, noise, now, env, get ctx() { return ctx; }, get sfx() { return sfx; } } };
 })();
 
 
@@ -15846,6 +16730,452 @@ const SauView = (() => {
   } });
 
   return { pig, scaleOf };
+})();
+
+
+/* ===================== 6g_gaudi_view.js ===================== */
+__MOD = '6g_gaudi_view';
+// ---------------------------------------------------------------------------
+// GAUDI – DARSTELLUNG: Tanzboden mit Musikpavillon, Brennerei (auch als Einbau), Festschmuck (Tafeln, Girlanden, Fahnen,
+// Feuerkörbe), Musikanten und Festgäste aus dem Tal als Figuren, Instrumente, Tanz- und Spielhaltungen, Festmusik
+// (Sound.setBand in 50_audio.js), Infofenster mit Festplanung, Arbeitsmoral, Almanach-Seite.
+// Logik und Zustand: 2f_gaudi.js (Sim.gaudi, S.gaudi).
+// ---------------------------------------------------------------------------
+const GaudiView = (() => {
+  const G = Sim.gaudi, GB = BALANCE.gaudi, FESTE = GB.feste;
+  const FY = 0.38, PY = 0.83;   // Höhe von Tanzboden und Podium über der Gebäudebasis
+
+  // ------------------------------- Modelle ---------------------------------
+  Models.B.tanzboden = b => {
+    // Sockel und Bretterboden (7,2 × 6,5 m), Dielen im Wechsel
+    b.box('stone', 7.5, 2.6 + 0.26, 8.7, 0, -2.6, -0.25, { c: 0x8f8a80 });
+    for (let i = 0; i < 12; i++) b.box('wood', 0.59, FY - 0.24, 6.5, -3.3 + i * 0.6, 0.24, 0.7, { c: i % 2 ? 0xa98558 : 0x9a7648 });
+    b.box('wood', 7.4, 0.14, 0.16, 0, 0.2, 3.98, { c: 0x5a3e28 });
+    for (const [x, w] of [[0, 2.4]]) { b.box('stone', w, 2.6 + 0.19, 0.5, x, -2.6, 4.25, { c: 0x9c978d }); }
+    // Podium mit Rückwand und Pultdach für die Musikanten
+    b.box('wood', 7.4, PY - 0.24, 2.0, 0, 0.24, -3.5, { c: 0x7d6044 }); b.box('wood', 7.4, 0.06, 0.1, 0, PY - 0.03, -2.52, { c: 0x4a3323 });
+    b.box('wood', 7.2, 1.25, 0.1, 0, PY, -4.42, { c: 0x86623f });
+    for (let i = 0; i < 9; i++) b.box('wood', 0.05, 1.25, 0.04, -3.2 + i * 0.8, PY, -4.36, { c: 0x5a3e28 });
+    for (const x of [-3.5, 3.5]) { b.box('wood', 0.17, 3.0, 0.17, x, PY, -4.4, { c: 0x4a3323 }); b.box('wood', 0.17, 3.5, 0.17, x, PY, -2.6, { c: 0x4a3323 }); b.beam('wood', [x, PY + 2.4, -2.6], [x * 0.86, PY + 3.4, -2.6], 0.1, { c: 0x4a3323 }); }
+    b.add('roof', new THREE.BoxGeometry(8.2, 0.14, 2.9), { y: PY + 3.38, z: -3.45, rx: -0.2, c: 0x5f554b });
+    b.box('wood', 7.3, 0.16, 0.14, 0, PY + 3.44, -2.6, { c: 0x4a3323 }); b.box('wood', 7.3, 0.16, 0.14, 0, PY + 2.94, -4.4, { c: 0x4a3323 });
+    // geschnitzter Zierfries und Laterne
+    for (let i = 0; i < 15; i++) b.add('plain', new THREE.ConeGeometry(0.2, 0.3, 4), { x: -3.3 + i * 0.47, y: PY + 3.28, z: -2.56, rx: Math.PI, sz: 0.2, c: i % 2 ? 0xb8322a : 0xf1e7cf });
+    b.box('metal', 0.03, 0.5, 0.03, 0, PY + 2.9, -2.9, { c: 0x26262a }); b.box('metal', 0.26, 0.3, 0.26, 0, PY + 2.6, -2.9, { c: 0x2a2a2c }); b.box('window', 0.2, 0.22, 0.2, 0, PY + 2.64, -2.9);
+    // Geländer links und rechts, vorn offen
+    for (const s of [-1, 1]) {
+      for (const z of [-2.4, -0.6, 1.2, 3.0]) b.box('wood', 0.11, 0.95, 0.11, s * 3.6, FY, z, { c: 0x5a3e28 });
+      for (const y of [0.45, 0.9]) b.box('wood', 0.07, 0.08, 5.5, s * 3.6, FY + y, 0.3, { c: 0x6b4a2f });
+      // Eckmasten für die Girlanden
+      for (const z of [-2.5, 3.85]) { b.cyl('wood', 0.06, 0.08, 3.5, s * 3.62, FY, z, { c: 0x6b4c30, seg: 6 }); b.ball('plain', 0.1, s * 3.62, FY + 3.55, z, { c: 0xd8b24a, detail: 0 }); }
+    }
+    // Notenständer und Hocker auf dem Podium
+    b.box('wood', 0.36, 0.42, 0.36, -2.6, PY, -3.9, { c: 0x6b4c30 }); b.box('wood', 0.36, 0.42, 0.36, 2.6, PY, -3.9, { c: 0x6b4c30 });
+    b.cyl('metal', 0.02, 0.02, 1.1, 0.9, PY, -2.95, { c: 0x26262a, seg: 5 }); b.box('plain', 0.34, 0.26, 0.02, 0.9, PY + 1.05, -2.95, { c: 0xeee8d6, rx: -0.3 });
+  };
+  // Brennblase: gemauerter Ofen, Kupferkessel mit Helm, Geistrohr ins Kühlfass
+  function still(b, x, y, z, ry) {
+    b.at(x, y, z, ry || 0, () => {
+      b.box('stone', 1.15, 0.75, 1.05, 0, 0, 0, { c: 0xa49e94 }); b.box('fire', 0.42, 0.3, 0.06, 0, 0.18, 0.53); b.box('metal', 0.5, 0.06, 0.08, 0, 0.5, 0.54, { c: 0x2a2a2c });
+      b.ball('metal', 0.5, 0, 1.08, 0, { sy: 0.85, c: 0xc17a3a, detail: 2 }); b.cyl('metal', 0.52, 0.52, 0.07, 0, 0.74, 0, { c: 0xa9642c, seg: 14 });
+      b.ball('metal', 0.27, 0, 1.6, 0, { sy: 0.9, c: 0xd08a45, detail: 1 }); b.cyl('metal', 0.07, 0.11, 0.2, 0, 1.78, 0, { c: 0xd08a45, seg: 8 });
+      b.beam('metal', [0, 1.95, 0], [0.95, 1.6, 0.05], 0.07, { c: 0xc17a3a }); b.beam('metal', [0.95, 1.62, 0.05], [1.05, 0.95, 0.05], 0.06, { c: 0xc17a3a });
+      b.barrel(1.05, 0, 0.05, 1.2); b.cyl('plain', 0.33, 0.33, 0.02, 1.05, 0.9, 0.05, { c: 0x5d7f95, seg: 10 });
+      b.beam('metal', [1.05, 0.25, 0.4], [1.05, 0.2, 0.62], 0.04, { c: 0xc17a3a });
+      b.cyl('plain', 0.07, 0.08, 0.26, 1.05, 0, 0.72, { c: 0xdfe9e2, seg: 8 }); b.cyl('plain', 0.03, 0.05, 0.1, 1.05, 0.26, 0.72, { c: 0xdfe9e2, seg: 6 });
+      b.ud.smoke.push(b.point(0, 1.3, 0.55).toArray().concat(0.35));
+    });
+  }
+  const bottles = (b, x, y, z, n) => { for (let i = 0; i < n; i++) { const px = x + (i % 4) * 0.2, pz = z + Math.floor(i / 4) * 0.2; b.cyl('plain', 0.06, 0.07, 0.24, px, y, pz, { c: i % 3 ? 0xdfe9e2 : 0xb9d0c2, seg: 7 }); b.cyl('plain', 0.025, 0.04, 0.1, px, y + 0.24, pz, { c: 0xdfe9e2, seg: 6 }); b.cyl('plain', 0.03, 0.03, 0.04, px, y + 0.34, pz, { c: 0xc9a66b, seg: 6 }); } };
+  Models.B.brennerei = b => {
+    b.at(-1.0, 0, -0.75, 0, () => {
+      b.base(3.9, 3.2, 0.4);
+      const r = b.house({ w: 3.7, d: 3.0, h: 2.05, y: 0.4, pitch: 1.25, ov: 0.6, wc: 0x7a5a3c, rc: 0x5a5148, gc: 0x86623f });
+      b.door(-0.8, 0.4, 1.5, 0, { h: 1.75, w: 0.85, c: 0x4f3a28 }); b.window(0.85, 1.45, 1.5, 0, { w: 0.6, h: 0.6, shutter: 0x8a3b1f });
+      b.window(1.85, 1.45, -0.1, Math.PI / 2, { w: 0.6, h: 0.6, shutter: 0x8a3b1f });
+      b.chimney(-1.0, r.roofAt(-1.0) - 0.5, -0.6, 1.5, { rate: 0.9 });
+      // Zunftschild: Kupferkessel
+      b.box('plain', 0.62, 0.5, 0.05, -0.8, 2.3, 1.54, { c: 0xeee6cf }); b.ball('plain', 0.15, -0.8, 2.52, 1.57, { sz: 0.3, c: 0xc17a3a, detail: 1 }); b.box('plain', 0.1, 0.1, 0.05, -0.8, 2.66, 1.57, { c: 0xc17a3a });
+    });
+    // Vordach an der Seite mit der Brennblase
+    for (const [x, z] of [[2.85, 0.35], [2.85, -1.7]]) b.box('wood', 0.14, 2.5, 0.14, x, 0, z, { c: 0x4a3323 });
+    b.add('roof', new THREE.BoxGeometry(2.2, 0.12, 2.3), { x: 1.95, y: 2.52, z: -0.7, rz: -0.16, c: 0x64584e });
+    b.box('stone', 2.0, 0.12, 3.9, 1.95, -0.04, 0.15, { c: 0x8f8a80 });
+    b.woodpile(1.9, 0.08, -1.2, 0, 5, 0.5);
+    still(b, 1.5, 0.08, 1.3, 0);
+    // Flaschenbord, Sirupkrüge, Holz
+    b.box('wood', 1.3, 0.06, 0.4, -1.0, 0.75, 1.75, { c: 0x7d6044 }); for (const x of [-1.55, -0.45]) b.box('wood', 0.07, 0.75, 0.36, x, 0, 1.75, { c: 0x5a4330 });
+    bottles(b, -1.4, 0.81, 1.68, 5);
+    for (const [x, z] of [[0.55, 1.85], [0.2, 2.1]]) { b.cyl('plain', 0.17, 0.2, 0.36, x, 0, z, { c: 0x5b1f55, seg: 9 }); b.cyl('plain', 0.08, 0.12, 0.12, x, 0.36, z, { c: 0x4a1a45, seg: 8 }); }
+    b.woodpile(-2.9, 0, -0.6, Math.PI / 2, 6, 0.5);
+  };
+  // Einbau: Brennkessel unter einem Vordach an der Hauswand
+  Models.ANNEX.brennerei = b => {
+    for (const x of [-1.3, 1.3]) b.box('wood', 0.13, 2.4, 0.13, x, -0.3, 1.2, { c: 0x4a3323 });
+    b.add('roof', new THREE.BoxGeometry(3.0, 0.12, 1.6), { y: 2.2, z: 0.62, rx: 0.24, c: 0x64584e });
+    b.box('stone', 2.8, 0.3, 1.3, 0, -0.22, 0.65, { c: 0x8f8a80 });
+    still(b, -0.55, 0.08, 0.58, 0);
+    bottles(b, 0.95, 0.08, 0.95, 3);
+  };
+
+  // ------------------------------- Symbole ----------------------------------
+  Icons.D.schnaps = g => {
+    const gr = g.createLinearGradient(20, 0, 44, 0); gr.addColorStop(0, '#a9c4b6'); gr.addColorStop(0.45, '#f1faf4'); gr.addColorStop(1, '#93b0a2');
+    g.fillStyle = gr; g.beginPath(); g.moveTo(20, 58); g.lineTo(20, 32); g.quadraticCurveTo(20, 24, 27, 21); g.lineTo(27, 11); g.lineTo(37, 11); g.lineTo(37, 21); g.quadraticCurveTo(44, 24, 44, 32); g.lineTo(44, 58); g.closePath(); g.fill();
+    g.strokeStyle = '#4d6a5c'; g.lineWidth = 2.5; g.stroke();
+    g.fillStyle = '#c9a66b'; g.fillRect(27, 5, 10, 7); g.strokeStyle = '#7a5a2a'; g.lineWidth = 1.5; g.strokeRect(27, 5, 10, 7);
+    g.fillStyle = '#f4ecd6'; g.fillRect(22, 34, 20, 15); g.strokeStyle = '#8a6a3a'; g.strokeRect(22, 34, 20, 15);
+    g.fillStyle = '#6a2a6a'; for (const [x, y] of [[29, 40], [33, 39], [36, 42], [31, 44], [27, 43]]) { g.beginPath(); g.arc(x, y, 2.2, 0, TAU); g.fill(); }
+  };
+
+  // ------------------------------ Instrumente -------------------------------
+  const GOLD = 0xd8b24a;
+  const INST = {
+    harmonika: b => { for (const s of [-1, 1]) { b.box('plain', 0.1, 0.34, 0.2, s * 0.22, 0.86, 0.27, { c: 0x8a1f1f }); b.box('plain', 0.03, 0.26, 0.14, s * 0.28, 0.9, 0.27, { c: 0xf1e7cf }); } for (let i = 0; i < 6; i++) b.box('plain', 0.055, 0.3 - (i % 2) * 0.04, 0.18 - (i % 2) * 0.03, -0.14 + i * 0.056, 0.88 + (i % 2) * 0.02, 0.27, { c: i % 2 ? 0x2a2a2c : 0xd9c79a }); },
+    klarinette: b => { b.cyl('plain', 0.024, 0.03, 0.62, 0, 0, 0, { x: 0, y: 1.18, z: 0.4, rx: 0.62, c: 0x1c1a18, seg: 6 }); b.cyl('metal', 0.05, 0.03, 0.08, 0, 0, 0, { x: 0, y: 0.93, z: 0.58, rx: 0.62, c: GOLD, seg: 7 }); },
+    hackbrett: b => { b.box('wood', 0.66, 0.06, 0.38, 0, 0.98, 0.44, { c: 0x9a6a3a }); b.box('wood', 0.5, 0.07, 0.3, 0, 0.99, 0.44, { c: 0xc9a66b }); for (let i = 0; i < 5; i++) b.box('metal', 0.56, 0.008, 0.008, 0, 1.065, 0.32 + i * 0.06, { c: 0xd9d9d9 }); b.box('plain', 0.03, 0.4, 0.03, -0.2, 0.6, 0.3, { c: 0x3a2a1c, rz: 0.2 }); b.box('plain', 0.03, 0.4, 0.03, 0.2, 0.6, 0.3, { c: 0x3a2a1c, rz: -0.2 }); },
+    tuba: b => { b.add('metal', new THREE.TorusGeometry(0.2, 0.055, 6, 12), { x: 0.02, y: 0.98, z: 0.26, c: GOLD }); b.cyl('metal', 0.06, 0.06, 0.5, -0.2, 0.95, 0.2, { c: GOLD, seg: 7 }); b.cyl('metal', 0.26, 0.07, 0.42, -0.2, 1.42, 0.16, { c: GOLD, seg: 10 }); b.cyl('metal', 0.02, 0.02, 0.3, 0, 0, 0, { x: 0.08, y: 1.36, z: 0.2, rx: 1.1, c: GOLD, seg: 5 }); },
+    gstanzl: null,
+  };
+  const instMesh = k => INST[k] ? Models.partMesh(INST[k]) : null;
+  const mugMesh = () => Models.partMesh(b => { b.cyl('plain', 0.07, 0.075, 0.17, 0, -0.66, 0.1, { c: 0xb9b4a8, seg: 8 }); b.box('plain', 0.03, 0.09, 0.03, 0.09, -0.62, 0.1, { c: 0xb9b4a8 }); b.cyl('plain', 0.065, 0.065, 0.03, 0, -0.5, 0.1, { c: 0xf4f0e2, seg: 8 }); });
+
+  // ------------------------------- Figuren ----------------------------------
+  Models.LOOKS.musikant = r => ({ shirt: 0xf3eee3, vest: [0xa3242b, 0x2f6b3f, 0x24365a][Math.floor(r() * 3)], pants: 0x3d2c1c, hair: [0x4a3222, 0x2b2019, 0x8a5a2e, 0xb0b0aa][Math.floor(r() * 4)], sock: 0xf1ece0, hat: 0x2f4a33, beard: r() < 0.35 ? 0x4a3222 : 0 });
+  Models.LOOKS.festgast = r => ({ shirt: [0xf3eee3, 0xd9c79a, 0x90a9c6, 0xe8d0d0][Math.floor(r() * 4)], vest: [0x6a2a3a, 0x2f4d80, 0x4f5b3b, 0x5a4330, 0x8a3b1f][Math.floor(r() * 5)], pants: [0x2a2a30, 0x4a3828, 0x3a3f4a][Math.floor(r() * 3)],
+    hair: [0x4a3222, 0x2b2019, 0x8a5a2e, 0xc9a23a, 0x9a9a94][Math.floor(r() * 5)], sock: 0xe6dfcf, hat: r() < 0.5 ? [0x2b2722, 0x38543b, 0x5a4330][Math.floor(r() * 3)] : 0, beard: r() < 0.2 ? 0x4a3222 : 0 });
+  const objs = new Map();   // Id eines Talgasts/Musikanten → { h, inst, mug, y }
+  function addLeut(l) {
+    const h = Models.human(l.k === 'musi' ? 'musikant' : 'festgast', l.v % 9973), o = { h, inst: null, mug: null, y: null };
+    if (l.k === 'musi') { o.inst = instMesh(l.inst); if (o.inst) h.body.add(o.inst); }
+    if (l.k !== 'musi' || l.inst === 'gstanzl') { o.mug = mugMesh(); o.mug.visible = false; h.armR.add(o.mug); }
+    Gfx.scene.add(h.root); objs.set(l.id, o);
+    return o;
+  }
+  // Höhe der Bretter, wenn (x, z) auf Tanzboden oder Podium liegt – sonst sehr tief
+  function floorY(b, x, z) {
+    const o = Gfx.buildingObj(b.id); if (!o || b.prog < 1) return -1e9;
+    const a = b.rot * Math.PI / 2, c = Math.cos(a), s = Math.sin(a), dx = x - b.x, dz = z - b.z, lx = dx * c - dz * s, lz = dx * s + dz * c;
+    if (Math.abs(lx) > 3.7) return -1e9;
+    return lz > -2.5 && lz < 3.98 ? o.y0 + FY : lz <= -2.5 && lz > -4.5 ? o.y0 + PY : lz >= 3.98 && lz < 4.5 && Math.abs(lx) < 1.2 ? o.y0 + 0.19 : -1e9;
+  }
+  // Haltungen (nach Models.animateHuman): spielen, tanzen, an der Tafel sitzen, zuschauen
+  function pose(h, mode, t, id, inst, o) {
+    const ph = id * 1.7, beat = t * 7.4;
+    if (mode === 'musi') {
+      const s = Math.sin(beat + ph);
+      h.legR.rotation.x = Math.max(0, s) * 0.22; h.body.rotation.z = Math.sin(beat * 0.5 + ph) * 0.05; h.head.rotation.y = Math.sin(t * 0.8 + ph) * 0.3; h.head.rotation.x = 0.05;
+      if (inst === 'harmonika') { h.armL.rotation.x = h.armR.rotation.x = -1.0; h.armL.rotation.z = -0.1 - (0.5 + 0.5 * s) * 0.3; h.armR.rotation.z = 0.1 + (0.5 + 0.5 * s) * 0.3; if (o && o.inst) o.inst.scale.x = 1 + (0.5 + 0.5 * s) * 0.3; }
+      else if (inst === 'klarinette') { h.armL.rotation.x = -1.5; h.armR.rotation.x = -1.25; h.armL.rotation.z = -0.5; h.armR.rotation.z = 0.5; h.head.rotation.x = 0.2; h.head.rotation.y = 0; h.body.rotation.x = 0.08 + s * 0.04; }
+      else if (inst === 'hackbrett') { h.armL.rotation.x = -0.95 + Math.sin(beat * 2 + ph) * 0.22; h.armR.rotation.x = -0.95 - Math.sin(beat * 2 + ph) * 0.22; h.armL.rotation.z = -0.15; h.armR.rotation.z = 0.15; h.head.rotation.x = 0.3; h.head.rotation.y = 0; }
+      else if (inst === 'tuba') { h.armL.rotation.x = -1.2; h.armR.rotation.x = -1.0; h.armL.rotation.z = -0.35; h.armR.rotation.z = 0.3; h.body.rotation.x = -0.08; h.head.rotation.y = 0; }
+      else { h.armR.rotation.x = -1.6 + s * 0.3; h.armR.rotation.z = 0.5; h.armL.rotation.x = -0.4; h.head.rotation.x = -0.25; h.body.position.y = Math.abs(s) * 0.03; }
+    } else if (mode === 'tanz') {
+      const s = Math.sin(beat + ph);
+      h.body.position.y = Math.abs(s) * 0.09; h.legL.rotation.x = s * 0.45; h.legR.rotation.x = -s * 0.45;
+      h.armL.rotation.x = -1.35; h.armL.rotation.z = -0.55; h.armR.rotation.x = id % 2 ? -2.6 : -1.2; h.armR.rotation.z = 0.5; h.head.rotation.y = 0; h.head.rotation.x = -0.08; h.body.rotation.x = 0.03;
+    } else if (mode === 'sitz') {
+      const s = Math.sin(t * 1.1 + ph), drink = s > 0.72;
+      h.legL.rotation.x = h.legR.rotation.x = -1.42; h.body.position.y = -0.38; h.body.rotation.x = 0.1;
+      h.armL.rotation.x = -0.9; h.armR.rotation.x = drink ? -2.0 : -0.95; h.armR.rotation.z = drink ? 0.25 : 0.1; h.head.rotation.x = drink ? -0.25 : 0.05; h.head.rotation.y = drink ? 0 : Math.sin(t * 0.6 + ph) * 0.5;
+    } else if (mode === 'steh') {
+      const s = Math.sin(beat + ph);
+      h.armL.rotation.x = h.armR.rotation.x = -1.15; h.armL.rotation.z = -0.25 + Math.max(0, s) * 0.35; h.armR.rotation.z = 0.25 - Math.max(0, s) * 0.35; h.body.position.y = Math.abs(s) * 0.025;   // klatscht im Takt
+    }
+  }
+  // Paartanz: beide drehen sich um die Mitte des Paars (cx, cz), Blick zueinander
+  function spin(root, cx, cz, slot, t, y) {
+    const a = t * 1.9 * ((slot >> 1) % 2 ? -1 : 1) + (slot >> 1) * 1.3 + (slot & 1 ? Math.PI : 0);
+    root.position.set(cx + Math.sin(a) * 0.42, y, cz + Math.cos(a) * 0.42); root.rotation.y = a + Math.PI;
+  }
+
+  // ------------------------------ Festschmuck -------------------------------
+  let decor = null;   // { id, b, parts: [Tafeln, Girlanden, Fahnen, Feuerkörbe], fires: [[x, y, z]] }
+  const PENNANT = [0xb8322a, 0xf1ebe0, 0x2f5d8a, 0xe8b23a, 0x2f6b3f];
+  function buildDecor(f, b) {
+    const o = Gfx.buildingObj(b.id), y0 = o ? o.y0 : Terrain.h(b.x, b.z), boden = f.vk === 'boden', oz = boden ? 0 : BUILDINGS[b.type].size[1] / 2 + 6;
+    const hl = (lx, lz) => { const w = Sim.localToWorld(b, lx, lz); return Terrain.h(w[0], w[1]) - y0; };
+    const g = new THREE.Group(), fires = [];
+    g.position.set(b.x, y0, b.z); g.rotation.y = b.rot * Math.PI / 2;
+    const part = fn => { const m = Models.partMesh(fn); g.add(m); return m; };
+    // 1 · zwei lange Tafeln mit Bänken, Krügen, Brettln und Flaschen
+    const tafel = part(m => {
+      for (const s of [-1, 1]) m.at(s * 5.0, hl(s * 5.0, oz + 0.2), oz + 0.2, 0, () => {
+        m.box('wood', 0.78, 0.07, 6.3, 0, 0.72, 0, { c: 0x9a7650 }); m.box('plain', 0.5, 0.012, 6.0, 0, 0.792, 0, { c: s > 0 ? 0xeee6d6 : 0xf1e7cf });
+        for (const z of [-2.6, 0, 2.6]) { m.box('wood', 0.6, 0.72, 0.09, 0, 0, z, { c: 0x5a4330 }); }
+        for (const x of [-0.6, 0.6]) { m.box('wood', 0.3, 0.06, 6.3, x, 0.42, 0, { c: 0x7d6044 }); for (const z of [-2.7, 0, 2.7]) m.box('wood', 0.26, 0.42, 0.08, x, 0, z, { c: 0x5a4330 }); }
+        const r = mulberry32(s > 0 ? 31 : 47);
+        for (let i = 0; i < 9; i++) { const z = -2.7 + i * 0.68, x = (r() - 0.5) * 0.4; m.cyl('plain', 0.06, 0.065, 0.15, x, 0.8, z, { c: 0xb9b4a8, seg: 7 }); if (i % 3 === 0) { m.cyl('wood', 0.2, 0.2, 0.03, -x, 0.8, z + 0.3, { c: 0x6b4c30, seg: 9 }); m.cyl('plain', 0.13, 0.13, 0.07, -x, 0.83, z + 0.3, { c: 0xf0c95a, seg: 9 }); } if (i % 4 === 1) { m.cyl('plain', 0.045, 0.05, 0.2, -x * 0.5, 0.8, z + 0.25, { c: 0xdfe9e2, seg: 6 }); m.cyl('plain', 0.02, 0.03, 0.08, -x * 0.5, 1.0, z + 0.25, { c: 0xdfe9e2, seg: 5 }); } }
+      });
+    });
+    // 2 · Girlanden mit Wimpeln zwischen den Masten (am Gasthaus bringt das Fest seine Masten mit)
+    const px = boden ? 3.62 : 3.9, z0 = boden ? -2.5 : oz - 2.9, z1 = boden ? 3.85 : oz + 3.9, top = (x, z) => boden ? FY + 3.5 : hl(x, z) + 3.6;
+    const girl = part(m => {
+      if (!boden) for (const s of [-1, 1]) for (const z of [z0, z1]) { const y = hl(s * px, z); m.cyl('wood', 0.06, 0.08, 3.9, s * px, y - 0.3, z, { c: 0x6b4c30, seg: 6 }); m.ball('plain', 0.1, s * px, y + 3.65, z, { c: GOLD, detail: 0 }); }
+      const line = (ax, az, bx, bz, n, sag) => {
+        let prev = null;
+        for (let i = 0; i <= n; i++) {
+          const t = i / n, x = lerp(ax, bx, t), z = lerp(az, bz, t), y = lerp(top(ax, az), top(bx, bz), t) - Math.sin(t * Math.PI) * sag, p = [x, y, z];
+          if (prev) m.beam('plain', prev, p, 0.025, { c: 0x3a2a1c });
+          if (i > 0 && i < n) m.add('plain', new THREE.ConeGeometry(0.13, 0.3, 3), { x, y: y - 0.17, z, rx: Math.PI, ry: Math.atan2(bx - ax, bz - az), sz: 0.12, c: PENNANT[i % PENNANT.length] });
+          prev = p;
+        }
+      };
+      line(-px, z1, px, z1, 12, 0.55); line(-px, z0, -px, z1, 10, 0.5); line(px, z0, px, z1, 10, 0.5); line(-px, z0, px, z1, 14, 0.75); line(px, z0, -px, z1, 14, 0.75);
+      if (!boden) line(-px, z0, px, z0, 12, 0.55);
+    });
+    // 3 · Fahnen am Zugang und Laternen an der vorderen Girlande
+    const fahnen = part(m => {
+      for (const s of [-1, 1]) {
+        const x = s * 5.7, z = z1 + 0.5, y = hl(x, z);
+        m.cyl('wood', 0.05, 0.08, 5.6, x, y - 0.3, z, { c: 0xe9e2cf, seg: 6 }); m.ball('plain', 0.1, x, y + 5.35, z, { c: GOLD, detail: 0 });
+        for (let i = 0; i < 6; i++) m.box('plain', 0.62, 0.36, 0.03, x + s * 0.36, y + 2.9 + i * 0.36, z, { c: i % 2 ? 0x2f5d8a : 0xf1ebe0 });
+      }
+      for (let i = 1; i < 12; i += 2) { const t = i / 12, x = lerp(-px, px, t), y = top(0, z1) - Math.sin(t * Math.PI) * 0.55 - 0.5; m.box('fire', 0.16, 0.2, 0.16, x, y, z1, {}); m.box('metal', 0.2, 0.04, 0.2, x, y + 0.2, z1, { c: 0x2a2a2c }); }
+    });
+    // 4 · Feuerkörbe (brennen nur während des Fests, wenn Holz da ist)
+    const korb = part(m => {
+      for (const s of [-1, 1]) {
+        const x = s * 4.4, z = z1 + 1.3, y = hl(x, z);
+        for (let i = 0; i < 3; i++) { const a = i / 3 * TAU; m.beam('metal', [x + Math.sin(a) * 0.4, y, z + Math.cos(a) * 0.4], [x + Math.sin(a) * 0.12, y + 0.85, z + Math.cos(a) * 0.12], 0.05, { c: 0x26262a }); }
+        m.cyl('metal', 0.34, 0.2, 0.3, x, y + 0.8, z, { c: 0x2a2a2c, seg: 8 }); m.ball('fire', 0.26, x, y + 1.08, z, { sy: 0.7, detail: 0 });
+        const w = Sim.localToWorld(b, x, z); fires.push([w[0], y0 + y + 1.2, w[1]]);
+      }
+    });
+    Gfx.scene.add(g);
+    return { id: f.id, b: b.id, vk: f.vk, g, parts: [tafel, girl, fahnen, korb], fires };
+  }
+  function dropDecor() { if (decor) { Gfx.drop(decor.g); decor = null; } }
+  Gfx.hooks.reset.push(() => { for (const o of objs.values()) Gfx.drop(o.h.root); objs.clear(); dropDecor(); stamped.clear(); Sound.setBand(null); });
+  Bus.on('building:remove', b => { if (decor && decor.b === b.id) dropDecor(); stamped.delete(b.id); });
+
+  // -------------------------------- Klänge ----------------------------------
+  Sound.FX.juchzer = (k = 1) => { const { tone, now, sfx } = Sound.kit, t = now(), f = 520 + Math.random() * 180; tone('triangle', f, t, 0.02, 0.22, 0.09 * k, sfx, { to: f * 1.9, glide: 0.18, rev: true }); tone('triangle', f * 1.9, t + 0.2, 0.01, 0.3, 0.08 * k, sfx, { to: f * 1.5, rev: true }); };
+  Sound.FX.prost = (k = 1) => { const { tone, now, sfx } = Sound.kit, t = now(); for (let i = 0; i < 2; i++) { tone('sine', 2600 + i * 420 + Math.random() * 200, t + i * 0.07, 0.002, 0.25, 0.07 * k, sfx); tone('sine', 5200 + i * 600, t + i * 0.07, 0.002, 0.12, 0.03 * k, sfx); } };
+  Sound.FX.tusch = (k = 1) => { const { tone, now, sfx } = Sound.kit, t = now(); for (const [m, d] of [[55, 0], [62, 0], [67, 0], [71, 0], [62, 0.32], [67, 0.32], [74, 0.32], [79, 0.32]]) tone('sawtooth', 440 * Math.pow(2, (m - 69) / 12), t + d, 0.02, d ? 0.9 : 0.28, 0.05 * k, sfx, { rev: true }); };
+  Sound.FX.klatschen = (k = 1) => { const { noise, now } = Sound.kit, t = now(); for (let i = 0; i < 3; i++) noise(t + i * 0.16 + Math.random() * 0.03, 0.04, 'bandpass', 1500 + Math.random() * 600, 1.2, 0.12 * k); };
+  const at = f => { const b = f && Sim.getB(f.b); return b ? Sim.gaudi.spot(f, 'musi', 2) || [b.x, b.z] : null; };
+  Bus.on('fest:start', f => { const p = at(f); if (p && f.art !== 'abend') Sound.playAt('tusch', p[0], p[1], 220); });
+  Bus.on('fest:end', (f, r) => { if (Sim.S.mode === 'menu' || r.art === 'abend') return; Sound.play(r.note === 'rauschend' || r.note === 'gelungen' ? 'goal' : 'error'); });
+  let coinT = 0;
+  Bus.on('gaudi:paid', (l, n) => { if (Sim.S.mode === 'menu') return; UI.floater(`+${n} ${UI.ic('taler')}`, l.x, l.z); if (GfxCore.U.uTime.value - coinT > 0.4) { coinT = GfxCore.U.uTime.value; Sound.playAt('coin', l.x, l.z, 130); } });
+
+  // ------------------------------ Bild für Bild -----------------------------
+  const stamped = new Set();
+  let fxT = 0, fireAcc = 0;
+  function stamp(b) { for (let x = -5.6; x <= 5.6; x += 0.8) for (let z = -3; z <= 5; z += 0.8) { if (Math.abs(x) < 3.9 && z < 4) continue; const w = Sim.localToWorld(b, x, z); for (let i = 0; i < 4; i++) GfxWorld.trample(w[0], w[1]); } }
+  Gfx.hooks.update.push((S, dt, night) => {
+    const g = S.gaudi; if (!g) return;
+    const time = GfxCore.U.uTime.value, f = g.fest, live = f && f.phase === 'fest' ? f : null, fb = f && Sim.getB(f.b);
+    const floors = S.buildings.filter(b => b.type === 'tanzboden' && b.prog >= 1);
+    for (const b of floors) if (!stamped.has(b.id)) { stamped.add(b.id); stamp(b); }
+    const yAt = (x, z) => { let y = Terrain.h(x, z); for (const b of floors) if (Math.abs(x - b.x) < 8 && Math.abs(z - b.z) < 8) y = Math.max(y, floorY(b, x, z)); return y; };
+    // Leute aus dem Tal
+    for (const l of g.leut) {
+      const o = objs.get(l.id) || addLeut(l), h = o.h;
+      h.root.visible = l.st !== 'wart';
+      if (!h.root.visible) continue;
+      const y = yAt(l.x, l.z), walking = l.anim === 'walk';
+      o.y = o.y === null ? y : lerp(o.y, y, Math.min(1, dt * 9));
+      h.root.position.set(l.x, o.y, l.z); h.root.rotation.y = angLerp(h.root.rotation.y, l.hd, Math.min(1, dt * 9));
+      Models.animateHuman(h, walking ? 'walk' : 'idle', dt, null, l.run ? 1.5 : 0.9);
+      if (o.mug) o.mug.visible = l.anim === 'sitz' || (l.k === 'musi' && l.anim === 'musi');
+      if (walking) { if (o.inst) { h.armL.rotation.x = -0.9; h.armR.rotation.x = -0.9; o.inst.scale.x = 1; } continue; }
+      pose(h, l.anim, time, l.id, l.inst, o);
+      if (l.anim === 'tanz' && live) { const p = G.spot(live, 'tal', l.s); if (p && p[2] === 'tanz') spin(h.root, p[3], p[4], l.s + 12, time, o.y + h.body.position.y * 0); }
+    }
+    if (objs.size > g.leut.length) for (const [id, o] of objs) if (!g.leut.some(l => l.id === id)) { Gfx.drop(o.h.root); objs.delete(id); }
+    // Bewohner: auf die Bretter heben, Instrument in die Hand, Haltung
+    if (floors.length || f) for (const a of S.agents) {
+      const h = Gfx.agentObj(a.id); if (!h || !h.root.visible) continue;
+      const d = a.duty && a.duty.k === 'fest' ? a.duty : null;
+      if (floors.length) { const y = yAt(a.x, a.z); if (y > h.root.position.y) h.root.position.y = y; }
+      const musi = !!d && d.r === 'musi' && a.anim === 'musi';
+      if (h.gdInst && h.gdInst.k !== (musi ? d.i : null)) { if (h.gdInst.m) { h.body.remove(h.gdInst.m); Gfx.drop(h.gdInst.m); } h.gdInst = null; }
+      if (musi && !h.gdInst) { const m = instMesh(d.i); if (m) h.body.add(m); h.gdInst = { k: d.i, m }; }
+      if (!d) continue;
+      if (a.anim === 'musi' || a.anim === 'tanz' || a.anim === 'sitz' || a.anim === 'steh') pose(h, a.anim, time, a.id, d.i, h.gdInst && { inst: h.gdInst.m });
+      if (a.anim === 'tanz' && live) { const p = G.spot(live, 'res', d.s); if (p && p[2] === 'tanz') spin(h.root, p[3], p[4], d.s, time, h.root.position.y); }
+    }
+    // Festschmuck: wächst beim Aufbau, verschwindet beim Abbau
+    const show = f && fb && f.art !== 'abend' && f.vk !== 'stube' && (f.phase === 'aufbau' || f.phase === 'fest' || f.phase === 'abbau');
+    if (decor && (!show || decor.id !== f.id || decor.b !== f.b || decor.vk !== f.vk)) dropDecor();
+    if (show) {
+      if (!decor) decor = buildDecor(f, fb);
+      const def = FESTE[f.art];
+      let p = 1;
+      if (f.phase === 'aufbau') { let h = S.clock - (f.von - def.aufbau); if (h < -12) h += 24; p = (f.bau || 0) >= 90 ? 1 : clamp(h / Math.max(0.1, def.aufbau), 0, 1); }
+      else if (f.phase === 'abbau') p = 1 - clamp((f.abT || 0) / 45, 0, 1);
+      decor.parts[0].visible = p > 0.2; decor.parts[1].visible = p > 0.5; decor.parts[2].visible = p > 0.8;
+      const burn = !!live && f.holz > 0; decor.parts[3].visible = !!live || p > 0.9;
+      decor.parts[3].children.forEach(m => { if (m.material === Models.M.fire) m.visible = burn; });
+      if (burn) {
+        const cam = Gfx.Cam; fireAcc += dt * 9;
+        while (fireAcc >= 1) { fireAcc--; const q = decor.fires[Math.floor(Math.random() * decor.fires.length)]; if (Math.hypot(q[0] - cam.x, q[2] - cam.z) > cam.dist * 1.6 + 60) continue;
+          Gfx.emit(q[0] + (Math.random() - 0.5) * 0.3, q[1], q[2] + (Math.random() - 0.5) * 0.3, { life: 0.5 + Math.random() * 0.5, vx: (Math.random() - 0.5) * 0.4, vy: 1.3 + Math.random(), vz: (Math.random() - 0.5) * 0.4, s0: 0.4, s1: 0.1, a: 0.75, r: 30, g: 11 + Math.random() * 6, b: 2, wind: 0.3 });
+          if (Math.random() < 0.3) Gfx.emit(q[0], q[1] + 0.3, q[2], { life: 1.2 + Math.random(), vx: (Math.random() - 0.5), vy: 1.6 + Math.random() * 2, vz: (Math.random() - 0.5), s0: 0.08, s1: 0.03, a: 1, r: 60, g: 26, b: 5, drag: 0.5, wind: 1.2 }); }
+      }
+    }
+    // Musik: Besetzung und Ort an den Klang melden (dort entscheidet die Entfernung über die Lautstärke)
+    const band = live && live.mus ? G.band() : [];
+    if (Sound.hold) { /* Prüfskripte halten die Besetzung fest (tools/probe-gaudi.mjs) */ }
+    else if (band.length && fb) { const p = live.vk === 'stube' ? [fb.x, fb.z] : G.spot(live, 'musi', 2); Sound.setBand({ on: true, instr: band, x: p[0], z: p[1], muffled: live.vk === 'stube', piece: live.id + (live.art === 'kirchweih' ? 0 : 1) }); }
+    else Sound.setBand(null);
+    // Juchzer, Klatschen, Anstoßen
+    if (live && fb && S.mode !== 'menu') { fxT -= dt; if (fxT <= 0) { fxT = 2.5 + Math.random() * 6; const r = Math.random(); Sound.playAt(band.length && r < 0.45 ? 'juchzer' : r < 0.75 ? 'prost' : 'klatschen', fb.x, fb.z, 120); } }
+  });
+  Gfx.hooks.pick.push((ray, test, sphereT, big) => {
+    const g = Sim.S.gaudi; if (!g) return;
+    for (const l of g.leut) { const o = objs.get(l.id); if (o && o.h.root.visible) test(sphereT(ray, o.h.root.position.x, o.h.root.position.y + 1.1, o.h.root.position.z, 1.0 * big) - 3, 'gdleut', l); }
+  });
+
+  // ------------------------------ Oberfläche -------------------------------
+  const D = { art: 'tanz', in: 0, tafel: 1, schnaps: false, musi: 0, open: false };   // Entwurf im Planungsfenster (nur Oberfläche)
+  const short = k => RES[k].name.replace(/ \(.*/, '');
+  const uhr = h => `${Math.floor(h)}${h % 1 ? ':' + String(Math.round(h % 1 * 60)).padStart(2, '0') : ''} Uhr`;
+  const tag = (S, day) => day === S.day ? 'heute' : day === S.day + 1 ? 'morgen' : `in ${day - S.day} Tagen`;
+  const NOTE = { rauschend: 'rauschend', gelungen: 'gelungen', maessig: 'mäßig', blamabel: 'blamabel', verregnet: 'verregnet', abgebrochen: 'abgebrochen' };
+  const musikText = p => p <= 0 ? 'keine Musik' : p < 15 ? 'dünn' : p < 24 ? 'ordentlich' : 'satt';
+  const instList = l => l.length ? l.map(k => GB.instr[k]).join(', ') : 'niemand';
+  function moralRows(S) {
+    const m = G.moral();
+    return `<div class="row"><span>Arbeitsmoral</span>${UI.bar(m.wert, m.wert < 85 ? 'low' : '')}</div>
+      <div class="row sm"><span>${m.kater > 0.02 ? `Kater ${Math.round(m.kater * 100)} %` : 'kein Kater'} · ${m.schlendrian > 0.02 ? `Schlendrian ${Math.round(m.schlendrian * 100)} %` : 'kein Schlendrian'}</span><b>${m.wert} %</b></div>`;
+  }
+  function gewohntText(S) {
+    const m = G.moral();
+    return m.gewohnt < 0.5 ? 'Die Leute freuen sich auf das nächste Fest.' : m.gewohnt < GB.gewohntFrei ? 'Es wurde erst gefeiert – ein weiteres Fest wirkt schon etwas schwächer.' : m.schlendrian < 0.3 ? 'Es wird oft gefeiert: Die Wirkung lässt nach, der Schlendrian schleicht sich ein.' : 'Zu viel Gaudi! Die Leute bummeln und erwarten das nächste Fest. Ein paar Tage Enthaltsamkeit helfen.';
+  }
+  function festStatus(S, f) {
+    const def = FESTE[f.art], name = G.nameOf(f), g = S.gaudi;
+    if (f.phase === 'geplant') return `<div class="status">${name}: angesetzt für <b>${tag(S, f.day)}</b>, Beginn ${uhr(f.von)} (Aufbau ab ${uhr(f.von - def.aufbau)}).</div>
+      <div class="row sm"><span>Tafel „${GB.tafel[f.opt.tafel].name}“${f.opt.schnaps ? ' mit Schnaps' : ''}${f.opt.musi ? ` · ${f.opt.musi} Musikanten aus dem Tal` : ''}</span></div>
+      <button class="btn wide" data-act="gdCancel">Fest absagen${f.paid ? ` (${UI.ic('taler')} ${f.paid} zurück)` : ''}</button>`;
+    if (f.phase === 'aufbau') return `<div class="status">${name}: Es wird aufgebaut – Beginn ${uhr(f.von)}.</div><div class="row"><span>Unterwegs aus dem Tal</span><b>${g.leut.filter(l => l.st !== 'da').length} / ${g.leut.length}</b></div><button class="btn wide" data-act="gdCancel">Fest absagen</button>`;
+    if (f.phase === 'fest') { const band = G.band();
+      return `<div class="status">${name}: ${f.art === 'abend' ? 'Die Musik spielt zum Feierabend.' : 'Das Fest ist in vollem Gang!'}</div>
+        <div class="row"><span>Musik</span><b style="text-align:right">${band.length ? instList(band) : 'keine'}</b></div>
+        ${f.art === 'abend' ? '' : `<div class="row"><span>Gäste aus dem Tal</span><b>${f.kamen || 0}</b></div><div class="row"><span>${UI.ic('taler')} Kasse</span><b>${f.kasse || 0}</b></div><div class="row"><span>Tafel</span>${UI.bar((f.tafel ? f.tafel.q : 0) * 100, f.tafel && f.tafel.q < 0.3 ? 'low' : '')}</div>`}
+        <div class="row"><span>Dauer</span>${UI.bar(clamp(f.h / f.dauer, 0, 1) * 100)}</div>
+        <button class="btn wide" data-act="gdCancel">${f.art === 'abend' ? 'Musik beenden' : 'Fest abbrechen'}</button>`; }
+    return `<div class="status">${name}: Die Tafel wird abgebaut.</div>`;
+  }
+  function planPanel(S) {
+    const g = S.gaudi, f = G.fest();
+    let h = '';
+    if (f && f.phase !== 'abbau') return festStatus(S, f);
+    if (f) h += festStatus(S, f);
+    const arts = Object.keys(FESTE).filter(k => !FESTE[k].intern), winter = S.season === 'winter';
+    if (!arts.includes(D.art)) D.art = 'tanz';
+    const o = { in: D.in, tafel: D.tafel, schnaps: D.schnaps, musi: D.musi }, pv = G.preview(D.art, o), why = G.block(D.art, o);
+    if (!pv) return h;
+    const take = Object.keys(pv.tafel.take).map(k => `${UI.ic(k)} ${pv.tafel.take[k]}`).join(' ') || '<span class="bad">nichts da</span>';
+    h += `<div class="row big"><span>Fest ansetzen</span></div>
+      <div class="row"><div class="seg">${arts.map(k => `<button class="${D.art === k ? 'on' : ''}" data-act="gdArt_${k}" title="${G.block(k, { in: 1 }) || ''}">${winter && FESTE[k].winter ? FESTE[k].winter : FESTE[k].name}</button>`).join('')}</div></div>
+      <div class="row"><span>Wann</span><div class="seg">${[0, 1, 2, 3].map(n => `<button class="${D.in === n ? 'on' : ''}" data-act="gdIn_${n}">${n === 0 ? 'Heute' : n === 1 ? 'Morgen' : `+${n} T.`}</button>`).join('')}</div></div>
+      <div class="row sm"><span>Beginn ${uhr(pv.von)}, Aufbau ${Oberflaeche.num(FESTE[D.art].aufbau)} Stunden vorher · ${pv.vk === 'boden' ? 'am Tanzboden' : pv.vk === 'wirt' ? 'vor dem Gasthaus' : 'in der Stube'}</span></div>
+      <div class="row"><span>Tafel</span><div class="seg">${GB.tafel.map((t, i) => `<button class="${D.tafel === i ? 'on' : ''}" data-act="gdTafel_${i}">${t.name}</button>`).join('')}</div></div>
+      <div class="row sm"><span>Aufgetragen wird</span><b style="text-align:right">${take}</b></div>
+      <div class="row"><span>${UI.ic('schnaps')} Schnaps</span><div class="seg"><button class="${D.schnaps ? 'on' : ''}" data-act="gdSchnaps1">Ja${D.schnaps ? ` (${pv.schnaps} / ${pv.schnapsSoll})` : ''}</button><button class="${D.schnaps ? '' : 'on'}" data-act="gdSchnaps0">Nein</button></div></div>
+      <div class="row"><span>Musikanten aus dem Tal</span><div class="seg">${[0, 1, 2, 3, 4].map(n => `<button class="${D.musi === n ? 'on' : ''}" data-act="gdMusi_${n}">${n}</button>`).join('')}</div></div>
+      <div class="row sm"><span>Musik (${musikText(pv.musik)}): ${instList(pv.band)}</span></div>
+      <div class="row"><span>Gäste aus dem Tal</span><b>etwa ${pv.gaeste}</b></div>
+      <div class="row sm"><span>${UI.ic('bretter')} Brennholz ${pv.holz} / ${pv.holzSoll}${pv.kosten ? ` · Musikanten ${UI.ic('taler')} ${pv.kosten}` : ''}</span></div>
+      <div class="row sm"><span>Wetter: ${pv.wetter.text}</span></div>
+      ${why ? `<div class="status bad">${why}</div>` : ''}
+      <button class="btn gold wide" data-act="gdPlan" ${why ? 'disabled' : ''}>${pv.name} ansetzen${pv.kosten ? ` (${UI.ic('taler')} ${pv.kosten})` : ''}</button>`;
+    return h;
+  }
+  function common(S) {
+    const g = S.gaudi, ms = G.milestone(), last = g.last;
+    return `${last ? `<div class="row sm"><span>Letztes Fest: ${last.name}</span><b>${NOTE[last.note]} (${last.score})</b></div>` : ''}
+      ${moralRows(S)}<div class="hint">${gewohntText(S)}</div>
+      <div class="row"><span>Ruf der Alm</span><b>${ms.def ? ms.def.name : 'noch unbekannt'}</b></div>${ms.next ? `<div class="row sm"><span>ab Ruf ${ms.next.ab}: „${ms.next.name}“</span><b>${ms.ruf.toFixed(0)} / ${ms.next.ab}</b></div>` : ''}`;
+  }
+  UI.ext.info.tanzboden = (b, S) => {
+    if (!S.gaudi) return '';
+    if (!Sim.usable(b)) return '<div class="status bad">Die Bretter sind hin – erst reparieren, dann tanzen.</div>';
+    const mu = G.musicians(), hb = G.hireBlock(2), tal = mu.tal.length, f = G.fest(), busy = f && f.phase !== 'abbau';
+    return `${planPanel(S)}
+      <div class="row big"><span>Musik</span></div>
+      <div class="row sm"><span>Eigene Musikanten</span><b style="text-align:right">${mu.talente.map(t => `${esc(t.name)} (${GB.instr[t.inst]})`).join(', ') || 'niemand'}</b></div>
+      <div class="row"><span>Feierabendmusik</span><div class="seg"><button class="${b.musi ? 'on' : ''}" data-act="gdAbend1">An</button><button class="${b.musi ? '' : 'on'}" data-act="gdAbend0">Aus</button></div></div>
+      ${busy ? '' : `<button class="btn wide" data-act="gdHire" ${hb ? 'disabled' : ''} title="${hb}">${tal ? `${tal} Musikanten sind verpflichtet` : `Zwei Musikanten für heute Abend holen (${UI.ic('taler')} ${G.hireCost(2)})`}</button>`}
+      ${common(S)}
+      <div class="hint">Feste bringen Ruf, Gäste aus dem Tal und Taler und stillen das Bedürfnis „Feiern“. Wer bis spät feiert und Schnaps trinkt, hat am nächsten Tag einen Kater – und wer zu oft feiert, dem reißt der Schlendrian ein.</div>`;
+  };
+  const chain = (type, fn) => { const prev = UI.ext.info[type]; UI.ext.info[type] = (b, S) => (prev ? prev(b, S) || '' : '') + (fn(b, S) || ''); };
+  chain('wirtshaus', (b, S) => {
+    if (!S.gaudi || !Sim.usable(b)) return '';
+    const tb = S.buildings.find(q => q.type === 'tanzboden' && Sim.usable(q)), f = G.fest(), fr = S.guests.filter(q => q.stay).length;
+    let h = `<div class="row big"><span>Feste und Gaudi</span></div>`;
+    if (fr) h += `<div class="row"><span>Sommerfrischler im Haus</span><b>${fr}</b></div>`;
+    if (tb && S.season !== 'winter') h += `${f ? festStatus(S, f) : ''}<button class="btn wide" data-act="goto:${tb.id}">Feste setzt du am Tanzboden an</button>`;
+    else if (f && f.phase !== 'abbau' || D.open) h += planPanel(S) + (f && f.phase !== 'abbau' ? '' : '<button class="btn wide" data-act="gdOpen">Planung schließen</button>');
+    else h += `<button class="btn wide" data-act="gdOpen">${S.season === 'winter' ? 'Stubenmusi ansetzen …' : 'Fest vor dem Gasthaus ansetzen …'}</button>`;
+    return h + common(S);
+  });
+  UI.ext.info.brennerei = (b, S) => {
+    if (!S.gaudi) return '';
+    const B = GB.brenn, keep = S.gaudi.keepSirup;
+    return `<div class="row"><span>${UI.ic('schnaps')} Schnaps im Vorrat</span><b>${Math.floor(S.res.schnaps || 0)}</b></div>
+      <div class="row"><span>${UI.ic('sirup')} Sirup · ${UI.ic('bretter')} Brennholz</span><b>${Math.floor(S.res.sirup)} · ${Math.floor(S.res.bretter)}</b></div>
+      <div class="row"><span>Sirup zurückhalten</span><div class="seg">${[0, 2, 6, 12].map(n => `<button class="${keep === n ? 'on' : ''}" data-act="gdKeep_${n}">${n}</button>`).join('')}</div></div>
+      <div class="hint">Aus ${B.sirup} Flaschen Holundersirup und ${B.holz === 1 ? 'einem Brett' : B.holz + ' Brettern'} Brennholz wird eine Flasche Schnaps – der Händler zahlt ${BALANCE.prices.schnaps} Taler, im Gasthaus bringt sie ${Sim.gaeste ? Sim.gaeste.price('schnaps') : BALANCE.prices.schnaps}. So viel Sirup, wie du zurückhältst, bleibt für Handel, Küche und Gasthaus. Im Herbst brennt der Brenner auch Vogelbeeren, wenn der Sirup ausgeht.</div>`;
+  };
+  for (const k of Object.keys(FESTE)) UI.ext.act['gdArt_' + k] = () => { D.art = k; };
+  for (const n of [0, 1, 2, 3]) UI.ext.act['gdIn_' + n] = () => { D.in = n; };
+  for (const n of [0, 1, 2]) UI.ext.act['gdTafel_' + n] = () => { D.tafel = n; };
+  for (const n of [0, 1, 2, 3, 4]) UI.ext.act['gdMusi_' + n] = () => { D.musi = n; };
+  for (const n of [0, 2, 6, 12]) UI.ext.act['gdKeep_' + n] = () => G.setKeepSirup(n);
+  UI.ext.act.gdSchnaps1 = () => { D.schnaps = true; }; UI.ext.act.gdSchnaps0 = () => { D.schnaps = false; };
+  UI.ext.act.gdOpen = () => { D.open = !D.open; };
+  UI.ext.act.gdPlan = (sel, S) => { const f = G.plan(D.art, { in: D.in, tafel: D.tafel, schnaps: D.schnaps, musi: D.musi }); if (f) { Sound.play('produce'); UI.toast(`${G.nameOf(f)} ist für ${tag(S, f.day)} angesetzt – Beginn ${uhr(f.von)}.`, 'good'); D.open = false; } else Sound.play('error'); };
+  UI.ext.act.gdCancel = () => { if (G.cancel()) UI.toast('Das Fest ist abgesagt.'); else Sound.play('error'); };
+  UI.ext.act.gdHire = () => { const n = G.hire(2); if (n) { Sound.play('coin'); UI.toast(`${n} Musikanten aus dem Tal sind verpflichtet – sie steigen den Saumpfad herauf und spielen heute nach Feierabend auf.`, 'good'); } else Sound.play('error'); };
+  UI.ext.act.gdAbend1 = sel => G.setEvening(sel.ref.id, true); UI.ext.act.gdAbend0 = sel => G.setEvening(sel.ref.id, false);
+  if (Sim.gaeste) UI.ext.act.ausschank_schnaps = () => Sim.gaeste.setServe('schnaps', !Sim.gaeste.serves('schnaps'));
+  // Bewohner: Talent, Kater, Arbeitsmoral (erst, wenn Gaudi im Spiel ist)
+  UI.ext.agent.push((a, S) => {
+    if (!S.gaudi) return '';
+    const inPlay = S.unlocked.includes('tanzboden') || S.buildings.some(b => b.type === 'tanzboden' || b.type === 'brennerei') || Sim.stat('gaudi.feste') > 0, k = G.kater(a.id), m = G.moral(), t = G.talent(a);
+    if (!inPlay && k <= 0.02 && m.wert >= 100) return '';
+    return `${t ? `<div class="row sm"><span>Musikant</span><b>${GB.instr[t]}</b></div>` : ''}${k > 0.02 ? `<div class="row"><span>Kater</span>${UI.bar(k * 100, 'low')}</div>` : ''}${m.wert < 100 || k > 0.02 ? moralRows(S) : ''}`;
+  });
+  UI.ext.sel.gdleut = (sel, S) => {
+    const l = sel.ref; if (!S.gaudi || !S.gaudi.leut.includes(l)) return null;
+    return `<h3>${esc(l.name)}</h3><div class="sub">${l.k === 'musi' ? 'Musikant aus dem Tal · ' + GB.instr[l.inst] : 'Festgast aus dem Tal'}</div><div class="status">${esc(l.status || '')}</div>
+      ${l.k === 'gast' ? `<div class="row"><span>${UI.ic('taler')} Dagelassen</span><b>${l.paid}</b></div><div class="hint">Festgäste zahlen Eintritt und am Ende ihre Zeche – je reicher die Tafel, desto mehr.</div>` : '<div class="hint">Für einen Abend verpflichtet. Nach dem Fest steigt er wieder ins Tal ab.</div>'}`;
+  };
+
+  // -------------------------------- Almanach -------------------------------
+  UI.ext.almanach.push({ id: 'gaudi', title: 'Musik, Feste und Schnaps', html: S => {
+    const F = Almanach.fmt, num = F.num, pct = v => Math.round(v * 100) + ' %', arts = Object.keys(FESTE).filter(k => !FESTE[k].intern), B = GB.brenn, FR = GB.frischler;
+    const waren = t => Object.keys(t).filter(k => RES[k]).map(k => `${UI.ic(k)} ${short(k)}`);
+    return `<h3>Musik, Feste und Schnaps</h3>
+      ${F.zitat('A Gaudi muaß sei – aber ned jeden Tag, sunst bleibt d\'Arbeit liegn.', 'Sepp')}
+      <p>Am <b>${BUILDINGS.tanzboden.name}</b> (oder, solange es keinen gibt, vor dem Berggasthaus) setzt du Feste an: für heute Abend oder bis zu ${GB.planMax} Tage im Voraus. Am Nachmittag wird aufgebaut, am Abend gefeiert – über die Nachtruhe hinaus –, am Morgen danach abgebaut. Von selbst feiert niemand.</p>
+      ${F.tabelle(['Fest', 'Beginn', 'Dauer', 'Gäste aus dem Tal', 'Brennholz', 'Ruf'], arts.map(k => { const d = FESTE[k]; return [`<b>${d.name}</b>${d.gross ? '<br><small>einmal je Jahreszeit</small>' : ''}${d.season ? `<br><small>im ${SEASONS[d.season].name}${d.fleisch ? ', braucht ' + d.fleisch + ' × ' + (RES.fleisch ? RES.fleisch.name : 'Fleisch') : ''}</small>` : ''}`, F.uhr(d.von), `${num(d.dauer)} Std.`, `etwa ${d.gaeste} (bei Ruf 50)`, `${UI.ic('bretter')} ${d.holz}`, `bis ±${d.ruf}`]; }))}
+      <h4>Was ein Fest gut macht</h4>
+      <p>Jedes Fest wird bewertet (0 bis 100). Es zählen: die <b>Tafel</b> (bis ${GB.score.tafel} Punkte), die <b>Musik</b> (bis ${GB.band[GB.band.length - 1]}), der <b>Trunk</b> (${GB.score.trunk} für Milch und Sirup, ${GB.score.schnaps} für Schnaps), das <b>Festfeuer</b> (${GB.score.feuer}), das <b>Wetter</b> (${GB.score.wetter}) und die <b>Stimmung</b> auf der Alm (${GB.score.laune}; wer um Tote trauert, feiert nicht recht). Ab ${GB.noten[1][0]} Punkten gilt es als gelungen, ab ${GB.noten[0][0]} als rauschend – unter ${GB.noten[2][0]} ist es eine Blamage und kostet Ruf.</p>
+      ${F.liste([`<b>Tafel</b> – ${GB.tafel.map(t => `„${t.name}“`).join(', ')}: Je reicher, desto mehr kommt aus dem Vorrat (nie mehr als ${pct(GB.anteil)} einer Ware). Auf den Tisch kommen ${waren(GB.speisen).join(', ')}; getrunken wird ${waren(GB.getraenke).join(', ')}.`,
+        `<b>Musik</b> – Bewohner mit Talent spielen auf (von je ${GB.spieler} Feiernden höchstens einer – die anderen wollen tanzen). Mehr Instrumente bringen Musikanten aus dem Tal: ${GB.musiPreis} Taler je Kopf und Abend, bis zu ${GB.musiMax}. Eine Ziehharmonika allein klingt dünn, die volle Kapelle satt.`,
+        `<b>Wetter</b> – Regen ohne Dach verdirbt die Laune, bei <b>Gewitter fällt das Fest ins Wasser</b>. Der Wetterhahn sagt, wie beständig das Wetter ist.`,
+        `<b>Gäste aus dem Tal</b> zahlen Eintritt und am Ende ihre Zeche. Je besser der Ruf, desto mehr kommen; ohne Berggasthaus nur ${pct(GB.ohneWirt)} davon, und sie lassen weniger da.`,
+        `Bei Gefahr (Überfall, Brand, Fieber) wird nicht gefeiert – ein laufendes Fest bricht ab. Sturmläuten macht die Feiernden munter.`,
+        `Im <b>Winter</b> gibt es nur die Stubenmusi im Warmen: kleiner, ohne Gäste und Musikanten aus dem Tal.`])}
+      <h4>Die Kehrseite</h4>
+      <p><b>Kater:</b> Wer bis spät in die Nacht feiert, schläft am Morgen bis zu ${num(GB.ausschlafen)} Stunden länger und arbeitet den Tag über langsamer (bei vollem Kater um ${pct(GB.katerArbeit)}). Schnaps verstärkt ihn kräftig, eine gute Tafel mildert ihn.</p>
+      <p><b>Gewöhnung und Schlendrian:</b> Jedes Fest wirkt etwas schwächer als das vorige, wenn die Leute sich daran gewöhnt haben; nach etwa ${num(1 / GB.gewohntAb)} Tagen ohne Fest ist ein Tanzabend vergessen. Häufen sich die Feste, reißt der Schlendrian ein: bis zu ${pct(GB.schlendrianArbeit)} weniger Arbeitsleistung, das Bedürfnis „Feiern“ sinkt schneller, und einzelne bleiben nach Feierabend im Gasthaus hängen. Ein Fest alle vier, fünf Tage schadet nicht – jeden zweiten Abend aufspielen lassen schon.</p>
+      <p>Den Stand zeigt die <b>Arbeitsmoral</b> im Fenster von Tanzboden, Gasthaus und Bewohnern.</p>
+      <h4>${BUILDINGS.brennerei.name}</h4>
+      <p>Der Brenner macht aus ${B.sirup} Flaschen ${short('sirup')} und ${B.holz} Brett Brennholz in ${F.sek(B.time)} eine Flasche <b>${UI.ic('schnaps')} Schnaps</b> (Händler ${BALANCE.prices.schnaps} Taler, im Gasthaus ${Sim.gaeste ? Sim.gaeste.price('schnaps') : '–'}). Schnaps hält ewig, sättigt aber nicht. Im Herbst brennt er auch Vogelbeeren. Kosten: ${F.kosten(BUILDINGS.brennerei.cost)}; als Einbau möglich in ${BUILDINGS.brennerei.annexOf.map(t => BUILDINGS[t].name).join(', ')}.</p>
+      <h4>Ruf und Sommerfrischler</h4>
+      ${F.tabelle(['ab Ruf', 'Die Alm gilt als', 'Folge'], GB.stufen.map(s => [s.ab, `<b>${s.name}</b>`, `${s.text} <small>(Wanderer ×${num(s.gaeste)}, Festgäste ×${num(s.festgaeste)}${s.preise > 1 ? `, Händlerpreise ×${num(s.preise)}` : ''}${s.musi < 1 ? `, Musikanten ×${num(s.musi)}` : ''})</small>`]))}
+      <p><b>Sommerfrischler</b> kommen ab der ersten Stufe im ${FR.season.map(k => SEASONS[k].name).join('/')}: Sie bleiben ${FR.stay[0]} bis ${FR.stay[1]} Nächte, zahlen das ${num(FR.rich)}-Fache fürs Bett und essen jeden Tag im Gasthaus. Dafür sind sie anspruchsvoll: Lärm nach ${F.uhr(FR.lautAb)}, kein frisch Gekochtes auf der Karte oder ein Saustall neben dem Haus verderben ihnen die Laune; Musik am frühen Abend gefällt ihnen.</p>`;
+  } });
+
+  return { get objs() { return objs; }, draft: D, floorY };
 })();
 
 
