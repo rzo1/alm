@@ -47,6 +47,7 @@ auf derselben Alm im Endlosspiel weiterspielen. Die Kampagnen „Speck und Gaudi
 | Vorrat · Meldungen · Almanach | `V` · `M` · `F1`; `Tab` wechselt die Kategorie der Bauleiste | Knöpfe oben |
 | Wehrleute aufbieten | Bewohner anklicken → „Aufbieten“ (oder Waffenkammer → „Alle aufbieten“) | ebenso |
 | Sturm läuten / Entwarnung | Knopf „Sturm läuten“ unten links oder `L`: weckt alle Wehrfähigen und bietet sie auf – auch nachts, auch ohne Waffenkammer; noch einmal = Entwarnung. Einzeln (auch Schlafende): „Wehr-Übersicht“ | Knopf „Sturm läuten“ |
+| Streife (Patrouille) | Wehrleute auswählen, `P` oder „Streife festlegen“, Wegpunkte anklicken; Rechtsklick / Doppelklick / „Fertig“ schließt ab, `Esc` bricht ab. Fertige Wege und Dienstplan im Auswahlfenster und in der Wehr-Übersicht | Wegpunkte antippen, „Fertig“ |
 | Palisade ziehen | „Palisade“ wählen, mit gedrückter linker Maustaste eine Linie ziehen (Klick = ein Stück); Tor nicht vergessen | Stück für Stück antippen, „Bauen“ |
 | Schwierigkeit | vor dem Endlosspiel wählen (Friedlich · Normal · Hart); später im Infofenster des Almhauses ändern | ebenso |
 | Wehrleute auswählen | anklicken; `Umschalt`+Klick nimmt dazu; Auswahlrahmen mit `Umschalt`+Ziehen oder Ziehen ab einem Wehrmann; `G` = alle | antippen; Knopf „Alle Wehrleute“ |

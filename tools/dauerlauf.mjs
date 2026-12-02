@@ -121,8 +121,10 @@ function player() {
   if (K) {
     const danger = K.threat() || !!K.pending();
     // aufgeboten werden alle außer den Jägern – die gehen von selbst gegen Wölfe vor und behalten ihre Stelle
-    if (danger && !mustered) { const hunters = Sim.nahrung ? Sim.nahrung.hunters().map(a => a.id) : []; for (const a of S.agents.slice()) if (!a.duty && !hunters.includes(a.id)) K.muster(a.id); mustered = true; }
-    if (!danger && mustered) { K.dismiss('all'); mustered = false; }
+    if (danger && !mustered) { const hunters = Sim.nahrung ? Sim.nahrung.hunters().map(a => a.id) : []; for (const a of S.agents.slice()) if (!a.duty && !hunters.includes(a.id)) K.muster(a.id); mustered = true;
+      // Streifen: zwei der Aufgebotenen gehen im Wechsel um die Alm, einer als Späher zur Weide (enden mit dem Entlassen)
+      if (K.patrol) { const w = K.wehr().map(a => a.id); if (w.length >= 3) { K.patrol.preset('alm', w.slice(0, 2), { relief: true }); K.patrol.preset('weide', w.slice(2, 3), { scout: true }); } } }
+    if (!danger && mustered) { K.dismiss('all'); mustered = false; if (K.patrol) { for (const p of K.patrol.list().slice()) { if (p.members.length) note('streife-nach-entlassung', `Streife „${p.name}“ hat nach „alle entlassen“ noch ${p.members.length} Leute`); K.patrol.clear(p.id); } } }
     // Nachzügler: Wer beim Entlassen am Boden lag (Vroni/Sepp, a.duty.k === 'down'), steht in 22_kampf.js als Wehrmann wieder auf – ein Mensch würde nachfassen
     if (!danger && !mustered && K.wehr().length) { note('wehr-nach-entlassung', `${K.wehr().map(a => a.name).join(', ')} hält nach „alle entlassen“ wieder Wache (lag beim Entlassen am Boden)`); K.dismiss('all'); }
   }
@@ -188,7 +190,7 @@ const COW_STATES = ['path', 'graze', 'wait', 'panic', 'inStall', 'gone', 'tal', 
 const HEN_STATES = ['in', 'out', 'home'];
 const GUEST_STATES = ['walk', 'eat', 'rest', 'away', 'sleep'];
 // Höchstdauer eines Sonderauftrags in Spielsekunden (ein Spieltag = 720 s Tag + kurze Nacht)
-const DUTY_MAX = { eier: 500, kadaver: 1200, feuer: 900, loeschen: 1200, krank: 4 * 720, leave: 600, wegbau: 2200, down: 300, wehr: 1e9, turm: 1e9, mahd: 1e9 };
+const DUTY_MAX = { eier: 500, kadaver: 1200, feuer: 900, loeschen: 1200, krank: 4 * 720, leave: 600, wegbau: 2200, down: 300, wehr: 1e9, turm: 1e9, ruhe: 1e9, mahd: 1e9 };
 const fin = v => typeof v === 'number' && Number.isFinite(v);
 const STATUS = flag('status'), statusT = new Map();
 const track = new Map();      // Bewohner-Id → { duty, dutyT, step, stepT, empty, pos, posT }

@@ -181,6 +181,45 @@ if (!mobile) {
     await ev(() => { ALM.BALANCE.kampf.eagle.circle = 0.14; ALM.BALANCE.kampf.eagle.dive = 0.4; ALM.UI.select(null); });
   }
 
+  // ---- Streife: per echten Klicks festlegen, Linie im Bild, vorgefertigter Weg, Wehr-Übersicht ----
+  await ev(() => { const S = ALM.Sim.S; S.clock = 10; S.kampf.next = 1e9; S.foes.length = 0; S.kampf.packs = {}; S.kampf.pending = null; ALM.Sim.kampf.muster('all'); ALM.Sim.kampf.order(ALM.Sim.kampf.wehr().map(a => a.id), { move: [-8, 34] }); ALM.Gfx.Cam.set({ x: -6, z: 38, dist: 52, az: 0.2 }, true); document.getElementById('toasts').innerHTML = ''; });
+  await ff(25); await page.waitForTimeout(500);
+  await ev(() => { ALM.UI.closeModal(); ALM.UI.select(null); }); await page.keyboard.press('g'); await page.waitForTimeout(250);
+  const nSel = await selN(); check('Wehrleute für die Streife ausgewählt', nSel >= 3, String(nSel));
+  check('Auswahlfenster bietet „Streife festlegen“ und fertige Wege', await ev(() => !!document.querySelector('#info [data-act="kPatrol"]') && !!document.querySelector('#info [data-act="kPre_alm"]')));
+  await page.keyboard.press('p'); await page.waitForTimeout(250);
+  check('P öffnet die Leiste „Streife festlegen“', await ev(() => { const b = document.getElementById('kampf-patrolbar'), r = b.getBoundingClientRect(); return !b.classList.contains('hidden') && r.width > 50 && r.left >= 0 && r.bottom <= innerHeight; }));
+  for (const q of [[-14, 32], [0, 32], [0, 42], [-14, 42]]) { const c = await scr(q[0], q[1], 0); await page.mouse.click(c[0], c[1]); await page.waitForTimeout(450); }
+  check('vier Wegpunkte gesetzt, die Auswahl bleibt', /4 Punkte/.test(await ev(() => document.getElementById('kampf-patrolbar').textContent)) && await selN() === nSel);
+  await page.waitForTimeout(300); await shot('desktop-20b-streife-festlegen');
+  await page.mouse.click(700, 300, { button: 'right' }); await page.waitForTimeout(400);
+  let pat = await ev(() => ALM.Sim.kampf.patrol.list().map(p => ({ id: p.id, n: p.pts.length, loop: p.loop, m: p.members.length, name: p.name })));
+  check('Rechtsklick schließt ab: Streife mit vier Punkten und allen Ausgewählten', pat.length === 1 && pat[0].n === 4 && pat[0].loop && pat[0].m === nSel, JSON.stringify(pat));
+  check('die Leiste ist wieder zu', await ev(() => document.getElementById('kampf-patrolbar').classList.contains('hidden')));
+  await ff(75); await page.waitForTimeout(700);
+  check('sie gehen Streife und verteilen sich', await ev(() => { const w = ALM.Sim.kampf.wehr(); let min = 1e9; for (let i = 0; i < w.length; i++) for (let j = i + 1; j < w.length; j++) min = Math.min(min, Math.hypot(w[i].x - w[j].x, w[i].z - w[j].z)); return w.some(a => /Streife|Umschau/.test(a.status)) && min > 0.9 && Math.max(...w.map(a => Math.hypot(a.x - w[0].x, a.z - w[0].z))) > 12; }), await ev(() => ALM.Sim.kampf.wehr().map(a => a.status).join(' | ')));
+  await shot('desktop-20c-streife-unterwegs');
+  await ev(() => document.querySelector('#info [data-act="kPShift_nacht"]').scrollIntoView()); await page.click('#info [data-act="kPShift_nacht"]'); await page.waitForTimeout(300);
+  check('Dienstplan im Auswahlfenster: bei Nacht', await ev(() => ALM.Sim.kampf.patrol.list()[0].shift) === 'nacht');
+  await ff(60);
+  check('am Tag ruht die Nachtstreife', await ev(() => ALM.Sim.kampf.patrol.onDuty(ALM.Sim.kampf.patrol.list()[0]).length === 0 && ALM.Sim.S.agents.filter(a => a.duty && a.duty.k === 'ruhe').length >= 3));
+  await page.click('#kampf-roster').catch(async () => { await ev(() => document.getElementById('kampf-roster').click()); }); await page.waitForTimeout(400);
+  check('Wehr-Übersicht zeigt Streifen und Zuteilung', await ev(() => !!document.querySelector('#modal-box .kampf-pat') && document.querySelectorAll('#modal-box select[data-kpat]').length >= 3));
+  await shot('desktop-20d-streifen-uebersicht');
+  await page.click('#modal-box [data-k$=":shift:immer"]'); await page.waitForTimeout(250);
+  check('Dienstplan in der Übersicht ändern', await ev(() => ALM.Sim.kampf.patrol.list()[0].shift) === 'immer');
+  await page.selectOption('#modal-box select[data-kpat]', '0'); await page.waitForTimeout(250);
+  check('Zuteilung in der Übersicht ändern', await ev(() => ALM.Sim.kampf.patrol.list()[0].members.length) === nSel - 1);
+  await page.click('#modal-box [data-k$=":x:1"]'); await page.waitForTimeout(250);
+  check('Streife auflösen', await ev(() => ALM.Sim.kampf.patrol.list().length) === 0);
+  await page.click('#modal-box [data-k="close"]'); await page.waitForTimeout(200);
+  await ff(10); await page.keyboard.press('g'); await page.waitForTimeout(250);
+  await ev(() => document.querySelector('#info [data-act="kPre_alm"]').scrollIntoView()); await page.click('#info [data-act="kPre_alm"]'); await page.waitForTimeout(400);
+  pat = await ev(() => ALM.Sim.kampf.patrol.list().map(p => ({ n: p.pts.length, name: p.name })));
+  check('Knopf „Um die Alm“ richtet einen Rundweg ein', pat.length === 1 && pat[0].n >= 6 && pat[0].name === 'Um die Alm', JSON.stringify(pat));
+  await ev(() => { ALM.UI.select(ALM.UI.selection); ALM.Gfx.Cam.set({ x: -8, z: 0, dist: 150, az: 0.2 }, true); }); await page.waitForTimeout(900); await shot('desktop-20e-streife-um-die-alm');
+  await ev(() => { ALM.Sim.kampf.patrol.clear(ALM.Sim.kampf.patrol.list()[0].id); ALM.Sim.kampf.dismiss('all'); ALM.UI.select(null); });
+
   // ---- Palisade: Linie ziehen, Tor setzen ----
   await ev(() => { const S = ALM.Sim.S; S.res.bretter = 99; if (!S.unlocked.includes('palisade')) S.unlocked.push('palisade', 'tor'); ALM.UI.setBuildList(S.unlocked); ALM.Gfx.Cam.set({ x: -6, z: 44, dist: 44, az: 0.2 }, true); ALM.Game.startPlacing('palisade'); });
   await page.waitForTimeout(500);
@@ -246,7 +285,7 @@ if (!mobile) {
   check('Antippen wählt einen Wehrmann', await selN() === 1);
   await shot('touch-03-auswahl');
   p = await scr(-20, 24, 0); await page.touchscreen.tap(p[0], p[1]); await page.waitForTimeout(300);
-  w = await wehr(); check('Ziel antippen = Bewegungsbefehl', w.filter(a => a.mode === 'move').length === 1);
+  w = await wehr(); if (scen !== 'hoch') check('Ziel antippen = Bewegungsbefehl', w.filter(a => a.mode === 'move').length === 1);   // hochkant liegt dieser Punkt unter dem Auswahlfenster
   await page.tap('#kampf-all'); await page.waitForTimeout(300);
   check('Knopf „Alle Wehrleute“', await selN() === w.length, String(await selN()));
   await ev(() => { ALM.Sim.kampf.spawn('soeldner', 2, { x: -4, z: 44 }); ALM.Game.setSpeed(0); const f = ALM.Sim.S.foes[0]; ALM.Gfx.Cam.set({ x: f.x - 2, z: f.z - 5, dist: 40 }, true); }); await page.waitForTimeout(600);
@@ -272,8 +311,23 @@ if (!mobile) {
   await shot('touch-05-alarm-nacht');
   await page.tap('#kampf-alarm'); await page.waitForTimeout(400);
   check('zweites Antippen = Entwarnung', (await wehr()).length === 0);
+  // Streife per Antippen festlegen
+  await ev(() => { const S = ALM.Sim.S; S.clock = 10; ALM.Sim.kampf.muster('all'); ALM.Sim.kampf.order(ALM.Sim.kampf.wehr().map(a => a.id), { move: [-8, 34] }); ALM.Gfx.Cam.set({ x: -6, z: 36, dist: 60, az: 0.2 }, true); document.getElementById('toasts').innerHTML = ''; });
+  await ff(25); await page.waitForTimeout(400);
+  await page.tap('#kampf-all'); await page.waitForTimeout(300);
+  await ev(() => document.querySelector('#info [data-act="kPatrol"]').scrollIntoView()); await page.tap('#info [data-act="kPatrol"]'); await page.waitForTimeout(300);
+  check('Leiste „Streife festlegen“ ist auf dem Handy im Bild', await ev(() => { const r = document.getElementById('kampf-patrolbar').getBoundingClientRect(); return r.width > 50 && r.left >= 0 && r.right <= innerWidth + 1 && r.top >= 0 && r.bottom <= innerHeight + 1; }));
+  { const vw = await ev(() => [innerWidth, innerHeight]); const spots = scen === 'hoch' ? [[0.3, 0.2], [0.7, 0.25], [0.5, 0.33]] : [[0.45, 0.4], [0.62, 0.5], [0.5, 0.62]];
+    for (const q of spots) { await page.touchscreen.tap(vw[0] * q[0], vw[1] * q[1]); await page.waitForTimeout(500); } }
+  const tp = await ev(() => document.getElementById('kampf-patrolbar').textContent);
+  check('Antippen setzt Wegpunkte', /[23] Punkte/.test(tp), tp.slice(0, 120));
+  await shot('touch-05b-streife-festlegen');
+  await page.tap('#kampf-patrol-ok'); await page.waitForTimeout(400);
+  check('„Fertig“ richtet die Streife ein', await ev(() => { const l = ALM.Sim.kampf.patrol.list(); return l.length === 1 && l[0].pts.length >= 2 && l[0].members.length >= 3; }), await ev(() => JSON.stringify(ALM.Sim.kampf.patrol.list().map(p => [p.pts.length, p.members.length]))));
+  await ff(20); await page.waitForTimeout(600); await shot('touch-05c-streife');
+  await ev(() => { ALM.Sim.kampf.patrol.clear(ALM.Sim.kampf.patrol.list()[0].id); ALM.Sim.kampf.dismiss('all'); ALM.UI.select(null); });
   // Palisade Stück für Stück
-  await ev(() => { const S = ALM.Sim.S; S.clock = 10; S.res.bretter = 50; ALM.Gfx.Cam.set({ x: -6, z: 44, dist: 40, az: 0.2 }, true); ALM.Game.startPlacing('palisade'); }); await page.waitForTimeout(500);
+  await ev(() => { const S = ALM.Sim.S; S.clock = 10; S.res.bretter = 50; document.getElementById('toasts').innerHTML = ''; ALM.Gfx.Cam.set({ x: -6, z: innerHeight > innerWidth ? 60 : 44, dist: 40, az: 0.2 }, true); ALM.Game.startPlacing('palisade'); }); await page.waitForTimeout(500);
   for (const x of [-9, -7]) { p = await scr(x, 43, 0); await page.touchscreen.tap(p[0], p[1]); await page.waitForTimeout(200); await ev(() => ALM.Bus.emit('ui:place', 'ok')); await page.waitForTimeout(200); }
   check('Palisade auf Touch: Stück für Stück, Baumodus bleibt', await ev(() => ALM.Sim.S.buildings.filter(b => b.type === 'palisade').length === 2 && !!ALM.Game.placing));
   await ff(6); await page.waitForTimeout(500); await shot('touch-06-palisade');
