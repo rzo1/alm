@@ -212,7 +212,8 @@ test('Spielstand: zu neue oder kaputte Stände werden abgelehnt, das laufende Sp
 });
 
 test('Verpflegung: die Leute leben auch von eigener Erzeugung – Billiges zuerst, Bergkäse zuletzt', () => {
-  const g = boot(Object.assign({}, ALM, { cows: 0, res: { proviant: 0, milch: 3, kaese: 2, bergkaese: 4, sirup: 2 } }));
+  // ohne Sennerei und Keller, damit niemand die Vorräte weiterverarbeitet
+  const g = boot(Object.assign({}, ALM, { cows: 0, buildings: ALM.buildings.filter(b => !['sennerei', 'kaesekeller', 'sudhuette'].includes(b.type)), res: { proviant: 0, milch: 3, kaese: 2, bergkaese: 4, sirup: 2 } }));
   const S = g.S(), hungry = () => g.toasts.some(t => /hungern/.test(t));
   g.run(g.BALANCE.eatInterval + 1);
   assert.ok(S.res.milch < 3, 'Milch wird zuerst gegessen');
