@@ -13,7 +13,7 @@ const Models = (() => {
       const t = Tex.pbr(name), orm = Tex.tex(t.orm, false);
       const m = new THREE.MeshStandardMaterial({ map: Tex.tex(t.map), normalMap: Tex.tex(t.normal, false), normalScale: new THREE.Vector2(ns, ns),
         roughnessMap: orm, aoMap: orm, aoMapIntensity: 0.9, vertexColors: true, roughness: rough, color: tint });
-      return Tex.weather(m);
+      return Tex.weather(m, true);
     };
     M = {
       wood: std('wood', 1.0, 1.0, 0xeae4dc), stone: std('stone', 1.0, 1.15, 0xf2f0ea), roof: std('shingle', 1.0, 1.1, 0xe6e2dc), plaster: std('plaster', 1.0, 0.6, 0xffffff),

@@ -31,6 +31,7 @@ await page.waitForTimeout(600);
 const set = (o) => ev(o => {
   const S = ALM.Sim.S, w = S.weather, W = { clear: [0.18, 0, 0, 0.6], cloudy: [0.62, 0, 0.2, 0.9], rain: [0.9, 0.6, 0.45, 1.1], storm: [1, 1, 0.85, 2.2] }[o.w || 'clear'];
   ALM.Sim.setWeather(o.w || 'clear', 9999); w.cover = W[0]; w.rain = W[1]; w.dark = W[2]; w.wind = W[3]; w.lt = 9999;
+  if ((o.season || 'sommer') !== S.season) { const was = S.season; S.season = o.season || 'sommer'; ALM.Bus.emit('season', S.season, was); }
   S.clock = o.clock; const C = ALM.Gfx.Cam; C.set(o.cam, true); C.tilt = C.ttilt = o.tilt || 0;
   document.getElementById('ui').style.display = o.ui ? '' : 'none';
 }, o);
@@ -58,6 +59,10 @@ if (mode === 'szenen' || mode === 'all') {
   await scene('gewitter-weit', 'weit', { w: 'storm', clock: 15 });
   if (!onlyRe || onlyRe.test('gewitter-blitz')) { await ev(() => ALM.Bus.emit('lightning', 30, -60)); await page.waitForTimeout(60); await shot('gewitter-blitz'); }
   await scene('gewitter-mittel', 'mittel', { w: 'storm', clock: 15 });
+  // Jahreszeiten (die Überblendung dauert rund eine halbe Minute)
+  await scene('herbst-panorama', 'panorama', { season: 'herbst', clock: 16, wait: 32000 }); await scene('herbst-mittel', 'mittel', { season: 'herbst', clock: 16 });
+  await scene('winter-mittel', 'mittel', { season: 'winter', clock: 11, wait: 38000 }); await scene('winter-panorama', 'panorama', { season: 'winter', clock: 15 }); await scene('winter-nacht', 'mittel', { season: 'winter', clock: 23.5 });
+  if (!onlyRe || /herbst|winter/.test(only)) { await set(Object.assign({ clock: 11 }, CAMS.mittel)); await page.waitForTimeout(38000); }
   // Bauvorschau (Geist) und Bauleiste mit Vorschaubildern
   if (!onlyRe || onlyRe.test('bauvorschau')) { await set(Object.assign({ clock: 11, ui: true }, CAMS.mittel)); await page.waitForTimeout(1500);
     await page.click('[data-build="wohnhuette"]'); await page.mouse.move(640, 470); await page.waitForTimeout(900); await shot('bauvorschau'); await page.keyboard.press('Escape'); }
