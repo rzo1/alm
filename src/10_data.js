@@ -114,6 +114,9 @@ const PORTRAITS = { sepp: 'Sepp', vroni: 'Vroni', xaver: 'Händler Xaver' };
 // Hier steht das Tutorial (Mission 1) samt Endlosspiel und Titelbild; die Missionen 2–5 der Kampagne I liegen in 6c_missionen.js.
 // Aufbau der Missionsdaten: siehe Kopf von 70_tutorial.js.
 const MISSIONS = {};
+// Zielarten und Aktionen, die Missionsdateien (6?_missionen*.js) beisteuern: MISSION_EXT.check.art = (g, S) => [erfüllt, 'Fortschritt'],
+// MISSION_EXT.act.name = a => … – die Missionssteuerung (70_tutorial.js) übernimmt sie beim Start.
+const MISSION_EXT = { check: {}, act: {} };
 
 MISSIONS.tutorial = {
   id: 'tutorial', campaign: 'kaese', title: 'Die verlassene Alm', season: 'sommer', tradeGoals: { bergkaese: 10, sirup: 5 },
@@ -344,11 +347,11 @@ const CAMPAIGNS = [
     missions: [{ id: 'sauwetter', title: 'Sauwetter' }, { id: 'rauch', title: 'Rauch überm Dach' }, { id: 'wirt', title: 'Der Wirt von der Hochalm' }, { id: 'musikanten', title: 'Musikantenstadl' }, { id: 'almfest', title: 'Das größte Almfest' }] },
   { id: 'schafe', title: 'Schafe und Gletscher', color: '#7fb4c9',
     desc: 'Hochgebirge: Schafherden über Gletscherpässe treiben, Wolle verarbeiten, Spalten, Steinschlag und Wetterstürzen trotzen. Neu: Bergführer und Hirtenhunde.',
-    missions: [{ title: 'Über den Pass' }, { title: 'Wolle und Wetter' }, { title: 'Der Hirtenhund' }, { title: 'Steinschlag' }, { title: 'Der lange Trieb' }, { title: 'Im ewigen Eis' }] },
+    missions: [{ id: 'pass', title: 'Über den Pass' }, { id: 'wolle', title: 'Wolle und Wetter' }, { id: 'hirtenhund', title: 'Der Hirtenhund' }, { id: 'steinschlag', title: 'Steinschlag' }, { id: 'trieb', title: 'Der lange Trieb' }, { id: 'eis', title: 'Im ewigen Eis' }] },
   { id: 'schmuggel', title: 'Schmugglerwaren', color: '#7a6ca8',
     desc: 'Grenzgebiet: Kaffee, Tabak, Salz und Saccharin über geheime Pfade. Grenzwächter patrouillieren, Verstecke wollen gebaut sein – mit dem Gewinn steigt das Risiko.',
-    missions: [{ title: 'Die Grenze' }, { title: 'Salz bei Nacht' }, { title: 'Das Versteck' }, { title: 'Doppeltes Spiel' }, { title: 'Die Bande' }, { title: 'Der Zöllner' }, { title: 'Über alle Berge' }] },
+    missions: [{ id: 'grenze', title: 'Die Grenze' }, { id: 'salz', title: 'Salz bei Nacht' }, { id: 'versteck', title: 'Das Versteck' }, { id: 'doppelspiel', title: 'Doppeltes Spiel' }, { id: 'bande', title: 'Die Bande' }, { id: 'zoellner', title: 'Der Zöllner' }, { id: 'ueberberge', title: 'Über alle Berge' }] },
   { id: 'krise', title: 'Unsichere Zeiten', color: '#8a8f86',
     desc: 'Krisenfinale: Missernten, Seuchen, Plünderer, Requirierungen und harte Winter. Vorräte anlegen, Palisaden bauen, Bündnisse schließen – mehrere Enden.',
-    missions: [{ title: 'Das schlechte Jahr' }, { title: 'Die Seuche' }, { title: 'Soldaten im Tal' }, { title: 'Palisaden' }, { title: 'Der Nachbar' }, { title: 'Der harte Winter' }, { title: 'Was bleibt' }] },
+    missions: [{ id: 'schlechtesjahr', title: 'Das schlechte Jahr' }, { id: 'seuche', title: 'Die Seuche' }, { id: 'soldaten', title: 'Soldaten im Tal' }, { id: 'palisaden', title: 'Palisaden' }, { id: 'nachbar', title: 'Der Nachbar' }, { id: 'harterwinter', title: 'Der harte Winter' }, { id: 'wasbleibt', title: 'Was bleibt' }] },
 ];
