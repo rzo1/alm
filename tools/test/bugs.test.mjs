@@ -293,3 +293,14 @@ test('Mehrere Ställe: jeder Stall bekommt seine eigene Weide, die Kühe gehen a
   g.Sim.load(g.Sim.serialize()); g.run(5);
   assert.notEqual(g.Sim.pastureOfStall(g.S().buildings.find(b => b.id === s1.id)).id, g.Sim.pastureOfStall(g.S().buildings.find(b => b.id === s2.id)).id);
 });
+
+test('Angriffsbefehl in jedem Bild wiederholt (Dauerklicken): die Wehrleute schlagen trotzdem zu', () => {
+  const g = boot('endlos', 3), { Sim } = g, S = Sim.S;
+  S.clock = 10; S.res.gewehr = 0; S.res.munition = 0; Sim.kampf.muster('all');
+  const ids = S.agents.filter(a => a.duty && a.duty.k === 'wehr').map(a => a.id); assert.ok(ids.length >= 1, 'es gibt Wehrleute');
+  const a0 = Sim.getA(ids[0]); Sim.kampf.spawn('wolf', 1, { x: a0.x + 6, z: a0.z + 6 });
+  const w = S.foes[S.foes.length - 1]; assert.ok(w, 'der Wolf ist da');
+  const hp0 = w.hp;
+  g.tick(40, () => { if (S.foes.includes(w)) Sim.kampf.order(ids, { attack: w.id }); return !S.foes.includes(w); });
+  assert.ok(!S.foes.includes(w) || w.hp < hp0, `der Wolf wurde getroffen (${w.hp} von ${hp0})`);
+});

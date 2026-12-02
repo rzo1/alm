@@ -355,7 +355,7 @@ Sim.kampf = (() => {
     if (!list.length || !o) return 0;
     if (o.attack !== undefined) {
       const f = getFoe(o.attack); if (!f) return 0;
-      for (const a of list) { const d = a.duty; d.mode = 'attack'; d.foe = f.id; d.eagle = false; d.path = null; d.cd = Math.max(d.cd || 0, 0.4); }
+      for (const a of list) { const d = a.duty; const neu = d.mode !== 'attack' || d.foe !== f.id; d.mode = 'attack'; d.foe = f.id; d.eagle = false; if (neu) { d.path = null; d.cd = Math.max(d.cd || 0, 0.4); } }   // derselbe Befehl noch einmal: Schlagpause und Weg bleiben, sonst käme bei Dauerklicken niemand zum Schlag
     } else if (o.move) {
       const cols = Math.ceil(Math.sqrt(list.length)), rows = Math.ceil(list.length / cols), s = 1.9;
       list.forEach((a, i) => { const d = a.duty; d.mode = 'move'; d.foe = null; d.eagle = false; d.path = null; d.x = o.move[0] + (i % cols - (cols - 1) / 2) * s; d.z = o.move[1] + (Math.floor(i / cols) - (rows - 1) / 2) * s; });
