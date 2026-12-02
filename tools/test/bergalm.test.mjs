@@ -9,7 +9,9 @@ const BA = { size: 'gross', land: 'bergalm' };
 const LEER = { clock: 8, weather: 'clear' };
 const alm = extra => Object.assign({ mode: 'endless', seasons: true, map: BA }, JSON.parse(JSON.stringify(ALM)), extra);
 const quiet = g => { g.Sim.events.random(false); g.S().berg.wsGap = 1e9; };
-const rich = g => Object.assign(g.S().res, { bretter: 900, eisen: 90, taler: 900, proviant: 5000 });
+const rich = g => Object.assign(g.S().res, { bretter: 900, eisen: 90, taler: 900, proviant: 5000, bergzeug: 12 });
+// Klettersteig wie fertig gebaut: Drahtseil in allen Felsabschnitten des Gipfelanstiegs
+const klettersteig = g => { for (const s of g.Sim.berg.segments()) if (s.klettern) { const e = g.S().berg.seg[s.id] || (g.S().berg.seg[s.id] = { s: {}, job: null }); e.s.seil = 1; } };
 const seg = (g, id) => g.Sim.berg.segments().find(s => s.id === id);
 const ersch = (g, id) => g.Sim.berg.erschlossen().find(e => e.id === id);
 const duty = (g, k) => g.S().agents.filter(a => a.duty && a.duty.k === k);
@@ -24,11 +26,15 @@ function wegzeit(g, a, b) {
   S.agents.splice(S.agents.indexOf(w), 1); return t;
 }
 // Prüfsummen der bestehenden Karten (Stand vor Einführung der Bergalm; Alm „klein“ steht in karte.test.mjs)
+// Hochgebirge: mit dem Umbau des Gipfels (Eiskogel als eigener Berg, gestauchte Kulisse, keine Kulissenblöcke am Horn) bewusst neu
+// festgehalten – geändert haben sich nur „raw“ (Kulisse), „rocks“ (Blöcke außerhalb der Spielfläche) und bei „mittel“ „heights“ (das
+// Messfenster reicht dort über die Spielfläche hinaus). Wegegitter, Bäume, Sträucher sind dieselben; dass die Spielfläche selbst bitgleich
+// blieb, hält der Test „Spielfläche unverändert“ weiter unten mit eigenen Prüfsummen fest.
 const FP = {
   'alm/mittel': { heights: 'a3931b529086a0d4', raw: '74d99e83c2cd8096', trees: '8afe512d89a95590', nTrees: 8963, rocks: '772cfddec4a8f966', bushes: '1f091898e6bd5188' },
   'alm/gross': { heights: '135a5666f38f3120', raw: 'fc8c88c8ed31481a', trees: '382abf6c0a2d7185', nTrees: 12816, rocks: 'e432e1d3bf8156d4', bushes: '09be3cbbab4539bf' },
-  'hochgebirge/mittel': { heights: '9f86e42f190b0ed8', raw: 'e5497ca2c9fd66ed', nav: 'ff3e073bc9b49dfa', trees: '22dff8841c66e9bb', nTrees: 1324, rocks: '5c5deb00989f16be', bushes: '8b769fe9a865ec97' },
-  'hochgebirge/gross': { heights: '54cf5f230d5b12a1', raw: '9b73f3a07a0ffeab', nav: '210fd2575abb97d5', trees: 'e77ff411fe7569b8', nTrees: 1434, rocks: '5efb88484e388156', bushes: 'f96f075b9945105d' },
+  'hochgebirge/mittel': { heights: 'ada0f8bf65a66d81', raw: 'b85c1ccf0292ded9', nav: 'ff3e073bc9b49dfa', trees: '22dff8841c66e9bb', nTrees: 1324, rocks: '815fe86cced2e285', bushes: '8b769fe9a865ec97' },
+  'hochgebirge/gross': { heights: '54cf5f230d5b12a1', raw: 'cb4a476ae88adb18', nav: '210fd2575abb97d5', trees: 'e77ff411fe7569b8', nTrees: 1434, rocks: '724bbed65bcfbde0', bushes: 'f96f075b9945105d' },
 };
 
 test('Die bestehenden Karten (Alm, Hochgebirge) sind unverändert – Prüfsummen samt Wegegitter und Zufallsfolge der Welt', () => {
@@ -37,7 +43,7 @@ test('Die bestehenden Karten (Alm, Hochgebirge) sind unverändert – Prüfsumme
     for (const k in want) assert.equal(f[k], want[k], `${key}: ${k}`);
   }
   const hm = boot(Object.assign({ map: { size: 'mittel', land: 'hochgebirge' } }, LEER)).Terrain;
-  assert.deepEqual([hm.summit.x, hm.summit.z], [-50, -125]); assert.equal(hm.floors.length, 0); assert.equal(hm.highZ, null); assert.equal(hm.floor(0, 0), 'alm');
+  assert.deepEqual([hm.summit.x, hm.summit.z], [-136, -147]); assert.equal(hm.floors.length, 0); assert.equal(hm.highZ, null); assert.equal(hm.floor(0, 0), 'alm');
   assert.deepEqual(hm.routes.pass.segs.map(s => s.id), ['vorfeld', 'zunge', 'bruch', 'firn', 'joch']);
 });
 
@@ -161,7 +167,7 @@ test('Steig bis Joch und Gipfel durchgehend; Gipfelkreuz errichtbar; Trieb vom H
   assert.ok(g.run(4000, () => { const t = S.schafe.trieb; if (t) far = Math.min(far, t.z); return !!res; }) >= 0, 'der Trieb endet');
   assert.equal(res.ok, true, JSON.stringify(res)); assert.ok(res.sold > 8); assert.ok(far < T.pass.z + 8, 'bis ans Joch');
   // Gipfelkreuz: Träger steigen von der Alm durch alle Stockwerke auf
-  S.frozenClock = true; S.clock = 8; assert.equal(B.kreuzStart().ok, true);
+  S.frozenClock = true; S.clock = 8; klettersteig(g); S.res.bergzeug = Math.max(S.res.bergzeug, 6); assert.equal(B.kreuzStart().ok, true);
   assert.ok(g.run(1500, () => B.kreuz().st === 2) >= 0);
   assert.ok(g.run(3000, () => duty(g, 'kreuz').some(a => a.duty.load && a.z < T.glacier.zG - 20)) >= 0, 'Träger am Gletscher');
   assert.ok(g.run(60000, () => B.kreuz().st === 4) >= 0, 'Kreuz aufgerichtet'); assert.equal(B.kreuzWeihe(), true); g.run(3);

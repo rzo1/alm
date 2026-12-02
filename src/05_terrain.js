@@ -25,12 +25,18 @@
 //   Terrain.ice(x, z)    Gletschereis 0…1 an dieser Stelle (Alm: 0);  Terrain.scree(x, z) = Geröllfeld 0…1 (kein Baugrund; Alm: 0)
 //   Terrain.pass         { x, z, name } – Übergang am Kartenrand, oder null
 //   Terrain.route(name)  Wegpunkte [[x, z], …]: 'pass' = markierter Steig vom Rand der Hochalm über den Gletscher zum Joch ([] ohne Pass),
-//                        'gipfel' = Gipfelanstieg (Hochgebirge: zweigt oben am Firn vom Passsteig ab; Alm: vom Nordrand auf den Hausberg –
-//                        die Punkte jenseits der Spielfläche liegen außerhalb des Wegegitters)
+//                        'gipfel' = Gipfelanstieg (Hochgebirge/Bergalm: der ganze Passsteig bis ans Joch, von dort in Kehren hinüber auf den
+//                        Eiskogel; Alm: vom Nordrand in Kehren auf den Vorgipfel – die Punkte jenseits der Spielfläche liegen außerhalb des
+//                        Wegegitters). Der Anstieg ist eine Steigsuche über das Höhenfeld: nirgends steiler als 1,12 entlang des Wegs.
 //   Terrain.routes       { name: { pts, segs: [{ id, name, gefahr: 'geroell'|'spalten'|'lawine'|'steinschlag'|'fels', a, b }] } } – Abschnitte
-//                        (a…b = Punktindizes); Terrain.onRoute(x, z, breite = 3.5) = auf dem markierten Passsteig?
-//   Terrain.summit       { x, z, y, name } – Gipfel (Ziel der Route 'gipfel'): im Hochgebirge der Eiskogel über dem Westufer des Gletschers,
-//                        auf der Alm ein Vorgipfel des Hausbergs knapp außerhalb der Spielfläche (so niedrig, dass die Kamera ihn erreicht)
+//                        (a…b = Punktindizes; Abschnitte des Gipfelanstiegs zusätzlich steil = größte Steigung, klettern = Felsabschnitt, nur
+//                        als Klettersteig gangbar); routes.gipfel.n0 = Index, an dem der Anstieg den Passsteig verlässt;
+//                        Terrain.onRoute(x, z, breite = 3.5) = auf dem markierten Passsteig?
+//   Terrain.summit       { x, z, y, name } – Gipfel (Ziel der Route 'gipfel'): im Hochgebirge und auf der Bergalm der Eiskogel, ein eigenständiger
+//                        Berg rund 140–180 m nordwestlich des Jochs, der höchste Punkt im Umkreis von gut 300 m (die Kulisse ringsum ist dafür
+//                        gestaucht); auf der Alm ein Vorgipfel des Hausbergs knapp außerhalb der Spielfläche (dort ragt der Hausberg dahinter höher auf)
+//   Terrain.view         { ax, az, bx, bz, r } – Streifen vom Einstieg des Gipfelanstiegs (Joch bzw. Nordrand) zum Gipfel, in dem die Kamera die
+//                        Spielfläche verlassen darf (36_gfx.js)
 //   Terrain.crevasses    Spaltenzonen [{ x, z, r, len, rot }] (Alm: [])
 //   Terrain.lakes        Bergseen [{ x, z, r, y, name }];  Terrain.chutes / Terrain.slides = Steinschlagrinnen / Lawinenstriche
 //                        [{ id, name, x, z (Auslauf), dx, dz (Fallrichtung), len, w }];  Terrain.ways = Almwege [[ax, az, bx, bz], …]
@@ -141,16 +147,38 @@ const Terrain = (() => {
       h += 2.2 * Math.exp(-Math.pow((dx - (w + 5)) / 3.5, 2)) * dn * (1 - wall);
       // Spalten: echte Gräben im Eis (quer zur Fließrichtung, im Wegegitter gesperrt)
       h -= 3.4 * crackHG(x, z);
-      // Eiskogel: ein Felskopf über dem Westufer des Gletschers (Gipfel der Karte – niedrig genug, dass ihn die Kamera von oben erreicht)
-      const sd = Math.hypot(x - g.sum.x, z - g.sum.z);
-      if (sd < 34) { const m = (1 - smooth(12, 32, sd)) * smooth(w + 6, w + 24, dx); h = lerp(h, g.sum.base + N.fbm(x * 0.09, z * 0.09, 2) * 5, m); h += 34 * Math.exp(-sd * sd / 300) * smooth(w + 6, w + 24, dx); }
+      // Jochkopf: ein Felskopf über dem Westufer des Gletschers (hier stand früher das Gipfelkreuz; der Eiskogel selbst folgt in massiv())
+      const sd = Math.hypot(x - g.kopf.x, z - g.kopf.z);
+      if (sd < 34) { const m = (1 - smooth(12, 32, sd)) * smooth(w + 6, w + 24, dx); h = lerp(h, g.kopf.base + N.fbm(x * 0.09, z * 0.09, 2) * 5, m); h += 34 * Math.exp(-sd * sd / 300) * smooth(w + 6, w + 24, dx); }
     }
+    h = massiv(h, x, z, r);
     // Bergsee: ebenes Ufer, steil abfallendes Becken
     { const L = g.lake, d = dist2(x, z, L.x, L.z); if (d < L.r + 16) { h = lerp(h, L.y + 0.6, 1 - smooth(L.r + 2, L.r + 16, d)); h -= 3.2 * (1 - smooth(L.r - 1.5, L.r + 1.5, d)); } }
     // Bachbett: der Gletscherbach entspringt am Gletschertor
     if (r < BEDR && z > g.zG - 3) h -= (1 - smooth(0.6, 5.0, Math.abs(x - streamX(z)))) * 1.5 * (1 - smooth(BED0, BEDR, r)) * smooth(g.zG - 3, g.zG + 6, z);
     return h;
   }
+  // Eiskogel: ein eigenständiger Berg nordwestlich über dem Joch – deutlich abgerückt (rund 140 m), der höchste Punkt seiner weiten Umgebung.
+  // Zwei Eingriffe, beide nur AUSSERHALB der Spielfläche (innerhalb bleibt das Gelände bis aufs Bit, was es war):
+  //  1. Die Kulisse ringsum wird gestaucht: Was im Umkreis R2 über „cap“ aufragt, behält nur einen Bruchteil seiner Höhe (weiter draußen
+  //     steigt die Grenze wieder an) – so überragt nichts in der Nähe den Gipfel.
+  //  2. Das Horn selbst: steile Flanken, drei Grate; der Ostgrat läuft flach zur Hochfläche über dem Joch aus – über ihn führt der Anstieg.
+  const gipfelDaten = (x, z, dy) => { const g = HG, y = g.HT + g.rise * (g.zG - g.zP) + dy; return { x, z, y, cap: y - 92, R2: 330, R3: 560 }; };
+  function massiv(h, x, z, r) {
+    const M = HG.sum, ddx = x - M.x, ddz = z - M.z, d = Math.hypot(ddx, ddz);
+    if (d > M.R3 || (r < PLAY_R + 3 && (!HG.xw || Math.abs(x) < HG.xw + 3))) return h;   // Spielfläche (Bergalm: nur der Streifen |x| < xw) samt Rand
+    const k = Math.max(smooth(PLAY_R + 3, PLAY_R + 24, r), HG.xw ? smooth(HG.xw + 3, HG.xw + 24, Math.abs(x)) : 0);
+    const C = M.cap + Math.max(0, d - M.R2) * 1.1;
+    if (h > C) { const e = h - C; h = lerp(h, C + (e < 150 ? e * 0.2 : 30 + (e - 150) * 0.05), k); }   // gestaucht: ein Fünftel, ganz Hohes noch stärker
+    if (d > 150) return h;
+    const a = Math.atan2(ddz, ddx);
+    let rd = 0; for (const q of GRATE) { let da = Math.abs(a - q[0]); if (da > Math.PI) da = TAU - da; rd = Math.max(rd, q[1] * Math.exp(-da * da / (q[2] * q[2]))); }
+    const P = M.y - (1.9 - rd) * (Math.sqrt(d * d + 36) - 6) - (N.fbm(x * 0.06 + 3, z * 0.06, 2) * 5 + 5) * smooth(5, 30, d);
+    if (P <= h - 6) return h;
+    const t = clamp(0.5 + (P - h) / 12, 0, 1);   // weicher Übergang am Wandfuß
+    return lerp(h, lerp(h, P, t) + 6 * t * (1 - t), k);
+  }
+  const GRATE = [[0.16, 1.3, 0.3], [-2.2, 0.95, 0.28], [2.1, 0.85, 0.28]];   // Grate des Horns: [Richtung (Bogenmaß, 0 = Osten), Abflachung, Breite]
   // -------------------------------- Bergalm --------------------------------
   // Stockwerke von Süd nach Nord; benutzt die Gletscherfunktionen des Hochgebirges (HG trägt dieselben Kenngrößen, dazu ba = true)
   const screeBA = (x, z) => {
@@ -186,9 +214,10 @@ const Terrain = (() => {
       h += wall * (50 + 45 * rid);
       h += 2.2 * Math.exp(-Math.pow((dx - (w + 5)) / 3.5, 2)) * dn * (1 - wall);
       h -= 3.4 * crackHG(x, z);
-      const sd = Math.hypot(x - g.sum.x, z - g.sum.z);
-      if (sd < 34) { const m = (1 - smooth(12, 32, sd)) * smooth(w + 6, w + 24, dx); h = lerp(h, g.sum.base + N.fbm(x * 0.09, z * 0.09, 2) * 5, m); h += 34 * Math.exp(-sd * sd / 300) * smooth(w + 6, w + 24, dx); }
+      const sd = Math.hypot(x - g.kopf.x, z - g.kopf.z);
+      if (sd < 34) { const m = (1 - smooth(12, 32, sd)) * smooth(w + 6, w + 24, dx); h = lerp(h, g.kopf.base + N.fbm(x * 0.09, z * 0.09, 2) * 5, m); h += 34 * Math.exp(-sd * sd / 300) * smooth(w + 6, w + 24, dx); }
     }
+    h = massiv(h, x, z, r);
     { const L = g.lake, d = dist2(x, z, L.x, L.z); if (d < L.r + 16) { h = lerp(h, L.y + 0.6, 1 - smooth(L.r + 2, L.r + 16, d)); h -= 3.2 * (1 - smooth(L.r - 1.5, L.r + 1.5, d)); } }
     if (r < BEDR && z > g.zG - 3) h -= (1 - smooth(0.6, 5.0, Math.abs(x - streamX(z)))) * 1.5 * (1 - smooth(BED0, BEDR, r)) * smooth(g.zG - 3, g.zG + 6, z);
     return h;
@@ -197,7 +226,8 @@ const Terrain = (() => {
     const R = c.R, rnd = mulberry32(seed * 7 + 199);
     const g = HG = { ba: true, s: 1, zG: -160, zP: -(R - 9), PX: 14, W: 40, rise: 0.27, stepH: 24, stepZ: -92, rampX: -12, xw: c.xw, vz: c.south + 26, highZ: -112, crev: [], ways: [] };
     g.zS = g.zG + 22; g.x0 = streamX(g.zG); g.HT = 40 - g.zG * 0.045 + g.stepH + 1;
-    g.sum = { x: g.PX - 66, z: g.zP + 15 }; g.sum.base = g.HT + g.rise * (g.zG - g.sum.z) + 46;
+    g.kopf = { x: g.PX - 66, z: g.zP + 15 }; g.kopf.base = g.HT + g.rise * (g.zG - g.kopf.z) + 46;
+    g.sum = gipfelDaten(-150, g.zP - 13, 180);
     g.lake = { x: -98, z: -134, r: 11, name: 'Bergsee' }; g.lake.y = 40 - g.lake.z * 0.045 + g.stepH - 0.6;
     g.spots = { ost: [[96, -8, 24]], hoch: [[-50, -138, 22]] };
     // unterer Steig: vom Rand der Alm durch den Bannwald, über die Rampe der Stufe, über den Hochleger zum Gletschervorfeld
@@ -243,7 +273,8 @@ const Terrain = (() => {
     const R = c.R, s = R / 150, rnd = mulberry32(seed * 7 + 99);
     const g = HG = { s, zG: Math.round(-66 * s), zP: -(R - 9), PX: 14 * s, W: 40 * s, rise: 0.27, stepH: 5, crev: [], ways: [] };
     g.zS = g.zG + 22; g.x0 = streamX(g.zG); g.HT = 40 - g.zG * 0.045 + g.stepH + 1;
-    g.sum = { x: Math.round(g.PX - 66 * s), z: Math.round(g.zP + 15 * s) }; g.sum.base = g.HT + g.rise * (g.zG - g.sum.z) + 46;
+    g.kopf = { x: Math.round(g.PX - 66 * s), z: Math.round(g.zP + 15 * s) }; g.kopf.base = g.HT + g.rise * (g.zG - g.kopf.z) + 46;
+    g.sum = gipfelDaten(Math.round(g.PX - 150 * s), Math.round(g.zP - 6 * s), 172);
     g.lake = { x: Math.round(-88 * s), z: Math.round(-70 * s), r: Math.round(11 * Math.sqrt(s)), name: 'Bergsee' }; g.lake.y = 40 - g.lake.z * 0.045 + g.stepH - 0.6;
     g.spots = { hoch: [[Math.round(-60 * s), Math.round(-76 * s), 20]], ost: [[Math.round(74 * s), Math.round(-44 * s), 20]] };
     g.ways = [[-6, -14, +steigX(g.zS).toFixed(1), g.zS], [-22, -18, g.spots.hoch[0][0] + 8, g.spots.hoch[0][1] + 10]];
@@ -283,11 +314,7 @@ const Terrain = (() => {
   function findSummit() {
     if (routeCache.summit) return routeCache.summit;
     const R = PLAY_R, h0 = 41; let best = null, bs = -1e9, bh = 0;
-    if (HG) {   // der eigens geformte Felskopf: von seiner Mitte aus zur höchsten Stelle
-      best = [HG.sum.x, HG.sum.z]; bh = raw(best[0], best[1]);
-      for (let k = 0; k < 12; k++) for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const h = raw(best[0] + dx, best[1] + dz); if (h > bh) { bh = h; best = [best[0] + dx, best[1] + dz]; } }
-      return routeCache.summit = { x: best[0], z: best[1], y: bh, name: 'Eiskogel' };
-    }
+    if (HG) return routeCache.summit = { x: HG.sum.x, z: HG.sum.z, y: raw(HG.sum.x, HG.sum.z), name: 'Eiskogel' };   // der eigens geformte Berg (massiv)
     for (let z = -(R + 76); z <= -R * 0.3; z += 4) for (let x = -(R + 76); x <= R + 76; x += 4) {
       const r = Math.hypot(x, z); if (r < R + 6 || r > R + 38) continue;
       const h = raw(x, z); if (h < h0 + 30 || h > h0 + 110) continue;
@@ -298,26 +325,74 @@ const Terrain = (() => {
     if (!best) { best = [-20, -(R + 40)]; bh = raw(best[0], best[1]); }
     return routeCache.summit = { x: best[0], z: best[1], y: bh, name: 'Hausberg' };
   }
+  // Steigsuche: der günstigste Weg von a nach b über das Höhenfeld, dessen Steigung ENTLANG des Wegs „lim“ nirgends übersteigt – an steilen
+  // Flanken ergeben sich daraus von selbst Kehren (Suche auf einem 3-m-Raster mit 16 Richtungen; steile Stücke kosten mehr als flache).
+  const DIRS = []; for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if ((i || j) && Math.abs(i * j) !== 4 && !(i === 0 && Math.abs(j) === 2) && !(j === 0 && Math.abs(i) === 2)) DIRS.push([i, j, Math.hypot(i, j)]);
+  // größte Steigung auf der Strecke (ax, az) → (bx, bz), in Schritten von etwa einem Meter gemessen
+  function steilheit(ax, az, bx, bz) {
+    const len = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(len)); let m = 0, h0 = h(ax, az);
+    for (let k = 1; k <= n; k++) { const h1 = h(lerp(ax, bx, k / n), lerp(az, bz, k / n)); m = Math.max(m, Math.abs(h1 - h0) / (len / n)); h0 = h1; }
+    return m;
+  }
+  const TURN = 7;
+  function steigSuche(a, b, lim, pad) {
+    const C = 3, i0 = Math.ceil((a[0] - Math.min(a[0], b[0]) + pad) / C), j0 = Math.ceil((a[1] - Math.min(a[1], b[1]) + pad) / C), x0 = a[0] - i0 * C, z0 = a[1] - j0 * C;   // a liegt genau auf einem Rasterpunkt
+    const W = Math.ceil((Math.max(a[0], b[0]) + pad - x0) / C) + 1, H = Math.ceil((Math.max(a[1], b[1]) + pad - z0) / C) + 1;
+    const n = W * H, cost = new Float32Array(n).fill(1e9), prev = new Int32Array(n).fill(-1), done = new Uint8Array(n);
+    const s = j0 * W + i0, e = clamp(Math.round((b[1] - z0) / C), 0, H - 1) * W + clamp(Math.round((b[0] - x0) / C), 0, W - 1);
+    const heap = [s]; cost[s] = 0;
+    const up = k => { const v = heap[k]; while (k > 0) { const q = (k - 1) >> 1; if (cost[heap[q]] <= cost[v]) break; heap[k] = heap[q]; k = q; } heap[k] = v; };
+    const down = k => { const v = heap[k], m = heap.length; for (;;) { let c = 2 * k + 1; if (c >= m) break; if (c + 1 < m && cost[heap[c + 1]] < cost[heap[c]]) c++; if (cost[heap[c]] >= cost[v]) break; heap[k] = heap[c]; k = c; } heap[k] = v; };
+    while (heap.length) {
+      const u = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; down(0); }
+      if (done[u]) continue; done[u] = 1; if (u === e) break;
+      const ui = u % W, uj = (u - ui) / W, ux = x0 + ui * C, uz = z0 + uj * C, p = prev[u], pi = p < 0 ? 0 : p % W - ui, pj = p < 0 ? 0 : (p - p % W) / W - uj;
+      for (const d of DIRS) {
+        const vi = ui + d[0], vj = uj + d[1]; if (vi < 0 || vj < 0 || vi >= W || vj >= H) continue;
+        const v = vj * W + vi; if (done[v]) continue;
+        const len = d[2] * C, base = cost[u] + len; if (base >= cost[v]) continue;
+        const st = steilheit(ux, uz, x0 + vi * C, z0 + vj * C); if (st > lim) continue;
+        // Steilheit kostet viel, Richtungswechsel ein wenig (sonst zittert der Weg)
+        const c = base + len * 5 * Math.max(0, st - 0.25) + (p >= 0 && pi * d[1] !== pj * d[0] ? TURN : 0);
+        if (c < cost[v]) { cost[v] = c; prev[v] = u; heap.push(v); up(heap.length - 1); }
+      }
+    }
+    if (prev[e] < 0 && e !== s) return null;
+    const out = []; for (let u = e; u >= 0; u = prev[u]) { out.push([+(x0 + (u % W) * C).toFixed(1), +(z0 + ((u - u % W) / W) * C).toFixed(1)]); if (u === s) break; }
+    out.reverse(); out[out.length - 1] = [b[0], b[1]];
+    return out;
+  }
+  // … mit Rückfall: findet sich unter der Wunschsteigung kein Weg, wird sie schrittweise gelockert (zuletzt die gerade Linie)
+  function steig(a, b, lim, pad) {
+    for (const l of [lim, lim * 1.3, lim * 1.8, 9]) { const p = steigSuche(a, b, l, pad); if (p) return p; }
+    const n = Math.max(2, Math.round(dist2(a[0], a[1], b[0], b[1]) / 8)), p = []; for (let i = 0; i <= n; i++) p.push([+lerp(a[0], b[0], i / n).toFixed(1), +lerp(a[1], b[1], i / n).toFixed(1)]); return p;
+  }
+  // Gipfelanstieg. Hochgebirge/Bergalm: führt über den ganzen Passsteig bis ans Joch und von dort hinüber zum Eiskogel – in Kehren durch
+  // die Felsstufe über dem Joch, durch die Rinne unter dem Ostgrat und über den Grat zum Gipfel. Alm: vom Nordrand in Kehren auf den
+  // Vorgipfel. Kein Stück ist steiler als FELS; jeder Abschnitt des Anstiegs trägt steil = seine größte Steigung und klettern = true, wenn er
+  // nur als Klettersteig zu gehen ist (Gefahr 'fels') – 2g_hochgebirge.js sperrt solche Abschnitte ohne Drahtseil.
+  const FELS = 1.12;
   function gipfelRoute() {
     if (routeCache.gipfel) return routeCache.gipfel;
     const S = findSummit(), pts = [], segs = [];
     let from, n0 = 0;
-    if (HG) {   // zweigt am oberen Ende des Firnfelds vom Passsteig ab
-      const pr = HG.route, fi = pr.segs.findIndex(q => q.id === 'firn'), br = pr.segs[fi].b; for (let i = 0; i <= br; i++) pts.push(pr.pts[i]);
-      for (let i = 0; i <= fi; i++) segs.push(pr.segs[i]);
-      from = pr.pts[br]; n0 = br;
+    if (HG) {
+      const pr = HG.route; n0 = pr.pts.length - 1; for (let i = 0; i < n0; i++) pts.push(pr.pts[i]);
+      for (const q of pr.segs) segs.push(q);
+      from = pr.pts[n0];
     } else {   // Einstieg: die begehbare Stelle am Rand der Alm, die dem Gipfel am nächsten liegt
       const r = Math.hypot(S.x, S.z); from = [-20, -(PLAY_R - 14)];
       for (let d = PLAY_R - 6; d > PLAY_R - 50; d -= 2) { const x = S.x / r * d, z = S.z / r * d; if (inPlay(x, z) && slope(x, z) < 0.5 && !isWater(x, z)) { from = [+x.toFixed(1), +z.toFixed(1)]; break; } }
-      pts.push(from);
     }
-    const N1 = Math.max(9, Math.round(dist2(from[0], from[1], S.x, S.z) / 14));
-    for (let i = 1; i <= N1; i++) pts.push([+lerp(from[0], S.x, i / N1).toFixed(1), +lerp(from[1], S.z, i / N1).toFixed(1)]);
-    const at = f => n0 + Math.round(f * N1);
-    if (HG) segs.push({ id: 'wand', name: 'Felsstufe', gefahr: 'fels', a: n0, b: at(0.4) }, { id: 'rinne', name: 'Gipfelrinne', gefahr: 'steinschlag', a: at(0.4), b: at(0.72) }, { id: 'grat', name: 'Gipfelgrat', gefahr: 'fels', a: at(0.72), b: at(1) });
+    // gesucht wird vom Gipfel abwärts (so liegt der Gipfel genau auf dem Suchraster), gegangen wird andersherum
+    const way = steig([S.x, S.z], from, FELS, HG ? 40 : 30).reverse(), N1 = way.length - 1; for (const p of way) pts.push(p);
+    const st = [], cum = [0]; for (let i = 0; i < N1; i++) { st.push(steilheit(way[i][0], way[i][1], way[i + 1][0], way[i + 1][1])); cum.push(cum[i] + dist2(way[i][0], way[i][1], way[i + 1][0], way[i + 1][1])); }
+    const at = f => { let i = 1; while (i < N1 - 1 && cum[i] < f * cum[N1]) i++; return n0 + i; };   // Wegpunkt beim Anteil f der Weglänge
+    if (HG) segs.push({ id: 'wand', name: 'Felsstufe', gefahr: 'fels', a: n0, b: at(0.38) }, { id: 'rinne', name: 'Gipfelrinne', gefahr: 'steinschlag', a: at(0.38), b: at(0.64) }, { id: 'grat', name: 'Gipfelgrat', gefahr: 'fels', a: at(0.64), b: n0 + N1 });
     else segs.push({ id: 'kar', name: 'Hochkar', gefahr: 'geroell', a: 0, b: at(0.35) }, { id: 'schrofen', name: 'Schrofen', gefahr: 'fels', a: at(0.35), b: at(0.6) },
-      { id: 'rinne', name: 'Gipfelrinne', gefahr: 'steinschlag', a: at(0.6), b: at(0.82) }, { id: 'grat', name: 'Gipfelgrat', gefahr: 'fels', a: at(0.82), b: at(1) });
-    return routeCache.gipfel = { pts, segs };
+      { id: 'rinne', name: 'Gipfelrinne', gefahr: 'steinschlag', a: at(0.6), b: at(0.82) }, { id: 'grat', name: 'Gipfelgrat', gefahr: 'fels', a: at(0.82), b: n0 + N1 });
+    for (const q of segs) if (q.a >= n0) { let m = 0; for (let i = q.a; i < q.b; i++) m = Math.max(m, st[i - n0]); q.steil = +m.toFixed(2); q.klettern = q.gefahr === 'fels'; }
+    return routeCache.gipfel = { pts, segs, n0 };
   }
   const routeOf = name => name === 'pass' ? (HG ? HG.route : null) : name === 'gipfel' ? gipfelRoute() : null;
   const onLow = (x, z, w) => { const l = HG.low; if (!l || z < HG.zS - 2 || z > l[0][1] + w) return false; for (let i = 1; i < l.length; i++) if (segDist(x, z, l[i - 1][0], l[i - 1][1], l[i][0], l[i][1]) < w) return true; return false; };
@@ -439,7 +514,8 @@ const Terrain = (() => {
     ice: (x, z) => HG ? iceHG(x, z) : 0, scree: (x, z) => HG ? (HG.ba ? screeBA(x, z) : screeHG(x, z)) : 0, floor: floorOf,
     get floors() { return HG && HG.floors ? HG.floors : []; }, get highZ() { return HG && HG.ba ? HG.highZ : null; }, get xLimit() { return HG && HG.xw ? HG.xw : PLAY_R; }, crack: (x, z) => HG ? crackHG(x, z) : 0, route: name => { const r = routeOf(name); return r ? r.pts : []; }, onRoute,
     get routes() { const o = { gipfel: gipfelRoute() }; if (HG) o.pass = HG.route; return o; },
-    get pass() { return HG ? HG.pass : null; }, get summit() { return findSummit(); }, get crevasses() { return HG ? HG.crev : []; },
+    get pass() { return HG ? HG.pass : null; }, get summit() { return findSummit(); },
+    get view() { const r = gipfelRoute(), a = r.pts[r.n0 || 0], S = findSummit(); return { ax: a[0], az: a[1], bx: S.x, bz: S.z, r: HG ? 55 : 30 }; }, get crevasses() { return HG ? HG.crev : []; },
     get lakes() { return HG ? [HG.lake] : []; }, get chutes() { return HG ? HG.chutes : []; }, get slides() { return HG ? HG.slides : []; },
     get ways() { return HG ? HG.ways : []; }, get treeline() { return LANDS[map.land].treeline; }, get glacier() { return HG ? { zG: HG.zG, zP: HG.zP, zS: HG.zS, cx: hgCx, w: hgW } : null; },
     get HALF() { return HALF; }, get PLAY_R() { return PLAY_R; }, get noise() { return N; }, get map() { return map; },

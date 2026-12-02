@@ -231,23 +231,26 @@ test('Der Hirtenhund: Hund holt Streuner, schlägt an; die Streife lockt das Rud
   g.restoreRandom();
 });
 
-test('Steinschlag: Der Steinschlag trifft das neue Drahtseil; der Einzelgänger versteigt sich und wird geholt; ohne Führer am Vormittag kommt anderntags eine neue Gruppe', () => {
+test('Steinschlag: Der Steinschlag trifft das neue Drahtseil; Klettersteig auf den Eiskogel; der Einzelgänger versteigt sich und wird geholt; ohne Führer am Vormittag kommt anderntags eine neue Gruppe', () => {
   const g = mboot('steinschlag'), S = g.Sim.S;
   assert.equal(g.Sim.schafe.guide(), null, 'noch führt niemand'); assert.ok(g.Sim.berg.segments().every(s => s.sicher === 0), 'der Steig ist ungesichert');
   const A = playTo(g, 'steinschlag', 'rinne'); assert.equal(g.Sim.schafe.guide().name, 'Korbinian');
   assert.ok(seg(g, 'zunge').arten.steg >= 0.99 && seg(g, 'bruch').arten.steg >= 0.99);
   const dt = botRun(g, 'steinschlag', A, 900, () => g.Sim.stat('ev.rockfall') > 0 && !g.Sim.events.active('rockfall').length); assert.ok(dt >= 0, 'der Steinschlag kommt, sobald das Seil hängt');
   assert.ok(seg(g, 'joch').arten.seil < 0.9, `das Drahtseil hat gelitten (${seg(g, 'joch').arten.seil})`);
-  playTo(g, 'steinschlag', 'gaeste'); assert.ok(seg(g, 'joch').arten.seil >= 0.99 && seg(g, 'firn').arten.verbau >= 0.99);
+  playTo(g, 'steinschlag', 'klettersteig'); assert.ok(seg(g, 'joch').arten.seil >= 0.99 && seg(g, 'firn').arten.verbau >= 0.99);
+  assert.equal(g.Sim.berg.offen('gipfel'), false, 'bis zum Joch ist alles gerichtet – die Wand noch nicht'); assert.equal(g.Sim.berg.sperre().id, 'wand');
+  playTo(g, 'steinschlag', 'gaeste'); assert.ok(seg(g, 'wand').arten.seil >= 0.99 && seg(g, 'grat').arten.seil >= 0.99 && g.Sim.berg.offen('gipfel'), 'der Klettersteig auf den Eiskogel steht');
   assert.ok(['vorfeld', 'zunge', 'bruch', 'firn', 'joch'].every(id => seg(g, id).sicher >= 0.3));
   // der Spieler lässt Korbinian am ersten Vormittag wieder als Knecht arbeiten: Die Gruppe geht allein, niemand wird geführt – am nächsten Morgen kommt eine neue
-  g.tick(3); assert.ok(S.guests.filter(q => q.goal === 'gipfel').length === 3, 'drei Gäste wollen aufs Joch');
+  g.tick(3); assert.ok(S.guests.filter(q => q.goal === 'gipfel').length === 3, 'drei Gäste wollen auf den Eiskogel');
   g.Sim.schafe.setGuide(null);
   g.tick(700, () => S.day > S.flags.k3gruppe); assert.equal(g.Sim.stat('schafe.gefuehrt'), 0);
   g.Sim.schafe.setGuide(S.agents.find(a => a.name === 'Korbinian').id);
   const dt2 = botRun(g, 'steinschlag', A, 4000, () => g.ui.won || !!g.ui.lost);
   assert.ok(dt2 >= 0 && g.ui.won, 'mit Führer klappt es am zweiten Tag: ' + JSON.stringify(S.tut.done) + (g.ui.lost ? g.ui.lost.text : ''));
   assert.ok(g.Sim.stat('schafe.gefuehrt') >= 3); assert.ok(g.Sim.stat('schafe.gerettet') >= 1 || S.flags.k3weg); assert.equal(g.Sim.stat('berg.tote'), 0);
+  assert.equal(g.Sim.stat('earned.leihzeug'), g.Sim.stat('schafe.gefuehrt') * g.BALANCE.berg.zeug.leih, 'Leihzeug: Aufschlag je geführtem Gast'); assert.equal(g.Sim.stat('berg.abgewiesen'), 0, 'kein Gast musste unten bleiben');
   g.restoreRandom();
 });
 
@@ -270,13 +273,15 @@ test('Der lange Trieb: Der Wettersturz trifft den Trieb in Reichweite des Unters
   assert.ok(b.won, 'und mit Nachkauf und einem zweiten Trieb ist der Viehmarkt noch zu schaffen: ' + b.text);
 });
 
-test('Im ewigen Eis: Balken, Wettersturz und Lawine, Blitz ins halbfertige Kreuz, Weihe am dritten Morgen', () => {
+test('Im ewigen Eis: Klettersteig ausbessern, Balken, Wettersturz und Lawine, Blitz ins halbfertige Kreuz, Weihe am Morgen danach', () => {
   const g = mboot('eis'), S = g.Sim.S, B = g.Sim.berg;
+  assert.equal(B.offen('gipfel'), false, 'am Anfang ist der Klettersteig zu: das Seil am Grat hat gelitten'); assert.equal(B.sperre().id, 'grat'); assert.equal(B.zeug().gesamt, 1);
   const A = playTo(g, 'eis', 'tragen'); assert.equal(B.kreuz().st, 2);
   playTo(g, 'eis', 'vorboten'); assert.ok(B.kreuz().balken >= 2);
-  playTo(g, 'eis', 'balken'); assert.equal(g.Sim.stat('ev.avalanche'), 1); assert.ok(seg(g, 'firn').arten.verbau >= 0.9);
+  // (der Schritt „balken“ kann im Nu vorbei sein: Mit vier Traglasten ist der letzte Balken oft schon oben, wenn der Verbau ausgebessert ist)
+  playTo(g, 'eis', 'aufrichten'); assert.equal(g.Sim.stat('ev.avalanche'), 1); assert.ok(seg(g, 'firn').arten.verbau >= 0.9);
   assert.equal(g.Sim.stat('berg.tote'), 0); assert.ok(B.snow() <= 0.31, 'am Morgen ist der Neuschnee gesetzt');
-  playTo(g, 'eis', 'aufrichten'); assert.equal(B.kreuz().st, 3);
+  assert.equal(B.kreuz().st, 3); assert.equal(B.offen('gipfel'), true); assert.ok(seg(g, 'grat').arten.seil >= 0.99, 'das Seil am Grat ist ausgebessert'); assert.ok(B.zeug().gesamt >= 2, 'Bergzeug für die Träger ist im Haus');
   const dt = g.tick(600, () => !!S.flags.k3blitz); assert.ok(dt >= 0, 'das Gewitter kommt mitten ins Aufrichten');
   assert.ok(B.kreuz().progress < 0.84 && B.kreuz().st === 3, 'der Blitz hat die Arbeit zurückgeworfen');
   assert.ok(g.toasts.some(t => /halb aufgerichtete Gipfelkreuz/.test(t)));

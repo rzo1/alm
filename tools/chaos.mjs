@@ -118,6 +118,8 @@ for (const seed of SEEDS) {
       return 'krise ende ' + K.ende().id + ' ' + K.winterbericht().ampel + ' ' + K.obrigkeit((R() - 0.5) * 40, 'test').rel + K.alarmplan(R() < 0.5).ring; }],
     // Berg (2g_hochgebirge.js): Wettersturz, Sicherungen, Verfall, Gipfelkreuz, Blitz, Steinschlag/Lawine an den Stellen der Karte, Sturz und Bergung
     [3, () => { const B = Sim.berg, T = g.Terrain, r = R(); if (!B) return 'x'; S.res.bretter += 12; S.res.eisen = (S.res.eisen || 0) + 2;
+      if (R() < 0.3) S.res.bergzeug = Math.min(8, (S.res.bergzeug || 0) + 1);   // Bergzeug: mal da, mal knapp
+      if (R() < 0.08) { for (const q of B.segments()) if (q.klettern) (S.berg.seg[q.id] || (S.berg.seg[q.id] = { s: {}, job: null })).s.seil = R() < 0.7 ? 1 : 0.3; return 'klettersteig ' + B.offen('gipfel'); }
       if (r < 0.14) return 'wettersturz ' + !!B.wettersturz(R() < 0.5 ? { warn: 0, dur: 60 + R() * 300 } : {});
       if (r < 0.2) { B.endStorm(); return 'endStorm'; }
       if (r < 0.4) { const s = pick(B.segments()), o = s && pick(B.options(s.id)); return o ? 'secure ' + s.id + ' ' + o.art + ' ' + B.secure(s.id, o.art).ok : 'x'; }

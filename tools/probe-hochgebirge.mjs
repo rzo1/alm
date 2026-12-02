@@ -1,7 +1,8 @@
 // Sichtprüfung der Landschaft „Hochgebirge“ im Browser: node tools/probe-hochgebirge.mjs <ausgabeordner> [qualität] [perf]
 // Startet das Endlosspiel im Hochgebirge über den Dialog (Zeile „Landschaft“), macht Bilder von Hochalm, See, Gletscher, Spalten, Joch
-// und Gipfel, spielt Sturz und Bergung, Wegsicherung, Wettersturz (Nebel, Schneetreiben, Neuschnee) und das Gipfelkreuz bis zur Weihe
-// durch, baut auf der Alm-Landschaft ein Gipfelkreuz, wechselt mehrfach zwischen Alm und Hochgebirge (Grafikspeicher darf nicht
+// und Gipfel, spielt Sturz und Bergung, Wegsicherung, Wettersturz (Nebel, Schneetreiben, Neuschnee), den Klettersteig (ohne Drahtseil und
+// ohne Bergzeug kommt kein Träger hinauf; Bau über das Fenster; Bilder des Anstiegs in Kehren) und das Gipfelkreuz bis zur Weihe (Gipfel aus
+// mehreren Blickwinkeln, Träger im Fels) durch, baut auf der Alm-Landschaft ein Gipfelkreuz, wechselt mehrfach zwischen Alm und Hochgebirge (Grafikspeicher darf nicht
 // wachsen) und lädt einen Hochgebirgs-Stand. Mit „perf“ wird die Bildrate auf low und medium gemessen – neben der Alm-Karte „mittel“
 // als Vergleich. Jeder Konsolenfehler ist ein Fehlschlag (Exit-Code 1).
 import { chromium } from 'playwright-core';
@@ -24,7 +25,7 @@ const shot = async (n, wait = 1200) => { await page.waitForTimeout(wait); await 
 const cam = (o, tilt = 0) => ev(([o, tilt]) => { ALM.Gfx.Cam.set(Object.assign({ tilt }, o), true); }, [o, tilt]);
 const ui = on => ev(on => { document.getElementById('ui').style.display = on ? '' : 'none'; }, on);
 const sim = sec => ev(sec => { for (let i = 0; i < sec * 20; i++) ALM.Sim.update(1 / 20); }, sec);
-const quiet = () => ev(() => { const S = ALM.Sim.S; S.clock = 11; ALM.Sim.setWeather('clear', 99999); S.frozenClock = true; ALM.Sim.events.random(false); S.berg.wsGap = 1e9; Object.assign(S.res, { bretter: 900, taler: 900, proviant: 3000, eisen: 60 }); });
+const quiet = () => ev(() => { const S = ALM.Sim.S; S.clock = 11; ALM.Sim.setWeather('clear', 99999); S.frozenClock = true; ALM.Sim.events.random(false); S.berg.wsGap = 1e9; Object.assign(S.res, { bretter: 900, taler: 900, proviant: 3000, eisen: 60, bergzeug: 8 }); });
 const start = async (map, viaDialog) => {
   const land = map.land || 'alm', size = map.size;
   if (viaDialog) {
@@ -106,19 +107,61 @@ await cam({ x: 20, z: -90, dist: 70, az: 0.3 }); await sim(120); await shot('hg-
 await ev(() => ALM.Sim.berg.endStorm()); await cam({ x: -4, z: 2, dist: 80, az: 0.35 }); await shot('hg-17-nach-dem-sturm', 6000);
 await ev(() => ALM.Sim.berg.setSnow(0));
 
+// ---- Gipfel und Klettersteig: der Eiskogel ist ein eigener Berg; ohne Drahtseil und ohne Bergzeug kommt kein Träger hinauf ----
+const gip = await ev(() => { const T = ALM.Terrain, G = T.summit, P = T.pass, R = T.routes.gipfel; let top = -1e9;
+  for (let x = G.x - 300; x <= G.x + 300; x += 5) for (let z = G.z - 300; z <= G.z + 300; z += 5) { const d = Math.hypot(x - G.x, z - G.z); if (d > 8 && d <= 300) top = Math.max(top, T.raw(x, z)); }
+  return { hoehe: Math.round(G.y), joch: Math.round(T.h(P.x, P.z)), abstand: Math.round(Math.hypot(G.x - P.x, G.z - P.z)), umgebung: Math.round(top), steil: R.segs.filter(s => s.steil).map(s => s.id + ' ' + s.steil).join(', '), punkte: R.pts.length - R.n0 }; });
+console.log('  Gipfel:', JSON.stringify(gip)); if (gip.abstand < 120 || gip.umgebung >= gip.hoehe || gip.hoehe < gip.joch + 140) fail('der Eiskogel ist kein eigenständiger, höchster Gipfel');
+await ev(() => { ALM.Sim.berg.setSnow(0); ALM.GfxWorld.WU.uFresh.value = 0; });   // der Neuschnee des Wettersturzes ist getaut (sonst ist alles weiß in weiß)
+await ui(false);
+await cam({ x: T.summit.x, z: T.summit.z, dist: 100, az: Math.atan2(T.summit.x, T.summit.z) }); await shot('hg-g1-gipfel-von-jenseits', 2000);
+await cam({ x: T.summit.x, z: T.summit.z, dist: 85, az: 1.9 }, -0.3); await shot('hg-g2-gipfel-schraeg');
+await cam({ x: -20, z: -90, dist: 213, az: 2.3 }, -0.3); await shot('hg-g3-anstieg-von-nordost');
+await cam({ x: (T.summit.x + T.pass.x) / 2, z: (T.summit.z + T.pass.z) / 2, dist: 200, az: 0 }, 0.3); await shot('hg-g4-anstieg-von-oben');
+await ui(true);
+await ev(() => ALM.BergView.open('')); await shot('hg-g5-fenster-gesperrt', 500);
+if (!(await page.$('text=Klettersteig gesperrt'))) fail('das Fenster nennt die Sperre nicht');
+await page.click('[data-berg="kreuz"]'); await page.waitForTimeout(200);
+const zu = await ev(() => { const { Sim, Terrain: T } = ALM, S = Sim.S; S.frozenClock = true; let far = 0;
+  for (let i = 0; i < 20 * 700; i++) { Sim.update(1 / 20); for (const a of S.agents) far = Math.max(far, T.pass.z - a.z); }
+  return { st: Sim.berg.kreuz().st, balken: Sim.berg.kreuz().balken, weit: +far.toFixed(1), offen: Sim.berg.offen('gipfel'), sperre: Sim.berg.sperre() }; });
+console.log('  ohne Klettersteig:', JSON.stringify(zu)); if (zu.st !== 2 || zu.balken || zu.weit > 6 || zu.offen) fail('ohne Drahtseil ist jemand über das Joch hinausgekommen (oder das Kreuz wurde nicht gezimmert)');
+// die Felsstufe über das Fenster sichern, den Grat hinterher (vorher ist der Knopf gesperrt)
+await ev(() => ALM.BergView.open('grat')); await page.waitForTimeout(200);
+if (!(await page.$('[data-berg="sec:grat:seil"][disabled]'))) fail('der Grat ließe sich vor der Felsstufe sichern');
+await ev(() => ALM.BergView.open('wand')); await shot('hg-g6-fenster-felsstufe', 400); await page.click('[data-berg="sec:wand:seil"]'); await page.waitForTimeout(200);
+const bau = await ev(() => { const { Sim, Terrain: T } = ALM, S = Sim.S; let c = null;
+  for (let i = 0; i < 20 * 900 && !c; i++) { Sim.update(1 / 20); c = S.agents.find(a => a.duty && a.duty.k === 'steigbau' && a.anim === 'work' && !T.inPlay(a.x, a.z)); }
+  return c ? { x: c.x, z: c.z, zeug: c.zeug, stand: Sim.berg.zeug() } : null; });
+console.log('  Bautrupp in der Felsstufe:', JSON.stringify(bau)); if (!bau || !bau.zeug) fail('kein Bautrupp mit Bergzeug in der Felsstufe');
+if (bau) { await ui(false); await cam({ x: bau.x, z: bau.z, dist: 30, az: 1.4 }, -0.1); await shot('hg-g7-bautrupp-felsstufe'); await ui(true); }
+const ks = await ev(() => { const { Sim } = ALM; const done = id => Sim.berg.segments().find(s => s.id === id).arten.seil === 1;
+  for (let i = 0; i < 20 * 3000 && !done('wand'); i++) Sim.update(1 / 20);
+  const r = Sim.berg.secure('grat', 'seil'); for (let i = 0; i < 20 * 4000 && !done('grat'); i++) Sim.update(1 / 20);
+  Sim.berg.secure('rinne', 'stangen'); for (let i = 0; i < 20 * 2000 && Sim.berg.segments().find(s => s.id === 'rinne').job; i++) Sim.update(1 / 20);
+  return { grat: r.ok, offen: Sim.berg.offen('gipfel'), ersch: Sim.berg.erschlossen().find(e => e.id === 'gipfel').zustand }; });
+console.log('  Klettersteig:', JSON.stringify(ks)); if (!ks.grat || !ks.offen) fail('Klettersteig nicht fertig');
+await ui(false);
+await cam({ x: T.pass.x - 26, z: T.pass.z - 16, dist: 60, az: 1.3 }, -0.15); await shot('hg-g8-klettersteig-felsstufe', 2000);
+await cam({ x: T.summit.x + 30, z: T.summit.z, dist: 70, az: 2.6 }, -0.1); await shot('hg-g9-klettersteig-grat');
+await ui(true);
+
 // ---- Gipfelkreuz ----
-await ev(() => ALM.BergView.open('')); await page.click('[data-berg="kreuz"]'); await page.waitForTimeout(200);
+await ev(() => ALM.BergView.open('')); await page.waitForTimeout(200);
 const kz = await ev(() => { const { Sim, Terrain: T } = ALM, S = Sim.S; S.frozenClock = true;
   for (let i = 0; i < 20 * 6000 && Sim.berg.kreuz().st < 2; i++) Sim.update(1 / 20);
-  let c = null; for (let i = 0; i < 20 * 600 && !c; i++) { Sim.update(1 / 20); c = S.agents.find(a => a.duty && a.duty.k === 'kreuz' && a.duty.load && a.z < T.glacier.zG - 10); }
-  return { st: Sim.berg.kreuz().st, traeger: c ? [c.x, c.z] : null }; });
-console.log('  Kreuz, Träger unterwegs:', JSON.stringify(kz));
-if (kz.traeger) { await cam({ x: kz.traeger[0], z: kz.traeger[1], dist: 30, az: 0.5 }); await shot('hg-18-traeger'); } else fail('kein Träger mit Balken unterwegs');
+  let c = null; for (let i = 0; i < 20 * 900 && !c; i++) { Sim.update(1 / 20); c = S.agents.find(a => a.duty && a.duty.k === 'kreuz' && a.duty.load && !T.inPlay(a.x, a.z) && a.z < T.pass.z - 14); }
+  return { st: Sim.berg.kreuz().st, traeger: c ? [c.x, c.z] : null, zeug: Sim.berg.zeug(), neben: c ? Math.min(...T.routes.gipfel.pts.map(p => Math.hypot(p[0] - c.x, p[1] - c.z))) : 0 }; });
+console.log('  Kreuz, Träger im Klettersteig:', JSON.stringify(kz));
+if (kz.traeger) { await ui(false); await cam({ x: kz.traeger[0], z: kz.traeger[1], dist: 26, az: 1.2 }, -0.1); await shot('hg-18-traeger'); await cam({ x: kz.traeger[0], z: kz.traeger[1], dist: 70, az: 0.4 }); await shot('hg-18-traeger-weit'); await ui(true); } else fail('kein Träger mit Balken im Klettersteig');
+if (!kz.zeug.unterwegs) fail('die Träger haben kein Bergzeug ausgeliehen');
 const save = await ev(() => ALM.Sim.serialize());
 const kz2 = await ev(() => { const { Sim } = ALM; for (let i = 0; i < 20 * 9000 && Sim.berg.kreuz().st < 4; i++) Sim.update(1 / 20); return Sim.berg.kreuz(); });
 await page.waitForTimeout(500); await ev(() => ALM.BergView.open('')); await page.click('[data-berg="weihe"]');
-await ui(false); await cam({ x: T.summit.x, z: T.summit.z, dist: 110, az: 0.6 }); await shot('hg-19-gipfelkreuz', 2500);
-await cam({ x: T.summit.x * 0.7, z: T.summit.z * 0.8, dist: 200, az: -0.4 }); await shot('hg-20-kreuz-ueber-dem-gletscher');
+await ui(false); await cam({ x: T.summit.x, z: T.summit.z, dist: 100, az: Math.atan2(T.summit.x, T.summit.z) }); await shot('hg-19-gipfelkreuz', 2500);
+await cam({ x: T.summit.x, z: T.summit.z, dist: 60, az: 0.95 }, -0.2); await shot('hg-19-gipfelkreuz-schraeg');
+await cam({ x: T.summit.x, z: T.summit.z, dist: 120, az: 3.3 }, 0.3); await shot('hg-19-gipfelkreuz-von-oben');
+await cam({ x: -20, z: -90, dist: 213, az: 2.3 }, -0.3); await shot('hg-20-kreuz-ueber-dem-gletscher');
 await ev(() => { ALM.Sim.S.clock = 23.5; }); await shot('hg-21-kreuz-nachts', 3500); await ev(() => { ALM.Sim.S.clock = 11; });
 await ui(true);
 const kz3 = await ev(() => ({ k: ALM.Sim.berg.kreuz(), glaube: (() => { for (let i = 0; i < 20 * 60; i++) ALM.Sim.update(1 / 20); return Math.round(ALM.Sim.S.needs.faith); })() }));
@@ -135,7 +178,9 @@ const back = await ev(json => { ALM.Sim.load(json); const S = ALM.Sim.S; return 
 console.log('  geladen:', JSON.stringify(back)); if (back.land !== 'hochgebirge' || back.st !== 2 || !back.traeger) fail('Laden stellt Hochgebirge/Kreuzbau nicht wieder her');
 await ui(false); await cam({ x: 0, z: -20, dist: 63 + T.R, az: 0.3 }, 0.3); await shot('hg-24-geladen', 2500); await ui(true);
 await start({ size: 'klein' });
-const almK = await ev(() => { const { Sim, Terrain: T } = ALM; const r = Sim.berg.kreuzStart(); for (let i = 0; i < 20 * 20000 && Sim.berg.kreuz().st < 4; i++) Sim.update(1 / 20); Sim.berg.kreuzWeihe(); return { ok: r.ok, k: Sim.berg.kreuz(), pass: T.pass, eis: T.ice(0, -80), seg: Sim.berg.segments().length }; });
+const almK = await ev(() => { const { Sim, Terrain: T } = ALM; Sim.S.frozenClock = true;
+  for (const s of Sim.berg.segments()) if (s.klettern) { Sim.berg.secure(s.id, 'seil'); for (let i = 0; i < 20 * 4000 && Sim.berg.segments().find(q => q.id === s.id).job; i++) Sim.update(1 / 20); }   // Schrofen und Grat: Klettersteig
+  const r = Sim.berg.kreuzStart(); for (let i = 0; i < 20 * 20000 && Sim.berg.kreuz().st < 4; i++) Sim.update(1 / 20); Sim.berg.kreuzWeihe(); return { ok: r.ok, k: Sim.berg.kreuz(), pass: T.pass, eis: T.ice(0, -80), seg: Sim.berg.segments().length }; });
 console.log('  Alm:', JSON.stringify(almK)); if (almK.k.st !== 5 || almK.pass || almK.eis) fail('Gipfelkreuz auf der Alm nicht fertig (oder Leerwerte falsch)');
 await ui(false); { const k = 96 / Math.hypot(almK.k.x, almK.k.z); await cam({ x: almK.k.x * k, z: almK.k.z * k, dist: 160, az: -0.5 }); await shot('alm-1-gipfelkreuz', 2500); await cam({ x: almK.k.x * k, z: almK.k.z * k, dist: 70, az: 0.4 }); await shot('alm-1-gipfelkreuz-nah', 1500); } await ui(true);
 mem.length = 0;

@@ -60,7 +60,7 @@ Bus.on('toast', t => { if (!S) return; toasts.push([S.t, String(t)]); const k = 
 Sim.newGame(LAND === 'alm' ? MISSIONS.endlos : Object.assign({}, MISSIONS.endlos, { map: { size: arg('karte', 'mittel'), land: LAND } }));
 S = Sim.S;
 if (Terrain.map.land !== LAND) throw new Error('unbekannte Landschaft: ' + LAND);
-Object.assign(S.res, { taler: 800, bretter: 260, proviant: 300, mehl: 40, gewehr: 3, munition: 80, medizin: 3, eisen: 12 });
+Object.assign(S.res, { taler: 800, bretter: 260, proviant: 300, mehl: 40, gewehr: 3, munition: 80, medizin: 3, eisen: 12 });   // Bergzeug kauft der Berg-Spieler selbst
 function spot(type, cx, cz, rot = 0) {
   for (const opt of [undefined, { ignoreAlm: true }]) for (let r = 0; r < 60; r += 2) for (let a = 0; a < 6.28; a += 0.3) {
     const x = Math.round(cx + Math.cos(a) * r), z = Math.round(cz + Math.sin(a) * r);
@@ -187,7 +187,12 @@ function player() {
   const B = Sim.berg;
   if (B && Math.floor(S.t) % 30 === 0) {
     if (t && t.state === 'waiting' && S.res.eisen < 6) Sim.buy('eisen', 8);
-    if (S.day >= 3 && B.kreuz().st === 0 && S.res.bretter > 60) B.kreuzStart();
+    // Reihenfolge wie ein Spieler: Bergzeug kaufen (je Träger eines), den Klettersteig bauen (Drahtseil in den Felsabschnitten, von unten
+    // nach oben) – erst wenn der Anstieg gangbar ist, wird das Kreuz gestiftet
+    if (t && t.state === 'waiting' && B.zeug().gesamt < 4) Sim.buy('bergzeug', 4 - B.zeug().gesamt);
+    const zu = B.sperre();
+    if (zu && S.day >= 2 && !B.storm() && !B.segments().some(s => s.job)) { const o = B.options(zu.id).find(q => q.art === 'seil'); if (o && o.ok) B.secure(zu.id, 'seil'); }
+    if (S.day >= 3 && B.kreuz().st === 0 && S.res.bretter > 60 && B.offen('gipfel') && B.zeug().gesamt >= 2) B.kreuzStart();
     if (B.kreuz().st === 5 && B.kreuz().hp < 1 && !B.kreuz().fix) B.kreuzRepair();
     if (S.res.bretter > 70 && !B.storm() && !B.segments().some(s => s.job)) { const s = B.segments().find(q => B.options(q.id).some(o => o.ok)); if (s) B.secure(s.id, B.options(s.id).find(o => o.ok).art); }
     if (Terrain.floors.length) erschliessen(B);
@@ -338,6 +343,7 @@ function badJSON(o, path, out) {
   if (Array.isArray(o)) { o.forEach((v, i) => { if (v === undefined) out.push(path + '[' + i + '] = undefined'); else badJSON(v, path + '[' + i + ']', out); }); return; }
   for (const k in o) badJSON(o[k], path + '.' + k, out);
 }
+const busyMid = new Set(); let mid = false;
 function check() {
   const X = Sim.X, ids = new Set(S.buildings.map(b => b.id)), agentIds = new Set(S.agents.map(a => a.id));
   // Waren
@@ -391,7 +397,7 @@ function check() {
     else if (dk && S.t - tr.dutyT > (DUTY_MAX[dk] || 1500)) fail('duty-endlos:' + dk, `${a.name} hängt seit ${(S.t - tr.dutyT).toFixed(0)} s im Sonderauftrag „${dk}“ (Status: ${a.status})`, { duty: a.duty, plan: a.plan.slice(0, 3), job: a.job });
     if (dk === 'wehr' && Sim.kampf && !Sim.kampf.threat() && !Sim.kampf.pending() && !mustered && S.t - tr.dutyT > 120) fail('wehr-bleibt', `${a.name} bleibt aufgeboten, obwohl alle (mehrfach) entlassen wurden`);
     const st = a.plan[0];
-    if (!st) { if (++tr.empty >= 8) fail('bewohner-planlos', `${a.name} steht seit ${tr.empty} Prüfungen ohne Plan da (Status: ${a.status}, Stelle ${a.job}, Auftrag ${dk})`, a); }
+    if (!st && !busyMid.has(a.id)) { if (++tr.empty >= 8) fail('bewohner-planlos', `${a.name} steht seit ${tr.empty} Prüfungen ohne Plan da (Status: ${a.status}, Stelle ${a.job}, Auftrag ${dk})`, a); }
     else tr.empty = 0;
     const sig = st ? st.k + '|' + (st.x !== undefined ? st.x.toFixed(1) + ',' + st.z.toFixed(1) : '') + '|' + (st.f || '') : '';
     if (sig !== tr.step) { tr.step = sig; tr.stepT = S.t; }
@@ -445,6 +451,8 @@ function check() {
     if (T && (!fin(T.d) || !fin(T.x) || !fin(T.z) || T.d < -1 || T.d > T.len + 1)) fail('trieb-nan', 'Trieb mit ungültigen Zahlen', { d: T.d, len: T.len, phase: T.phase });
     if (T && S.t - T.t0 > 4000) fail('trieb-endlos', `Der Trieb ist seit ${(S.t - T.t0).toFixed(0)} s unterwegs (Phase ${T.phase})`, { d: T.d, len: T.len, dec: T.dec, crew: T.crew });
     for (const a of S.agents) { if (a.duty && a.duty.k === 'trieb' && !(T && T.crew.includes(a.id))) fail('trieb-auftrag', `${a.name} hat den Auftrag „trieb“ ohne Trieb`); if (a.roped && !T) fail('seil-ohne-trieb', `${a.name} hängt am Seil ohne Trieb`); }
+    // Bergzeug: der Vorrat ist nie negativ (geliehen wird nur, was da ist)
+    if (!(S.res.bergzeug >= 0)) note('bergzeug-vorrat', `Bergzeug im Vorrat: ${S.res.bergzeug}`);
     if (S.schafe.guide && !(Sim.getA(S.schafe.guide) && Sim.getA(S.schafe.guide).duty && (Sim.getA(S.schafe.guide).duty.k === 'fuehrer' || (Sim.getA(S.schafe.guide).duty.back || {}).k === 'fuehrer'))) note('fuehrer-verweis',   /* duty.back: an Bergung/Bautrupp/Kreuzbau ausgeliehen (2g_hochgebirge.js) */ 'S.schafe.guide zeigt auf jemanden ohne Führer-Auftrag');
   }
   // Gäste
@@ -505,8 +513,11 @@ const t0 = Date.now();
 while (S.day <= days) {
   try { Sim.update(DT); } catch (e) { fail('absturz', 'Sim.update wirft: ' + e.message, e.stack); if (ALL) break; }
   steps++; acc += DT;
+  // zweite Stichprobe mitten in der Sekunde: Wer genau im Sekundentakt wartet (wait(1) im Gleichschritt mit der Prüfung), hat zum
+  // Prüfzeitpunkt immer gerade einen leeren Plan, ohne planlos zu sein – planlos ist nur, wer zu beiden Zeitpunkten nichts vorhat
+  if (!mid && acc >= 0.45) { mid = true; busyMid.clear(); for (const a of S.agents) if (a.plan.length) busyMid.add(a.id); }
   if (acc >= 1) {
-    acc = 0;
+    acc = 0; mid = false;
     try { player(); schmuggler(); if (FORCE) forced(); } catch (e) { fail('absturz-spieler', 'Spieleraktion wirft: ' + e.message, e.stack); }
     check();
   }
@@ -520,7 +531,7 @@ while (S.day <= days) {
 }
 saveLoad();
 console.log(`\nFertig: ${S.day - 1} Spieltage, ${steps} Schritte in ${((Date.now() - t0) / 1000).toFixed(1)} s, ${rebuilt} Gebäude wieder aufgebaut. Statistik: ` +
-  ['produced.bretter', 'produced.milch', 'produced.bergkaese', 'produced.ei', 'cooked', 'hunted', 'hunted.wolf', 'caught.forelle', 'guests.served', 'guests.dishes', 'produced.molke', 'fed.molke', 'sau.geschlachtet', 'produced.speck', 'sold.speck', 'sau.ferkel', 'sau.wolf', 'sau.verendet', 'sau.funken', 'kampf.ueberfaelle', 'kampf.wolf', 'kadaver.verscharrt', 'kadaver.graeber', 'ev.fire', 'hof.wolfHens', ' ', 'gaudi.feste', 'gaudi.gelungen', 'gaudi.abgebrochen', 'gaudi.abende', 'gaudi.kater', 'produced.schnaps', 'earned.fest', 'gaudi.frischler', ' ', 'produced.wolle', 'produced.loden', 'schafe.trieb', 'schafe.lost', 'schafe.gefuehrt', ' ', 'berg.wetterstuerze', 'berg.stuerze', 'berg.gerettet', 'berg.tote', 'berg.vieh', 'berg.gesichert', 'berg.gipfel', 'berg.kreuz', 'burned.bretter', 'bruchholz'].map(k => `${k}=${Sim.stat(k)}`).join(' '));
+  ['produced.bretter', 'produced.milch', 'produced.bergkaese', 'produced.ei', 'cooked', 'hunted', 'hunted.wolf', 'caught.forelle', 'guests.served', 'guests.dishes', 'produced.molke', 'fed.molke', 'sau.geschlachtet', 'produced.speck', 'sold.speck', 'sau.ferkel', 'sau.wolf', 'sau.verendet', 'sau.funken', 'kampf.ueberfaelle', 'kampf.wolf', 'kadaver.verscharrt', 'kadaver.graeber', 'ev.fire', 'hof.wolfHens', ' ', 'gaudi.feste', 'gaudi.gelungen', 'gaudi.abgebrochen', 'gaudi.abende', 'gaudi.kater', 'produced.schnaps', 'earned.fest', 'gaudi.frischler', ' ', 'produced.wolle', 'produced.loden', 'schafe.trieb', 'schafe.lost', 'schafe.gefuehrt', ' ', 'berg.wetterstuerze', 'berg.stuerze', 'berg.gerettet', 'berg.tote', 'berg.vieh', 'berg.gesichert', 'berg.gipfel', 'berg.kreuz', 'berg.abgewiesen', 'berg.zeugVerloren', 'earned.leihzeug', 'burned.bretter', 'bruchholz'].map(k => `${k}=${Sim.stat(k)}`).join(' '));
 if (STATUS) { console.log('\nHäufigste Meldungen im ganzen Lauf:'); for (const [k, v] of [...toastN].sort((a, b) => b[1] - a[1]).slice(0, 30)) console.log('  ' + String(v).padStart(5) + '  ' + k.slice(0, 150)); }
 if (STATUS) { console.log('\nZeit je Status (Bewohner-Sekunden):'); for (const [k, v] of [...statusT].sort((a, b) => b[1] - a[1]).slice(0, 90)) console.log('  ' + String(v).padStart(7) + '  ' + k); }
 if (notes.size) { console.log('\nAuffälligkeiten (kein Abbruch):'); for (const [k, e] of notes) console.log(`  [${k}] ×${e.n} – zuerst ${e.first}`); }
@@ -528,5 +539,8 @@ if (Terrain.floors.length) {   // Bergalm: die Erschließung muss von unten bis 
   console.log('Erschließung (höchster Stand): ' + Object.keys(ERSCH.max).map(k => `${k}=${ERSCH.max[k]}/3`).join(' ') + ` · Gebäude am Hochleger: ${S.buildings.filter(b => Terrain.region(b.x, b.z) === 'hoch').map(b => b.type).join(', ') || '–'}`);
   for (const k of ['hochleger', 'joch', 'gipfel']) if (!(ERSCH.max[k] >= 3)) fail('erschliessung', `Stockwerk „${k}“ wurde nicht vollständig erschlossen (Stand ${ERSCH.max[k] || 0}/3)`);
 }
+// Gipfel (alle Landschaften): Der Berg-Spieler muss den Klettersteig gebaut, Bergzeug gekauft und das Kreuz geweiht haben – und am Ende ist kein Bergzeug verschollen
+{ const B = Sim.berg, z = B.zeug(); console.log(`Gipfel: Kreuz ${B.kreuz().stage}, Klettersteig ${B.offen('gipfel') ? 'gangbar' : 'gesperrt (' + B.sperre().name + ')'}, Bergzeug ${z.gesamt} (${z.unterwegs} unterwegs), verloren ${Sim.stat('berg.zeugVerloren')}`);
+  if (YEARS >= 2 && !(Sim.stat('berg.kreuz') >= 1)) fail('gipfelkreuz', `Das Gipfelkreuz wurde nicht geweiht (Stand: ${B.kreuz().stage}, Klettersteig ${B.offen('gipfel') ? 'gangbar' : 'gesperrt'}, Bergzeug ${z.gesamt})`); }
 if (found.size) { console.log('\nVerstöße:'); for (const [k, e] of found) console.log(`  [${k}] ×${e.n} – zuerst ${e.first}`); process.exit(1); }
 console.log('\nKeine Verstöße gegen die Invarianten.');

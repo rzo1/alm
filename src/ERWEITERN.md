@@ -166,18 +166,28 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
   - Wetter: `wettersturz({ warn, dur })`, `storm()`, `endStorm()`, `snow()` / `setSnow(v)`, `passOpen()`, `cold()` (Kälte fürs Vieh 0…1).
     Die Wetterlage heißt `WEATHER.wettersturz` (`S.weather.type`); wer Wetterlagen aufzählt, sollte unbekannte wie „bewölkt“ behandeln.
   - Verunglückte: `falls()`, `rescue(fallId?, helferId?)`, `autoRescue(an)`.
-  - Wegsicherung: `segments()` → `[{ id, name, route, von, bis, mitte, gefahr, sicher, zustand, arten, job }]`, `options(segId)`, `secure(segId, art)`
+  - Wegsicherung: `segments()` → `[{ id, name, route, von, bis, mitte, gefahr, sicher, zustand, arten, job, klettern, offen, steil }]`, `options(segId)`, `secure(segId, art)`
     (Arten und Kosten in `BALANCE.berg.secure` – neue Art = ein Datensatz mit `for: [gefahren]`), `winter()`, `hit(x, z)`.
+  - **Gipfel, Klettersteig, Bergzeug:** `Terrain.summit` ist ein eigener Berg abseits des Jochs (Hochgebirge/Bergalm: der Eiskogel, höchster
+    Punkt im Umkreis von 300 m); `Terrain.routes.gipfel` führt über den Passsteig ans Joch und von dort in Kehren hinauf (`n0` = Index, an dem
+    der Anstieg beginnt; Wegsteigung ≤ 1,12). Abschnitte mit `klettern: true` (`wand`, `grat`; Alm: `schrofen`, `grat`) sind ohne die
+    Sicherung `seil` (Zustand ≥ `BALANCE.berg.zeug.seil`) für alle gesperrt: `offen('gipfel')`, `offen(segId)`, `sperre()` → `{ id, name, text }`.
+    Wer einen eigenen Läufer auf den Gipfel schicken will, fragt `offen('gipfel')` und nimmt `pathTo(x, z, 'gipfel')`.
+    Ware `bergzeug` (ein Stück je Person, geliehen, nicht verbraucht): Bewohner nehmen und geben es von selbst (`a.zeug`); `zeug()` →
+    `{ vorrat, unterwegs, gesamt, fuehrer }`. Eigene Läufer geben `check(e, dt, { zeug: true | false })` an bzw. setzen `e.zeug`; ohne Angabe
+    zählt, ob Bergzeug greifbar ist. `danger()` und `gefahr()` (Faktor für Gänge übers Joch) werden ohne Bergzeug größer. Missionen legen
+    `start.res.bergzeug` an und schreiben vorbereitete Klettersteige nach `S.berg.seg.wand.s.seil` / `.grat.s.seil`.
+    Die Kamera darf die Spielfläche im Streifen `Terrain.view` (Joch → Gipfel) verlassen (`Cam.clampTargets` in `36_gfx.js`).
   - Gipfelkreuz: `kreuz()` → `{ st, stage, progress, balken, von, hp, buch, fix }`, `kreuzStart()`, `kreuzWeihe()`, `kreuzHit(schaden)`, `kreuzRepair()`.
     Für Missionsziele: `Tutorial.CHECK.fn` mit `Sim.berg.kreuz().st === 5` oder die Statistik `berg.kreuz`, `berg.gipfel`, `berg.gesichert`,
-    `berg.gerettet`, `berg.stuerze`, `berg.tote`, `berg.wetterstuerze`.
+    `berg.gerettet`, `berg.stuerze`, `berg.tote`, `berg.wetterstuerze`, `berg.abgewiesen`, `berg.zeugVerloren`, `earned.leihzeug`.
   - Karten-Gefahren: `hazard('rockfall' | 'avalanche', id?)` löst an einer Rinne/einem Lahner aus (über `Sim.events`), `guard(lahnerId)` = Schutz
     durch `lawinenverbau` (Kleinbau).
   - Bus: `berg:warnung (zustand)` (ein Wettersturz zieht auf), `berg:wettersturz ({ phase: 'run', t, dur }, 'start')` beim Losbrechen und
     `berg:wettersturz ({ phase: 'end', over: true }, 'end')` am Ende, `berg:fall (fall, wesen)`, `berg:rescued`, `berg:tot`, `berg:pass (offen)`,
     `berg:secured (segId, art)`, `berg:decay`, `berg:kreuz (kreuz())`, `berg:weihe (kreuz())` – an `berg:weihe` kann ein Fest-Modul eine Bergmesse hängen.
   - Zustand: `S.berg`; an Bewohnern `a.duty.k = 'spalte' | 'bergung' | 'steigbau' | 'kreuz'`, `a.seilT`; an Kühen `c.kraft` (fehlt = 1).
-    Schwierigkeit: Schlüssel `berg` in `BALANCE.diff`. Neue Ware `eisen`, Bauverbote auf Eis und Geröll über `Sim.hooks.canPlace`.
+    Schwierigkeit: Schlüssel `berg` in `BALANCE.diff`. Neue Waren `eisen` und `bergzeug`, Bauverbote auf Eis und Geröll über `Sim.hooks.canPlace`.
 - Darstellung: `GfxWorld.WU.uLand` / `uLandTex` (Eis, Spaltenrisse, Geröll, Firn), `uFresh` (Neuschnee 0…1, legt sich auch auf Dächer und Bäume),
   `GfxCore.env.fog` (zusätzlicher Nebel 0…1 – setzt, wer Nebel braucht). Auswahl-Arten `'steig'` und `'kreuz'`, `BergView.open(segId?)`.
 
@@ -197,7 +207,8 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
   also die Schneise der Holzknechte; `options()` ist leer), `stufe` (Gefahr `'stufe'`, Sicherung `stufen`), `hochleger`, danach wie im Hochgebirge.
   Die Geländestufe ist im Wegegitter gesperrt, außer an der Rampe des Steigs.
 - Erschließung: `Sim.berg.erschlossen()` → `[{ id: 'alm' | 'hochleger' | 'joch' | 'gipfel', name, zustand, stufe 0…3, hinweis }]`
-  (Hochleger: unerschlossen → schneise → steig → besiedelt; Joch: unerschlossen → begonnen → markiert → gesichert; Gipfel: … → kreuz),
+  (Hochleger: unerschlossen → schneise → steig → besiedelt; Joch: unerschlossen → begonnen → markiert → gesichert; Gipfel: unerschlossen →
+  klettersteig → im Bau → kreuz, dazu `offen`),
   `Sim.berg.offen('hochleger')`. Solange der Hochleger nicht offen ist, verbietet der `canPlace`-Haken dort jeden Bau (außer mit
   `{ ignoreAlm: true }` – Missionsaufbau), und Sicherungen oberhalb der Stufe sowie das Gipfelkreuz sind gesperrt. Bus `berg:erschlossen (id, zustand)`;
   Statistik `berg.erschlossen` (Summe der Stufen), `berg.stockwerk.<id>` (0…3) – als Missionsziel z. B. `{ type: 'stat', key: 'berg.stockwerk.hochleger', n: 3 }`.

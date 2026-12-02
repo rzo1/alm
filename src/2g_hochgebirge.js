@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
 // HOCHGEBIRGE (Logik): Gefahren der Landschaft „Hochgebirge“ (Terrain.map.land) – Gletscherspalten mit Bergung, Wettersturz,
-// Steinschlagrinnen und Lawinenstriche, längere Heizzeit – dazu Wegsicherung der Steige und das Gipfelkreuz (beides auch
+// Steinschlagrinnen und Lawinenstriche, längere Heizzeit – dazu Wegsicherung der Steige, Klettersteig, Bergzeug und das Gipfelkreuz (auch
 // auf der Alm: dort führt der Gipfelanstieg vom Nordrand auf einen Vorgipfel des Hausbergs). Kein DOM, kein three.js; Zustand in Sim.S.berg.
 // Die Karte selbst (Gletscher, Spaltenzonen, Steig, Rinnen, Lahner, Gipfel) liefert 05_terrain.js. Darstellung: 6i_hochgebirge_view.js.
 //
@@ -9,10 +9,12 @@
 //   danger(x, z)            { ice, crevasse, rockfall, avalanche } je 0…1 – Gefahr des Ortes für eine Herde oder einen Trupp: Spaltenzone abseits
 //                           des Steigs 1, sonst auf dem Eis 0,15; AUF dem Steig in Spaltenabschnitten BALANCE.berg.herd.crev (mit Neuschnee bis 1),
 //                           Steinschlag nahe einer Rinne, Lawine nahe einem Lahner (× Neuschnee) – auf dem Steig jeweils × (1 − Sicherung)
-//   risk(x, z)              Unfallwahrscheinlichkeit je Sekunde für jemanden, der dort geht (berücksichtigt Steig, Sicherung, Neuschnee,
-//                           Nebel, Nässe);  speed(x, z) = Tempofaktor ≥ 1 auf gesicherten Abschnitten (für eigene Läufer anderer Module)
+//   risk(x, z, e?)          Unfallwahrscheinlichkeit je Sekunde für jemanden, der dort geht (berücksichtigt Steig, Sicherung, Neuschnee,
+//                           Nebel, Nässe; mit e = { zeug }: ob er Bergzeug trägt – ohne ist es auf dem Eis ein Vielfaches);
+//                           speed(x, z) = Tempofaktor ≥ 1 auf gesicherten Abschnitten (für eigene Läufer anderer Module)
 //   check(e, dt, opt)       würfelt für einen fremden Läufer e ({ x, z }; Schaf, Träger …): null oder { kind: 'sturz' | 'verletzt' |
 //                           'verirrt', seg, crevasse }. Wer am Seil eines Führers geht, setzt e.seil = true (oder opt.roped) → nie ein Unfall.
+//                           Bergzeug: e.zeug bzw. opt.zeug (wahr/falsch); fehlt die Angabe, zählt, ob Bergzeug greifbar ist (Vorrat, Träger in der Nähe).
 //   report(kind, ref, x, z, lost)   meldet einen Sturz, den ein anderes Modul selbst abwickelt (Bus 'berg:fall', Statistik)
 //   falls()                 Verunglückte, die auf Bergung warten: [{ id, kind: 'agent' | 'gast', ref, x, z, t (Sekunden bis zum Erfrieren), helper }]
 //   rescue(fallId?, helferId?)   schickt einen Bewohner mit Seil los (ohne Angaben: nächster Fall, nächster freier Bewohner) → Helfer | null
@@ -24,7 +26,8 @@
 //   cold()                  Kältebelastung 0…1 für Vieh im Freien (1 während eines Wettersturzes)
 //   pathTo(x, z, route, i?) Weg von (x, z) über den Steig 'pass' | 'gipfel' bis zum Wegpunkt i (Vorgabe: Ende) oder null ohne Steig
 //   segments()              Abschnitte der Steige: [{ id, name, route, von: [x, z], bis: [x, z], mitte, gefahr, sicher 0…1, zustand 0…1,
-//                           arten: { art: zustand }, job: { art, left 0…1 } | null }]
+//                           arten: { art: zustand }, job: { art, left 0…1 } | null, klettern (Felsabschnitt: nur als Klettersteig gangbar),
+//                           offen (gangbar: kein Kletterabschnitt oder Drahtseil ≥ BALANCE.berg.zeug.seil), steil (größte Wegsteigung) }]
 //   options(segId)          mögliche Sicherungen: [{ art, name, cost, ok, why, zustand, repair }]
 //   secure(segId, art)      Sicherung bauen oder ausbessern (kostet Material, ein Bautrupp steigt auf) → { ok, why }
 //   winter() / hit(x, z, k) Verfall anwenden (Winter bzw. Lawine/Steinschlag an einer Stelle) – läuft sonst von selbst
@@ -34,7 +37,13 @@
 //                           (kreuzHit während des Aufrichtens – Stufe 3 – wirft die Arbeit um den Anteil „schaden“ zurück)
 //   erschlossen()           Erschließung der Stockwerke (Bergalm; auf den anderen Landschaften nur Joch/Gipfel): [{ id: 'alm' | 'hochleger' | 'joch' |
 //                           'gipfel', name, zustand ('unerschlossen' | 'schneise' | 'steig' | 'besiedelt' | 'markiert' | 'gesichert' | 'im Bau' | 'kreuz'),
-//                           stufe 0…3, hinweis (nächster sinnvoller Schritt) }];  offen(id) → ist das Stockwerk nutzbar (Hochleger: Schneise + Stufen)?
+//                           stufe 0…3, hinweis (nächster sinnvoller Schritt) }];  Gipfel: 0 unerschlossen · 1 'klettersteig' (alle Felsabschnitte
+//                           tragen ihr Drahtseil) · 2 'im Bau' · 3 'kreuz'; dazu offen (Anstieg gangbar?).
+//   offen(id)               ist das Stockwerk nutzbar? 'hochleger': Schneise + Stufen · 'gipfel': der ganze Anstieg ist gangbar (Klettersteig) ·
+//                           Abschnitts-Id ('wand', 'grat', …): dieser Abschnitt ist gangbar.  sperre() → { id, name, text } des ersten gesperrten
+//                           Kletterabschnitts oder null
+//   zeug()                  Bergzeug: { vorrat, unterwegs (ausgeliehen), gesamt, fuehrer (der Bergführer hat eigenes) }
+//   gefahr()                Faktor ≥ 1 für Gänge fremder Module über das Joch (2i_schmuggel.js): BALANCE.berg.zeug.schmuggel, wenn kein Bergzeug da ist
 //   soemmerung()            Bergalm: { oben, unten (Kühe je Stockwerk), platzOben, platzUnten, bonus (Milchzuschlag der Sommerweide, 0 = gerade keiner) }
 //   auftrieb() / abtrieb()  Kühe von den Ställen unten in die am Hochleger umstellen bzw. zurück (Niederleger – Hochleger) → Anzahl
 //   hazard(kind, id?)       lässt an einer Rinne ('rockfall') bzw. einem Lahner ('avalanche') der Karte etwas abgehen (über Sim.events)
@@ -43,10 +52,14 @@
 //   beim Losbrechen und ({ phase: 'end', over: true }, 'end') am Ende (so versteht es auch 2h_schafe.js: { dur } = Beginn, phase 'end' = vorbei) · 'berg:fall' (fall { kind, ref, x, z, lost, what }, wesen) ·
 //   'berg:rescued' (fall, helfer) · 'berg:tot' (fall) · 'berg:pass' (offen) · 'berg:secured' (segId, art) · 'berg:decay' (segId, art, zustand) ·
 //   'berg:kreuz' (kreuz()) · 'berg:weihe' (kreuz()) · 'berg:snow' wird nicht gesendet (Sim.berg.snow() abfragen)
-// Zustand: S.berg = { snow, ws, falls, nextId, seg: { id: { s: { art: zustand }, job } }, kreuz: { st, t, up, hp, buch, fix, tag }, open, auto, … }
+// Zustand: S.berg = { snow, ws, falls, nextId, seg: { id: { s: { art: zustand }, job } }, kreuz: { st, t, up, hp, buch, fix, tag }, open, auto,
+//   told: { schlüssel: Zeitpunkt, bis zu dem eine Meldung nicht wiederholt wird }, zeugV (Stand der Bergzeug-Migration), aus (ausgeliehene
+//   Stücke – verschwindet ein Träger von der Alm, kehrt sein Bergzeug in den Vorrat zurück), … };  S.res.bergzeug;
+//   a.zeug (1 = geliehen, 2 = eigenes), a.duty.zg (der Auftrag braucht das Bergzeug noch); Gäste: g.bz (Gipfelzeit schon verlängert)
 //   Bewohner: a.duty.k = 'spalte' (liegt in der Spalte) | 'bergung' | 'steigbau' | 'kreuz', a.seilT (bis zu diesem Zeitpunkt S.t am Seil);
 //   Kühe: c.kraft (fehlt = 1)
-// Statistik: berg.stuerze, berg.gerettet, berg.tote, berg.vieh, berg.wetterstuerze, berg.gesichert, berg.gipfel (Besteigungen), berg.kreuz
+// Statistik: berg.stuerze, berg.gerettet, berg.tote, berg.vieh, berg.wetterstuerze, berg.gesichert, berg.gipfel (Besteigungen), berg.kreuz,
+//   berg.abgewiesen (Gipfelgeher, die mangels Klettersteig unten blieben), berg.zeugVerloren, earned.leihzeug
 // Zusammenspiel mit 2h_schafe.js (alles defensiv): Wer am Seil des Führers geht (a.roped, Sim.schafe.secured(x, z)), stürzt nicht; Hund und Führer
 //   verkürzen die Bergung (Sim.schafe.rescueFactor()); der Bergführer wird für Bergung, Bautrupp und Gipfelkreuz als Erster geholt, solange er
 //   weder führt noch mit dem Trieb zieht – sein Auftrag 'fuehrer' ruht so lange (a.duty.back) und lebt danach wieder auf. Für den Trieb nennt
@@ -55,10 +68,28 @@
 //   die die Holzknechte schlagen) und 'stufe' (Gefahr 'stufe': Stufen und Leitern). Über der Stufe (Terrain.region 'hoch') darf erst gebaut
 //   werden, wenn Schneise und Stufen stehen; der Wettersturz gilt nur oberhalb von Terrain.highZ (unten regnet es). Gesicherte Abschnitte
 //   gehen sich für Bewohner wirklich schneller (BALANCE.berg.secure.x.fast). Bus 'berg:erschlossen' (id, zustand); Statistik berg.erschlossen.
-// Daten: BALANCE.berg; neue Ware „eisen“; Kleinbau „lawinenverbau“; Wetterlage WEATHER.wettersturz; Kern-Haken Sim.hooks.heat / .faith.
+// Klettersteig und Bergzeug (BALANCE.berg.zeug):
+//   · Der Gipfel ist ein eigener Berg abseits des Jochs; der Anstieg führt vom Joch in Kehren durch Felsstufe ('wand'), Rinne und Grat. Die
+//     Felsabschnitte (Terrain: klettern – 'wand' und 'grat', auf der Alm 'schrofen' und 'grat') sind OHNE „Drahtseil und Klammern“ (Zustand
+//     ≥ zeug.seil) für alle gesperrt: Kreuzträger, Aufrichten, Ausbessern und Weihe warten mit einer Meldung, der Bautrupp darf nur in den
+//     Abschnitt, den er selbst sichert (also von unten nach oben). Verfällt das Seil, ist wieder zu – wer oben ist, steigt noch ab.
+//   · Ware „bergzeug“ (Seil, Steigeisen, Pickel): ein Stück je Person, wird nicht verbraucht. Wer nördlich des ersten Spaltenabschnitts
+//     bzw. im Fels unterwegs ist, nimmt sich eines aus dem Vorrat (a.zeug = 1) und gibt es nach der Rückkehr zurück; der Bergführer hat
+//     eigenes (a.zeug = 2, zählt nicht). Ohne: im Fels geht niemand (Trupps und Träger werden gar nicht erst losgeschickt), auf dem
+//     Gletscher droht auch AUF dem Steig der Spaltensturz (zeug.spalte je Sekunde, übrige Spaltengefahr × zeug.crev) und es geht langsamer
+//     (zeug.slow). Bei einem Spaltensturz bleibt es mit Wahrscheinlichkeit zeug.lose im Eis.
+//   · Andere Module: 2h_schafe.js – danger().crevasse × zeug.herd, wenn am Trupp kein Bergzeug greifbar ist; geführte Wanderer gehen mit
+//     Leihzeug des Führers (Bus 'guide:tour' → zeug.leih Taler Aufschlag je Gast, Statistik earned.leihzeug). 27_gaeste.js – Gipfelgeher auf
+//     Gletscherkarten bleiben ohne Klettersteig beim Gasthaus (Ziel wird 'einkehr') und sind sonst zeug.gipfelZeit länger aus.
+//     2i_schmuggel.js – gefahr(). Auf der Alm bleiben Gäste zum Hausberg unberührt (ihr Ziel liegt jenseits des Nordrands).
+//   · Alte Spielstände (S.berg.zeugV fehlt): zeug.gift Bergzeug, wenn schon ein Steig gesichert oder ein Kreuz begonnen war; steht das Kreuz
+//     oder ist es im Bau, bekommen die Felsabschnitte ihr Drahtseil geschenkt.
+// Daten: BALANCE.berg; neue Waren „eisen“ und „bergzeug“; Kleinbau „lawinenverbau“; Wetterlage WEATHER.wettersturz; Kern-Haken Sim.hooks.heat / .faith.
 // ---------------------------------------------------------------------------
 RES.eisen = { name: 'Eisenzeug', group: 'rohstoff', use: 'Drahtseile, Klammern und Beschläge für Steige und Gipfelkreuz', from: 'Händler' }; RES_ORDER.push('eisen');
 BALANCE.buy.eisen = 6;
+RES.bergzeug = { name: 'Bergzeug', group: 'ausruestung', use: 'Seil, Steigeisen und Pickel – ein Stück je Person für Gletscher und Fels; wird nicht verbraucht, nur ausgeliehen', from: 'Händler' }; RES_ORDER.push('bergzeug');
+BALANCE.buy.bergzeug = 10;
 WEATHER.wettersturz = { name: 'Wettersturz', cover: 1, rain: 0, dark: 0.5, wind: 2.3, snow: 1, fog: 1 };
 if (BALANCE.gaeste && BALANCE.gaeste.weather) BALANCE.gaeste.weather.wettersturz = 0;   // bei Wettersturz steigt kein Wanderer auf
 BUILDINGS.lawinenverbau = { name: 'Lawinenverbau', size: [9, 3], h: 2.4, cost: { bretter: 8 }, buildTime: 10, open: true, small: true, cat: 'wehr',
@@ -96,6 +127,12 @@ BALANCE.berg = {
   alp: { milk: 0.35, seasons: ['fruehling', 'sommer'] },
   schneise: 0.35,        // Bergalm: liegt die mittlere Walddichte am Steig durch den Bannwald darunter, gilt die Schneise als geschlagen   // danger().crevasse auf einem ungesicherten Spaltenabschnitt des Steigs ohne Neuschnee (eine Herde geht breiter als ein Mensch)
   guideRescue: 0.7,      // birgt der Bergführer selbst, geht es so viel schneller (wie Sim.schafe.rescueFactor für den Führer)
+  // Klettersteig und Bergzeug: seil = ab diesem Zustand von „Drahtseil und Klammern“ ist ein Felsabschnitt (Terrain: klettern) gangbar;
+  // fels = Gehtempo im Klettersteig bergauf (abwärts geht es am Seil so flott wie sonst); ohne Bergzeug auf dem Gletscher: slow = Tempo, spalte = Sturzgefahr je Sekunde AUF dem Steig in
+  // Spaltenabschnitten, crev = Faktor auf jede Spaltengefahr; lose = so oft bleibt das Bergzeug bei einem Spaltensturz im Eis;
+  // herd / schmuggel = Faktor auf die Gefahr für Trieb und Schwärzer, wenn kein Bergzeug da ist; leih = Aufschlag je geführtem Wanderer
+  // (Leihzeug); gift = Geschenk an alte Spielstände mit Steig oder Kreuz; gipfelZeit = so viel länger bleiben Gipfelgeher aus (s)
+  zeug: { seil: 0.5, fels: 0.8, slow: 0.6, spalte: 0.003, crev: 3, lose: 0.35, herd: 1.5, schmuggel: 1.5, leih: 3, gift: 3, gipfelZeit: 60 },
   crew: 2, hitDecay: 0.5, fast: 0.3, guideK: 1.5,   // Bautrupp, Schaden durch Lawine/Steinschlag, Tempogewinn gesicherter Abschnitte, Arbeitstempo des Bergführers
   // Wettersturz: Vorwarnung (s), Dauer von–bis (s), Chance je Spieltag nach Jahreszeit (nur Hochgebirge, nur Endlosspiel), Neuschnee je Sekunde,
   // Abtauen je Sekunde, Kraftverlust des Viehs im Freien je Sekunde, ab dieser Neuschneelage ist der Pass zu, Faktor auf die Lawinengefahr
@@ -105,12 +142,13 @@ BALANCE.berg = {
   // melt = Gletscherschmelze: an heißen, klaren Sommernachmittagen schwillt der Gletscherbach an (Chance je Spieltag, Pegel 0…1)
   hazard: { check: 15, rockfall: 0.5, avalanche: 0.3, near: 26, melt: 0.25, meltLevel: 0.6, meltFrom: 13, meltTo: 18 },
   // Gipfelkreuz: Material, Zimmern (s Arbeit), Balken (Traglasten), Träger, Aufrichten (s Arbeit), Wirkung, Blitzschlag
-  kreuz: { cost: { bretter: 12, eisen: 2 }, zimmern: 120, balken: 6, traeger: 2, aufrichten: 300, faith: 95, ruf: 10, fest: 40,
+  // (der Weg auf den Eiskogel ist weit: vier schwere Traglasten für drei Träger – eine Seilschaft und ein Nachzügler)
+  kreuz: { cost: { bretter: 12, eisen: 2 }, zimmern: 120, balken: 4, traeger: 3, aufrichten: 300, faith: 95, ruf: 10, fest: 40,
            blitz: 0.04, dmg: 0.4, fix: { bretter: 3, eisen: 1 }, fixWork: 90, gipfelShare: 0.3 },
 };
 
 (() => {
-  const X = Sim.X, K = BALANCE.berg, F = K.fall;
+  const X = Sim.X, K = BALANCE.berg, F = K.fall, ZG = K.zeug;
   const toast = (t, k) => Bus.emit('toast', t, k);
   const hg = () => !!Terrain.glacier, ba = () => Terrain.highZ !== null;   // hg: Karte mit Gletscher (Hochgebirge, Bergalm); ba: Stockwerke
   const st = () => Sim.S && Sim.S.berg, S0 = () => Sim.S;
@@ -154,18 +192,20 @@ BALANCE.berg = {
     return p * (1 - sicher(q));
   }
   function crevasseAt(x, z) { for (const c of Terrain.crevasses) if (dist2(x, z, c.x, c.z) < c.r) return c; return null; }
-  function riskAt(x, z) {
+  // zeug: Hat, wer hier geht, Bergzeug dabei? (ohne: auf dem Gletscher auch AUF dem Steig Spaltengefahr, überall auf dem Eis ein Vielfaches)
+  function riskAt(x, z, zeug) {
     const B = st(); if (!B) return null;
-    const q = segNear(x, z, F.routeW);
-    if (q) { const p = segRisk(q); return p > 0 ? { p, kind: K.seg[q.def.gefahr].kind, seg: q.id } : null; }
+    const q = segNear(x, z, F.routeW), ohne = zeug === false;
+    if (q) { let p = segRisk(q); if (ohne && q.def.gefahr === 'spalten') p = p * ZG.crev + ZG.spalte; return p > 0 ? { p, kind: K.seg[q.def.gefahr].kind, seg: q.id } : null; }
     if (Terrain.ice(x, z) < 0.3) return null;
     const c = crevasseAt(x, z);
-    return { p: (c ? F.zone : F.ice) * (1 + F.snowK * B.snow), kind: 'sturz', crevasse: c };
+    return { p: (c ? F.zone : F.ice) * (1 + F.snowK * B.snow) * (ohne ? ZG.crev : 1), kind: 'sturz', crevasse: c };
   }
   function danger(x, z) {
     const B = st(), ice = Terrain.ice(x, z), near = (l, k) => { let m = 0; for (const q of l) { const t = clamp((x - q.x) * -q.dx + (z - q.z) * -q.dz, 0, q.len), d = Math.hypot(x - (q.x - q.dx * t), z - (q.z - q.dz * t)); m = Math.max(m, 1 - smooth(q.w * 0.5, q.w * 0.5 + k, d)); } return m; };
     const c = crevasseAt(x, z), q = B ? segNear(x, z, F.routeW + 1.5) : null, free = q ? 1 - sicher(q) : 1, snow = B ? B.snow : 0;
-    const crev = q ? (q.def.gefahr === 'spalten' ? Math.min(1, K.herd.crev + (1 - K.herd.crev) * snow) * free : 0) : ice > 0.3 ? (c ? 1 : 0.15) : 0;
+    const ohne = ice > 0.3 && !zeugNah(x, z) ? ZG.herd : 1;   // ein Trupp ohne Seil und Steigeisen tut sich auf dem Eis schwerer
+    const crev = Math.min(1, (q ? (q.def.gefahr === 'spalten' ? Math.min(1, K.herd.crev + (1 - K.herd.crev) * snow) * free : 0) : ice > 0.3 ? (c ? 1 : 0.15) : 0) * ohne);
     return { ice, crevasse: crev, rockfall: near(Terrain.chutes, 8) * free, avalanche: near(Terrain.slides, 10) * (0.3 + 0.7 * snow) * free };
   }
   // Weg über einen Steig: von (x, z) zum Wegpunkt i der Route (unterwegs Befindliche gehen am Steig weiter, auch abwärts)
@@ -188,6 +228,60 @@ BALANCE.berg = {
   X.ACTIONS.bergPi = a => { a.pi = 0; };
   const walk = (path, s) => [X.act('bergPi'), Object.assign(X.go(path[path.length - 1][0], path[path.length - 1][1], s), { path })];
   const onMountain = (a, rn) => { const r = Terrain.routes[rn]; if (!r || !r.pts.length) return false; const n = nearIdx(r.pts, a.x, a.z); return n[1] < 14 && n[0] > 0; };
+
+  // ------------------------- Klettersteig und Bergzeug ----------------------
+  // Felsabschnitte der Gipfelroute (Terrain: klettern) sind nur mit „Drahtseil und Klammern“ gangbar; sperre(bis) nennt den ersten
+  // Kletterabschnitt ohne Klettersteig (bis = Abschnitt, vor dem die Prüfung endet – der Bautrupp darf in „seinen“ Abschnitt einsteigen)
+  const klSegs = () => segs().filter(q => q.def.klettern);
+  const segOffen = q => { const B = st(), s = B && B.seg[q.id]; return !!s && s.s.seil >= ZG.seil; };
+  function sperre(bis) {
+    const t = bis ? segById(bis) : null; if (bis && (!t || t.route !== 'gipfel')) return null;
+    for (const q of klSegs()) { if (t && q.def.a >= t.def.a) break; if (!segOffen(q)) return q; }
+    return null;
+  }
+  const sperreText = q => `der Abschnitt „${q.def.name}“ ist nicht gesichert – ohne „${K.secure.seil.name}“ kommt dort niemand hinauf`;
+  // Bergzeug: ein Stück je Person, aus dem Vorrat geliehen (a.zeug = 1) und nach der Rückkehr zurückgegeben; der Bergführer hat eigenes (2)
+  const isGuide = a => { const Y = Sim.S.schafe; return !!Y && Y.guide === a.id; };
+  const vorrat = () => Math.floor(Sim.S.res.bergzeug || 0);
+  function takeGear(a) {
+    if (a.zeug) return true;
+    if (isGuide(a)) { a.zeug = 2; return true; }
+    if (vorrat() < 1) return false;
+    Sim.S.res.bergzeug -= 1; a.zeug = 1; st().aus = (st().aus || 0) + 1; return true;
+  }
+  function giveGear(a) { if (a.zeug === 1) { Sim.S.res.bergzeug = (Sim.S.res.bergzeug || 0) + 1; st().aus = Math.max(0, (st().aus || 0) - 1); } delete a.zeug; }
+  // ein geliehenes Stück ist weg (im Eis geblieben)
+  function loseGear(a) { if (a.zeug !== 1) return false; delete a.zeug; st().aus = Math.max(0, (st().aus || 0) - 1); Sim.addStat('berg.zeugVerloren', 1); return true; }
+  // Wer mit geliehenem Bergzeug von der Alm verschwindet (fortgezogen, gefallen, entlassen – gleich durch welches Modul), hat es nicht mitgenommen:
+  // Fehlen Träger gegenüber der Zahl der ausgeliehenen Stücke, wandern diese zurück in den Vorrat
+  function zeugAbgleich(S, B) { const n = S.agents.filter(a => a.zeug === 1).length; if ((B.aus || 0) > n) S.res.bergzeug = (S.res.bergzeug || 0) + B.aus - n; B.aus = n; }
+  // Wo braucht man es? Auf dem Gletschereis und am Steig ab dem ersten Spaltenabschnitt (Gletscherkarten) bzw. ab dem ersten
+  // Kletterabschnitt des Gipfelanstiegs (Alm) – also nicht schon auf der Wiese neben dem Gletscher
+  let ZONE;
+  Bus.on('map:build', () => { ZONE = undefined; });
+  function zoneOf() {
+    if (ZONE !== undefined) return ZONE;
+    const r = Terrain.routes.gipfel, d = r.segs.find(q => q.gefahr === 'spalten') || r.segs.find(q => q.klettern); if (!d) return ZONE = null;
+    const Z = { ice: d.gefahr === 'spalten', i: d.a, pts: r.pts, x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 };
+    for (let i = d.a; i < r.pts.length; i++) { Z.x0 = Math.min(Z.x0, r.pts[i][0]); Z.x1 = Math.max(Z.x1, r.pts[i][0]); Z.z0 = Math.min(Z.z0, r.pts[i][1]); Z.z1 = Math.max(Z.z1, r.pts[i][1]); }
+    return ZONE = Z;
+  }
+  // m = Abstand, um den jemand die Zone schon wieder verlassen haben muss (Hysterese beim Zurückgeben)
+  function imBerg(a, m) {
+    const Z = zoneOf(); if (!Z) return false;
+    if (Z.ice && Terrain.ice(a.x, a.z) > 0.2) return true;
+    const w = 8 + (m || 0); if (a.x < Z.x0 - w || a.x > Z.x1 + w || a.z < Z.z0 - w || a.z > Z.z1 + w) return false;
+    for (let i = Z.i; i < Z.pts.length; i++) if (dist2(a.x, a.z, Z.pts[i][0], Z.pts[i][1]) < w) return true;
+    return false;
+  }
+  // braucht ein Auftrag an diesem Abschnitt zwingend Bergzeug? (alles ab dem ersten Kletterabschnitt des Gipfelanstiegs)
+  const felsJob = q => { const k = klSegs()[0]; return !!k && q.route === 'gipfel' && q.def.a >= k.def.a; };
+  // Ist für einen Trupp an dieser Stelle Bergzeug greifbar? (im Vorrat, oder jemand in der Nähe trägt es)
+  const zeugNah = (x, z) => vorrat() >= 1 || Sim.S.agents.some(a => a.zeug && dist2(a.x, a.z, x, z) < 16);
+  const zeugStand = () => { const S = Sim.S, out = S.agents.filter(a => a.zeug === 1).length; return { vorrat: vorrat(), unterwegs: out, gesamt: vorrat() + out, fuehrer: S.agents.some(isGuide) }; };
+  // Meldungen, die sich wiederholen könnten, höchstens alle vier Minuten
+  function tell(key, text) { const B = st(), S = Sim.S; if (!B.told) B.told = {}; if (B.told[key] > S.t) return; B.told[key] = +(S.t + 240).toFixed(0); toast(text, 'warn'); }
+  const OHNE = 'Kein Bergzeug im Vorrat – ohne Seil, Steigeisen und Pickel steigt niemand in den Fels (der Händler führt es)';
 
   // ------------------------------- Helfer ----------------------------------
   // Der Bergführer des Schafe-Moduls (S.schafe.guide) – auch während er an uns ausgeliehen ist
@@ -232,7 +326,8 @@ BALANCE.berg = {
     if (a.duty && a.duty.k === 'spalte') return null;
     X.endDuty(a, 'sturz'); X.releaseHolds(a); a.carry = null; a.asleep = false; a.anim = 'idle';
     a.duty = { k: 'spalte' }; a.plan = []; a.status = what === 'lawine' ? 'Liegt unter dem Schnee – ruft um Hilfe' : 'Liegt in der Spalte – ruft um Hilfe';
-    toast(`${a.name} ist ${WO[what] || WO.spalte}! Schnell: Jemand muss mit dem Seil hin, sonst erfriert ${a.base === 'vroni' ? 'sie' : 'er'}.`, 'warn');
+    const weg = a.zeug === 1 && Math.random() < ZG.lose && loseGear(a);
+    toast(`${a.name} ist ${WO[what] || WO.spalte}! Schnell: Jemand muss mit dem Seil hin, sonst erfriert ${a.base === 'vroni' ? 'sie' : 'er'}.${weg ? ' Das Bergzeug ist im Eis geblieben.' : ''}`, 'warn');
     return fallRec('agent', a, what);
   }
   function hurt(a, why) {
@@ -260,16 +355,20 @@ BALANCE.berg = {
   const ropeDown = e => { const d = depotDoor(e); e.seilT = +(Sim.S.t + 150).toFixed(1); if (!e.duty) e.plan = [X.go(d[0], d[1], 'Steigt am Seil vom Gletscher ab')]; };
   function check(e, dt, opt) {
     if (!st() || roped(e) || (opt && opt.roped)) return null;
-    const r = riskAt(e.x, e.z); return r && Math.random() < r.p * dt ? r : null;
+    const r = riskAt(e.x, e.z, opt && opt.zeug !== undefined ? !!opt.zeug : e.zeug !== undefined ? !!e.zeug : zeugNah(e.x, e.z)); return r && Math.random() < r.p * dt ? r : null;
   }
   function checkAll(S, B, dt) {
     const H = hg(), zs = H ? Terrain.route('pass')[0][1] + 6 : 0;
     for (const a of S.agents.slice()) {
       const d = a.duty && a.duty.k;
-      if (a.arriving || d === 'spalte' || roped(a)) continue;
+      if (a.arriving) continue;
+      // Bergzeug: wer in den Berg geht, nimmt sich eines aus dem Vorrat; wer wieder heraus ist (und keinen Auftrag oben hat), gibt es zurück
+      if (imBerg(a)) { if (!a.zeug) takeGear(a); } else if (a.zeug && !(a.duty && a.duty.zg) && !imBerg(a, 10)) giveGear(a);
+      if (d === 'spalte' || roped(a)) continue;
       if (!(H && a.z < zs) && !(d && MINE[d])) continue;
-      const r = riskAt(a.x, a.z); if (r && Math.random() < r.p * dt) accidentAgent(a, r);
+      const r = riskAt(a.x, a.z, !!a.zeug); if (r && Math.random() < r.p * dt) accidentAgent(a, r);
     }
+    zeugAbgleich(S, B);
     if (!H) return;
     for (const c of S.cows.slice()) { if (c.z >= zs || c.state === 'inStall' || c.thief) continue; const r = riskAt(c.x, c.z); if (r && r.kind === 'sturz' && Math.random() < r.p * dt) fallCow(c); }
     for (const g of S.guests || []) { if (g.z >= zs || g.state !== 'walk' || g.cos || roped(g) || g.gf) continue; /* g.gf: vom Bergführer geführt */ const r = riskAt(g.x, g.z); if (r && r.kind === 'sturz' && Math.random() < r.p * dt) fallGuest(g); }
@@ -288,6 +387,7 @@ BALANCE.berg = {
           v.duty = null; v.plan = []; v.hp = Math.min(v.hp === undefined ? 1 : v.hp, 0.15);
           toast(`${v.name} hat sich mit letzter Kraft selbst befreit – halb erfroren.`, 'warn'); continue;
         }
+        loseGear(v); delete v.zeug;   // sein Bergzeug bleibt mit ihm im Eis
         v.duty = null; X.freeAgent(v); S.agents.splice(S.agents.indexOf(v), 1); S.jobT = 0;
         toast(`${v.name} ist ${f.what === 'lawine' ? 'unter dem Schnee' : 'in der Spalte'} erfroren – niemand kam zu Hilfe.`, 'warn'); Bus.emit('agent:remove', v);
       } else {
@@ -464,11 +564,14 @@ BALANCE.berg = {
       const z = s.s[art], repair = z !== undefined, part = repair ? 1 - z : 1, cost = {};
       for (const k in d.cost) { const n = Math.ceil(d.cost[k] * part - 0.001); if (n > 0) cost[k] = n; }
       if (repair && !Object.keys(cost).length && z < 1) cost.bretter = 1;
-      const why = s.job ? 'Hier wird schon gebaut' : repair && z >= 0.999 ? 'In gutem Zustand' : stormy() ? 'Bei Wettersturz steigt niemand auf' : oben(q) ? OBEN : !affordable(cost) ? 'Zu wenig Material' : '';
+      const zu = sperre(q.id), fj = felsJob(q);
+      const why = s.job ? 'Hier wird schon gebaut' : repair && z >= 0.999 ? 'In gutem Zustand' : stormy() ? 'Bei Wettersturz steigt niemand auf' : oben(q) ? OBEN : zu ? 'Erst den Weg dorthin sichern: ' + sperreText(zu) : fj && !zeugFrei() ? OHNE : !affordable(cost) ? 'Zu wenig Material' : '';
       out.push({ art, name: d.name, desc: d.desc, cost, ok: !why, why, zustand: repair ? z : null, repair, work: d.work * part });
     }
     return out;
   }
+  // Bergzeug für einen neuen Trupp greifbar? (im Vorrat, beim abkömmlichen Bergführer oder schon bei einem Trupp am Berg)
+  const zeugFrei = () => vorrat() >= 1 || Sim.S.agents.some(a => a.zeug && (isGuide(a) || (a.duty && MINE[a.duty.k]))) || !!(guide() && !guide().asleep);
   function secure(id, art) {
     const o = options(id).find(q => q.art === art); if (!o) return { ok: false, why: 'Das geht hier nicht' };
     if (!o.ok) return { ok: false, why: o.why };
@@ -486,15 +589,26 @@ BALANCE.berg = {
     for (const q of segs()) {
       const s = B.seg[q.id]; if (!s || !s.job) continue;
       const have = S.agents.filter(a => a.duty && a.duty.k === 'steigbau' && a.duty.seg === q.id).length, m = segMid(q);
-      if (have < K.crew) for (const a of pickCrew(m[0], m[1], K.crew - have)) enlist(a, { k: 'steigbau', seg: q.id });
+      if (sperre(q.id)) { tell('bau:' + q.id, `Der Bautrupp für „${q.def.name}“ wartet: ${sperreText(sperre(q.id))}.`); continue; }
+      const fj = felsJob(q); let got = have;
+      if (have < K.crew) for (const a of pickCrew(m[0], m[1], K.crew - have)) { if (fj && !takeGear(a)) continue; enlist(a, { k: 'steigbau', seg: q.id, zg: fj ? 1 : undefined }); got++; }
+      if (fj && !got && !vorrat()) tell('zeug:bau', `Der Bautrupp für „${q.def.name}“ wartet: ${OHNE}.`);
     }
     const kz = B.kreuz, want = kz.fix > 0 || kz.st === 1 ? 1 : kz.st === 2 ? Math.min(K.kreuz.traeger, K.kreuz.balken - kz.up) : kz.st === 3 ? 2 : 0;
-    if (want) { const have = S.agents.filter(a => a.duty && a.duty.k === 'kreuz').length, d = Sim.depot(0, 0); if (have < want) for (const a of pickCrew(d ? d.x : 0, d ? d.z : 0, want - have)) enlist(a, { k: 'kreuz' }); }
+    if (want) {
+      const have = S.agents.filter(a => a.duty && a.duty.k === 'kreuz').length, d = Sim.depot(0, 0), auf = kz.st !== 1, zu = auf ? sperre() : null; let got = have;
+      if (zu) tell('kreuz:zu', `Das Gipfelkreuz wartet: ${sperreText(zu)}.`);
+      else if (have < want) for (const a of pickCrew(d ? d.x : 0, d ? d.z : 0, want - have)) { if (auf && !takeGear(a)) continue; enlist(a, { k: 'kreuz', zg: auf ? 1 : undefined }); got++; }
+      if (auf && !zu && !got && !vorrat()) tell('zeug:kreuz', `Das Gipfelkreuz wartet: ${OHNE}.`);
+    }
   }
   X.DUTIES.steigbau = a => {
     const B = st(), q = segById(a.duty.seg), s = q && B.seg[q.id];
     if (!s || !s.job) { release(a); return onMountain(a, q ? q.route : 'pass') ? walk(pathDown(a.x, a.z, q ? q.route : 'pass', ...depotDoor(a)), 'Steigt vom Berg ab') : null; }
     if (stormy()) return retreat(a, q.route);
+    // der Weg hinauf ist (wieder) zu, oder das Bergzeug fehlt: absteigen und warten, bis crews() den Trupp neu zusammenstellt
+    if (sperre(q.id) || (felsJob(q) && !takeGear(a))) { release(a); return onMountain(a, q.route) ? walk(pathDown(a.x, a.z, q.route, ...depotDoor(a)), 'Steigt ab – hier geht es nicht weiter') : null; }
+    if (felsJob(q)) a.duty.zg = 1;
     // Feierabend: absteigen, dann ist der Auftrag für heute zu Ende (am Morgen stellt crews() den Trupp neu zusammen)
     if (X.isNight()) { if (onMountain(a, q.route)) return walk(pathDown(a.x, a.z, q.route, ...depotDoor(a)), 'Steigt zum Feierabend ab'); release(a); return null; }
     const m = segMid(q), mi = Math.round((q.def.a + q.def.b) / 2);
@@ -530,7 +644,7 @@ BALANCE.berg = {
     const B = st(); if (!B) return [];
     return segs().map(q => {
       const s = B.seg[q.id] || { s: {}, job: null }, zs = Object.values(s.s);
-      return { id: q.id, name: q.def.name, route: q.route, von: q.pts[q.def.a], bis: q.pts[q.def.b], mitte: segMid(q), gefahr: q.def.gefahr, sicher: sicher(q),
+      return { id: q.id, name: q.def.name, route: q.route, von: q.pts[q.def.a], bis: q.pts[q.def.b], mitte: segMid(q), gefahr: q.def.gefahr, sicher: sicher(q), klettern: !!q.def.klettern, steil: q.def.steil || 0, offen: !q.def.klettern || segOffen(q),
         zustand: q.def.gefahr === 'wald' ? sicher(q) : zs.length ? Math.min(...zs) : 1, arten: Object.assign({}, s.s), job: s.job ? { art: s.job.art, left: s.job.t / s.job.all } : null, risk: segRisk(q) };
     });
   }
@@ -587,6 +701,9 @@ BALANCE.berg = {
     }
     if (k.st !== 2 && k.st !== 3 && !(k.fix > 0)) return done();
     if (stormy()) return retreat(a, 'gipfel');
+    // ohne Klettersteig oder ohne Bergzeug geht niemand hinauf (wer oben ist, steigt ab); crews() schickt wieder los, sobald es geht
+    if (sperre() || !takeGear(a)) { release(a); a.carry = null; return down('Steigt ab – hier geht es nicht weiter'); }
+    d.zg = 1;
     if (X.isNight()) { if (onMountain(a, 'gipfel')) return down('Steigt zum Feierabend ab'); release(a); a.carry = null; return null; }
     if (k.st === 2) {
       if (!d.load) {
@@ -619,9 +736,20 @@ BALANCE.berg = {
   Bus.on('lightning', () => { const S = Sim.S, B = st(); if (B && B.kreuz.st === 5 && S.mode === 'endless' && Math.random() < KZ.blitz * Sim.diff('berg')) kreuzHit(); });
   // Mit Kreuz wollen mehr Wanderer auf den Gipfel; das Gipfelbuch zählt die Besteigungen
   Bus.on('guest:add', g => { const B = st(); if (B && B.kreuz.st === 5 && B.kreuz.hp >= 0.5 && g && g.goal === 'einkehr' && !g.cos && Math.random() < KZ.gipfelShare) g.goal = 'gipfel'; });
+  Bus.on('guide:tour', gs => { const S = Sim.S; if (!S || !S.berg || !hg()) return; const n = (gs && gs.length || 1) * ZG.leih; S.res.taler += n; Sim.addStat('earned.leihzeug', n); Sim.addStat('earned', n); });
+  Bus.on('agent:remove', a => { if (a && a.zeug === 1 && Sim.S && Sim.S.berg) giveGear(a); else if (a) delete a.zeug; });
   function slowTick(S, B) {
     const k = B.kreuz;
-    if (k.st === 4 && S.day > k.tag && S.clock >= 9 && S.clock < 17 && !stormy()) kreuzWeihe();
+    if (k.st === 4 && S.day > k.tag && S.clock >= 9 && S.clock < 17 && !stormy()) { const zu = sperre(); if (zu) tell('weihe', `Die Kreuzweihe muss warten: ${sperreText(zu)}.`); else kreuzWeihe(); }
+    // Gipfelgeher (Gletscherkarten): ohne Klettersteig steigt kein Wanderer auf den Eiskogel – sie bleiben beim Gasthaus; mit ihm sind sie
+    // länger unterwegs als früher (der Weg ist weit)
+    if (hg()) for (const g of S.guests || []) {
+      if (g.cos || g.goal !== 'gipfel' || g.summited) continue;
+      if (g.state === 'away') { if (!g.bz) { g.bz = 1; g.t += ZG.gipfelZeit; } continue; }
+      const zu = sperre(); if (!zu) continue;
+      g.goal = 'einkehr'; Sim.addStat('berg.abgewiesen', 1);
+      tell('gast', `Wanderer wollten auf den ${Terrain.summit.name} – aber ${sperreText(zu)}. Sie bleiben beim Gasthaus.`);
+    }
     if (k.st === 5) for (const g of S.guests || []) if (g.summited && !g.buch) { g.buch = 1; k.buch++; Sim.addStat('berg.gipfel', 1); }
     passUpdate(S, B); trackErschlossen(S, B);
   }
@@ -635,19 +763,25 @@ BALANCE.berg = {
     return 1 + f;
   }
   // … und zwar wirklich: Bewohner auf einem gesicherten Abschnitt rücken zusätzlich vor (der Kern kennt nur ein Gehtempo)
+  // … und im Klettersteig langsamer, ebenso ohne Bergzeug auf dem Gletscher: der Schritt des Kerns wird anteilig zurückgenommen
   function hurry(dt, S) {
-    const r = Terrain.routes.pass; if (!r) return;
-    const z0 = r.pts[0][1] + 4;
+    const r = Terrain.routes.pass, z0 = r ? r.pts[0][1] + 4 : 0;
     for (const a of S.agents) {
-      if (a.z > z0 || !a.plan.length || a.plan[0].k !== 'go' || !a.plan[0].path) continue;
-      const k = speedAt(a.x, a.z); if (k > 1.01) X.follow(a, a.plan[0].path, BALANCE.walkSpeed * (k - 1), dt);
+      if (!a.plan.length || a.plan[0].k !== 'go' || !a.plan[0].path) continue;
+      const mine = a.duty && MINE[a.duty.k]; if (!(r && a.z <= z0) && !mine) continue;
+      const q = mine || (r && a.z < r.pts[r.pts.length - 1][1] + 12) ? segNear(a.x, a.z, F.routeW) : null;
+      const nx = a.plan[0].path[a.pi], auf = !nx || Terrain.h(nx[0], nx[1]) > Terrain.h(a.x, a.z);
+      const f = q && q.def.klettern ? (auf ? ZG.fels : 1) : !a.zeug && r && Terrain.ice(a.x, a.z) > 0.3 ? ZG.slow : 1;
+      if (f < 1) { const back = BALANCE.walkSpeed * (0.85 + S.workSpeed * 0.15) * dt * (1 - f); a.x -= Math.sin(a.hd) * back; a.z -= Math.cos(a.hd) * back; continue; }
+      if (r && a.z <= z0) { const k = speedAt(a.x, a.z); if (k > 1.01) X.follow(a, a.plan[0].path, BALANCE.walkSpeed * (k - 1), dt); }
     }
   }
 
   // ------------------------------ Erschließung -----------------------------
   // Stockwerke der Bergalm und was der Spieler schon erschlossen hat (auf den anderen Landschaften nur Joch und Gipfel)
   function offen(id) {
-    if (id !== 'hochleger') return true;
+    if (id === 'gipfel') return !!st() && !sperre();                        // der ganze Anstieg: alle Kletterabschnitte tragen ihr Drahtseil
+    if (id !== 'hochleger') { const q = segById(id); return !q || !q.def.klettern || (!!st() && segOffen(q)); }   // einzelner Abschnitt
     if (!ba()) return true;
     const w = segById('bannwald'), t = segById('stufe'), s = st().seg.stufe;
     return !!w && !!t && dichte(w) < K.schneise && dichte(t) < K.schneise && !!s && s.s.stufen >= 0.5;
@@ -672,8 +806,14 @@ BALANCE.berg = {
       out.push({ id: 'joch', name: 'Gletscher und Joch', stufe: n, zustand: ['unerschlossen', 'begonnen', 'markiert', 'gesichert'][n],
         hinweis: n < 2 ? 'Markiere den Steig über den Gletscher mit Stangen und Steinmännern (jeden Abschnitt bis zum Joch).' : n === 2 ? 'Sichere Spalten, Lahner und Jochsteig: Stege, Lawinenverbau, Drahtseil – und ein Biwak auf halbem Weg.' : '' });
     }
-    const k = B.kreuz.st, n = k === 5 ? 3 : k >= 3 ? 2 : k >= 1 ? 1 : 0;
-    out.push({ id: 'gipfel', name: Terrain.summit.name, stufe: n, zustand: ['unerschlossen', 'im Bau', 'im Bau', 'kreuz'][n], hinweis: n === 0 ? 'Stifte ein Gipfelkreuz.' : n < 3 ? 'Das Gipfelkreuz ist im Bau.' : '' });
+    // Gipfel: erst der Klettersteig (Drahtseil in den Felsabschnitten), dann – mit Bergzeug für die Träger – das Kreuz
+    const k = B.kreuz.st, zu = sperre(), n = k === 5 ? 3 : k >= 1 ? 2 : zu ? 0 : 1, zeug = zeugFrei();
+    const kl = klSegs().filter(q => !segOffen(q)).map(q => `„${q.def.name}“`).join(' und ');
+    out.push({ id: 'gipfel', name: Terrain.summit.name, stufe: n, zustand: ['unerschlossen', 'klettersteig', 'im Bau', 'kreuz'][n], offen: !zu,
+      hinweis: n === 3 ? (zu ? `Der Klettersteig ist verfallen (${kl}) – bessere das Drahtseil aus, sonst kommt kein Wanderer mehr hinauf.` : '')
+        : zu ? `${n ? 'Das Gipfelkreuz wartet: ' : ''}Sichere ${kl} mit „${K.secure.seil.name}“ – erst der Klettersteig macht den Fels gangbar.`
+        : !zeug ? `${n ? 'Das Gipfelkreuz wartet: ' : ''}Kauf Bergzeug beim Händler – ein Stück je Träger (Seil, Steigeisen, Pickel).`
+        : n === 1 ? 'Der Klettersteig steht. Stifte ein Gipfelkreuz.' : 'Das Gipfelkreuz ist im Bau.' });
     return out;
   }
   function trackErschlossen(S, B) {
@@ -684,7 +824,7 @@ BALANCE.berg = {
       if (e.stufe < was) continue;
       Sim.addStat('berg.erschlossen', e.stufe - was); S.stats['berg.stockwerk.' + e.id] = e.stufe;
       Bus.emit('berg:erschlossen', e.id, e.zustand);
-      if (ba() || e.stufe === 3) toast(`${e.name}: ${e.zustand === 'schneise' ? 'Die Schneise durch den Bannwald ist geschlagen' : e.zustand === 'steig' ? 'Der Steig über die Stufe steht – der Hochleger ist erschlossen' : e.zustand === 'besiedelt' ? 'Die Alm am Hochleger ist gegründet' : e.zustand === 'markiert' ? 'Der Steig zum Joch ist markiert' : e.zustand === 'gesichert' ? 'Der Steig zum Joch ist gesichert' : e.zustand === 'kreuz' ? 'Das Gipfelkreuz steht' : e.zustand}.`, 'good');
+      if (ba() || e.stufe === 3) toast(`${e.name}: ${e.zustand === 'schneise' ? 'Die Schneise durch den Bannwald ist geschlagen' : e.zustand === 'steig' ? 'Der Steig über die Stufe steht – der Hochleger ist erschlossen' : e.zustand === 'besiedelt' ? 'Die Alm am Hochleger ist gegründet' : e.zustand === 'markiert' ? 'Der Steig zum Joch ist markiert' : e.zustand === 'gesichert' ? 'Der Steig zum Joch ist gesichert' : e.zustand === 'kreuz' ? 'Das Gipfelkreuz steht' : e.zustand === 'klettersteig' ? 'Der Klettersteig steht – der Fels ist gangbar' : e.zustand}.`, 'good');
     }
   }
 
@@ -723,13 +863,23 @@ BALANCE.berg = {
   });
 
   // ------------------------------ Einbindung -------------------------------
-  const fresh = () => ({ snow: 0, ws: null, wsGap: 600, falls: [], nextId: 1, seg: {}, kreuz: { st: 0, t: 0, up: 0, hp: 1, buch: 0, fix: 0, tag: 0 }, open: false, chk: 0, slow: 0, hz: K.hazard.check, resT: 0, crewT: 0 });
+  const fresh = () => ({ snow: 0, ws: null, wsGap: 600, falls: [], nextId: 1, seg: {}, kreuz: { st: 0, t: 0, up: 0, hp: 1, buch: 0, fix: 0, tag: 0 }, open: false, chk: 0, slow: 0, hz: K.hazard.check, resT: 0, crewT: 0, told: {}, zeugV: 1, aus: 0 });
   Sim.hooks.newGame.push(S => { S.berg = fresh(); S.berg.open = passOpen(); });
   Sim.hooks.migrate.push(S => {
+    // Spielstände von vor dem Klettersteig (kein zeugV): Wer schon einen Steig gesichert oder ein Kreuz begonnen hat, bekommt ein paar
+    // Bergzeug geschenkt; steht das Kreuz oder ist es im Bau, gilt der Klettersteig als gebaut (sonst wäre das Kreuz entwertet)
+    const alt = !!S.berg && typeof S.berg === 'object' && S.berg.zeugV === undefined;
     const f = fresh(); if (!S.berg || typeof S.berg !== 'object') S.berg = f;
+    if (S.res.bergzeug === undefined) S.res.bergzeug = 0;
+    if (alt) {
+      const kz = S.berg.kreuz || {}, steig = Object.keys(S.berg.seg || {}).some(id => Object.keys((S.berg.seg[id] || {}).s || {}).length);
+      if (steig || kz.st > 0) S.res.bergzeug += ZG.gift;
+      if (kz.st > 0) { if (!S.berg.seg) S.berg.seg = {}; for (const q of klSegs()) { const e = S.berg.seg[q.id] || (S.berg.seg[q.id] = { s: {}, job: null }); if (!e.s) e.s = {}; e.s.seil = Math.max(e.s.seil || 0, 1); } }
+    }
     for (const k in f) if (S.berg[k] === undefined) S.berg[k] = f[k];
     for (const k in f.kreuz) if (S.berg.kreuz[k] === undefined) S.berg.kreuz[k] = f.kreuz[k];
     for (const id in S.berg.seg) if (!segById(id)) delete S.berg.seg[id];
+    S.berg.aus = S.agents.filter(a => a.zeug === 1).length;
     if (S.res.eisen === undefined) S.res.eisen = 0;
   });
   Sim.hooks.update.push((dt, S) => {
@@ -737,7 +887,7 @@ BALANCE.berg = {
     stepWs(dt, S, B);
     if (B.falls.length) stepFalls(dt, S, B);
     B.chk -= dt; if (B.chk <= 0) { B.chk += K.check; checkAll(S, B, K.check); }
-    if (hg()) hurry(dt, S);
+    hurry(dt, S);
     if (ba()) alp(dt, S);
     B.crewT -= dt; if (B.crewT <= 0) { B.crewT = 1.5; crews(S, B); }
     B.slow -= dt; if (B.slow <= 0) { B.slow = 1; slowTick(S, B); }
@@ -745,7 +895,7 @@ BALANCE.berg = {
   });
 
   Sim.berg = {
-    crevasseAt, danger, risk: (x, z) => { const r = riskAt(x, z); return r ? r.p : 0; }, check, report,
+    crevasseAt, danger, risk: (x, z, e) => { const r = riskAt(x, z, e ? !!e.zeug : undefined); return r ? r.p : 0; }, check, report,
     speed: speedAt, erschlossen, offen, soemmerung, auftrieb: () => umstellen(true), abtrieb: () => umstellen(false),
     falls: () => st() ? st().falls.map(f => Object.assign({}, f)) : [], rescue, autoRescue(on) { st().auto = !!on; },
     wettersturz, storm: () => st() && st().ws ? Object.assign({}, st().ws) : null, endStorm() { const B = st(); if (B && B.ws) endWs(Sim.S, B); },
@@ -753,5 +903,7 @@ BALANCE.berg = {
     passOpen, cold: () => stormy() ? 1 : 0, pathTo,
     segments, options, secure, winter, hit,
     kreuz, kreuzStart, kreuzWeihe, kreuzHit, kreuzRepair, hazard, guard, STAGES,
+    zeug: zeugStand, sperre: () => { const q = st() ? sperre() : null; return q ? { id: q.id, name: q.def.name, text: sperreText(q) } : null; },
+    gefahr: () => st() && Terrain.pass && !zeugFrei() ? ZG.schmuggel : 1,
   };
 })();
