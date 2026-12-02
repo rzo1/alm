@@ -20,6 +20,9 @@ Die Kampagnen „Speck und Gaudi“, „Schafe und Gletscher“, „Schmugglerwa
 | Bauen | Gebäude in der Bauleiste wählen, klicken; `R` dreht, Rechtsklick / `Esc` bricht ab | tippen, dann „Bauen“ |
 | Geschwindigkeit | Leertaste (Pause), `1` `2` `3` | Knöpfe oben rechts |
 | Speichern | automatisch, `Strg+S` | automatisch |
+| Wehrleute aufbieten | Bewohner anklicken → „Aufbieten“ (oder Waffenkammer → „Alle aufbieten“) | ebenso |
+| Wehrleute auswählen | anklicken; `Umschalt`+Klick nimmt dazu; Auswahlrahmen mit `Umschalt`+Ziehen oder Ziehen ab einem Wehrmann; `G` = alle | antippen; Knopf „Alle Wehrleute“ |
+| Wehrleute befehligen | Rechtsklick auf Boden = hingehen, auf Feind = angreifen; `H` = Stellung halten; `Esc` hebt die Auswahl auf | Ziel (Boden oder Feind) antippen |
 
 ## Aufbau
 
