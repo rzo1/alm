@@ -3588,6 +3588,378 @@ Sim.nahrung = (() => {
 })();
 
 
+/* ===================== 25_kadaver.js ===================== */
+// ---------------------------------------------------------------------------
+// KADAVER (Logik): Wer stirbt, bleibt liegen. Tote Bewohner werden zur Kapelle getragen und dort
+// begraben (Friedhof), Tierkadaver und tote Feinde am Waldrand verscharrt. Liegenlassen hat Folgen:
+// Trauer, Verwesung, Seuchengefahr, Wölfe. Kein DOM, kein three.js – Darstellung: 66_kadaver_view.js.
+//
+// Das Modul hängt sich an die Todesmeldungen der anderen Module:
+//   agent:dead (Kampf) · agent:died (Fieber) · foe:dead (Wolf, Dieb, Söldner) · cow:dead (Riss) · cow:died (Seuche, Notschlachtung).
+//   Hühner (hen:lost) hinterlassen nichts.
+//
+// Öffentliche API  Sim.kadaver
+//   list()                 alle Liegenden (S.corpses): { id, kind: 'mensch'|'feind'|'kuh'|'wolf', sub, name, title, x, z, hd, age, day,
+//                          cause, rot, tainted, by, carried, prio, … } – age in Spielstunden, rot = verwest, by = Id des Bewohners, der ihn holt
+//   graves()               alle Gräber (S.graves): { id, name, title, day, x, z, rot, text }
+//   add(kind, x, z, opt)   legt einen Leichnam/Kadaver hin. opt: { name, title, sub: 'dieb'|'soeldner', cause, look, hue, seed,
+//                          age (Stunden), tainted (verseucht), loot: [{ res, n }], gun }. Liefert den Eintrag (im Titelbild null).
+//   bury(id)               sofort beisetzen/verscharren – mit Grab, Trauer, Beute (für Missionen). Liefert true/false.
+//   clear(id)              gleichbedeutend mit bury(id)
+//   remove(id)             spurlos entfernen (kein Grab, keine Beute) – z. B. wenn ein Unbestatteter wieder aufsteht. Liefert den Eintrag oder null.
+//   prioritize(id)         „Vorrangig wegräumen“: der nächste Bewohner lässt seine Arbeit liegen (nachts und bei Gefahr trotzdem nicht)
+//   label(c)               Anzeigename („Leichnam von Hias“, „Kadaver von Liesl“, „Wolfskadaver“, „Toter Söldner“)
+//   block()                warum gerade nicht geräumt wird: 'nacht' | 'gefahr' | null
+//   malus()                aktueller Abzug von der Zufriedenheit (Unbestattete + Verwesendes + Trauer)
+//   risk()                 { plague, cattle } Seuchengefahr je Spielstunde, { wolf } Chance, dass heute Nacht Wölfe kommen (0, wenn nichts verwest)
+//   active()               ob Verwesung Folgen hat (Endlosspiel oder allow(true))
+//   allow(an)              Folgen (Seuche, Wölfe) auch in einer Mission zulassen/abschalten
+//
+// Bus-Ereignisse
+//   corpse:add (c) · corpse:rot (c) · corpse:pickup (c, a) · corpse:drop (c) · corpse:cleared (c, wie, beute, a)
+//                    wie: 'grab' | 'verscharrt' | 'zerfall' | 'entfernt'
+//   grave:add (grab, a) · loot (c, [{ res, n }], a)
+//
+// Zustand (JSON in Sim.S)
+//   S.corpses = [ … ], S.graves = [ … ], S.kadaver = { trauer, night, folgen }
+//   Bewohner: a.beruf (letzter Beruf, für die Grabinschrift), a.duty = { k: 'kadaver', c: id }, a.carry = 'kadaver'
+//   Ware „fell“ (Wolfsfell, beim Händler verkaufbar)
+//   Statistik: kadaver.graeber, kadaver.verscharrt, kadaver.zerfallen, kadaver.seuche, kadaver.woelfe
+// ---------------------------------------------------------------------------
+RES.fell = { name: 'Wolfsfell' }; if (!RES_ORDER.includes('fell')) RES_ORDER.push('fell');
+BALANCE.prices.fell = 9;
+BALANCE.kadaver = {
+  warnAt: 16, rotAfter: 24, boneAfter: 96,   // Spielstunden: Warnung, Verwesung beginnt, Zerfall zu Knochen
+  meat: 3, meatHours: 6,                     // Proviant von einer frisch gerissenen Kuh, wenn sie so rasch geborgen wird
+  pickTime: 2.5, graveTime: 9, digTime: 6,   // Sekunden: aufladen, Grab ausheben, verscharren
+  calm: 8,                                   // so lange nach einer Gefahr (Feinde, Feuer) wartet man ab, bevor wieder geräumt wird
+  sat: { mensch: 9, menschMax: 27, rot: 2, rotMax: 8, burial: 6, lost: 12, trauerMax: 18, fade: 6 / 300 },   // Abzüge in Prozentpunkten; fade je Sekunde
+  plague: 0.05, cattle: 0.07,                // Ansteckungschance je Spielstunde und verwesendem Kadaver (steigt mit der Liegezeit)
+  radius: 16, cowRadius: 18,                 // Umkreis, in dem Leute bzw. Vieh gefährdet sind
+  wolfChance: 0.3, wolves: [2, 3],           // je verwesendem Kadaver und Nacht; Größe des Rudels
+  loot: { dieb: { taler: [3, 8] }, soeldner: { taler: [8, 20], gewehr: 0.2, gewehrGun: 0.6, munition: 0.5, munitionN: [3, 8] } },
+  graveRow: 4, graveGap: 1.8,                // Friedhof: Gräber je Reihe, Abstand
+};
+
+Sim.kadaver = (() => {
+  const X = Sim.X, K = BALANCE.kadaver;
+  let slowT = 0, hAcc = 0, calmT = 0;
+  const toast = (t, kind) => Bus.emit('toast', t, kind);
+  const list = () => (Sim.S && Sim.S.corpses) || [];
+  const get = id => list().find(c => c.id === id) || null;
+  const rnd = r => r[0] + Math.floor(Math.random() * (r[1] - r[0] + 1));
+  const FOE = { dieb: 'Viehdieb', soeldner: 'Söldner' };
+  const label = c => c.kind === 'mensch' ? `Leichnam von ${c.name}` : c.kind === 'kuh' ? `Kadaver von ${c.name}` : c.kind === 'wolf' ? 'Wolfskadaver' : `Toter ${FOE[c.sub] || 'Fremder'}`;
+  const der = c => c.kind === 'mensch' ? `Der Leichnam von ${c.name}` : c.kind === 'kuh' ? `Der Kadaver von ${c.name}` : c.kind === 'wolf' ? 'Ein Wolfskadaver' : `Ein toter ${FOE[c.sub] || 'Fremder'}`;
+  // Wo liegt er? (für Meldungen)
+  function where(c) {
+    let best = null, bd = 16;
+    for (const b of Sim.S.buildings) {
+      const r = Sim.rectOf(b.type, b.x, b.z, b.rot);
+      if (b.type === 'weide' && c.x > r.x0 && c.x < r.x1 && c.z > r.z0 && c.z < r.z1) return 'auf der Weide';
+      const d = dist2(b.x, b.z, c.x, c.z); if (d < bd && !b.host) { bd = d; best = b; }
+    }
+    return best ? `bei „${Sim.prop(best, 'name')}“` : 'draußen auf der Alm';
+  }
+  const danger = () => !!((Sim.kampf && (Sim.kampf.threat() || Sim.kampf.pending())) || (Sim.events && Sim.events.burning().length));
+  const block = () => danger() ? 'gefahr' : X.isNight() ? 'nacht' : null;
+  const active = () => { const S = Sim.S; return !!S && S.mode !== 'menu' && (S.mode === 'endless' || !!(S.kadaver && S.kadaver.folgen)); };
+
+  // ------------------------------- Anlegen ---------------------------------
+  function add(kind, x, z, opt) {
+    const S = Sim.S; opt = opt || {};
+    if (!S || !S.corpses || S.mode === 'menu' || !['mensch', 'feind', 'kuh', 'wolf'].includes(kind)) return null;
+    const c = { id: S.nextId++, kind, sub: opt.sub || null, name: opt.name || (kind === 'wolf' ? 'Wolf' : kind === 'feind' ? FOE[opt.sub] || 'Fremder' : kind === 'kuh' ? 'Kuh' : 'Unbekannt'),
+      title: opt.title || (kind === 'mensch' ? 'Knecht' : ''), x, z, hd: opt.hd === undefined ? (S.nextId * 2.4) % TAU : opt.hd, age: opt.age || 0, day: S.day, cause: opt.cause || null,
+      look: opt.look || null, hue: opt.hue || 0, seed: opt.seed || S.nextId, tainted: !!opt.tainted, rot: false, warned: false, by: null, carried: false, prio: false };
+    if (opt.loot) c.loot = opt.loot.map(l => ({ res: l.res, n: l.n }));
+    if (opt.gun) c.gun = true;
+    if (c.age >= K.rotAfter) { c.rot = true; c.warned = true; } else if (c.age >= K.warnAt) c.warned = true;
+    S.corpses.push(c); slowT = 0;
+    Bus.emit('corpse:add', c);
+    return c;
+  }
+  Bus.on('agent:job', (a, b) => { if (a && b && BUILDINGS[b.type]) a.beruf = BUILDINGS[b.type].worker; });
+  const roleOf = a => a.beruf || (a.base === 'knecht' ? 'Knecht' : a.base === 'vroni' ? 'Sennerin' : a.base === 'sepp' ? 'Altknecht' : 'Bewohner');
+  const fromAgent = (a, cause, tainted) => a && add('mensch', a.x, a.z, { name: a.name, title: roleOf(a), look: a.base || a.look, seed: a.id, hd: a.hd, cause, tainted });
+  Bus.on('agent:dead', (a, cause) => fromAgent(a, cause || 'kampf', a.sick > 0));
+  Bus.on('agent:died', (a, cause) => fromAgent(a, cause || 'plague', true));
+  Bus.on('foe:dead', f => { if (f) add(f.kind === 'wolf' ? 'wolf' : 'feind', f.x, f.z, { sub: f.kind === 'wolf' ? null : f.kind, seed: f.id, hd: f.hd, cause: 'kampf', gun: !!f.gun, look: f.kind }); });
+  const fromCow = (c, cause) => c && add('kuh', c.x, c.z, { name: c.name, hue: c.hue, seed: c.id, hd: c.hd, cause, tainted: c.sick > 0 || cause === 'plague' });
+  Bus.on('cow:dead', (c, cause) => fromCow(c, cause || 'wolf'));
+  Bus.on('cow:died', (c, cause) => fromCow(c, cause || 'plague'));
+
+  // ------------------------------ Grabstellen ------------------------------
+  const treeNear = (x, z, r) => { const S = Sim.S; for (let i = 0; i < World.trees.length; i++) { const t = World.trees[i]; if (Math.abs(t.x - x) < r && Math.abs(t.z - z) < r && !(i < World.playTreeCount && S.trees[i] !== undefined)) return true; } return false; };
+  const spotFree = (x, z) => Terrain.inPlay(x, z) && !Terrain.isWater(x, z) && !X.blocked(x, z) && Terrain.slope(x, z) < 0.5;
+  // Nächster freier Platz auf dem Friedhof neben der Kapelle: [x, z, Drehung] – Reihe um Reihe von der Kapelle weg
+  function graveSpot() {
+    const S = Sim.S, k = S.buildings.find(b => b.type === 'kapelle' && b.prog >= 1); if (!k) return null;
+    const s = BUILDINGS.kapelle.size, taken = S.graves.map(g => [g.x, g.z]);
+    for (const c of S.corpses) if (c.gx !== undefined) taken.push([c.gx, c.gz]);
+    for (const side of [1, -1]) for (let i = 0; i < 48; i++) {
+      const row = Math.floor(i / K.graveRow), col = i % K.graveRow;
+      const p = Sim.localToWorld(k, side * (s[0] / 2 + 2.4 + row * K.graveGap * 1.15), (col - (K.graveRow - 1) / 2) * K.graveGap - 0.4);
+      if (!spotFree(p[0], p[1]) || taken.some(t => dist2(t[0], t[1], p[0], p[1]) < 1.2) || treeNear(p[0], p[1], 1.1)) continue;
+      return [+p[0].toFixed(2), +p[1].toFixed(2), k.rot * Math.PI / 2];
+    }
+    return null;
+  }
+  // Stelle am Waldrand (beim nächsten Baum), sonst ein Stück abseits
+  function edgeSpot(c) {
+    const S = Sim.S; let best = null, bd = 60;
+    for (let i = 0; i < World.playTreeCount; i++) {
+      if (S.trees[i] !== undefined) continue;
+      const t = World.trees[i], d = dist2(t.x, t.z, c.x, c.z); if (d >= bd) continue;
+      const a = Math.atan2(c.x - t.x, c.z - t.z), x = t.x + Math.sin(a) * 1.7, z = t.z + Math.cos(a) * 1.7;
+      if (spotFree(x, z)) { bd = d; best = [x, z]; }
+    }
+    if (best) return [+best[0].toFixed(2), +best[1].toFixed(2), 0];
+    for (let k = 0; k < 12; k++) { const a = k * TAU / 12, x = c.x + Math.sin(a) * 9, z = c.z + Math.cos(a) * 9; if (spotFree(x, z)) return [+x.toFixed(2), +z.toFixed(2), 0]; }
+    return [c.x, c.z, 0];
+  }
+  // Auf Gräbern wird nicht gebaut
+  Sim.hooks.canPlace.push((type, x, z, rot, r) => {
+    const S = Sim.S; if (!S || !S.graves || !S.graves.length) return undefined;
+    for (const g of S.graves) if (g.x > r.x0 - 1 && g.x < r.x1 + 1 && g.z > r.z0 - 1 && g.z < r.z1 + 1) return 'Hier ist der Friedhof';
+    return undefined;
+  });
+
+  // ------------------------------- Wegräumen -------------------------------
+  const mine = st => st.kad !== undefined;
+  // Träger lösen (ohne den Kadaver zu entfernen); liegt er auf der Trage, bleibt er an Ort und Stelle liegen
+  function release(c) {
+    const a = c.by && Sim.getA(c.by);
+    if (a && a.duty && a.duty.k === 'kadaver' && a.duty.c === c.id) {
+      a.duty = null;
+      if (a.plan.some(mine)) a.plan = [];
+      if (a.carry === 'kadaver') a.carry = null;
+      if (c.carried) { c.x = a.x; c.z = a.z; }
+    }
+    const was = c.carried; c.by = null; c.carried = false; delete c.gx; delete c.gz; delete c.gr;
+    if (was) Bus.emit('corpse:drop', c);
+  }
+  function rollLoot(c) {
+    if (c.loot) return c.loot;
+    const L = K.loot[c.sub], out = []; if (!L) return out;
+    out.push({ res: 'taler', n: rnd(L.taler) });
+    if (L.gewehr !== undefined && RES.gewehr && Math.random() < (c.gun ? L.gewehrGun : L.gewehr)) out.push({ res: 'gewehr', n: 1 });
+    if (L.munition !== undefined && RES.munition && Math.random() < L.munition) out.push({ res: 'munition', n: rnd(L.munitionN) });
+    return out;
+  }
+  // Endgültig austragen. how: 'grab' (Mensch beigesetzt) | 'verscharrt' | 'zerfall' | 'entfernt'
+  function settle(c, how, a) {
+    const S = Sim.S, i = S.corpses.indexOf(c); if (i < 0) return false;
+    const age = c.picked !== undefined ? c.picked : c.age, spot = c.gx !== undefined ? [c.gx, c.gz, c.gr || 0] : null;
+    release(c); S.corpses.splice(i, 1);
+    const got = [], who = a ? a.name : 'Man';
+    if (how === 'grab' || how === 'verscharrt') {
+      if (c.kind === 'mensch') {
+        how = 'grab';
+        const p = spot || graveSpot() || edgeSpot(c);
+        const g = { id: S.nextId++, name: c.name, title: c.title, day: c.day, x: p[0], z: p[1], rot: p[2], at: S.day, text: `Hier ruht ${c.name}, ${c.title}, † Tag ${c.day}` };
+        S.graves.push(g); Sim.addStat('kadaver.graeber', 1);
+        S.kadaver.trauer = Math.min(K.sat.trauerMax, S.kadaver.trauer + K.sat.burial);
+        Bus.emit('grave:add', g, a || null);
+        toast(`${c.name} ist ${S.buildings.some(b => b.type === 'kapelle') ? 'bei der Kapelle' : 'am Waldrand'} beigesetzt worden. Die Totenglocke läutet – die Trauer wird vergehen.`);
+      } else {
+        how = 'verscharrt';
+        if (c.kind === 'kuh' && c.cause !== 'cull' && !c.tainted && !c.rot && age <= K.meatHours) got.push({ res: 'proviant', n: K.meat });
+        if (c.kind === 'wolf' && !c.rot) got.push({ res: 'fell', n: 1 });
+        if (c.kind === 'feind') for (const l of rollLoot(c)) got.push(l);
+        for (const l of got) { S.res[l.res] = (S.res[l.res] || 0) + l.n; if (l.res === 'fell') Sim.addStat('produced.fell', l.n); }
+        Sim.addStat('kadaver.verscharrt', 1);
+        const txt = got.map(l => `${l.n} ${RES[l.res].name}`).join(', ');
+        if (got.length) Bus.emit('loot', c, got, a || null);
+        toast(c.kind === 'kuh' ? `${who === 'Man' ? 'Der Kadaver von ' + c.name + ' ist verscharrt' : who + ' hat ' + c.name + ' verscharrt'}${txt ? ` – vom frischen Riss ließ sich noch Fleisch retten (+${txt})` : ''}.`
+          : c.kind === 'wolf' ? `Der Wolfskadaver ist verscharrt${txt ? ` (+${txt})` : c.rot ? ' – das Fell war nicht mehr zu gebrauchen' : ''}.`
+          : `Der tote ${FOE[c.sub] || 'Fremde'} ist am Waldrand verscharrt${txt ? `. Beute: ${txt}` : ''}.`, got.length ? 'good' : undefined);
+      }
+    } else if (how === 'zerfall') {
+      Sim.addStat('kadaver.zerfallen', 1);
+      if (c.kind === 'mensch') { S.kadaver.trauer = Math.min(K.sat.trauerMax, S.kadaver.trauer + K.sat.lost); toast(`Von ${c.name} sind nur Gebeine geblieben – niemand hat ihn zur Kapelle getragen. Das lastet auf den Leuten.`, 'warn'); }
+      else toast(`${der(c)} ist zu Knochen zerfallen.`);
+    }
+    Bus.emit('corpse:cleared', c, how, got, a || null);
+    return true;
+  }
+  X.DUTIES.kadaver = a => {
+    const c = get(a.duty.c);
+    if (!c || c.by !== a.id) { a.duty = null; if (a.carry === 'kadaver') a.carry = null; return null; }
+    const mark = plan => { for (const st of plan) st.kad = c.id; return plan; };
+    const human = c.kind === 'mensch', what = human ? c.name : c.kind === 'kuh' ? c.name : c.kind === 'wolf' ? 'den Wolf' : 'den Toten';
+    if (!c.carried) {
+      if (block()) { release(c); return null; }
+      const ang = Math.atan2(a.x - c.x, a.z - c.z);
+      return mark([X.go(c.x + Math.sin(ang) * 0.9, c.z + Math.cos(ang) * 0.9, human ? `Geht zu ${c.name} (†)` : 'Geht zum Kadaver'),
+        X.anim('gather', K.pickTime, human ? `Bahrt ${c.name} auf` : `Lädt ${what} auf`, { fx: c.x, fz: c.z }), X.act('kadPick', { c: c.id })]);
+    }
+    if (c.gx === undefined) { const p = (human && graveSpot()) || edgeSpot(c); c.gx = p[0]; c.gz = p[1]; c.gr = p[2]; }
+    const chapel = human && Sim.S.buildings.some(b => b.type === 'kapelle' && b.prog >= 1);
+    return mark([X.go(c.gx + 0.9, c.gz + 0.3, human ? (chapel ? `Trägt ${c.name} zur Kapelle` : `Trägt ${c.name} zu Grabe`) : `Schleppt ${what} zum Waldrand`),
+      X.anim('chop', human ? K.graveTime : K.digTime, human ? `Hebt ein Grab für ${c.name} aus` : `Verscharrt ${what}`, { fx: c.gx, fz: c.gz }), X.act('kadDone', { c: c.id })]);
+  };
+  X.ACTIONS.kadPick = (a, st) => {
+    const c = get(st.c);
+    if (!c || c.by !== a.id || !a.duty || a.duty.k !== 'kadaver') { a.plan = []; return; }
+    c.carried = true; c.picked = c.age; a.carry = 'kadaver';
+    Bus.emit('corpse:pickup', c, a);
+  };
+  X.ACTIONS.kadDone = (a, st) => {
+    const c = get(st.c); a.carry = null;
+    if (!c || c.by !== a.id) { if (a.duty && a.duty.k === 'kadaver') a.duty = null; return; }
+    settle(c, c.kind === 'mensch' ? 'grab' : 'verscharrt', a);
+    a.status = 'Hat seine Pflicht getan';
+  };
+  const idle = a => !a.duty && !a.arriving && !(a.sick > 0);
+  function nearest(c, ok) {
+    let best = null, bd = 1e9;
+    for (const a of Sim.S.agents) { if (!idle(a) || !ok(a)) continue; const d = dist2(a.x, a.z, c.x, c.z); if (d < bd) { bd = d; best = a; } }
+    return best;
+  }
+  function assign(S) {
+    for (const c of S.corpses) {
+      if (!c.by) { if (c.carried) c.carried = false; continue; }
+      const a = Sim.getA(c.by);
+      if (!a || !a.duty || a.duty.k !== 'kadaver' || a.duty.c !== c.id) { if (a && a.carry === 'kadaver') a.carry = null; release(c); }
+      else if (c.carried) { c.x = a.x; c.z = a.z; }
+    }
+    const why = block();
+    if (why) {   // bei Gefahr lässt jeder alles fallen; bei Einbruch der Nacht wird nur zu Ende getragen, was schon auf der Trage liegt
+      for (const c of S.corpses) if (c.by && (why === 'gefahr' || !c.carried)) release(c);
+      if (why === 'gefahr') calmT = K.calm;
+      return;
+    }
+    if (calmT > 0) { calmT -= 1; return; }   // erst wenn die Luft eine Weile rein ist
+    const open = S.corpses.filter(c => !c.by);
+    if (!open.length) return;
+    const rank = c => (c.prio ? 1000 : 0) + (c.kind === 'mensch' ? 500 : 0) + (c.rot ? 100 : 0) + Math.min(99, c.age);
+    open.sort((p, q) => rank(q) - rank(p));
+    for (const c of open) {
+      // freie Bewohner zuerst; sonst der nächste Arbeiter – er bringt erst seinen Arbeitsgang zu Ende (außer bei Vorrang)
+      const a = c.prio ? nearest(c, () => true) : nearest(c, q => !q.job && !q.asleep) || nearest(c, q => !!q.job);
+      if (!a) break;
+      take(c, a, c.prio || !a.job);
+    }
+  }
+  function take(c, a, now) {
+    c.by = a.id; a.duty = { k: 'kadaver', c: c.id };
+    if (now) { X.releaseHolds(a); a.plan = []; a.carry = null; a.asleep = false; }
+  }
+  function prioritize(id) {
+    const c = get(id); if (!c) return false;
+    c.prio = true; slowT = 0;
+    const a = c.by && Sim.getA(c.by);
+    if (a && !c.carried && !a.plan.some(mine) && !block()) { X.releaseHolds(a); a.plan = []; a.carry = null; }
+    return true;
+  }
+
+  // ----------------------------- Folgen: Trauer ----------------------------
+  function malus() {
+    const S = Sim.S; if (!S || !S.corpses) return 0;
+    let m = 0, r = 0;
+    for (const c of S.corpses) { if (c.kind === 'mensch') m++; else if (c.rot) r++; }
+    return Math.min(K.sat.menschMax, m * K.sat.mensch) + Math.min(K.sat.rotMax, r * K.sat.rot) + S.kadaver.trauer;
+  }
+  // -------------------------- Folgen: Seuche, Wölfe -------------------------
+  const rotK = c => clamp(0.5 + (c.age - K.rotAfter) / 24, 0.5, 2) * (c.tainted ? 2 : 1);   // je länger er liegt, desto gefährlicher
+  function risk() {
+    const S = Sim.S, out = { plague: 0, cattle: 0, wolf: 0 }; if (!S || !S.corpses) return out;
+    let n = 0;
+    for (const c of S.corpses) if (c.rot) { n++; out.plague += K.plague * rotK(c); out.cattle += K.cattle * rotK(c); }
+    out.wolf = n ? 1 - Math.pow(1 - K.wolfChance, n) : 0;
+    return out;
+  }
+  function contagion(S, dh) {
+    if (!Sim.events || !Sim.events.trigger) return;
+    for (const c of S.corpses) {
+      if (!c.rot) continue;
+      const k = rotK(c) * dh;
+      if (Math.random() < K.plague * k) {
+        const near = S.agents.filter(a => !a.arriving && !a.asleep && !(a.sick > 0) && !(S.t < a.immune) && dist2(a.x, a.z, c.x, c.z) < K.radius);
+        if (near.length) {
+          const a = pick(near);
+          toast(`${der(c)} verwest ${where(c)} – ${a.name} hat sich daran das Fieber geholt! Räumt ihn endlich weg.`, 'warn');
+          Sim.addStat('kadaver.seuche', 1); Sim.events.trigger('plague', { warn: 0, ids: [a.id] });
+        }
+      }
+      if (Math.random() < K.cattle * k) {
+        const near = S.cows.filter(q => !(q.sick > 0) && !(S.t < q.immune) && dist2(q.x, q.z, c.x, c.z) < K.cowRadius);
+        if (near.length) {
+          const q = pick(near);
+          toast(`${der(c)} verwest ${where(c)} – ${q.name} hat sich daran angesteckt! Räumt ihn endlich weg.`, 'warn');
+          Sim.addStat('kadaver.seuche', 1); Sim.events.trigger('cattlePlague', { warn: 0, ids: [q.id] });
+        }
+      }
+    }
+  }
+  function wolves(S) {
+    if (!X.isNight()) return;
+    const id = S.clock >= BALANCE.nightFrom ? S.day : S.day - 1;
+    if (S.kadaver.night === id) return;
+    S.kadaver.night = id;   // je Nacht wird einmal gewürfelt
+    const r = risk().wolf;
+    if (!(r > 0) || !Sim.kampf || Sim.kampf.threat() || Sim.kampf.pending() || Math.random() >= r) return;
+    const c = S.corpses.find(q => q.rot);
+    toast(`Der Aasgeruch lockt Wölfe an: ${der(c).replace(/^Der |^Ein /, m => m.toLowerCase())} liegt noch immer ${where(c)}!`, 'warn');
+    Sim.addStat('kadaver.woelfe', 1);
+    Sim.kampf.spawn('wolf', rnd(K.wolves), { warn: (BALANCE.kampf && BALANCE.kampf.warn.wolf) || 12 });
+  }
+
+  // --------------------------------- Takt ----------------------------------
+  const fresh = () => ({ trauer: 0, night: 0, folgen: false });
+  Sim.hooks.newGame.push(S => { S.corpses = []; S.graves = []; S.kadaver = fresh(); });
+  Sim.hooks.migrate.push(S => {
+    if (!Array.isArray(S.corpses)) S.corpses = [];
+    if (!Array.isArray(S.graves)) S.graves = [];
+    const f = fresh(); if (!S.kadaver || typeof S.kadaver !== 'object') S.kadaver = f;
+    for (const k in f) if (S.kadaver[k] === undefined) S.kadaver[k] = f[k];
+    if (S.trader && S.trader.prices && S.trader.prices.fell === undefined) S.trader.prices.fell = BALANCE.prices.fell;
+    for (const a of S.agents) {   // Aufträge, deren Kadaver es nicht mehr gibt
+      if (a.duty && a.duty.k === 'kadaver' && !S.corpses.some(c => c.id === a.duty.c && c.by === a.id)) { a.duty = null; if (a.carry === 'kadaver') a.carry = null; if (a.plan && a.plan.some(mine)) a.plan = []; }
+    }
+  });
+  Sim.hooks.update.push((dt, S) => {
+    if (!S.corpses || !S.kadaver || S.mode === 'menu') return;   // im Titelbild passiert nichts
+    const k = S.kadaver;
+    if (k.trauer > 0) k.trauer = Math.max(0, k.trauer - dt * K.sat.fade);
+    if (S.corpses.length || k.trauer > 0) {
+      const m = malus();
+      if (m > 0) { const was = S.sat; S.sat = Math.max(0, S.sat - m); S.workSpeed *= (0.7 + 0.5 * S.sat / 100) / (0.7 + 0.5 * was / 100); }
+    }
+    if (!S.corpses.length) { hAcc = 0; return; }
+    // Liegezeit in Spielstunden – im selben Takt wie die Uhr (nachts schneller)
+    const dh = S.frozenClock ? 0 : dt * 24 / BALANCE.dayLength * (S.clock > 21.5 || S.clock < 4.5 ? BALANCE.nightSpeed : 1);
+    for (const c of S.corpses) c.age += dh;
+    hAcc += dh; slowT -= dt;
+    if (slowT > 0) return;
+    slowT = 1; const span = hAcc; hAcc = 0;
+    for (const a of S.agents) if (a.job && !a.beruf) { const b = Sim.getB(a.job); if (b) a.beruf = BUILDINGS[b.type].worker; }
+    for (const c of S.corpses.slice()) {
+      if (c.age >= K.boneAfter) { settle(c, 'zerfall'); continue; }
+      if (!c.warned && c.age >= K.warnAt) {
+        c.warned = true;
+        toast(`${der(c)} liegt ${S.day > c.day ? 'seit gestern' : 'schon seit Stunden'} ${where(c)} und beginnt bald zu verwesen – das bringt Seuchen und lockt nachts die Wölfe an. Lass ihn wegräumen!`, 'warn');
+      }
+      if (!c.rot && c.age >= K.rotAfter) {
+        c.rot = true; Bus.emit('corpse:rot', c);
+        toast(`${der(c)} verwest ${where(c)}! Seuchengefahr für Leute und Vieh in der Nähe – und der Geruch zieht Wölfe an.`, 'warn');
+      }
+    }
+    assign(S);
+    if (active()) { contagion(S, span); wolves(S); }
+  });
+
+  const bury = id => { const c = get(id); return !!c && settle(c, c.kind === 'mensch' ? 'grab' : 'verscharrt', null); };
+  return {
+    list, graves: () => (Sim.S && Sim.S.graves) || [], get, add, bury, clear: bury,
+    remove(id) { const c = get(id); if (!c) return null; settle(c, 'entfernt', null); return c; },
+    prioritize, label, block, malus, risk, active,
+    allow(on) { Sim.S.kadaver.folgen = !!on; },
+  };
+})();
+
+
 /* ===================== 26_almen.js ===================== */
 // ---------------------------------------------------------------------------
 // ALMEN: Siedlungseinheiten mit Mittelpunkt, Einzugsradius und Gebäudegrenze; Brücke und zweite Alm.
@@ -8421,6 +8793,209 @@ const KampfView = (() => {
       <div class="status">${hunted ? 'Der Jäger ist ihm auf der Spur' : Sim.isNight() && g.state === 'graze' ? 'Ruht im Unterholz' : GAME_STATE[g.state] || ''}</div>
       <div class="hint">Scheues Wild flieht, wenn ihm jemand zu nahe kommt. Eine Jagdhütte macht daraus ${UI.ic('wildbret')} Wildbret.</div>`;
   };
+})();
+
+
+/* ===================== 66_kadaver_view.js ===================== */
+// ---------------------------------------------------------------------------
+// KADAVER (Darstellung und Bedienung): liegende Tote und Tierkadaver (vorhandene Modelle, gekippt und
+// abgedunkelt), Fliegen über Verwesendem, Trage/Bündel beim Tragen, Friedhof mit Grabkreuzen neben der
+// Kapelle, frische Erdhügel am Waldrand, Symbol „fell“, Totenglocke, Infofenster.
+//
+// Bedienung: Kadaver anklicken → Art, Alter, Zustand, wer ihn holt, Knopf „Vorrangig wegräumen“.
+//            Grabkreuz anklicken → Inschrift („Hier ruht Hias, Holzknecht, † Tag 12“).
+// ---------------------------------------------------------------------------
+const KadaverView = (() => {
+  const K = BALANCE.kadaver, kd = Sim.kadaver;
+  let ready = false, flyT = 0, bundles = 0;
+  const cObj = new Map(), gObj = new Map(), mounds = [];
+
+  // -------------------------------- Symbol ---------------------------------
+  Icons.D.fell = g => {
+    const gr = g.createLinearGradient(12, 8, 52, 58); gr.addColorStop(0, '#8d8f93'); gr.addColorStop(1, '#55575c');
+    g.fillStyle = gr; g.strokeStyle = '#25262a'; g.lineWidth = 2.5;
+    g.beginPath(); g.moveTo(32, 5); g.lineTo(40, 13); g.lineTo(57, 9); g.lineTo(50, 23); g.quadraticCurveTo(46, 32, 51, 42); g.lineTo(59, 55); g.lineTo(42, 51);
+    g.lineTo(36, 61); g.lineTo(32, 55); g.lineTo(28, 61); g.lineTo(22, 51); g.lineTo(5, 55); g.lineTo(13, 42); g.quadraticCurveTo(18, 32, 14, 23); g.lineTo(7, 9); g.lineTo(24, 13); g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = '#3a3b40'; g.beginPath(); g.ellipse(32, 31, 5, 19, 0, 0, TAU); g.fill();
+    g.fillStyle = '#c9c6bc'; g.beginPath(); g.ellipse(22, 36, 3.5, 9, 0.25, 0, TAU); g.fill(); g.beginPath(); g.ellipse(42, 36, 3.5, 9, -0.25, 0, TAU); g.fill();
+  };
+
+  // --------------------------------- Klang ---------------------------------
+  // Totenglocke: drei tiefe, langsame Schläge
+  Sound.FX.totenglocke = (k = 1) => {
+    const { tone, now } = Sound.kit, t = now(), f = 247;
+    for (let i = 0; i < 3; i++) for (const [m, a] of [[1, 1], [2.76, 0.5], [5.4, 0.22], [0.5, 0.35]]) tone('sine', f * m, t + i * 1.7, 0.004, 2.6 / Math.sqrt(m), 0.2 * a * k, undefined, { rev: true });
+  };
+
+  // ------------------------------ Szenenobjekte ----------------------------
+  // Abgedunkelte Kopien der gemeinsamen Materialien (Stufe 1 = tot, 2 = verwest); je Ausgangsmaterial nur eine Kopie
+  const darkCache = new Map();
+  function darkMat(m, lvl) {
+    const key = m.uuid + ':' + lvl; let d = darkCache.get(key);
+    if (!d) {
+      d = m.clone();
+      if (d.emissive) { d.emissive.setRGB(0, 0, 0); d.emissiveIntensity = 0; }
+      if (lvl === 2) d.color.setRGB(0.12, 0.16, 0.08); else d.color.setRGB(0.34, 0.32, 0.31);   // kräftig: die Szene ist hell belichtet
+      darkCache.set(key, d);
+    }
+    return d;
+  }
+  function tint(o, lvl) {
+    o.lvl = lvl;
+    o.root.traverse(n => { if (n.isMesh) { if (!n.userData.km) n.userData.km = n.material; n.material = darkMat(n.userData.km, lvl); } });
+  }
+  function addCorpse(c, delay) {
+    let o, off, lift;
+    if (c.kind === 'kuh') { o = Models.quadruped('cow', c.hue || 0); off = 1.05; lift = 0.38; }
+    else if (c.kind === 'wolf') { o = typeof KampfView !== 'undefined' && KampfView.wolf ? KampfView.wolf(c.seed || 0) : Models.quadruped('cow', 0); if (!o.quad) o.root.scale.setScalar(0.6); off = 0.8; lift = 0.24; }
+    else { const look = Models.LOOKS[c.look] ? c.look : c.kind === 'feind' ? 'knecht' : 'knecht'; o = Models.human(look, c.seed || 0); off = 1.05; lift = 0.2; o.armL.rotation.z = -0.5; o.armR.rotation.x = -0.4; o.legL.rotation.x = 0.25; o.legR.rotation.x = -0.2; if (o.props.staff) o.props.staff.visible = false; }
+    o.off = off; o.lift = lift; o.delay = delay || 0; o.c = c;
+    o.root.rotation.set(0, c.hd || 0, 1.5);
+    tint(o, c.rot ? 2 : 1);
+    put(o); o.root.visible = !c.carried && o.delay <= 0;
+    Gfx.scene.add(o.root); cObj.set(c.id, o);
+    return o;
+  }
+  // Der Körper kippt um die Füße: so verschieben, dass seine Mitte auf (c.x, c.z) liegt
+  function put(o) {
+    const c = o.c, hd = c.hd || 0, x = c.x + Math.cos(hd) * o.off, z = c.z - Math.sin(hd) * o.off;
+    o.root.position.set(x, Terrain.h(c.x, c.z) + o.lift, z); o.px = c.x; o.pz = c.z;
+  }
+  function addGrave(g, S) {
+    const fresh = S.day - (g.at || g.day) < 3;
+    const m = Models.partMesh(b => {
+      b.ball('plain', 0.5, 0, 0.02, 0.42, { sx: 0.85, sy: 0.4, sz: 1.75, c: fresh ? 0x5d4634 : 0x5d7a3c, detail: 1 });
+      b.box('wood', 0.11, 1.2, 0.11, 0, 0, -0.55, { c: 0x4a3524 }); b.box('wood', 0.64, 0.11, 0.1, 0, 0.74, -0.55, { c: 0x4a3524 });
+      b.beam('wood', [-0.4, 1.12, -0.55], [0, 1.36, -0.55], 0.06, { c: 0x3a2a1c, t2: 0.2 }); b.beam('wood', [0.4, 1.12, -0.55], [0, 1.36, -0.55], 0.06, { c: 0x3a2a1c, t2: 0.2 });
+      if (!fresh) for (const [x, z, col] of [[-0.2, 0.2, 0xf1ece0], [0.18, 0.5, 0xe2c84a], [0, 0.85, 0xc9507a]]) b.ball('plain', 0.07, x, 0.24, z, { c: col, detail: 0 });
+    });
+    m.position.set(g.x, Terrain.h(g.x, g.z) - 0.03, g.z); m.rotation.y = g.rot || 0;
+    Gfx.scene.add(m); gObj.set(g.id, { m, fresh });
+  }
+  function addMound(x, z) {
+    const m = Models.partMesh(b => { b.ball('plain', 0.5, 0, 0, 0, { sx: 1.5, sy: 0.38, sz: 1.1, c: 0x5d4634, detail: 1 }); b.ball('plain', 0.14, 0.5, 0.1, 0.3, { c: 0x8a8880, detail: 0 }); });
+    m.position.set(x, Terrain.h(x, z), z); m.rotation.y = (x * 7 + z * 3) % TAU; Gfx.scene.add(m); mounds.push({ m, t: 240 });
+  }
+  // Traglast am Bewohner: Leichnam im Leintuch bzw. Kadaver im Sack (das Tragemodell des Kerns kennt nur seine eigenen Lasten)
+  function bundleOf(h) {
+    if (h.kadB) return h.kadB;
+    const mk = fn => { const g = Models.partMesh(fn); g.position.set(0, 0.96, 0.42); g.visible = false; h.body.add(g); return g; };
+    h.kadB = {
+      leiche: mk(b => { b.ball('plain', 0.2, 0, 0, 0, { sx: 3.6, sy: 0.85, sz: 0.95, c: 0xd9d2bf, detail: 1 }); b.ball('plain', 0.15, 0.62, 0.03, 0, { c: 0xcfc8b4, detail: 1 }); for (const x of [-0.4, 0.1]) b.box('plain', 0.04, 0.36, 0.4, x, -0.18, 0, { c: 0x7d6044 }); }),
+      sack: mk(b => { b.ball('plain', 0.24, 0, 0, 0, { sx: 2.6, sy: 0.9, sz: 1.0, c: 0x4a3a2c, detail: 1 }); b.box('plain', 0.05, 0.42, 0.46, 0.15, -0.21, 0, { c: 0x2b2019 }); }),
+    };
+    return h.kadB;
+  }
+
+  Gfx.hooks.reset.push(S => {
+    ready = true;
+    for (const o of cObj.values()) Gfx.scene.remove(o.root); cObj.clear();
+    for (const o of gObj.values()) Gfx.scene.remove(o.m); gObj.clear();
+    for (const q of mounds) Gfx.scene.remove(q.m); mounds.length = 0;
+    bundles = 0;
+    for (const c of S.corpses || []) addCorpse(c);
+    for (const g of S.graves || []) addGrave(g, S);
+  });
+  Gfx.hooks.update.push((S, dt) => {
+    if (!ready || !S.corpses) return;
+    for (const q of mounds) { q.t -= dt; if (q.t < 30) q.m.scale.y = Math.max(0.05, q.t / 30); }
+    if (mounds.length && mounds[0].t <= 0) Gfx.scene.remove(mounds.shift().m);
+    if (!S.corpses.length && !cObj.size && !bundles) return;
+    flyT -= dt; const fly = flyT <= 0; if (fly) flyT = 0.09;
+    for (const c of S.corpses) {
+      const o = cObj.get(c.id) || addCorpse(c);
+      if (o.delay > 0) o.delay -= dt;
+      o.root.visible = !c.carried && o.delay <= 0;
+      if (c.carried) continue;
+      if (o.px !== c.x || o.pz !== c.z) put(o);
+      if (c.rot && o.lvl !== 2) tint(o, 2);
+      if (c.rot && fly && Math.random() < 0.6) {   // Fliegen
+        const a = Math.random() * TAU, r = 0.2 + Math.random() * 0.7;
+        Gfx.emit(c.x + Math.sin(a) * r, Terrain.h(c.x, c.z) + 0.5 + Math.random() * 0.8, c.z + Math.cos(a) * r,
+          { life: 0.45 + Math.random() * 0.5, vx: Math.cos(a) * 1.6, vy: (Math.random() - 0.5) * 1.4, vz: -Math.sin(a) * 1.6, s0: 0.075, s1: 0.06, a: 1, r: 0.02, g: 0.02, b: 0.02 });
+      }
+    }
+    if (cObj.size > S.corpses.length) for (const [id, o] of cObj) if (!S.corpses.includes(o.c)) { Gfx.scene.remove(o.root); cObj.delete(id); }
+    // Traglasten
+    let n = 0;
+    for (const a of S.agents) {
+      const h = Gfx.agentObj(a.id); if (!h || (!h.kadB && a.carry !== 'kadaver')) continue;
+      const b = bundleOf(h), c = a.carry === 'kadaver' && a.duty && a.duty.k === 'kadaver' ? kd.get(a.duty.c) : null;
+      b.leiche.visible = !!c && c.kind === 'mensch'; b.sack.visible = !!c && c.kind !== 'mensch';
+      if (c) n++;
+    }
+    bundles = n;
+  });
+  Gfx.hooks.pick.push((ray, test, sphereT, big) => {
+    const S = Sim.S; if (!S.corpses || S.mode === 'menu') return;
+    for (const c of S.corpses) if (!c.carried) test(sphereT(ray, c.x, Terrain.h(c.x, c.z) + 0.45, c.z, 1.05 * big) - 3, 'kadaver', c);
+    for (const g of S.graves) test(sphereT(ray, g.x, Terrain.h(g.x, g.z) + 0.6, g.z, 0.8 * big) - 3, 'grab', g);
+  });
+
+  // ------------------------------- Ereignisse ------------------------------
+  Bus.on('corpse:add', c => { if (ready && !cObj.has(c.id)) addCorpse(c, c.cause === 'kampf' && c.kind !== 'mensch' && c.age < 0.05 ? 5 : 0); });   // gefallene Feinde: erst das Umfallen des Kampfmoduls abwarten
+  Bus.on('corpse:cleared', (c, how) => {
+    const o = cObj.get(c.id); if (o) { Gfx.scene.remove(o.root); cObj.delete(c.id); }
+    if (!ready) return;
+    const sel = UI.selection; if (sel && sel.kind === 'kadaver' && sel.ref === c) UI.select(null);
+    Gfx.setHover(null);
+    if (how === 'verscharrt') { const x = c.gx !== undefined ? c.gx : c.x, z = c.gz !== undefined ? c.gz : c.z; addMound(x, z); Gfx.dust(x, Terrain.h(x, z) + 0.3, z, 10, 1.6); Sound.playAt('place', x, z, 160); }
+    else if (how === 'zerfall') Gfx.dust(c.x, Terrain.h(c.x, c.z) + 0.3, c.z, 6, 1.4);
+  });
+  Bus.on('corpse:pickup', c => { if (ready) Gfx.dust(c.x, Terrain.h(c.x, c.z) + 0.3, c.z, 4, 1); });
+  Bus.on('grave:add', g => {
+    if (!ready) return;
+    addGrave(g, Sim.S); Gfx.dust(g.x, Terrain.h(g.x, g.z) + 0.3, g.z, 14, 1.8);
+    Sound.play('totenglocke');
+  });
+  Bus.on('loot', (c, got) => { if (ready && got.some(l => l.res === 'taler')) Sound.play('coin'); });
+  Bus.on('newday', () => {   // frische Erde wächst nach ein paar Tagen zu
+    const S = Sim.S; if (!ready || !S.graves) return;
+    for (const g of S.graves) { const o = gObj.get(g.id); if (o && o.fresh && S.day - (g.at || g.day) >= 3) { Gfx.scene.remove(o.m); gObj.delete(g.id); addGrave(g, S); } }
+  });
+
+  // ------------------------------ Oberfläche -------------------------------
+  const CAUSE = { wolf: 'von Wölfen gerissen', soeldner: 'von Söldnern erschlagen', dieb: 'von Dieben erschlagen', plague: 'an der Seuche gestorben', cull: 'notgeschlachtet', kampf: 'im Kampf gefallen' };
+  const ageText = h => h < 1 ? 'eben erst' : h < 24 ? `${Math.floor(h)} Std.` : `${Math.floor(h / 24)} ${h < 48 ? 'Tag' : 'Tage'}${Math.floor(h % 24) ? ` ${Math.floor(h % 24)} Std.` : ''}`;
+  UI.ext.sel.kadaver = (sel, S) => {
+    const c = sel.ref; if (!S.corpses || !S.corpses.includes(c)) return null;
+    const a = c.by && Sim.getA(c.by), why = kd.block();
+    const sub = c.kind === 'mensch' ? `${c.title} · † Tag ${c.day}` : c.kind === 'kuh' ? 'Milchkuh' : c.kind === 'wolf' ? 'Erlegter Räuber aus dem Bergwald' : 'Liegt erschlagen auf der Alm';
+    const cause = c.kind === 'mensch' && c.cause === 'plague' ? 'am Fieber gestorben' : c.kind === 'mensch' && c.cause === 'wolf' ? 'von Wölfen getötet' : c.kind === 'kuh' && c.cause === 'plague' ? 'an der Seuche verendet' : CAUSE[c.cause] || '';
+    const state = c.rot ? 'Verwest – Seuchengefahr!' : c.age >= K.warnAt ? 'Beginnt bald zu verwesen' : 'Frisch';
+    const who = a ? `${a.name}${c.carried ? ' (trägt ihn)' : a.plan.some(st => st.kad === c.id) ? ' (unterwegs)' : ' (nach seinem Arbeitsgang)'}` : why === 'nacht' ? 'niemand – Nachtruhe' : why === 'gefahr' ? 'niemand – erst wenn die Gefahr vorbei ist' : 'noch niemand frei';
+    let hint;
+    if (c.kind === 'mensch') hint = `Ein Bewohner trägt den Leichnam zur Kapelle und begräbt ihn dort. Bis dahin trauern die Leute (Zufriedenheit −${K.sat.mensch} %).`;
+    else if (c.kind === 'kuh') hint = c.cause === 'cull' ? 'Das Fleisch ist schon verwertet – der Rest wird am Waldrand verscharrt.' : c.tainted ? 'Verseucht – zu retten ist da nichts mehr. Verscharren, bevor sich andere anstecken.' : !c.rot && c.age <= K.meatHours ? `Rasch geborgen, lässt sich noch Fleisch retten (noch etwa ${Math.max(1, Math.ceil(K.meatHours - c.age))} Std.).` : 'Für Fleisch ist es zu spät – er wird am Waldrand verscharrt.';
+    else if (c.kind === 'wolf') hint = c.rot ? 'Das Fell ist verdorben. Verscharren, bevor er Seuchen bringt.' : 'Beim Wegräumen wird ihm das Fell abgezogen – der Händler zahlt gut dafür.';
+    else hint = 'Wird am Waldrand verscharrt. Was er bei sich trägt, sammelt der Totengräber ein.';
+    if (!c.rot && kd.active()) hint += ` Bleibt er länger als einen Tag liegen, verwest er: Seuchen drohen, und nachts lockt der Geruch Wölfe an.`;
+    return `<h3>${kd.label(c)}</h3><div class="sub">${sub}${cause ? ' · ' + cause : ''}</div><div class="status${c.rot ? ' bad' : ''}">${state}</div>
+      <div class="row"><span>Liegt hier seit</span><b>${ageText(c.age)}</b></div>
+      <div class="row"><span>Wird geholt von</span><b class="${a ? '' : 'bad'}">${who}</b></div>
+      <button class="btn gold wide" data-act="kadPrio" ${c.prio || c.carried ? 'disabled' : ''}>${c.prio ? 'Hat Vorrang' : 'Vorrangig wegräumen'}</button>
+      <div class="hint">${hint}</div>`;
+  };
+  UI.ext.act.kadPrio = sel => { if (kd.prioritize(sel.ref.id)) { Sound.play('click'); const why = kd.block(); if (why) UI.toast(why === 'nacht' ? 'Vorgemerkt – nachts wird nicht geräumt, gleich am Morgen geht es los.' : 'Vorgemerkt – solange Gefahr droht, geht niemand hinaus.'); } };
+  UI.ext.sel.grab = (sel, S) => {
+    const g = sel.ref; if (!S.graves || !S.graves.includes(g)) return null;
+    const kap = S.buildings.some(b => b.type === 'kapelle');
+    return `<h3>Grab von ${g.name}</h3><div class="sub">${kap ? 'Friedhof an der Bergkapelle' : 'Einsames Grab am Waldrand'}</div><div class="desc">„${g.text}“</div><div class="hint">Gräber bleiben – die Alm vergisst ihre Toten nicht.</div>`;
+  };
+  const prevKap = UI.ext.info.kapelle;
+  UI.ext.info.kapelle = (b, S) => {
+    const n = (S.graves || []).length, open = (S.corpses || []).filter(c => c.kind === 'mensch').length;
+    return (prevKap ? prevKap(b, S) || '' : '') + (n || open ? `<div class="row"><span>Friedhof</span><b>${n} ${n === 1 ? 'Grab' : 'Gräber'}</b></div>` : '') +
+      (open ? `<div class="status bad">${open === 1 ? 'Ein Toter wartet' : open + ' Tote warten'} noch auf das Begräbnis.</div>` : '') +
+      (n ? `<div class="list">${S.graves.slice(-6).map(g => `${g.name} († Tag ${g.day})`).join(', ')}${n > 6 ? ' …' : ''}</div>` : '');
+  };
+  UI.ext.agent.push((a, S) => {
+    const m = kd.malus(); if (!(m >= 0.5)) return '';
+    const open = S.corpses.some(c => c.kind === 'mensch');
+    return `<div class="row"><span>${open ? 'Trauer (Tote unbestattet)' : 'Trauer'}</span><b class="bad">−${m.toFixed(0)} %</b></div>`;
+  });
+
+  return { darkMat, obj: id => cObj.get(id) };
 })();
 
 
