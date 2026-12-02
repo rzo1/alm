@@ -1,4 +1,4 @@
-// Grafik-Prüfung: node tools/probe-gfx.mjs <outdir> [szenen|perf|touch|all] [stufe]
+// Grafik-Prüfung: node tools/probe-gfx.mjs <outdir> [szenen|ausbau|hang|perf|touch|all] [stufe]
 // Macht an festen Kamerapositionen Bilder (Tag, Dämmerung, Nacht, Regen, Gewitter, alle Grafikstufen)
 // und misst die Bildrate ohne VSync-Begrenzung samt Draw-Calls/Dreiecken (Gfx.info()).
 import { chromium } from 'playwright-core';
@@ -31,6 +31,7 @@ await page.waitForTimeout(600);
 const set = (o) => ev(o => {
   const S = ALM.Sim.S, w = S.weather, W = { clear: [0.18, 0, 0, 0.6], cloudy: [0.62, 0, 0.2, 0.9], rain: [0.9, 0.6, 0.45, 1.1], storm: [1, 1, 0.85, 2.2] }[o.w || 'clear'];
   ALM.Sim.setWeather(o.w || 'clear', 9999); w.cover = W[0]; w.rain = W[1]; w.dark = W[2]; w.wind = W[3]; w.lt = 9999;
+  if (o.jahr !== undefined) S.seasons = o.jahr;
   if ((o.season || 'sommer') !== S.season) { const was = S.season; S.season = o.season || 'sommer'; ALM.Bus.emit('season', S.season, was); }
   S.clock = o.clock; const C = ALM.Gfx.Cam; C.set(o.cam, true); C.tilt = C.ttilt = o.tilt || 0;
   document.getElementById('ui').style.display = o.ui ? '' : 'none';
@@ -43,6 +44,7 @@ const CAMS = {
   bach: { cam: { x: 44, z: 4, dist: 20, az: -0.9 }, tilt: -0.15 },
   wald: { cam: { x: -44, z: -6, dist: 26, az: 1.2 }, tilt: -0.2 },
   kuehe: { cam: { x: 30, z: -24, dist: 22, az: 0.2 }, tilt: -0.1 },
+  bachabend: { cam: { x: 28, z: -10, dist: 45, az: -Math.PI / 2 } },   // Blick nach Osten zum Bach
 };
 const scene = async (name, cam, o = {}) => { if (onlyRe && !onlyRe.test(name)) return; await set(Object.assign({ clock: 11 }, CAMS[cam], o)); await page.waitForTimeout(o.wait || 2200); await shot(name); };
 if (mode === 'szenen' || mode === 'all') {
@@ -51,6 +53,7 @@ if (mode === 'szenen' || mode === 'all') {
   await scene('morgen-weit', 'weit', { clock: 6.1 });
   await scene('abend-panorama', 'panorama', { clock: 20.2 });
   await scene('abend-mittel', 'mittel', { clock: 19.6 });
+  await scene('bach-abend', 'bachabend', { clock: 19.33 }); await scene('bach-mittag', 'bachabend', { clock: 12.5 });
   await scene('nacht-mittel', 'mittel', { clock: 23.5 });
   await scene('nacht-panorama', 'panorama', { clock: 1 });
   await scene('bewoelkt-weit', 'weit', { w: 'cloudy' });
@@ -68,6 +71,85 @@ if (mode === 'szenen' || mode === 'all') {
     await page.click('[data-build="wohnhuette"]'); await page.mouse.move(640, 470); await page.waitForTimeout(900); await shot('bauvorschau'); await page.keyboard.press('Escape'); }
   for (const ql of ['low', 'medium', 'ultra']) { if (onlyRe && !onlyRe.test('stufe-' + ql)) continue; await ev(q => ALM.Gfx.setQuality(q), ql); await scene('stufe-' + ql + '-mittel', 'mittel', { wait: 2500 }); await scene('stufe-' + ql + '-nah', 'nah', {}); await scene('stufe-' + ql + '-regen', 'bach', { w: 'rain', wait: 2500 }); await scene('stufe-' + ql + '-nacht', 'mittel', { clock: 23.5 }); }
   await ev(q => ALM.Gfx.setQuality(q), q0);
+}
+// Ausbaustufen, Einbauten (alle Kombinationen an allen Wirtsgebäuden), Gerüst, Tageslicht nach Jahreszeit
+if (mode === 'ausbau' || mode === 'all') {
+  const at = (name, o) => { if (onlyRe && !onlyRe.test(name)) return false; return true; };
+  await ev(() => { const S = ALM.Sim.S; ALM.Sim.place('almhuette', -14, 24, 0, { free: true, instant: true }); ALM.Sim.place('wirtshaus', -36, 10, 0, { free: true, instant: true }); S.mode = 'tutorial'; });   // 'tutorial': keine Zufallsereignisse während der Aufnahmen
+  const lvl = (type, l) => ev(([type, l]) => { for (const b of ALM.Sim.S.buildings) if (b.type === type && !b.host) { b.lvl = l; ALM.Bus.emit('building:upgraded', b); } }, [type, l]);
+  const annex = (host, list, prog = 1) => ev(([host, list, prog]) => { const S = ALM.Sim.S, h = S.buildings.find(b => b.type === host && !b.host);
+    for (const q of S.buildings.filter(q => q.host === h.id)) { S.buildings.splice(S.buildings.indexOf(q), 1); ALM.Bus.emit('building:remove', q); }
+    for (const type of list) { const b = { id: S.nextId++, type, x: h.x, z: h.z, rot: h.rot, prog, worker: null, host: h.id }; if (ALM.BUILDINGS[type].slots) b.slots = [0.2, 0.9, 0.5]; S.buildings.push(b); ALM.Bus.emit('building:add', b); } }, [host, list, prog]);
+  const look = async (name, type, az, dist, o = {}) => { if (!at(name)) return; const p = await ev(type => { const b = ALM.Sim.S.buildings.find(b => b.type === type && !b.host); return [b.x, b.z]; }, type);
+    await set(Object.assign({ clock: 11, cam: { x: p[0], z: p[1], dist, az } }, o)); await page.waitForTimeout(o.wait || 1600); await shot(name); };
+  for (const l of [0, 1, 2]) {
+    await lvl('wohnhuette', l); await lvl('almhaus', l); await lvl('almhuette', Math.min(l, 1));
+    await look(`stufe${l}-wohnhuette`, 'wohnhuette', 0.6, 20); await look(`stufe${l}-almhaus`, 'almhaus', 0.5, 34);
+    if (l < 2) await look(`stufe${l}-almhuette`, 'almhuette', 0.5, 22);
+    if (l === 2) await look('stufe2-almhaus-seite', 'almhaus', 1.7, 44);
+  }
+  await ev(() => { const b = ALM.Sim.S.buildings.find(b => b.type === 'wohnhuette'); b.lvl = 1; ALM.Bus.emit('building:upgraded', b); b.up = 9999; }); await look('umbau-geruest', 'wohnhuette', 0.6, 22); await ev(() => { delete ALM.Sim.S.buildings.find(b => b.type === 'wohnhuette').up; });
+  // Einbauten: Almhaus (3 Plätze: rechts, links, hinten), Almhütte (2: links, hinten), Gasthaus (1: rechts) – jede Art an jedem Platz einmal
+  const ALMH = [['sennerei', 'kaesekeller', 'kueche'], ['waffenkammer', 'sennerei', 'kaesekeller'], ['kueche', 'waffenkammer', 'sennerei'], ['kaesekeller', 'kueche', 'waffenkammer']];
+  for (let i = 0; i < ALMH.length; i++) { await annex('almhaus', ALMH[i]); await look(`einbau-almhaus-${i}-rechts`, 'almhaus', 1.25, 24); await look(`einbau-almhaus-${i}-links`, 'almhaus', -1.3, 24); await look(`einbau-almhaus-${i}-hinten`, 'almhaus', 3.3, 24); }
+  await annex('almhaus', ['kueche', 'sudhuette', 'kaesekeller'], 0.4); await look('einbau-almhaus-im-bau', 'almhaus', 1.25, 24, { wait: 500 });
+  await annex('almhaus', ['kueche', 'sudhuette']); await look('einbau-almhaus-unbekannt-schild', 'almhaus', -1.3, 22);
+  for (const l of [0, 1]) { await lvl('almhaus', l); await annex('almhaus', ['sennerei', 'kaesekeller'].slice(0, l + 1)); await look(`einbau-almhaus-stufe${l}`, 'almhaus', 0.9, 26); }
+  await lvl('almhaus', 2);
+  const HUT = [['sennerei', 'kaesekeller'], ['kaesekeller', 'kueche'], ['kueche', 'waffenkammer'], ['waffenkammer', 'sennerei']];
+  for (let i = 0; i < HUT.length; i++) { await annex('almhuette', HUT[i]); await look(`einbau-almhuette-${i}-links`, 'almhuette', -1.2, 20); await look(`einbau-almhuette-${i}-hinten`, 'almhuette', 3.5, 20); }
+  for (const t of ['kueche', 'kaesekeller']) { await annex('wirtshaus', [t]); await look(`einbau-gasthaus-${t}`, 'wirtshaus', 1.2, 26); }
+  await annex('almhaus', ['sennerei', 'kaesekeller', 'kueche']); await annex('almhuette', ['waffenkammer', 'sennerei']);
+  await look('einbau-almhaus-nacht', 'almhaus', 1.25, 24, { clock: 23.5, wait: 2500 }); await look('einbau-almhuette-nacht', 'almhuette', -1.2, 20, { clock: 23.5 }); await look('stufe2-wohnhuette-nacht', 'wohnhuette', 0.6, 20, { clock: 23.5 });
+  // Tageslicht nach Jahreszeit (laufendes Jahr): gleiche Uhrzeit, Sommer und Winter
+  await look('licht-sommer-18uhr', 'almhaus', 0.5, 60, { jahr: true, season: 'sommer', clock: 18, wait: 34000 }); await look('licht-sommer-5uhr', 'almhaus', 0.5, 60, { jahr: true, season: 'sommer', clock: 5.2 }); await look('licht-sommer-12uhr', 'almhaus', 0.5, 60, { jahr: true, season: 'sommer', clock: 12.5 });
+  if (!onlyRe || /winter|licht/.test(only)) {
+    await look('licht-winter-18uhr', 'almhaus', 0.5, 60, { jahr: true, season: 'winter', clock: 18, wait: 40000 }); await look('licht-winter-5uhr', 'almhaus', 0.5, 60, { jahr: true, season: 'winter', clock: 5.2 }); await look('licht-winter-12uhr', 'almhaus', 0.5, 60, { jahr: true, season: 'winter', clock: 12.5 });
+    console.log('env.night Winter 18 Uhr/Sonnenzeiten:', JSON.stringify(await ev(() => [ALM.Sim.nightTo(), ALM.Sim.nightFrom()])));
+    await look('einbau-almhaus-winter-rechts', 'almhaus', 1.25, 24, { jahr: true, season: 'winter', clock: 12 }); await look('einbau-almhaus-winter-links', 'almhaus', -1.3, 24, { jahr: true, season: 'winter', clock: 12 }); await look('einbau-almhaus-winter-hinten', 'almhaus', 3.3, 24, { jahr: true, season: 'winter', clock: 12 });
+    await look('einbau-almhuette-winter', 'almhuette', -1.2, 20, { jahr: true, season: 'winter', clock: 12 }); await look('einbau-gasthaus-winter', 'wirtshaus', 1.2, 26, { jahr: true, season: 'winter', clock: 12 });
+    await look('stufe2-wohnhuette-winter', 'wohnhuette', 0.6, 20, { jahr: true, season: 'winter', clock: 12 }); await look('kaesekeller-winter', 'kaesekeller', 0.2, 16, { jahr: true, season: 'winter', clock: 12 });
+    await look('einbau-almhaus-winternacht', 'almhaus', 1.25, 24, { jahr: true, season: 'winter', clock: 22 });
+  }
+}
+// Hanglage: jeder Gebäudetyp (alle Ausbaustufen, mit Einbauten) am steilsten zulässigen Bauplatz, in allen vier Drehungen, von der
+// Talseite fotografiert. Dazu die automatische Prüfung Gfx.floaters(): Teile ohne Bodenkontakt und ohne Auflage (Abstand > 0,25 m).
+if (mode === 'hang' || mode === 'all') {
+  const has = await ev(() => !!ALM.Gfx.floaters);
+  await ev(() => { ALM.Sim.S.mode = 'tutorial'; });
+  const types = await ev(() => { const B = ALM.BUILDINGS, out = []; for (const t of ['almhaus', 'kapelle', 'heustadel'].concat(Object.keys(B))) if (B[t] && !B[t].future && B[t].size && !out.includes(t)) out.push(t); return out; });
+  const put = (o) => ev(o => {
+    const { Sim, Terrain, BUILDINGS, Gfx, Bus } = ALM, S = Sim.S, def = BUILDINGS[o.type], lim = def.open ? 5 : 2.6;
+    const diff = (x, z) => { const r = Sim.rectOf(o.type, x, z, o.rot); let lo = 1e9, hi = -1e9; for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) { const px = r.x0 + (r.x1 - r.x0) * i / 4, pz = r.z0 + (r.z1 - r.z0) * j / 4; if (Terrain.isWater(px, pz) || !Terrain.inPlay(px, pz)) return -1; const h = Terrain.h(px, pz); lo = Math.min(lo, h); hi = Math.max(hi, h); } return hi - lo; };
+    let best = null;
+    for (const strict of [true, false]) { if (best) break; for (let x = -92; x <= 92; x += 2) for (let z = -92; z <= 92; z += 2) { const d = diff(x, z); if (d < 0 && strict) { if (!Sim.canPlace(o.type, x, z, o.rot).ok) continue; } if (strict ? !Sim.canPlace(o.type, x, z, o.rot).ok : (d < 0 || d > lim || S.buildings.some(b => Math.hypot(b.x - x, b.z - z) < 16))) continue; if (!best || d > best.d) best = { x, z, d }; } }
+    if (!best) return null;
+    const b = Sim.place(o.type, best.x, best.z, o.rot, { free: true, instant: !o.prog }); if (!b) return null;
+    if (o.prog) b.prog = o.prog;
+    if (o.lvl) { b.lvl = o.lvl; Bus.emit('building:upgraded', b); }
+    for (const t of o.annex || []) { const a = { id: S.nextId++, type: t, x: b.x, z: b.z, rot: b.rot, prog: 1, worker: null, host: b.id }; if (BUILDINGS[t].slots) a.slots = [0.3, 0.8]; S.buildings.push(a); Bus.emit('building:add', a); }
+    const e = 5, gx = Terrain.h(b.x + e, b.z) - Terrain.h(b.x - e, b.z), gz = Terrain.h(b.x, b.z + e) - Terrain.h(b.x, b.z - e);
+    return { id: b.id, x: b.x, z: b.z, d: +best.d.toFixed(2), az: Math.atan2(-gx, -gz), size: Math.max(def.size[0], def.size[1]), fl: Gfx.floaters ? Gfx.floaters(b.id) : null, raw: Gfx.floaters ? Gfx.floaters(b.id, true) : null };
+  }, o);
+  const drop = id => ev(id => { const S = ALM.Sim.S; for (const q of S.buildings.filter(q => q.host === id || q.id === id).reverse()) { S.buildings.splice(S.buildings.indexOf(q), 1); ALM.Bus.emit('building:remove', q); } }, id);
+  const sum = L => L && L.length ? `${L.length} Teile, größter Abstand ${Math.max(...L.map(f => f.gap)).toFixed(2)} m` : 'nichts';
+  let bad = 0, before = 0;
+  const run = async (name, o, shots = true) => {
+    if (onlyRe && !onlyRe.test(name)) return;
+    const r = await put(o); if (!r) { console.log(name.padEnd(34), 'kein Bauplatz gefunden'); return; }
+    if (shots) { await set({ clock: 11, cam: { x: r.x, z: r.z, dist: 19 + r.size * 1.2, az: r.az + 0.45 }, tilt: -0.06 }); await page.waitForTimeout(450); await page.screenshot({ path: `${out}/hang-${name}.png` }); }
+    if (has) { if (r.raw.length) before++; if (r.fl.length) { bad++; console.log(name.padEnd(34), `Gefälle ${r.d} m – SCHWEBT NOCH: ${sum(r.fl)}`, JSON.stringify(r.fl.slice(0, 4))); } else if (r.raw.length) console.log(name.padEnd(34), `Gefälle ${r.d} m – ohne Ausgleich: ${sum(r.raw)} → jetzt nichts`); }
+    await drop(r.id);
+  };
+  const info = await ev(() => { const B = ALM.BUILDINGS, o = {}; for (const t in B) if (B[t].size) o[t] = { lv: (B[t].levels || []).length, slots: B[t].annexSlots || 0, hosts: B[t].annexOf || [] }; return o; });
+  for (const t of types) {
+    for (let rot = 0; rot < 4; rot++) await run(`${t}-r${rot}`, { type: t, rot });
+    for (let l = 1; l <= info[t].lv; l++) for (const rot of [0, 2]) await run(`${t}-stufe${l}-r${rot}`, { type: t, rot, lvl: l });
+    const ann = types.filter(a => info[a].hosts.includes(t));
+    if (ann.length) for (let rot = 0; rot < 4; rot++) await run(`${t}-einbauten-r${rot}`, { type: t, rot, lvl: info[t].lv, annex: [0, 1, 2].map(i => ann[(i + rot) % ann.length]) });
+  }
+  for (const t of ['wohnhuette', 'weide', 'almhaus', 'feuerstelle', 'huehnerstall']) if (info[t]) await run(`${t}-rohbau`, { type: t, rot: 1, prog: 0.3 });
+  if (has) console.log(`Hanglage: ${before} Fälle schwebten ohne Ausgleich, ${bad} schweben noch.`);
 }
 if (perf) {
   const measure = () => ev(() => new Promise(res => { let n = 0, worst = 0, lt = performance.now(); const t0 = lt; const f = () => { const t = performance.now(); worst = Math.max(worst, t - lt); lt = t; n++; if (t - t0 > 4000) res({ fps: n / 4, worst }); else requestAnimationFrame(f); }; requestAnimationFrame(f); }));

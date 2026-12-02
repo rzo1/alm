@@ -156,14 +156,48 @@ const Gfx = (() => {
     const r = Sim.rectOf(b.type, b.x, b.z, b.rot);
     return Math.max(Terrain.h(r.x0, r.z0), Terrain.h(r.x1, r.z0), Terrain.h(r.x0, r.z1), Terrain.h(r.x1, r.z1), Terrain.h(b.x, b.z)) - 0.1;
   }
-  function addBuilding(b) {
-    if (b.host) return;   // Einbauten haben kein eigenes Modell
-    const y0 = baseY(b);
-    const g = Models.building(b.type, (lx, lz) => { const w = Sim.localToWorld(b, lx, lz); return Terrain.h(w[0], w[1]) - y0; });
-    g.position.set(b.x, y0, b.z); g.rotation.y = b.rot * Math.PI / 2;
-    const o = { g, b, y0, done: b.prog >= 1, pop: 0, smokeT: Math.random(), wheels: [], sy: 1 + 0.16 * (b.lvl || 0) };   // jede Ausbaustufe macht das Haus etwas höher
+  // Modell passend zur Ausbaustufe in die Gruppe o.g setzen. Die Gruppe selbst bleibt bestehen – andere Module hängen eigene
+  // Teile daran und merken sich das Objekt o.
+  function setModel(o) {
+    const b = o.b, g = o.g;
+    for (const c of g.children.slice()) if (c.userData.mdl) { g.remove(c); if (c.geometry) c.geometry.dispose(); }
+    for (const w of o.wheels) g.remove(w); o.wheels = [];
+    const m = Models.building(b.type, o.hAt, { lvl: b.lvl || 0 });
+    o.fix = []; o.reveal = !m.children.some(c => c.userData.fix) && (!!BUILDINGS[b.type].open || m.children.some(c => { c.geometry.computeBoundingBox(); return c.geometry.boundingBox.min.y < -0.7; }));
+    for (const c of m.children.slice()) { c.userData.mdl = 1; if (c.userData.fix) o.fix.push(c); g.add(c); }
+    Object.assign(g.userData, m.userData); o.smoke0 = m.userData.smoke || []; o.lvl = b.lvl || 0;
+    if (!m.userData.cheese) delete g.userData.cheese;
     if (g.userData.cheese) for (const p of g.userData.cheese) { const w = Models.cheeseWheel(); w.position.fromArray(p); w.visible = false; g.add(w); o.wheels.push(w); }
-    g.scale.y = o.done ? 1 : 0.03;
+    setAnnexes(o);
+  }
+  // Einbauten (Gebäude mit b.host) als Anbauteile am Wirtsgebäude: fester Platz je Einbau, im Bau ein Gerüst
+  function setAnnexes(o, skipId) {
+    const g = o.g; for (const a of o.annex || []) { g.remove(a); a.traverse(c => { if (c.geometry && c.userData.mdl) c.geometry.dispose(); }); }
+    o.annex = []; o.aw = [];
+    const list = Sim.S ? Sim.S.buildings.filter(q => q.host === o.b.id && q.id !== skipId) : [];
+    let sm = o.smoke0;
+    if (list.length) Models.annexes(o.b.type, list.map(q => ({ type: q.type, done: q.prog >= 1 })), o.hAt).forEach((p, i) => {
+      p.traverse(c => { if (c.isMesh) c.userData.mdl = 1; });
+      if (p.userData.smoke && p.userData.smoke.length) sm = sm.concat(p.userData.smoke);
+      for (const pt of p.userData.cheese || []) { const w = Models.cheeseWheel(); w.scale.setScalar(0.55); w.position.fromArray(pt); w.visible = false; p.add(w); o.aw.push({ w, q: list[i], k: o.aw.filter(e => e.q === list[i]).length }); }
+      g.add(p); o.annex.push(p);
+    });
+    g.userData.smoke = sm;
+  }
+  // Rohbau: geschlossene Gebäude wachsen in die Höhe (die Stützmauer am Hang bleibt dabei stehen); Gebäude, die dem Gelände folgen
+  // (Weide, Dorfplatz, Brücke …), entstehen Stück für Stück – beides, ohne dass am Hang etwas in der Luft hängt.
+  function grow(o, k) {
+    const g = o.g;
+    if (o.reveal) { g.scale.y = 1; for (const c of g.children) if (c.userData.mdl && c.geometry) { const n = c.geometry.attributes.position.count; c.geometry.setDrawRange(0, k >= 1 ? Infinity : Math.floor(n * k / 3) * 3); } }
+    else { g.scale.y = Math.max(0.03, k); for (const c of o.fix) c.scale.y = 1 / g.scale.y; }
+  }
+  function addBuilding(b) {
+    if (b.host) { const h = bObj.get(b.host); if (h) setAnnexes(h); return; }   // Einbauten haben kein eigenes Modell, sondern ein Anbauteil am Wirtsgebäude
+    const y0 = baseY(b), g = new THREE.Group();
+    g.position.set(b.x, y0, b.z); g.rotation.y = b.rot * Math.PI / 2;
+    const o = { g, b, y0, done: b.prog >= 1, pop: 0, smokeT: Math.random(), wheels: [], hAt: (lx, lz) => { const w = Sim.localToWorld(b, lx, lz); return Terrain.h(w[0], w[1]) - y0; } };
+    setModel(o);
+    grow(o, o.done ? 1 : 0);
     scene.add(g); bObj.set(b.id, o); GfxWorld.stampBuilding(b);
   }
   function addAgent(a) { const h = Models.human(a.look, a.id); h.root.position.set(a.x, Terrain.h(a.x, a.z), a.z); h.tr = 0; scene.add(h.root); aObj.set(a.id, h); }
@@ -198,11 +232,18 @@ const Gfx = (() => {
     for (const o of bObj.values()) {
       const b = o.b;
       if (b.prog < 1) {
-        o.g.scale.y = 0.03 + 0.97 * smooth(0, 1, b.prog);
+        grow(o, 0.03 + 0.97 * smooth(0, 1, b.prog));
         if (Math.random() < dt * 9) { const r = Sim.rectOf(b.type, b.x, b.z, b.rot); dust(lerp(r.x0, r.x1, Math.random()), o.y0 + 0.2, lerp(r.z0, r.z1, Math.random()), 1, 0.5); }
       } else {
         if (!o.done) { o.done = true; o.pop = 1; const r = Sim.rectOf(b.type, b.x, b.z, b.rot); for (let i = 0; i < 14; i++) dust(lerp(r.x0, r.x1, Math.random()), o.y0 + 0.3, lerp(r.z0, r.z1, Math.random()), 1, 0.6); }
-        o.pop = Math.max(0, o.pop - dt * 2.5); o.g.scale.y = (1 + Math.sin(o.pop * Math.PI) * 0.06) * (o.sy || 1);
+        o.pop = Math.max(0, o.pop - dt * 2.5); grow(o, 1 + Math.sin(o.pop * Math.PI) * 0.06);
+        if ((b.lvl || 0) !== o.lvl) setModel(o);                                   // Ausbaustufe geändert (z. B. geladen): Modell tauschen
+        if (b.up > 0) {                                                            // Umbau: Gerüst ums Haus, etwas Staub
+          if (!o.scaf) { o.scaf = Models.scaffold(b.type, o.hAt); o.scaf.traverse(c => { c.castShadow = false; }); o.g.add(o.scaf); }
+          o.scaf.visible = true;
+          if (Math.random() < dt * 4) { const r = Sim.rectOf(b.type, b.x, b.z, b.rot); dust(lerp(r.x0, r.x1, Math.random()), o.y0 + 1 + Math.random() * 3, lerp(r.z0, r.z1, Math.random()), 1, 0.5); }
+        } else if (o.scaf) o.scaf.visible = false;
+        for (const e of o.aw) { const s = e.q.slots && e.q.slots[e.k]; e.w.visible = s !== undefined; if (e.w.visible) e.w.material.color.copy(pale).lerp(ripe, s); }
         const sm = o.g.userData.smoke;
         if (sm.length) {
           const busy = b.busyT > 0, evening = night > 0.2 || S.clock < 8 || S.clock > 18;
@@ -320,7 +361,7 @@ const Gfx = (() => {
     const c = Tex.mk(S), ctx = c.getContext('2d'), im = ctx.createImageData(S, S);
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
       const s = ((S - 1 - y) * S + x) * 4, d = (y * S + x) * 4;
-      for (let k = 0; k < 3; k++) { const v = px[s + k] / 255 * 1.25; im.data[d + k] = Math.pow(v / (1 + v * 0.35), 1 / 2.2) * 255; }
+      for (let k = 0; k < 3; k++) { const v = px[s + k] / 255 * 1.6; im.data[d + k] = Math.pow(v / (1 + v * 0.35), 1 / 2.2) * 255; }
       im.data[d + 3] = px[s + 3];
     }
     ctx.putImageData(im, 0, 0); return c.toDataURL();
@@ -336,8 +377,9 @@ const Gfx = (() => {
     Bus.on('state:new', S => { GfxWorld.WU.uSnow.value = SEASONS[S.season].snowLine; });
     Bus.on('season', s => { GfxWorld.WU.uSnow.value = SEASONS[s].snowLine; });
     Bus.on('building:add', b => { if (!bObj.has(b.id)) addBuilding(b); });
-    Bus.on('building:remove', b => { const o = bObj.get(b.id); if (o) { scene.remove(o.g); bObj.delete(b.id); dust(b.x, o.y0 + 1, b.z, 24, 6); } GfxWorld.rebuildMask(Sim.S.buildings); });
-    Bus.on('building:upgraded', b => { const o = bObj.get(b.id); if (o) { o.sy = 1 + 0.16 * (b.lvl || 0); o.pop = 1; dust(b.x, o.y0 + 1, b.z, 18, 5); } });
+    Bus.on('building:done', b => { const h = b.host && bObj.get(b.host); if (h) { setAnnexes(h); dust(h.b.x, h.y0 + 1, h.b.z, 10, 5); } });
+    Bus.on('building:remove', b => { const h = b.host && bObj.get(b.host); if (h) setAnnexes(h, b.id); const o = bObj.get(b.id); if (o) { scene.remove(o.g); bObj.delete(b.id); dust(b.x, o.y0 + 1, b.z, 24, 6); } GfxWorld.rebuildMask(Sim.S.buildings); });
+    Bus.on('building:upgraded', b => { const o = bObj.get(b.id); if (o) { setModel(o); o.pop = 1; dust(b.x, o.y0 + 1, b.z, 18, 5); } });   // neues Modell der Ausbaustufe
     Bus.on('agent:add', a => { if (!aObj.has(a.id)) addAgent(a); });
     Bus.on('cow:add', c => { if (!cObj.has(c.id)) addCow(c); });
     Bus.on('trader:spawn', addTrader);
@@ -365,6 +407,8 @@ const Gfx = (() => {
   function render() { GfxCore.render(Cam.dist, clamp(smooth(75, 20, Cam.dist) * 0.9 + 0.12 + Cam.dofBoost, 0, 1.4), Cam.fade); }
   return { init, update, render, Cam, pick, groundAt, toScreen, setGhost, setMarker, thumbnail, dust, smoke, emit, chips, place, hooks: HOOKS,
     get scene() { return scene; }, get camera() { return camera; }, buildingObj: id => bObj.get(id), agentObj: id => aObj.get(id), cowObj: id => cObj.get(id),
+    // Prüfung für tools/probe-gfx.mjs: Teile des Gebäudes (samt Einbauten) ohne Bodenkontakt; raw = ohne Hangausgleich
+    floaters(id, raw) { const o = bObj.get(id); return o ? Models.floaters(o.b.type, o.hAt, { lvl: o.b.lvl || 0, raw, annex: Sim.S.buildings.filter(q => q.host === id && q.prog >= 1).map(q => q.type) }) : null; },
     info() { const i = renderer.info; return { calls: i.render.calls, tris: i.render.triangles }; }, setSelection(s) { sel = s; }, setHover(h) { hover = h; }, get selection() { return sel; },
     resize: (w, h) => GfxCore.resize(w, h), setQuality: n => GfxCore.setQuality(n) };
 })();

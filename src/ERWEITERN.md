@@ -70,6 +70,14 @@ BUILD_ORDER.push('fischer');                                        // erscheint
 ## Darstellung
 
 - Gebäudemodell: `Models.B.typ = (b, hAt) => { b.base(…); b.house({…}); … }` (Baukasten `MB` in `34_models.js`, Beispiele dort).
+- Ausbaustufen: `Models.LV.typ = [b => …, b => …]` – je Stufe ein eigenes Modell im selben Grundriss (gleiche Signatur wie `Models.B.typ`).
+  `Models.building(typ, hAt, { lvl })` wählt es aus; fehlt ein Eintrag, bleibt das Grundmodell. Beim Abschluss des Umbaus tauscht `36_gfx.js`
+  die Meshes in der bestehenden Gruppe `Gfx.buildingObj(id).g` aus (eigene, dort angehängte Teile bleiben), während `b.up > 0` steht ein Gerüst.
+- Einbauten: `Models.ANNEX.typ = (b, platz, hAt) => …` zeichnet das Anbauteil eines Einbaus im Platz-Koordinatensystem (Ursprung am Boden an der
+  Hauswand, x entlang der Wand, +z von der Wand weg, höchstens etwa 2,9 m breit und 1,3 m tief; Rauch über `b.ud.smoke`, Reifeplätze über `b.ud.cheese`).
+  Plätze je Wirtsgebäude: `Models.ANNEX_SLOTS.wirtstyp = [[x, z, Drehung], …]` (Reihenfolge = Reihenfolge der Einbauten; fehlen Plätze, werden
+  Seiten- und Rückwand benutzt). Unbekannte Einbautypen bekommen ein Zunftschild, Einbauten im Bau ein Gerüst.
+- Materialien: zusätzlich `ground` für bewachsenen Boden am Gebäude (Erdhügel; im Winter verschneit, `plain` bleibt schneefrei).
 - Materialien: `wood`, `stone`, `roof`, `plaster` sind PBR-Materialien (Farb-, Normalen-, Rauheits-/Verdeckungskarte aus `Tex.pbr(name)`);
   die Flächenfarbe kommt wie bisher aus `c`. Alle Baukasten-Materialien werden bei Regen nass, die vier genannten tragen im Winter Schnee.
   Eigene `MeshStandardMaterial` bekommen dasselbe mit `Tex.weather(material, schnee)`. Gemeinsame Shader-Uniforms liegen in `GfxCore.U`

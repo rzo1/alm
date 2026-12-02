@@ -172,22 +172,22 @@ const Tex = (() => {
   }
 
   // Nässe bei Regen für Standard-Materialien: dunkler, glatter, mit Himmelsglanz – auf nach oben weisenden Flächen am stärksten.
-  // snowy: im Winter liegt auf nach oben weisenden Flächen Schnee (Dächer, Mauerkronen, Holzstapel, Felsen).
+  // snowy: im Winter liegt auf nach oben weisenden Flächen Schnee (Dächer, Mauerkronen, Holzstapel, Felsen); 2 = auch auf Böschungen.
   function weather(m, snowy) {
     const U = GfxCore.U;
     m.onBeforeCompile = sh => {
       sh.uniforms.uWet = U.uWet; sh.uniforms.uSkyRefl = U.uSkyRefl; sh.uniforms.uSnowAmt = U.uSnowAmt;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vUpW;')
         .replace('#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\nvUpW = dot(viewMatrix[1].xyz, transformedNormal);');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vUpW; uniform float uWet, uSnowAmt; uniform vec3 uSkyRefl; float wWet;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vUpW; uniform float uWet, uSnowAmt; uniform vec3 uSkyRefl; float wWet;\n#define SN_LO ' + (snowy === 2 ? '-0.25' : '0.45') + '\n#define SN_HI ' + (snowy === 2 ? '0.3' : '0.8') + '\n')
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
           wWet = uWet*(0.22 + 0.78*smoothstep(-0.1, 0.7, vUpW));
           diffuseColor.rgb *= 1. - 0.4*wWet; roughnessFactor = mix(roughnessFactor, 0.2, wWet*0.85);
-          ${snowy ? '{ float sn = uSnowAmt*smoothstep(0.45, 0.8, vUpW); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80,0.86,0.94), sn*0.93); roughnessFactor = mix(roughnessFactor, 0.6, sn); }' : ''}`)
+          ${snowy ? '{ float sn = uSnowAmt*smoothstep(SN_LO, SN_HI, vUpW); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80,0.86,0.94), sn*0.93); roughnessFactor = mix(roughnessFactor, 0.6, sn); }' : ''}`)
         .replace('#include <opaque_fragment>', `{ float fr = 0.04 + 0.96*pow(1.-saturate(dot(normal, normalize(vViewPosition))), 5.); outgoingLight += uSkyRefl*wWet*fr*0.7; }
           #include <opaque_fragment>`);
     };
-    m.customProgramCacheKey = () => 'alm-wx' + (snowy ? 1 : 0);
+    m.customProgramCacheKey = () => 'alm-wx' + (+snowy || 0);
     return m;
   }
   return { mk, tex, tileNoise, noiseTex, wood, stone, shingle, plaster, pbr, branch, weather };
@@ -400,13 +400,22 @@ const GfxWorld = (() => {
       transparent: true, depthWrite: false, uniforms: { uTime: U.uTime, uSunCol: U.uSunCol, uAmbCol: U.uAmbCol, uSunDir: U.uSunDir, uSkyRefl: U.uSkyRefl },
       vertexShader: `attribute float aFall; varying vec2 vUv; varying vec3 vWP; varying float vFall;
         void main(){ vUv = uv; vFall = aFall; vWP = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+      // Wellen als Summe gerichteter Sinuswellen mit analytischer Ableitung: bandbegrenzt, ohne das Gitter des Wertrauschens
+      // (das aus der Ferne als Schachbrett heller Blöcke erschien). Feine Wellen, Glitzern und Schaumkörnung werden nach der
+      // Größe eines Bildpunkts auf dem Wasser (fwidth) weich ausgeblendet statt zu flimmern.
       fragmentShader: `varying vec2 vUv; varying vec3 vWP; varying float vFall; uniform float uTime; uniform vec3 uSunCol, uAmbCol, uSunDir, uSkyRefl; ${GLSL_NOISE}
-        float wh(vec2 p){ return vnoise(p) + 0.5*vnoise(p*2.7+7.3); }
+        vec3 wv(vec2 p, vec2 d, float f, float sp, float a){ float ph = dot(d, p)*f - uTime*sp; return vec3(d*f*cos(ph), sin(ph))*a; }
+        float sn(vec2 p){ return vnoise(p)*0.6 + vnoise(mat2(0.8,-0.6,0.6,0.8)*p*1.93 + 7.1)*0.4; }
         void main(){
           float ax = abs(vUv.x), sp = 1. + vFall*1.3;
-          vec2 p = vec2(vUv.x*3.4, vUv.y*1.25 - uTime*2.4*sp);
-          float e = 0.1, h0 = wh(p), hx = wh(p+vec2(e,0.)), hz = wh(p+vec2(0.,e));
-          vec3 N = normalize(vec3((h0-hx)*0.8, 1., (h0-hz)*0.45));
+          float px = max(fwidth(vUv.y), fwidth(vUv.x)*3.1);                      // Meter je Bildpunkt
+          float fine = smoothstep(0.30, 0.05, px), mid = smoothstep(0.9, 0.2, px);
+          vec2 p = vec2(vUv.x*3.1, vUv.y);
+          p += (vec2(sn(p*0.21 + 3.), sn(p*0.21 + 11.)) - 0.5)*2.2;               // grobe Verwirbelung
+          vec3 w = wv(p, vec2(0.30, 1.0), 1.15, 2.6*sp, 0.30*mid) + wv(p, vec2(-0.55, 1.0), 1.9, 3.5*sp, 0.20*mid)
+                 + wv(p, vec2(0.95, 0.7), 3.1, 4.4*sp, 0.11*fine) + wv(p, vec2(-1.0, 0.45), 4.7, 5.6*sp, 0.07*fine) + wv(p, vec2(0.15, 1.0), 7.3, 8.2*sp, 0.04*fine*fine);
+          float h0 = 0.5 + w.z*0.7;
+          float ns = mix(0.2, 0.38, fine); vec3 N = normalize(vec3(-w.x*ns, 1., -w.y*ns));
           vec3 V = normalize(cameraPosition - vWP);
           float F = min(0.03 + 0.97*pow(1.-max(dot(N,V),0.), 5.), 0.7);
           vec3 R = reflect(-V, N);
@@ -414,11 +423,11 @@ const GfxWorld = (() => {
           float deep = smoothstep(1.0, 0.2, ax);
           vec3 body = mix(vec3(0.10,0.13,0.10), vec3(0.020,0.075,0.070), deep)*lit*(0.85+0.2*h0);
           // Spiegelung: flach über dem Wasser die dunklen Ufer und Bäume, steiler der Himmel
-          vec3 refl = mix(vec3(0.035,0.055,0.035)*lit, uSkyRefl*(0.75+0.5*R.y), smoothstep(0.08, 0.55, R.y + (h0-0.75)*0.25));
-          vec3 col = mix(body, refl, F) + uSunCol*pow(max(dot(R,uSunDir),0.), 160.)*1.2;
+          vec3 refl = mix(vec3(0.035,0.055,0.035)*lit, uSkyRefl*(0.75+0.5*R.y), smoothstep(0.08, 0.55, R.y + (h0-0.5)*0.2));
+          vec3 col = mix(body, refl, F) + uSunCol*pow(max(dot(R,uSunDir),0.), mix(36., 160., fine))*mix(0.3, 1.2, fine);
           // Schaum: schmale Fäden entlang der Strömung (in Stromschnellen mehr), dazu ein Saum am Ufer
           float fl = vUv.y*0.5 - uTime*1.5*sp;
-          float f1 = vnoise(vec2(vUv.x*2.6+1.7, fl))*0.62 + vnoise(vec2(vUv.x*6.1+4.3, fl*2.4))*0.38, f2 = vnoise(vec2(vUv.x*7., fl*3.1+3.));
+          float f1 = sn(vec2(vUv.x*2.6+1.7, fl)), f2 = mix(0.5, sn(vec2(vUv.x*7., fl*3.1+3.)), mid);
           float foam = smoothstep(0.86-vFall*0.22, 1.0, 1.-abs(f1*2.-1.))*smoothstep(0.3, 0.7, f2)*0.85;
           foam += smoothstep(0.78, 1.0, ax + (f2-0.5)*0.4)*0.5;
           foam = clamp(foam, 0., 1.);

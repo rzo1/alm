@@ -124,6 +124,7 @@ const GfxCore = (() => {
     sky.frustumCulled = false; sky.renderOrder = -1000; scene.add(sky);
 
     initPost();
+    Bus.on('state:new', () => { daySnap = true; });   // neuer/geladener Spielstand: Sonnenlauf sofort passend
     return { renderer, scene, camera };
   }
 
@@ -313,13 +314,19 @@ const GfxCore = (() => {
   const cA = new THREE.Color(), cB = new THREE.Color(), cC = new THREE.Color(), moonDir = new THREE.Vector3();
   const vR = new THREE.Vector3(), vU = new THREE.Vector3(), vY = new THREE.Vector3(0, 1, 0);
   const mix3 = (out, a, b, t) => out.setRGB(lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t));
+  // Sonnenauf-/-untergang und höchster Sonnenstand; folgen bei laufendem Jahr weich der Jahreszeit (Sim.nightTo()/nightFrom())
+  let dayRise = 5, daySet = 21, dayEl = 1.02, daySnap = true;
   function updateEnvironment(clock, weather, focus, camDist, dt) {
-    // Sonnenstand: Aufgang 5 Uhr (Osten), Untergang 21 Uhr (Westen), mittags im Süden
-    const dayT = (clock - 5) / 16;
+    // Sonnenstand: Aufgang im Osten, Untergang im Westen, mittags im Süden. Ohne Jahreslauf fest 5–21 Uhr; läuft das Jahr,
+    // gelten die Zeiten der Jahreszeit – im Winter ist der Bogen kürzer und flacher (26° statt 58° Mittagshöhe).
+    const St = Sim.S, yr = St && St.seasons, tr = yr ? Sim.nightTo() : 5, ts = yr ? Sim.nightFrom() : 21;
+    const te = yr ? clamp(0.45 + (ts - tr - 11.5) * 0.1036, 0.4, 1.08) : 1.02, kd = daySnap ? 1 : Math.min(1, dt * 0.15);
+    dayRise = lerp(dayRise, tr, kd); daySet = lerp(daySet, ts, kd); dayEl = lerp(dayEl, te, kd); daySnap = false;
+    const dayLen = daySet - dayRise, nightLen = 24 - dayLen, dayT = (clock - dayRise) / dayLen;
     let s, a;
     if (dayT >= 0 && dayT <= 1) { a = dayT * Math.PI; s = Math.sin(a); }
-    else { const nt = clock < 5 ? (clock + 3) / 8 : (clock - 21) / 8; a = Math.PI + nt * Math.PI; s = -Math.sin(nt * Math.PI) * 0.7; }
-    const el = s * 1.02;                                     // Höhenwinkel (rad)
+    else { const nt = clock < dayRise ? (clock + 24 - daySet) / nightLen : (clock - daySet) / nightLen; a = Math.PI + nt * Math.PI; s = -Math.sin(nt * Math.PI) * 0.7; }
+    const el = s * dayEl;                                    // Höhenwinkel (rad)
     env.sunDir.set(Math.cos(a) * Math.cos(el), Math.sin(el), (0.3 + 0.55 * Math.abs(Math.sin(a))) * Math.cos(el)).normalize();
     const sy = env.sunDir.y;
     const day = smooth(-0.1, 0.22, sy), golden = smooth(-0.14, 0.02, sy) * (1 - smooth(0.1, 0.42, sy));
