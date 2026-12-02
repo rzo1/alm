@@ -42,7 +42,7 @@ const Almanach = (() => {
       ${tabelle(['Ration', 'Essen je Kopf und Mahlzeit', 'Bedürfnis Nahrung'], B.rationNames.map((n, i) => [n, num(B.eatPerHead * B.rations[i]), `bis ${B.rationFood[i]} %`]))}
       <p>Das Vorratsfenster (Knopf „Vorrat“ oben, Taste <b>V</b>) rechnet dir vor, für wie viele Mahlzeiten das Essen reicht.</p>
       <h4>Bedienung</h4>
-      ${tabelle(['Taste', 'Wirkung'], [['W A S D / Pfeile', 'Karte verschieben'], ['Q / E', 'Kamera drehen'], ['+ / − / Mausrad', 'Näher heran, weiter weg'], ['Leertaste', 'Pause'], ['1 · 2 · 3', 'Spieltempo'], ['B', 'Bauen'], ['R', 'Gebäude beim Setzen drehen'], ['Tab', 'Nächste Kategorie der Bauleiste'], ['V', 'Vorrat'], ['M', 'Meldungen'], ['F1', 'Almanach'], ['Esc', 'Schließen, abbrechen, Pausenmenü']])}
+      ${tabelle(['Taste', 'Wirkung'], [['W A S D / Pfeile', 'Karte verschieben'], ['Q / E', 'Kamera drehen'], ['+ / − / Mausrad', 'Näher heran, weiter weg'], ['Leertaste', 'Pause'], ['1 · 2 · 3', 'Spieltempo'], ['B', 'Bauen'], ['R', 'Gebäude beim Setzen drehen'], ['Tab', 'Nächste Kategorie der Bauleiste'], ['V', 'Vorrat'], ['M', 'Meldungen'], ['F1', 'Almanach'], ['Entf', 'Ausgewähltes töten bzw. Gebäude zerstören'], ['Esc', 'Schließen, abbrechen, Pausenmenü']])}
       <p>Am Handy: mit einem Finger schieben, mit zweien drehen und zoomen. Ist etwas ausgewählt, macht die Bauleiste dem Infofenster Platz – ✕ schließt es wieder.</p>` },
 
     { id: 'vieh', title: 'Vieh und Milch', html: () => `<h3>Vieh und Milch</h3>

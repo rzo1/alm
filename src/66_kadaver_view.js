@@ -157,7 +157,7 @@ const KadaverView = (() => {
   });
 
   // ------------------------------ Oberfläche -------------------------------
-  const CAUSE = { wolf: 'von Wölfen gerissen', soeldner: 'von Söldnern erschlagen', dieb: 'von Dieben erschlagen', plague: 'an der Seuche gestorben', cull: 'notgeschlachtet', kampf: 'im Kampf gefallen' };
+  const CAUSE = { wolf: 'von Wölfen gerissen', soeldner: 'von Söldnern erschlagen', dieb: 'von Dieben erschlagen', plague: 'an der Seuche gestorben', cull: 'notgeschlachtet', kampf: 'im Kampf gefallen', entf: 'getötet' };
   const ageText = h => h < 1 ? 'eben erst' : h < 24 ? `${Math.floor(h)} Std.` : `${Math.floor(h / 24)} ${h < 48 ? 'Tag' : 'Tage'}${Math.floor(h % 24) ? ` ${Math.floor(h % 24)} Std.` : ''}`;
   UI.ext.sel.kadaver = (sel, S) => {
     const c = sel.ref; if (!S.corpses || !S.corpses.includes(c)) return null;

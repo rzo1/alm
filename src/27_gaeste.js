@@ -30,6 +30,7 @@
 //                         richtet sich die Köchin der Almküche; leer, wenn kein Gast da oder unterwegs ist
 //   MENU                  die ganze Karte (wächst um Gerichte, sobald ein Modul welche kennzeichnet)
 //   seatOf(b, i), open(b), guestsAt(id), goalText(g)
+//   kill(g)               Gast sofort entfernen (Sim.entf, Taste Entf) → bool; meldet guest:left
 //   addMenu(ware, getränk?)   weitere Ware auf die Karte setzen (z. B. Schnaps aus 2f_gaudi.js); mods: Faktoren auf den Zustrom (mods.push(S => zahl))
 //   spawn(n, { stay: nächte, rich: faktor })   Sommerfrischler: bleiben mehrere Nächte (g.stay), zahlen je Nacht bedPrice × rich; jeden Morgen kommt
 //                         Bus 'guest:morning' (g) – wer sie verwöhnt oder vergrault, ändert ihre Stimmung mit mood(g, änderung)
@@ -483,6 +484,7 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     price, serves,
     setServe(res, on) { st().inn.serve[res] = !!on; },
     seatOf, open, guestsAt, addMenu, mods: MODS, mood,
+    kill(g) { if (!st().guests.includes(g)) return false; remove(g); return true; },   // Gast sofort entfernen (Sim.entf) – meldet guest:left
     goalText: g => g.stay ? `Sommerfrische – bleibt noch ${g.stay} ${g.stay === 1 ? 'Nacht' : 'Nächte'}` : g.cos || g.goal === 'durch' ? 'Wandert nur durch' : g.goal === 'gipfel' ? (g.summited ? 'War auf dem Hausberg, bleibt über Nacht' : 'Will auf den Hausberg und über Nacht bleiben') : g.bed ? 'Bleibt über Nacht' : 'Will einkehren und wieder absteigen',
     get MENU() { return syncMenu(); },
   };
