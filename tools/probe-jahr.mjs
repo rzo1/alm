@@ -49,6 +49,8 @@ await ev(() => { const S = ALM.Sim.S; for (let i = 0; i < 3000; i++) { ALM.Sim.u
 await page.waitForTimeout(700); await shot('jahr-3-heu-tragen');
 await ev(() => { const b = ALM.Sim.builtOf('heuschober')[0]; ALM.UI.select({ kind: 'building', ref: b }); ALM.Gfx.Cam.set({ x: b.x, z: b.z + 2, dist: 24, az: 0.5 }, true); });
 await page.waitForTimeout(1500); await shot('jahr-4-heuschober');
+// die Bauleiste hat Kategorien: erst die richtige öffnen (ein offenes Infofenster verdeckt sie auf kleinen Schirmen nicht am Desktop)
+if (!(await page.locator('[data-build="heuschober"]').count())) await page.click('.bb-tab[data-cat="vieh"]');
 await page.locator('[data-build="heuschober"]').screenshot({ path: `${out}/jahr-4b-vorschaubild.png` });
 // Herbst: Almabtrieb
 await ev(() => { const S = ALM.Sim.S; S.clock = 10; ALM.Sim.jahr.setSeason('herbst'); const st = ALM.Sim.builtOf('stall')[0]; ALM.UI.select({ kind: 'building', ref: st }); ALM.Gfx.Cam.set({ x: st.x, z: st.z - 6, dist: 46, az: 0.4 }, true); });

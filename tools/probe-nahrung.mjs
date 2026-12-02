@@ -68,7 +68,7 @@ if (hp) {
 await ev(id => ALM.UI.select({ kind: 'building', ref: ALM.Sim.getB(id) }), info.fischer[2]); await cam({ x: info.fischer[0], z: info.fischer[1], dist: 40, az: 0.5 }, 0); await page.waitForTimeout(600); await shot('10-info-fischer');
 await ev(id => ALM.UI.select({ kind: 'building', ref: ALM.Sim.getB(id) }), info.jagd[2]); await cam({ x: info.jagd[0], z: info.jagd[1], dist: 40 }); await page.waitForTimeout(600); await shot('11-info-jagd');
 await ev(() => ALM.UI.select(null));
-await cam({ x: 0, z: 10, dist: 60 }); await page.click('[data-build="fischer"]'); await page.mouse.move(600, 420); await page.waitForTimeout(500); await shot('12-bauplatz-fern');
+await cam({ x: 0, z: 10, dist: 60 }); if (!(await page.locator('[data-build="fischer"]').count())) await page.click('.bb-tab[data-cat="nahrung"]'); await page.click('[data-build="fischer"]'); await page.mouse.move(600, 420); await page.waitForTimeout(500); await shot('12-bauplatz-fern');
 console.log('Bauhinweis:', await ev(() => document.querySelector('#place-hint').textContent));
 await page.keyboard.press('Escape');
 await ev(() => { ALM.Sim.S.res.forelle = 12; ALM.Sim.S.res.wildbret = 6; ALM.Sim.spawnTrader(); }); await ff(200, `ALM.Sim.S.flags.traderArrived`);
