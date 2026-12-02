@@ -245,7 +245,7 @@ MISSIONS.menu = {
 const CAMPAIGNS = [
   { id: 'kaese', title: 'Käse und Holunder', color: '#d9a441',
     desc: 'Milchwirtschaft aufbauen, Bergkäse reifen lassen, Holunder zu Sirup und Schnaps verarbeiten. Höhepunkt: der große Markttag im Tal.',
-    missions: [{ id: 'tutorial', title: 'Die verlassene Alm', available: true }, { title: 'Der erste Almsommer' }, { title: 'Holunderblüte' }, { title: 'Schnaps und Schulden' }, { title: 'Der große Markttag' }] },
+    missions: [{ id: 'tutorial', title: 'Die verlassene Alm' }, { id: 'sommer', title: 'Der erste Almsommer' }, { id: 'bluete', title: 'Holunderblüte' }, { id: 'schulden', title: 'Schnaps und Schulden' }, { id: 'markttag', title: 'Der große Markttag' }] },
   { id: 'speck', title: 'Speck und Gaudi', color: '#c0563a',
     desc: 'Schweinehaltung, Räucherkammern und Speck. Wirtshaus, Musikanten und Almfeste steigern Ruf und Tourismus – doch zu viel Gaudi senkt die Arbeitsmoral.',
     missions: [{ title: 'Sauwetter' }, { title: 'Rauch überm Dach' }, { title: 'Der Wirt von der Hochalm' }, { title: 'Musikantenstadl' }, { title: 'Das größte Almfest' }] },

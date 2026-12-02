@@ -122,6 +122,13 @@ input[type=range]{width:170px;accent-color:#e2b54a;height:26px}
  #dialog{padding:8px;gap:8px}#dlg-portrait{width:64px;height:64px}#dlg-body{min-height:60px}#dlg-text{font-size:14px}
  #menu{padding-top:1vh}#menu-main{flex-direction:row;padding:10px 12px;margin:1vh 0}.btn.big{min-width:0;font-size:15px;padding:8px 14px}.camp{width:150px;padding:6px 8px}.camp p{display:none}.camp h3{font-size:13px}#menu-foot{display:none}#title h1{font-size:38px}}
 
+.mis-list{display:flex;flex-direction:column;gap:3px;margin:0 0 8px}
+.mis{display:flex;align-items:center;gap:7px;text-align:left;font:inherit;font-size:12.5px;color:var(--cream);background:rgba(20,12,5,.45);border:1px solid rgba(255,220,150,.22);border-radius:5px;padding:4px 7px;cursor:pointer}
+.mis i{font-style:normal;flex:0 0 18px;height:18px;border-radius:50%;background:rgba(255,220,150,.18);font-size:11px;line-height:18px;text-align:center}
+.mis:hover:not(:disabled){background:rgba(120,80,30,.6);border-color:var(--gold)}.mis.done i{background:var(--gold);color:#2b1a08}.mis:disabled{opacity:.45;cursor:default}
+.m-defeat{text-align:center;width:min(480px,100%)!important}
+.res.extra.zero{display:none}
+
 </style>
 </head>
 <body>
@@ -595,7 +602,7 @@ MISSIONS.menu = {
 const CAMPAIGNS = [
   { id: 'kaese', title: 'Käse und Holunder', color: '#d9a441',
     desc: 'Milchwirtschaft aufbauen, Bergkäse reifen lassen, Holunder zu Sirup und Schnaps verarbeiten. Höhepunkt: der große Markttag im Tal.',
-    missions: [{ id: 'tutorial', title: 'Die verlassene Alm', available: true }, { title: 'Der erste Almsommer' }, { title: 'Holunderblüte' }, { title: 'Schnaps und Schulden' }, { title: 'Der große Markttag' }] },
+    missions: [{ id: 'tutorial', title: 'Die verlassene Alm' }, { id: 'sommer', title: 'Der erste Almsommer' }, { id: 'bluete', title: 'Holunderblüte' }, { id: 'schulden', title: 'Schnaps und Schulden' }, { id: 'markttag', title: 'Der große Markttag' }] },
   { id: 'speck', title: 'Speck und Gaudi', color: '#c0563a',
     desc: 'Schweinehaltung, Räucherkammern und Speck. Wirtshaus, Musikanten und Almfeste steigern Ruf und Tourismus – doch zu viel Gaudi senkt die Arbeitsmoral.',
     missions: [{ title: 'Sauwetter' }, { title: 'Rauch überm Dach' }, { title: 'Der Wirt von der Hochalm' }, { title: 'Musikantenstadl' }, { title: 'Das größte Almfest' }] },
@@ -1273,7 +1280,7 @@ const Sim = (() => {
       v: SAVE_VERSION, mission: mission.id, mode: mission.mode || (mission.id === 'menu' ? 'menu' : 'tutorial'), season: mission.season || 'sommer',
       t: 0, day: 1, clock: st.clock, frozenClock: !!st.frozenClock, nextId: 1,
       res: Object.assign(Object.fromEntries(RES_ORDER.map(k => [k, 0])), st.res),
-      stats: {}, flags: {}, unlocked: [], buildings: [], agents: [], cows: [], trees: {}, holds: {},
+      stats: {}, flags: {}, unlocked: (st.unlocked || []).slice(), buildings: [], agents: [], cows: [], trees: {}, holds: {},
       bushes: World.bushes.map(() => ({ n: BALANCE.bushMax, t: 0, hold: null })),
       weather: { type: st.weather, t: 1e9, then: null, thenDur: 0, cover: WEATHER[st.weather].cover, rain: 0, dark: 0, wind: 0.6, lt: 3 },
       ration: st.ration || 0, eatT: BALANCE.eatInterval, fed: 1, festBoost: 0,
@@ -3118,9 +3125,20 @@ const Sound = (() => {
   let wind, stream, rain, vol = { master: 0.8, music: 0.6, sfx: 0.8 };
   let birdT = 3, yodelT = 40, mooT = 15, musicOn = false, nextBar = 0, bar = 0, musicPause = 0, listener = { x: 0, z: 0, dist: 60 };
 
+  // Mobile Browser geben Ton erst nach einer echten Berührung frei (touchend/click – pointerdown zählt dort nicht) und
+  // halten ihn nach Anrufen oder App-Wechseln an (iOS: Zustand „interrupted“). unlock() wird deshalb bei jeder Geste aufgerufen.
+  function unlock() {
+    if (!ctx) return;
+    try {
+      if (ctx.state !== 'running') { const p = ctx.resume(); if (p && p.catch) p.catch(() => {}); }
+      const s = ctx.createBufferSource(); s.buffer = ctx.createBuffer(1, 1, 22050); s.connect(ctx.destination); s.start(0);   // stummer Anstoß für iOS
+    } catch (e) { /* Audio darf nie das Spiel stören */ }
+  }
   function init() {
-    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+    if (ctx) { unlock(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    // iOS: als Medienwiedergabe anmelden, sonst schaltet der Stummschalter am Gerät das ganze Spiel stumm
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* nicht überall vorhanden */ }
     ctx = new AC();
     master = ctx.createGain(); master.connect(ctx.destination);
     const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4; comp.connect(master);
@@ -3132,7 +3150,7 @@ const Sound = (() => {
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate); const nd = noiseBuf.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
     const loop = (type, freq, q, to) => { const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true; const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q; const g = ctx.createGain(); g.gain.value = 0; s.connect(f); f.connect(g); g.connect(to); s.start(0, Math.random() * 2); return { f, g }; };
     wind = loop('bandpass', 420, 0.6, amb); stream = loop('bandpass', 1500, 0.7, amb); rain = loop('highpass', 1800, 0.4, amb);
-    applyVolume();
+    applyVolume(); unlock();
   }
   function applyVolume() { if (!ctx) return; master.gain.value = vol.master; music.gain.value = vol.music * 0.9; sfx.gain.value = vol.sfx; amb.gain.value = vol.sfx; }
   function setVolume(v) { Object.assign(vol, v); applyVolume(); }
@@ -3379,7 +3397,7 @@ const UI = (() => {
     root.innerHTML = `
       <div id="hud" class="hidden">
         <div id="topbar" class="wood">
-          <div id="resbar">${RES_ORDER.map(r => `<div class="res" data-res="${r}" title="${RES[r].name}">${ic(r)}<b>0</b></div>`).join('')}</div>
+          <div id="resbar">${RES_ORDER.map((r, i) => `<div class="res${i > 7 ? ' extra' : ''}" data-res="${r}" title="${RES[r].name}">${ic(r)}<b>0</b></div>`).join('')}</div>
           <div class="res" id="pop" title="Bewohner / Schlafplätze">${ic('pop')}<b>0</b></div>
           <div class="res" id="sat" title="Zufriedenheit">${ic('sat')}<b>0%</b></div>
           <div class="grow"></div>
@@ -3417,7 +3435,12 @@ const UI = (() => {
   const show = (sel, on) => $(sel).classList.toggle('hidden', !on);
 
   // -------------------------------- Menü -----------------------------------
-  function showMenu(hasSave, progress) {
+  function showMenu(hasSave, progress, all) {
+    const done = progress.done || {};
+    const missionList = c => c.missions.map((ms, k) => {
+      const exists = !!(ms.id && MISSIONS[ms.id]), open = exists && (k === 0 || all || done[c.missions[k - 1].id]);
+      return `<button class="mis ${done[ms.id] ? 'done' : ''}" data-m="mission:${ms.id || ''}" ${open ? '' : 'disabled'} title="${!exists ? 'Demnächst' : open ? 'Mission starten' : 'Erst die vorige Mission meistern'}"><i>${done[ms.id] ? '✔' : k + 1}</i>${ms.title}</button>`;
+    }).join('');
     const m = $('#menu');
     m.innerHTML = `
       <div id="title"><div class="title-sub">Eine Wirtschaftssimulation in den Alpen</div><h1>ALMSIMULATOR</h1><div class="title-orn"><i></i><span>✦</span><i></i></div></div>
@@ -3429,7 +3452,8 @@ const UI = (() => {
       <div id="campaigns">${CAMPAIGNS.map((c, i) => `
         <div class="camp wood ${i ? 'locked' : ''}" style="--cc:${c.color}">
           <div class="camp-n">Kampagne ${['I', 'II', 'III', 'IV', 'V'][i]}</div><h3>${c.title}</h3><p>${c.desc}</p>
-          <div class="camp-f">${i ? `${ic('lock')}<span>Demnächst</span>` : `<span>${progress.tutorialDone ? '✔ Tutorial gemeistert' : 'Tutorial: Die verlassene Alm'}</span>`}<small>${c.missions.length} Missionen</small></div>
+          ${i ? '' : `<div class="mis-list">${missionList(c)}</div>`}
+          <div class="camp-f">${i ? `${ic('lock')}<span>Demnächst</span>` : `<span>${c.missions.filter(ms => done[ms.id]).length} von ${c.missions.length} gemeistert</span>`}<small>${c.missions.length} Missionen</small></div>
         </div>`).join('')}</div>
       <div id="menu-foot">Alles in diesem Spiel – Landschaft, Figuren, Klänge und Musik – entsteht prozedural im Browser.</div>`;
     m.onclick = e => { const b = e.target.closest('[data-m]'); if (b && !b.disabled) { click(); Bus.emit('ui:menu', b.dataset.m); } };
@@ -3615,12 +3639,17 @@ const UI = (() => {
     openModal('pause', `<h2>Pause</h2><button class="btn gold wide" data-p="resume">Weiterspielen</button><button class="btn wide" data-p="save">Spiel speichern</button><button class="btn wide" data-p="settings">Einstellungen</button><button class="btn wide" data-p="menu">Speichern & zum Hauptmenü</button><div class="hint">Das Spiel speichert automatisch im Browser.</div>`);
     $('#modal-box').onclick = e => { const b = e.target.closest('[data-p]'); if (b) { click(); const p = b.dataset.p; if (p !== 'save') closeModal(); Bus.emit('ui:pausemenu', p); } };
   }
-  function victory(v, stats) {
+  // stats: [[Symbol, Wert, Beschriftung], …]; next: Titel der nächsten Mission oder null
+  function victory(v, stats, next) {
     openModal('victory', `<div class="v-orn">✦ ✦ ✦</div><h2>${v.title}</h2><p>${v.text}</p>
-      <div class="v-stats"><div>${ic('bergkaese', 'lg')}<b>${stats.kaese}</b><small>Laibe Bergkäse verkauft</small></div><div>${ic('sirup', 'lg')}<b>${stats.sirup}</b><small>Flaschen Sirup verkauft</small></div><div>${ic('taler', 'lg')}<b>${stats.taler}</b><small>Taler in der Kasse</small></div><div>${ic('pop', 'lg')}<b>${stats.tage}</b><small>Tage auf der Alm</small></div></div>
-      <p class="v-next">Die Kampagne <b>„Käse und Holunder“</b> geht bald weiter. Bis dahin gehört die Alm dir.</p>
-      <button class="btn gold wide" data-v="endless">Weiterspielen (Endlosspiel)</button><button class="btn wide" data-v="menu">Zum Hauptmenü</button>`);
+      <div class="v-stats">${stats.map(([i, n, t]) => `<div>${ic(i, 'lg')}<b>${n}</b><small>${t}</small></div>`).join('')}</div>
+      <p class="v-next">${next ? `Als Nächstes: <b>„${next}“</b>` : 'Die Kampagne <b>„Käse und Holunder“</b> geht bald weiter. Bis dahin gehört die Alm dir.'}</p>
+      ${next ? '<button class="btn gold wide" data-v="next">Nächste Mission</button>' : ''}<button class="btn ${next ? '' : 'gold'} wide" data-v="endless">Hier weiterspielen (Endlosspiel)</button><button class="btn wide" data-v="menu">Zum Hauptmenü</button>`);
     $('#modal-box').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { click(); closeModal(); Bus.emit('ui:victory', b.dataset.v); } };
+  }
+  function defeat(title, text) {
+    openModal('defeat', `<h2>${title}</h2><p style="text-align:center;line-height:1.45">${text}</p><button class="btn gold wide" data-d="retry">Mission neu beginnen</button><button class="btn wide" data-d="menu">Zum Hauptmenü</button>`);
+    $('#modal-box').onclick = e => { const b = e.target.closest('[data-d]'); if (b) { click(); closeModal(); Bus.emit('ui:defeat', b.dataset.d); } };
   }
   function confirm(title, text, yes, onYes) {
     openModal('confirm', `<h2>${title}</h2><p style="text-align:center;line-height:1.45">${text}</p><button class="btn gold wide" data-c="yes">${yes}</button><button class="btn wide" data-c="no">Abbrechen</button>`);
@@ -3660,7 +3689,7 @@ const UI = (() => {
   }
   function reset() { lastRes = {}; select(null); highlight(null); floaters.forEach(f => f.e.remove()); floaters = []; $('#toasts').innerHTML = ''; dlg = null; show('#dialog', false); setObjectives(null); closeModal(); }
   return { init, update, reset, showMenu, hideMenu, showHUD, setBuildList, setPlacing, dialog, dialogOpen, nextDialog, setObjectives, highlight, select, toast, floater,
-    openTrade, openSettings, openPause, victory, confirm, cinematic, closeModal, openModal, ext: EXT, ic, bar, refresh() { infoHTML = ''; refreshInfo(); }, get modal() { return modalKind; }, get selection() { return infoSel; } };
+    openTrade, openSettings, openPause, victory, defeat, confirm, cinematic, closeModal, openModal, ext: EXT, ic, bar, refresh() { infoHTML = ''; refreshInfo(); }, get modal() { return modalKind; }, get selection() { return infoSel; } };
 })();
 
 
@@ -3676,7 +3705,11 @@ const Tutorial = (() => {
     trader: () => Sim.spawnTrader(),
     focus: a => Gfx.Cam.set({ x: a.x, z: a.z, dist: a.dist }),
     give: a => { for (const k in a.res) Sim.S.res[k] += a.res[k]; },
-    toast: a => UI.toast(a.text),
+    toast: a => UI.toast(a.text, a.kind),
+    unlock: a => { for (const u of a.b) if (!Sim.S.unlocked.includes(u)) Sim.S.unlocked.push(u); UI.setBuildList(Sim.S.unlocked); },
+    flag: a => { Sim.S.flags[a.key] = a.value === undefined ? true : a.value; },
+    clock: a => { Sim.S.clock = a.to; },
+    call: a => a.fn(Sim.S),            // beliebige Aktion aus den Missionsdaten, z. B. S => Sim.kampf.spawn('wolf', 3)
   };
   const act = list => { for (const a of list || []) ACT[a.do](a); };
   const CHECK = {
@@ -3689,6 +3722,10 @@ const Tutorial = (() => {
     sheltered: () => [Sim.cowsSheltered()],
     grazing: (g, S) => [Sim.cowsGrazing() && !S.buildings.some(b => b.shelter)],
     weather: (g, S) => [g.is.includes(S.weather.type)],
+    res: (g, S) => { const v = Math.min(g.n, Math.floor(S.res[g.key] || 0)); return [v >= g.n, `${v} / ${g.n}`]; },
+    pop: (g, S) => { const v = S.agents.filter(a => !a.arriving).length; return [v >= g.n, `${Math.min(v, g.n)} / ${g.n}`]; },
+    day: (g, S) => [S.day >= g.n, `Tag ${S.day} / ${g.n}`],
+    fn: (g, S) => { const r = g.test(S); return Array.isArray(r) ? r : [!!r]; },   // frei programmiertes Ziel: test(S) → erfüllt | [erfüllt, 'Fortschritt']
   };
   function markFn(m) {
     if (!m) return null;
@@ -3715,6 +3752,8 @@ const Tutorial = (() => {
     if (!M || waiting) return;
     const S = Sim.S; if (S.mode !== 'tutorial') return;
     const st = M.steps[S.tut.step]; if (!st) return;
+    // Niederlage: Bedingungen der Mission und des laufenden Schritts ({ test: S => bool, text })
+    for (const f of (M.fail || []).concat(st.fail || [])) if (f.test(S)) { const m = M; stop(); Bus.emit('tutorial:lost', f, m); return; }
     let nDone = 0;
     const view = st.goals.map(g => {
       const locked = !!g.after && !S.tut.done[g.after];
@@ -3761,7 +3800,8 @@ const Game = (() => {
   const LS = { backup: 'almsim.save.backup', save: 'almsim.save.v1', settings: 'almsim.settings.v1', progress: 'almsim.progress.v1' };
   const canvas = document.getElementById('view'), Cam = Gfx.Cam;
   let state = 'boot', speed = 1, lastSpeed = 1, placing = null, saveT = 30, clockTween = null, audioStarted = false;
-  let settings = { quality: 'high', master: 0.8, music: 0.6, sfx: 0.8, auto: true }, progress = { tutorialDone: false };
+  let settings = { quality: 'high', master: 0.8, music: 0.6, sfx: 0.8, auto: true }, progress = { tutorialDone: false, done: {} };
+  const ALL = new URLSearchParams(location.search).has('alle');   // ?alle schaltet zum Testen alle vorhandenen Missionen frei
   const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }, del(k) { try { localStorage.removeItem(k); } catch (e) { /* egal */ } } };
   const hasSave = () => { try { return !!localStorage.getItem(LS.save); } catch (e) { return false; } };
 
@@ -3769,7 +3809,7 @@ const Game = (() => {
   async function boot() {
     const fill = document.getElementById('boot-fill'), text = document.getElementById('boot-text');
     const step = async (p, t) => { fill.style.width = p + '%'; text.textContent = t; await new Promise(r => setTimeout(r, 40)); };
-    Object.assign(settings, store.get(LS.settings) || {}); Object.assign(progress, store.get(LS.progress) || {});
+    Object.assign(settings, store.get(LS.settings) || {}); Object.assign(progress, store.get(LS.progress) || {}); if (!progress.done) progress.done = {}; if (progress.tutorialDone) progress.done.tutorial = true;
     const q = new URLSearchParams(location.search).get('q'); if (QUALITY[q]) settings.quality = q;
     await step(10, 'Berge werden aufgefaltet …');
     Gfx.init(canvas);
@@ -3790,15 +3830,17 @@ const Game = (() => {
       Tutorial.stop(); UI.reset(); cancelPlacing(); UI.cinematic(false);
       Sim.newGame(MISSIONS.menu);
       Cam.cine = null; Cam.orbit = { speed: 0.035, pitch: 0.2 }; Cam.set({ x: 6, z: -8, dist: 78, az: 0.9, tilt: 0 }, true); Cam.lift = Cam.tlift = 15;
-      UI.showMenu(hasSave(), progress); state = 'menu'; speed = 1; Cam.tfade = 1;
+      UI.showMenu(hasSave(), progress, ALL); state = 'menu'; speed = 1; Cam.tfade = 1;
     };
     if (first) { Cam.fade = 0; go(); } else transition(go);
   }
   function transition(fn) { Cam.tfade = 0; setTimeout(() => { fn(); Cam.tfade = 1; }, 650); }
   function enterGame() { Cam.orbit = null; Cam.cine = null; Cam.lift = Cam.tlift = 0; UI.hideMenu(); UI.showHUD(true); state = 'game'; speed = 1; saveT = 30; UI.setBuildList(Sim.S.unlocked); }
-  function startTutorial() {
+  const startTutorial = () => startMission('tutorial');
+  function startMission(id) {
+    const m = MISSIONS[id]; if (!m || id === 'menu') return;
     transition(() => {
-      UI.reset(); const m = MISSIONS.tutorial;
+      UI.reset();
       Sim.newGame(m); Cam.orbit = null; Cam.set(Object.assign({ tilt: 0 }, m.start.camera), true);
       enterGame(); Tutorial.start(m);
     });
@@ -3829,7 +3871,8 @@ const Game = (() => {
     state = 'cine'; cancelPlacing(); UI.select(null); UI.cinematic(true); speed = 1;
     const S = Sim.S; S.celebrate = true; Sim.setWeather('clear'); S.frozenClock = true;
     const fwd = ((20.2 - S.clock) % 24 + 24) % 24; clockTween = { to: 20.2, dir: fwd <= 15 ? 1 : -1 };
-    progress.tutorialDone = true; store.set(LS.progress, progress);
+    const M = MISSIONS[S.mission] || MISSIONS.tutorial;
+    progress.done[M.id] = true; if (M.id === 'tutorial') progress.tutorialDone = true; store.set(LS.progress, progress);
     let cx = 0, cz = 0, n = 0; for (const b of S.buildings) { cx += b.x; cz += b.z; n++; } cx /= n; cz /= n;
     const a = Cam.az;
     Cam.cine = { t: 0, dur: 34, keys: [
@@ -3841,18 +3884,29 @@ const Game = (() => {
       { x: cx, z: cz - 4, dist: 118, az: a + 5.0, pitch: 0.3 },
     ], onDone: () => {
       Cam.orbit = { speed: 0.03, pitch: 0.3 }; Cam.taz = Cam.az;
-      UI.victory(MISSIONS.tutorial.victory, { kaese: Sim.stat('sold.bergkaese'), sirup: Sim.stat('sold.sirup'), taler: Math.floor(S.res.taler), tage: S.day });
+      const n = nextMission(M.id);
+      UI.victory(M.victory, M.victory.stats ? M.victory.stats(S) : [['bergkaese', Sim.stat('sold.bergkaese'), 'Laibe Bergkäse verkauft'], ['sirup', Sim.stat('sold.sirup'), 'Flaschen Sirup verkauft'], ['taler', Math.floor(S.res.taler), 'Taler in der Kasse'], ['pop', S.day, 'Tage auf der Alm']], n && n.title);
     } };
     Cam.dofBoost = 0.12; Cam.tlift = 7;
     setTimeout(() => Sound.play('fanfare'), 600); setTimeout(() => Sound.play('yodel'), 5200); setTimeout(() => Sound.play('chapel'), 14000);
   }
+  // Die auf id folgende, bereits vorhandene Mission derselben Kampagne
+  function nextMission(id) {
+    for (const c of CAMPAIGNS) { const i = c.missions.findIndex(m => m.id === id); if (i >= 0) { const n = c.missions[i + 1]; return n && n.id && MISSIONS[n.id] ? n : null; } }
+    return null;
+  }
+  // Im Endlosspiel steht alles Baubare zur Verfügung
+  function unlockAll(S) { for (const t of BUILD_ORDER) if (BUILDINGS[t] && BUILDINGS[t].cost && !S.unlocked.includes(t)) S.unlocked.push(t); }
   function afterVictory(choice) {
     const S = Sim.S; S.celebrate = false; S.frozenClock = false; Cam.dofBoost = 0; clockTween = null;
-    if (choice === 'endless') {
-      S.mode = 'endless'; if (S.trader) S.trader.t = 120; Sim.setWeather('clear', 200);
+    if (choice === 'next') {
+      const n = nextMission(S.mission); UI.cinematic(false); store.del(LS.save); Tutorial.stop();
+      if (n) startMission(n.id); else startMenu();
+    } else if (choice === 'endless') {
+      S.mode = 'endless'; unlockAll(S); if (S.trader) S.trader.t = 120; Sim.setWeather('clear', 200);
       Cam.orbit = null; Cam.tlift = 0; Cam.set({ dist: 70, tilt: 0 }); UI.cinematic(false); state = 'game'; Tutorial.stop(); UI.setBuildList(S.unlocked);
       UI.toast('Endlosspiel: Die Alm gehört dir. Wetter und Händler kommen und gehen.', 'good'); save();
-    } else { S.mode = 'endless'; state = 'game'; save(); startMenu(); }
+    } else { S.mode = 'endless'; unlockAll(S); state = 'game'; save(); startMenu(); }
   }
 
   // --------------------------------- Bauen ---------------------------------
@@ -3956,7 +4010,9 @@ const Game = (() => {
     window.addEventListener('blur', () => { keys.clear(); });
     const layout = () => { Gfx.resize(innerWidth, innerHeight); const tb = document.getElementById('topbar'); document.documentElement.style.setProperty('--top', ((tb && tb.offsetHeight) || 50) + 16 + 'px'); };
     window.addEventListener('resize', layout); setInterval(layout.bind(null), 1500);
-    window.addEventListener('pointerdown', startAudio, { capture: true });
+    // touchend/click/pointerup sind auf Mobilgeräten die Gesten, die Ton freigeben – pointerdown allein reicht dort nicht
+    for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click']) window.addEventListener(ev, startAudio, { capture: true, passive: true });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && audioStarted) Sound.init(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
     window.addEventListener('beforeunload', () => save());
   }
@@ -3975,6 +4031,7 @@ const Game = (() => {
     Bus.on('ui:menu', m => {
       startAudio();
       if (m === 'start') { const go = () => { store.del(LS.save); startTutorial(); }; if (hasSave()) UI.confirm('Neues Tutorial starten?', 'Dein gespeicherter Spielstand wird dabei überschrieben.', 'Neu beginnen', go); else go(); }
+      else if (m.startsWith('mission:')) { const id = m.slice(8), go = () => { store.del(LS.save); startMission(id); }; if (hasSave()) UI.confirm('Mission starten?', 'Dein gespeicherter Spielstand wird dabei überschrieben.', 'Mission starten', go); else go(); }
       else if (m === 'continue') continueGame();
       else if (m === 'settings') openSettings();
     });
@@ -3985,6 +4042,8 @@ const Game = (() => {
     Bus.on('ui:place', a => { if (!placing) return; if (a === 'rot') { placing.rot = (placing.rot + 1) % 4; updateGhost(); } else if (a === 'ok') { if (!placing.touched) UI.toast('Tippe zuerst auf die Stelle, an der gebaut werden soll.'); else confirmPlacing(false); } else cancelPlacing(); });
     Bus.on('ui:victory', afterVictory);
     Bus.on('tutorial:won', outro);
+    Bus.on('tutorial:lost', (f, m) => { cancelPlacing(); UI.select(null); Sound.play('error'); UI.defeat('Mission gescheitert', f.text || 'Die Alm ist verloren.'); });
+    Bus.on('ui:defeat', c => { const id = Sim.S.mission; store.del(LS.save); if (c === 'retry') startMission(id); else startMenu(); });
     Bus.on('autosave', () => save());
     Bus.on('agent:arrived', a => UI.toast(`Knecht ${a.name} ist eingezogen.`, 'good'));
     Bus.on('agent:job', (a, b) => { if (Sim.S.mode !== 'menu' && Sim.S.t > 1) UI.toast(`${a.name} arbeitet jetzt: ${BUILDINGS[b.type].worker} (${BUILDINGS[b.type].name}).`); });
@@ -4002,7 +4061,7 @@ const Game = (() => {
     requestAnimationFrame(frame);
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
     const S = Sim.S; if (!S) return;
-    const paused = state === 'game' && (UI.modal === 'pause' || UI.modal === 'settings' || UI.modal === 'trade');
+    const paused = state === 'game' && (UI.modal === 'pause' || UI.modal === 'settings' || UI.modal === 'trade' || UI.modal === 'defeat');
     const sp = state === 'game' ? (paused ? 0 : speed) : 1;
     if (sp > 0) { const simDt = dt * sp, n = Math.ceil(simDt / (1 / 30)); for (let i = 0; i < n; i++) Sim.update(simDt / n); }
     keyControls(dt);
@@ -4019,7 +4078,7 @@ const Game = (() => {
       if (settings.auto && fps < 27 && !document.hidden) { const order = Object.keys(QUALITY), i = order.indexOf(settings.quality); if (i > 0) { settings.quality = order[i - 1]; Gfx.setQuality(settings.quality); store.set(LS.settings, settings); fpsWarm = 3; if (state === 'game') UI.toast(`Grafikstufe automatisch auf „${QUALITY[settings.quality].name}“ gesenkt.`); } } } }
   }
   boot();
-  return { hooks: HOOKS, canvas, get speed() { return speed; }, get state() { return state; }, startTutorial, startMenu, save, setSpeed, startPlacing, confirmPlacing, outro, get placing() { return placing; } };
+  return { startMission, hooks: HOOKS, canvas, get speed() { return speed; }, get state() { return state; }, startTutorial, startMenu, save, setSpeed, startPlacing, confirmPlacing, outro, get placing() { return placing; } };
 })();
 window.ALM = { Game, Sim, Gfx, UI, Tutorial, Sound, Terrain, World, MISSIONS, BUILDINGS, Bus };
 

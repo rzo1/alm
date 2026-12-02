@@ -7,9 +7,20 @@ const Sound = (() => {
   let wind, stream, rain, vol = { master: 0.8, music: 0.6, sfx: 0.8 };
   let birdT = 3, yodelT = 40, mooT = 15, musicOn = false, nextBar = 0, bar = 0, musicPause = 0, listener = { x: 0, z: 0, dist: 60 };
 
+  // Mobile Browser geben Ton erst nach einer echten Berührung frei (touchend/click – pointerdown zählt dort nicht) und
+  // halten ihn nach Anrufen oder App-Wechseln an (iOS: Zustand „interrupted“). unlock() wird deshalb bei jeder Geste aufgerufen.
+  function unlock() {
+    if (!ctx) return;
+    try {
+      if (ctx.state !== 'running') { const p = ctx.resume(); if (p && p.catch) p.catch(() => {}); }
+      const s = ctx.createBufferSource(); s.buffer = ctx.createBuffer(1, 1, 22050); s.connect(ctx.destination); s.start(0);   // stummer Anstoß für iOS
+    } catch (e) { /* Audio darf nie das Spiel stören */ }
+  }
   function init() {
-    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+    if (ctx) { unlock(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    // iOS: als Medienwiedergabe anmelden, sonst schaltet der Stummschalter am Gerät das ganze Spiel stumm
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* nicht überall vorhanden */ }
     ctx = new AC();
     master = ctx.createGain(); master.connect(ctx.destination);
     const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4; comp.connect(master);
@@ -21,7 +32,7 @@ const Sound = (() => {
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate); const nd = noiseBuf.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
     const loop = (type, freq, q, to) => { const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true; const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q; const g = ctx.createGain(); g.gain.value = 0; s.connect(f); f.connect(g); g.connect(to); s.start(0, Math.random() * 2); return { f, g }; };
     wind = loop('bandpass', 420, 0.6, amb); stream = loop('bandpass', 1500, 0.7, amb); rain = loop('highpass', 1800, 0.4, amb);
-    applyVolume();
+    applyVolume(); unlock();
   }
   function applyVolume() { if (!ctx) return; master.gain.value = vol.master; music.gain.value = vol.music * 0.9; sfx.gain.value = vol.sfx; amb.gain.value = vol.sfx; }
   function setVolume(v) { Object.assign(vol, v); applyVolume(); }

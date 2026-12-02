@@ -101,7 +101,7 @@ const UI = (() => {
     root.innerHTML = `
       <div id="hud" class="hidden">
         <div id="topbar" class="wood">
-          <div id="resbar">${RES_ORDER.map(r => `<div class="res" data-res="${r}" title="${RES[r].name}">${ic(r)}<b>0</b></div>`).join('')}</div>
+          <div id="resbar">${RES_ORDER.map((r, i) => `<div class="res${i > 7 ? ' extra' : ''}" data-res="${r}" title="${RES[r].name}">${ic(r)}<b>0</b></div>`).join('')}</div>
           <div class="res" id="pop" title="Bewohner / Schlafplätze">${ic('pop')}<b>0</b></div>
           <div class="res" id="sat" title="Zufriedenheit">${ic('sat')}<b>0%</b></div>
           <div class="grow"></div>
@@ -139,7 +139,12 @@ const UI = (() => {
   const show = (sel, on) => $(sel).classList.toggle('hidden', !on);
 
   // -------------------------------- Menü -----------------------------------
-  function showMenu(hasSave, progress) {
+  function showMenu(hasSave, progress, all) {
+    const done = progress.done || {};
+    const missionList = c => c.missions.map((ms, k) => {
+      const exists = !!(ms.id && MISSIONS[ms.id]), open = exists && (k === 0 || all || done[c.missions[k - 1].id]);
+      return `<button class="mis ${done[ms.id] ? 'done' : ''}" data-m="mission:${ms.id || ''}" ${open ? '' : 'disabled'} title="${!exists ? 'Demnächst' : open ? 'Mission starten' : 'Erst die vorige Mission meistern'}"><i>${done[ms.id] ? '✔' : k + 1}</i>${ms.title}</button>`;
+    }).join('');
     const m = $('#menu');
     m.innerHTML = `
       <div id="title"><div class="title-sub">Eine Wirtschaftssimulation in den Alpen</div><h1>ALMSIMULATOR</h1><div class="title-orn"><i></i><span>✦</span><i></i></div></div>
@@ -151,7 +156,8 @@ const UI = (() => {
       <div id="campaigns">${CAMPAIGNS.map((c, i) => `
         <div class="camp wood ${i ? 'locked' : ''}" style="--cc:${c.color}">
           <div class="camp-n">Kampagne ${['I', 'II', 'III', 'IV', 'V'][i]}</div><h3>${c.title}</h3><p>${c.desc}</p>
-          <div class="camp-f">${i ? `${ic('lock')}<span>Demnächst</span>` : `<span>${progress.tutorialDone ? '✔ Tutorial gemeistert' : 'Tutorial: Die verlassene Alm'}</span>`}<small>${c.missions.length} Missionen</small></div>
+          ${i ? '' : `<div class="mis-list">${missionList(c)}</div>`}
+          <div class="camp-f">${i ? `${ic('lock')}<span>Demnächst</span>` : `<span>${c.missions.filter(ms => done[ms.id]).length} von ${c.missions.length} gemeistert</span>`}<small>${c.missions.length} Missionen</small></div>
         </div>`).join('')}</div>
       <div id="menu-foot">Alles in diesem Spiel – Landschaft, Figuren, Klänge und Musik – entsteht prozedural im Browser.</div>`;
     m.onclick = e => { const b = e.target.closest('[data-m]'); if (b && !b.disabled) { click(); Bus.emit('ui:menu', b.dataset.m); } };
@@ -337,12 +343,17 @@ const UI = (() => {
     openModal('pause', `<h2>Pause</h2><button class="btn gold wide" data-p="resume">Weiterspielen</button><button class="btn wide" data-p="save">Spiel speichern</button><button class="btn wide" data-p="settings">Einstellungen</button><button class="btn wide" data-p="menu">Speichern & zum Hauptmenü</button><div class="hint">Das Spiel speichert automatisch im Browser.</div>`);
     $('#modal-box').onclick = e => { const b = e.target.closest('[data-p]'); if (b) { click(); const p = b.dataset.p; if (p !== 'save') closeModal(); Bus.emit('ui:pausemenu', p); } };
   }
-  function victory(v, stats) {
+  // stats: [[Symbol, Wert, Beschriftung], …]; next: Titel der nächsten Mission oder null
+  function victory(v, stats, next) {
     openModal('victory', `<div class="v-orn">✦ ✦ ✦</div><h2>${v.title}</h2><p>${v.text}</p>
-      <div class="v-stats"><div>${ic('bergkaese', 'lg')}<b>${stats.kaese}</b><small>Laibe Bergkäse verkauft</small></div><div>${ic('sirup', 'lg')}<b>${stats.sirup}</b><small>Flaschen Sirup verkauft</small></div><div>${ic('taler', 'lg')}<b>${stats.taler}</b><small>Taler in der Kasse</small></div><div>${ic('pop', 'lg')}<b>${stats.tage}</b><small>Tage auf der Alm</small></div></div>
-      <p class="v-next">Die Kampagne <b>„Käse und Holunder“</b> geht bald weiter. Bis dahin gehört die Alm dir.</p>
-      <button class="btn gold wide" data-v="endless">Weiterspielen (Endlosspiel)</button><button class="btn wide" data-v="menu">Zum Hauptmenü</button>`);
+      <div class="v-stats">${stats.map(([i, n, t]) => `<div>${ic(i, 'lg')}<b>${n}</b><small>${t}</small></div>`).join('')}</div>
+      <p class="v-next">${next ? `Als Nächstes: <b>„${next}“</b>` : 'Die Kampagne <b>„Käse und Holunder“</b> geht bald weiter. Bis dahin gehört die Alm dir.'}</p>
+      ${next ? '<button class="btn gold wide" data-v="next">Nächste Mission</button>' : ''}<button class="btn ${next ? '' : 'gold'} wide" data-v="endless">Hier weiterspielen (Endlosspiel)</button><button class="btn wide" data-v="menu">Zum Hauptmenü</button>`);
     $('#modal-box').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { click(); closeModal(); Bus.emit('ui:victory', b.dataset.v); } };
+  }
+  function defeat(title, text) {
+    openModal('defeat', `<h2>${title}</h2><p style="text-align:center;line-height:1.45">${text}</p><button class="btn gold wide" data-d="retry">Mission neu beginnen</button><button class="btn wide" data-d="menu">Zum Hauptmenü</button>`);
+    $('#modal-box').onclick = e => { const b = e.target.closest('[data-d]'); if (b) { click(); closeModal(); Bus.emit('ui:defeat', b.dataset.d); } };
   }
   function confirm(title, text, yes, onYes) {
     openModal('confirm', `<h2>${title}</h2><p style="text-align:center;line-height:1.45">${text}</p><button class="btn gold wide" data-c="yes">${yes}</button><button class="btn wide" data-c="no">Abbrechen</button>`);
@@ -382,5 +393,5 @@ const UI = (() => {
   }
   function reset() { lastRes = {}; select(null); highlight(null); floaters.forEach(f => f.e.remove()); floaters = []; $('#toasts').innerHTML = ''; dlg = null; show('#dialog', false); setObjectives(null); closeModal(); }
   return { init, update, reset, showMenu, hideMenu, showHUD, setBuildList, setPlacing, dialog, dialogOpen, nextDialog, setObjectives, highlight, select, toast, floater,
-    openTrade, openSettings, openPause, victory, confirm, cinematic, closeModal, openModal, ext: EXT, ic, bar, refresh() { infoHTML = ''; refreshInfo(); }, get modal() { return modalKind; }, get selection() { return infoSel; } };
+    openTrade, openSettings, openPause, victory, defeat, confirm, cinematic, closeModal, openModal, ext: EXT, ic, bar, refresh() { infoHTML = ''; refreshInfo(); }, get modal() { return modalKind; }, get selection() { return infoSel; } };
 })();

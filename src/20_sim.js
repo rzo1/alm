@@ -659,7 +659,7 @@ const Sim = (() => {
       v: SAVE_VERSION, mission: mission.id, mode: mission.mode || (mission.id === 'menu' ? 'menu' : 'tutorial'), season: mission.season || 'sommer',
       t: 0, day: 1, clock: st.clock, frozenClock: !!st.frozenClock, nextId: 1,
       res: Object.assign(Object.fromEntries(RES_ORDER.map(k => [k, 0])), st.res),
-      stats: {}, flags: {}, unlocked: [], buildings: [], agents: [], cows: [], trees: {}, holds: {},
+      stats: {}, flags: {}, unlocked: (st.unlocked || []).slice(), buildings: [], agents: [], cows: [], trees: {}, holds: {},
       bushes: World.bushes.map(() => ({ n: BALANCE.bushMax, t: 0, hold: null })),
       weather: { type: st.weather, t: 1e9, then: null, thenDur: 0, cover: WEATHER[st.weather].cover, rain: 0, dark: 0, wind: 0.6, lt: 3 },
       ration: st.ration || 0, eatT: BALANCE.eatInterval, fed: 1, festBoost: 0,
