@@ -170,14 +170,14 @@
       (S.season === 'winter' ? '<div class="hint">Im Frühling, wenn der Saumpfad frei ist, kommen sie von selbst zurück.</div>' : '<button class="btn wide" data-act="jahrauftrieb">Almauftrieb: Kühe heraufholen</button>');
     if (S.season === 'herbst' && !trek && S.cows.length) {
       const block = Y.abtriebBlock();
-      s += `<button class="btn wide" data-act="jahrabtrieb" ${block ? 'disabled' : ''} title="${block}">Almabtrieb: alle Kühe ins Tal geben</button>
+      s += `<button class="btn wide" data-act="jahrabtrieb" ${block ? 'disabled' : ''} title="${block}">Almabtrieb: alle Kühe ins Tal geben (${UI.ic('taler')} ${Y.abtriebCost()})</button>
         <div class="hint">Für den Winter brauchen deine ${h.cows} Kühe etwa ${Math.ceil(h.winterNeed)} ${ic('heu')} Heu (im Stadel: ${Math.floor(h.n)}). Im Tal kosten sie nichts, geben aber auch keine Milch – im Frühling kehren sie zurück.</div>`;
     }
     return s;
   });
   UI.ext.act.jahrabtrieb = () => {
     const h = Y.hay();
-    UI.confirm('Almabtrieb', `Alle ${h.cows} Kühe ziehen geschmückt ins Tal und überwintern dort. Bis zum Frühling gibt es keine Milch – dafür brauchst du kein Heu.`, 'Ins Tal treiben', () => { if (!Y.abtrieb()) Sound.play('error'); UI.refresh(); });
+    UI.confirm('Almabtrieb', `Alle ${h.cows} Kühe ziehen geschmückt ins Tal und überwintern dort. Der Talbauer verlangt ${Y.abtriebCost()} Taler Kostgeld (${BALANCE.jahr.abtriebCost} je Kuh). Bis zum Frühling gibt es keine Milch – dafür brauchst du kein Heu.`, 'Ins Tal treiben', () => { if (!Y.abtrieb()) Sound.play('error'); UI.refresh(); });
   };
   UI.ext.act.jahrauftrieb = () => { if (!Y.auftrieb()) Sound.play('error'); };
   const PRICE_HINT = { fruehling: 'Nach dem Winter zahlt der Händler mehr für Käse.', herbst: 'Im Herbst sind Proviant und Mehl beim Händler teurer; Sirup bringt mehr.' };

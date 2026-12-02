@@ -51,7 +51,7 @@ BALANCE.hof = {
   henPrice: 3, eggTime: 75, eggCap: 12, shutLay: 0.25,   // ein frei laufendes Huhn legt alle 75 s ein Ei, eingesperrt nur ein Viertel davon
   henSpeed: 1.1, dusk: 19.5, dawn: 5.5,                  // ab der Dämmerung gehen die Hühner von selbst hinein
   fetchIdle: 2, fetchBusy: 6,                            // ab so vielen Eiern holt sie ein freier Bewohner bzw. notfalls jemand mit Arbeit
-  eagleEvery: [300, 700], eagleWarn: 14, eagleGuard: 6,  // Adler: Abstand in Sekunden, Vorwarnzeit, Schutzradius eines Bewohners
+  eagleEvery: [700, 1500], eagleWarn: 14, eagleGuard: 6,  // Adler: Abstand in Sekunden, Vorwarnzeit, Schutzradius eines Bewohners
   dishFest: 6, dishFestMax: 12,                          // Schmankerl auf dem Tisch heben die Stimmung ein wenig
   dishStock: 6,                                          // liegt von einem Gericht so viel im Vorrat, kocht die Köchin es nicht weiter (es verdürbe nur) – außer das Gasthaus fragt danach
   wolfScare: 16, wolfSnap: 3.2, wolfBite: 0.5,           // Wölfe: ab dieser Nähe flüchten die Hennen in den Stall; so nah schnappt ein Wolf zu (Chance je Sekunde)

@@ -132,7 +132,13 @@ test('Almabtrieb im Herbst, Almauftrieb im Frühling (mit Kalb); im Tal brauchen
   assert.equal(g.Sim.jahr.abtriebBlock(), '');
   const names = g.S().cows.map(c => c.name).sort(), ids = g.S().cows.map(c => c.id).sort();
   let left = 0; g.Bus.on('cow:left', () => left++);
+  // der Talbauer nimmt Kostgeld je Kuh; ohne Geld kein Abtrieb
+  const cost = g.Sim.jahr.abtriebCost(); assert.equal(cost, 5 * g.BALANCE.jahr.abtriebCost);
+  const kasse = g.S().res.taler; g.S().res.taler = cost - 1;
+  assert.match(g.Sim.jahr.abtriebBlock(), /kostet/); assert.equal(g.Sim.jahr.abtrieb(), 0);
+  g.S().res.taler = kasse + cost;
   assert.equal(g.Sim.jahr.abtrieb(), 5);
+  assert.equal(g.S().res.taler, kasse, 'das Kostgeld ist bezahlt');
   assert.ok(g.S().cows.every(c => c.abtrieb && c.state === 'path'), 'die Herde zieht los');
   assert.ok(g.S().festBoost >= g.BALANCE.jahr.festAbtrieb, 'es wird gefeiert');
   assert.ok(g.Sim.jahr.abtriebBlock());

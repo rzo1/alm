@@ -8,4 +8,6 @@
   into('waffenkammer', ['almhaus', 'almhuette']);              // Gewehrschrank in der Stube
   into('kaesekeller', ['wirtshaus']);                          // Keller unterm Gasthaus
   if (BUILDINGS.wirtshaus && !BUILDINGS.wirtshaus.future) BUILDINGS.wirtshaus.annexSlots = 1;
+  // Mehr Personal: diesen Betrieben lässt sich eine zweite Kraft zuteilen
+  for (const t of ['fischer', 'jagdhuette', 'kueche', 'wirtshaus']) if (BUILDINGS[t] && BUILDINGS[t].worker && !BUILDINGS[t].maxWorkers) BUILDINGS[t].maxWorkers = 2;
 })();

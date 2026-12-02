@@ -252,7 +252,7 @@ BALANCE.events = {
     const b = Sim.getB(st.b); a.carry = null;
     if (!b || !(b.fire > 0)) return;
     b.fire -= E.fire.bucket * (st.pow || 1); Bus.emit('fire:douse', b, a);
-    if (b.fire <= 0) { b.fire = 0.001; putOut(b, 'crew'); }
+    if (b.fire <= 0.02) { b.fire = 0.001; putOut(b, 'crew'); }   // der letzte Eimer zählt: nicht dem Regen zuschreiben
   };
   function spread(b, S) {
     const F = E.fire, w = S.weather;
@@ -574,7 +574,7 @@ BALANCE.events = {
         for (const b of S.buildings.slice()) {
           if (!(b.fire > 0)) continue;
           b.fire = Math.min(1, b.fire + dt * F.grow * (1 - S.weather.rain * F.rainK));
-          if (b.fire <= 0.02) { putOut(b, 'rain'); continue; }
+          if (b.fire <= 0.02) { putOut(b, S.weather.rain > 0.2 ? 'rain' : 'crew'); continue; }
           if (tick) {
             b.soot = 1; Sim.damage(b.id, F.burn * b.fire, 'fire');
             if (!S.buildings.includes(b)) continue;

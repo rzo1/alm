@@ -343,6 +343,7 @@ const UI = (() => {
       if (block) h += `<div class="status bad">${block}</div>`;
       if (cows.length) h += `<button class="btn wide" data-act="shelter">${b.shelter ? 'Kühe auf die Weide lassen' : 'Glocke läuten: Kühe in den Stall'}</button>`;
     }
+    if (b.slots) h += `<div class="row"><span>Jungkäse zurückhalten</span><div class="seg">${[0, 2, 4, 8].map(n => `<button class="${(S.keepKaese || 0) === n ? 'on' : ''}" data-act="keep:${n}">${n}</button>`).join('')}</div></div><div class="hint">So viele Laibe bleiben für Küche, Gasthaus und Handel im Vorrat, der Rest reift im Keller.</div>`;
     if (b.slots) h += `<div class="row"><span>Reifende Laibe</span><b>${b.slots.length} / ${d.slots}</b></div><div class="slots">${Array.from({ length: d.slots }, (_, i) => b.slots[i] === undefined ? '<div class="slot"></div>' : `<div class="slot full" style="--p:${(b.slots[i] * 100).toFixed(0)}%"><span>${(b.slots[i] * 100).toFixed(0)}%</span></div>`).join('')}</div><div class="hint">Jungkäse wandert von selbst in den Keller. Gereifter ${ic('bergkaese')} Bergkäse bringt beim Händler das Dreifache.</div>`;
     if (EXT.info[b.type]) h += EXT.info[b.type](b, S) || '';
     // Ausbau statt Neubau: höhere Stufe (mehr Betten) und Einbauten (Betrieb im Haus)
@@ -366,6 +367,7 @@ const UI = (() => {
     if (EXT.act[act]) EXT.act[act](infoSel, S);
     else if (act === 'milk') { if (Sim.milkCow(infoSel.ref.id)) Sound.play('milk', 0.8); else Sound.play('error'); }
     else if (act === 'staff+' || act === 'staff-') Sim.setStaff(infoSel.ref.id, Sim.staffOf(infoSel.ref) + (act === 'staff+' ? 1 : -1));
+    else if (act.startsWith('keep:')) Sim.setKeepKaese(+act.slice(5));
     else if (act === 'upgrade') { if (Sim.upgrade(infoSel.ref.id)) Sound.play('place'); else Sound.play('error'); }
     else if (act.startsWith('annex:')) { if (Sim.addAnnex(infoSel.ref.id, act.slice(6))) Sound.play('place'); else Sound.play('error'); }
     else if (act.startsWith('goto:')) { const q = Sim.getB(+act.slice(5)); if (q) { select({ kind: 'building', ref: q }); return; } }

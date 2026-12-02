@@ -909,7 +909,8 @@ const Sim = (() => {
       if (b.up) { b.up -= dt; if (b.up <= 0) { delete b.up; b.lvl = (b.lvl || 0) + 1; Bus.emit('building:upgraded', b); Bus.emit('toast', `${prop(b, 'name')} ist fertig ausgebaut.`, 'good'); } }
       if (b.busyT > 0) b.busyT -= dt;
       if (b.slots && b.prog >= 1) {
-        while (b.slots.length < BUILDINGS[b.type].slots && S.res.kaese >= 1) { S.res.kaese -= 1; b.slots.push(0); }
+        // S.keepKaese: so viele Laibe Jungkäse bleiben für Küche, Gasthaus und Handel im Vorrat, statt in den Keller zu wandern
+        while (b.slots.length < BUILDINGS[b.type].slots && S.res.kaese >= 1 + (S.keepKaese || 0)) { S.res.kaese -= 1; b.slots.push(0); }
         for (let i = b.slots.length - 1; i >= 0; i--) {
           b.slots[i] += dt / BALANCE.ripenTime;
           if (b.slots[i] >= 1) { b.slots.splice(i, 1); S.res.bergkaese += 1; addStat('produced.bergkaese', 1); Bus.emit('produced', 'bergkaese', 1, { x: b.x, z: b.z }); }
@@ -941,6 +942,7 @@ const Sim = (() => {
     goEndless() { S.mode = 'endless'; unlockAll(); S.seasons = true; S.nextMarket = Math.max(S.nextMarket || 0, S.day + 1); },
     damage, repair, repairCost, hpOf, usable, SAVE_VERSION,
     setStaff, staffOf, maxStaff, crewOf,
+    setKeepKaese(n) { S.keepKaese = clamp(Math.round(n), 0, 20); },
     prop, upgrade, nextLevel, annexesOf, annexOptions, addAnnex,
     hooks: HOOKS,
     // Innenleben für Erweiterungsmodule (nicht für Oberfläche/Grafik gedacht)

@@ -76,3 +76,32 @@ test('Personal: Schaden und Abriss geben die ganze Mannschaft frei', () => {
   g.Sim.repair(hf.id); g.run(10); assert.equal(g.Sim.crewOf(hf).length, 3, 'nach der Reparatur ist wieder voll besetzt');
   g.Sim.demolish(hf.id); assert.ok(S.agents.every(a => a.job !== hf.id));
 });
+
+test('Personal: Fischer, Jäger, Küche und Gasthaus arbeiten auch zu zweit sauber', () => {
+  const g = boot(Object.assign({}, ALM, { knechte: 0, mode: 'tutorial', res: { taler: 200, bretter: 200, proviant: 5000, mehl: 80, ei: 40, milch: 20 } }));
+  for (let i = 0; i < 4; i++) g.put('wohnhuette', -60 + i * 12, 40);
+  const S = g.S(), B = {};
+  for (const [t, x, z] of [['fischer', 44, 0], ['jagdhuette', -50, 30], ['kueche', -8, 14], ['wirtshaus', -30, 60]]) { B[t] = g.put(t, x, z); assert.equal(g.Sim.maxStaff(B[t]), 2, t); g.Sim.setStaff(B[t].id, 2); }
+  assert.ok(g.run(900, () => Object.values(B).every(b => g.Sim.crewOf(b).length === 2)) >= 0, 'alle vier doppelt besetzt: ' + Object.keys(B).map(t => t + '=' + g.Sim.crewOf(B[t]).length).join(' '));
+  if (g.Sim.gaeste) { g.Sim.gaeste.enable(true); g.Sim.gaeste.spawn(4, { arrived: true, goal: 'einkehr' }); }
+  S.clock = 7;
+  for (let d = 0; d < 6; d++) {
+    g.run(300);
+    for (const k of Object.keys(S.res)) assert.ok(Number.isFinite(S.res[k]) && S.res[k] >= -1e-9, `${k} = ${S.res[k]}`);
+    for (const a of S.agents) assert.ok(Number.isFinite(a.x) && Number.isFinite(a.z), a.name + ' steht irgendwo');
+    if (d === 2) g.Sim.load(g.Sim.serialize());
+  }
+  assert.ok(g.Sim.stat('produced.forelle') > 0, 'Forellen'); assert.ok(g.Sim.stat('produced.wildbret') > 0, 'Wildbret'); assert.ok(g.Sim.stat('cooked') > 0, 'gekocht');
+  for (const t of Object.keys(B)) { const b = g.S().buildings.find(q => q.id === B[t].id), crew = g.Sim.crewOf(b); assert.equal(crew.length, 2, t); assert.notEqual(crew[0].id, crew[1].id); }
+  // nachts schlafen auch die Zweitkräfte
+  assert.ok(g.run(900, () => g.Sim.isNight()) >= 0); assert.ok(g.run(200, () => g.S().agents.filter(a => !a.duty).every(a => a.asleep)) >= 0, 'Nachtruhe: ' + g.S().agents.filter(a => !a.asleep).map(a => a.name + ':' + a.status).join(' | '));
+});
+
+test('Käsekeller: zurückgehaltener Jungkäse bleibt im Vorrat', () => {
+  const g = boot(Object.assign({}, ALM, { cows: 0, res: { kaese: 6, proviant: 5000 }, buildings: ALM.buildings.filter(b => b.type !== 'sennerei') }));
+  g.Sim.setKeepKaese(4); g.run(5);
+  const kel = g.S().buildings.find(b => b.type === 'kaesekeller');
+  assert.equal(g.S().res.kaese, 4); assert.equal(kel.slots.length, 2);
+  g.Sim.setKeepKaese(0); g.run(5); assert.equal(g.S().res.kaese, 0); assert.equal(kel.slots.length, 6);
+  g.Sim.load(g.Sim.serialize()); assert.equal(g.S().keepKaese, 0);
+});

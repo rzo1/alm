@@ -57,7 +57,7 @@ BALANCE.jahr = {
   hayStart: 20,                                        // so viel liegt zu Spielbeginn schon im Stadel
   hayPerCowDay: 3,                                     // Heu je Kuh und Wintertag
   starveDays: 2, recoverDays: 1,                       // ohne Heu verendet eine Kuh nach etwa zwei Tagen; satt erholt sie sich in einem
-  calfMin: 2, festAbtrieb: 45,                         // ab so vielen Kühen im Tal gibt es im Frühling ein Kalb dazu; Feststimmung beim Abtrieb
+  calfMin: 2, festAbtrieb: 45, abtriebCost: 6,                         // ab so vielen Kühen im Tal gibt es im Frühling ein Kalb dazu; Feststimmung beim Abtrieb
   rotSpan: 0.5,                                        // überlagerte Ware schwindet mit dieser Zeitkonstante (Anteil der Haltbarkeit)
 };
 // Verderb: im Winter hält die Kälte alles etwa dreimal so lang frisch
@@ -132,7 +132,8 @@ SEASONS.herbst.buy = { proviant: 1.5, mehl: 1.5 };
       const a = free.splice(best, 1)[0];
       a.job = b.id; b.worker = a.id; a.plan = []; X.releaseHolds(a);
       Bus.emit('jahr:mahder', a, b);
-      if (S.t > 1) warn(S, `${a.name} arbeitet jetzt: ${BUILDINGS[b.type].hand} (${BUILDINGS[b.type].name}).`);
+      // nur beim ersten Mal melden – der Mahder springt ein und aus, sooft anderswo jemand fehlt
+      if (S.t > 1 && !S.jahr.told.mahder) { S.jahr.told.mahder = 1; warn(S, `${a.name} arbeitet jetzt: ${BUILDINGS[b.type].hand} (${BUILDINGS[b.type].name}). Er hilft aus, solange anderswo niemand fehlt.`); }
     }
     if (S.res.heu > hayCap(S)) S.res.heu = hayCap(S);
   }
@@ -213,10 +214,14 @@ SEASONS.herbst.buy = { proviant: 1.5, mehl: 1.5 };
     if (!S.cows.length) return 'Es sind keine Kühe auf der Alm.';
     if (S.season === 'winter') return 'Der Saumpfad ist verschneit – jetzt kommt kein Tier mehr ins Tal.';
     if (S.season !== 'herbst') return 'Der Almabtrieb ist im Herbst.';
+    if (S.res.taler < abtriebCost()) return `Das Winterquartier im Tal kostet ${abtriebCost()} Taler (${J.abtriebCost} je Kuh) – so viel ist nicht in der Kasse.`;
     return '';
   }
+  // Der Talbauer nimmt die Herde über den Winter nicht umsonst: Kostgeld je Kuh
+  const abtriebCost = () => Sim.S.cows.filter(c => !c.abtrieb).length * J.abtriebCost;
   function abtrieb() {
     const S = Sim.S; if (abtriebBlock()) return 0;
+    const cost = abtriebCost(); S.res.taler -= cost; Sim.addStat('jahr.kostgeld', cost);
     for (const c of S.cows) sendDown(S, c);
     for (const b of S.buildings) if (b.type === 'stall' && b.worker) { const w = Sim.getA(b.worker); if (w) { X.releaseHolds(w); w.plan = []; w.carry = null; } }
     S.festBoost = Math.max(S.festBoost, J.festAbtrieb);
@@ -362,6 +367,6 @@ SEASONS.herbst.buy = { proviant: 1.5, mehl: 1.5 };
     accDt = accDh = 0;
   });
 
-  Sim.jahr = { active: () => on(Sim.S), hay, setMow, hungry: () => Sim.S.cows.filter(c => c.hunger > 0), abtrieb, abtriebBlock, auftrieb, inValley: () => Sim.S.jahr.tal,
+  Sim.jahr = { active: () => on(Sim.S), hay, setMow, abtriebCost, hungry: () => Sim.S.cows.filter(c => c.hunger > 0), abtrieb, abtriebBlock, auftrieb, inValley: () => Sim.S.jahr.tal,
     spoilage, setSeason, sun: () => [Sim.nightTo(), Sim.nightFrom()] };
 })();
