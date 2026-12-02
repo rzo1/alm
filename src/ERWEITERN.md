@@ -88,6 +88,20 @@ BUILD_ORDER.push('fischer');                                        // erscheint
 - Darstellung: `GfxWorld` baut Maske, Gelände, Bach, Wald und Felsen bei `map:build` neu und gibt die alten Geometrien frei; Shader rechnen mit
   `uMapW`/`uMapH` (Kantenlänge/halbe Kantenlänge des Detailgitters) statt fester 256 m.
 
+## Wald und Rodung – `Sim.wald` (`2d_wald.js`), Waldraster im Kern
+
+- **Dichter Wald bremst** – zentral in den Kern-Wegfunktionen: `Sim.findPath` rechnet Waldzellen teurer (`BALANCE.wald.cost`), die Glättung kürzt nicht
+  durch mehr Wald ab als der gefundene Weg, und `X.follow(e, weg, tempo, dt, wald = 1)` bremst im dichten Wald auf `BALANCE.wald.slow` (Vieh: `wald = 1.4`).
+  Wer eigene Läufer über `findPath`/`follow` bewegt, bekommt das von selbst. Abfragen: `X.forestAt(x, z)` (Dichte 0…1), `X.treesIn(x0, z0, x1, z1)`,
+  `X.treesNear(x, z, r)` (Indizes stehender Bäume), `X.lineForest(ax, az, bx, bz)` (Waldmeter einer Luftlinie, −1 = versperrt), `X.treeUp(i)`.
+  Das Raster folgt `S.trees` über die Bus-Ereignisse `tree:fell` / `tree:clear` / `tree:regrow` – **wer `S.trees[i]` ändert, meldet eines davon**.
+- Baumzustand `S.trees[i]`: fehlt = steht, `> 0` = wächst nach (Sekunden), `-1` = unter einem Gebäude geräumt, `-2` = gerodet, bleibt Wiese.
+- **Rodung von Bauplätzen**: `Sim.place` markiert stehende Bäume auf dem Platz (`b.rod = { n, left, t }`), der Bau beginnt erst danach; `{ instant: true }`
+  räumt wie bisher sofort. `Sim.canPlace` liefert dann zusätzlich `note` (Hinweis ohne Verbot) und `trees`. Wer in Tests/Skripten nach `Sim.place` auf
+  die Fertigstellung wartet, wartet auf `b.prog >= 1` statt auf eine feste Zeit.
+- Arbeitsgebiet der Holzfällerhütte, „bleibt Wiese“, Lichtung für Missionen (`Sim.wald.clearing(x, z, r)`), Bus `wald:area` / `wald:marks` /
+  `wald:cleared` / `wald:done`: Kopf von `2d_wald.js`. Der Planer des Holzknechts bleibt `X.PLANNERS.holzfaeller` (darf weiter umhüllt werden).
+
 ## Ereignisse – `Sim.events` (`23_ereignisse.js`, vollständige Liste im Dateikopf)
 
 - Auslösen (Missionen, Tests, andere Module): `Sim.events.trigger(name, opt)` mit `'flood' | 'avalanche' | 'rockfall' | 'fire' | 'bridge' |

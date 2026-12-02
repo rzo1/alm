@@ -23,7 +23,7 @@ const Terrain = (() => {
     mittel: { name: 'Mittel', R: 150, terrace: -88, hint: 'Mehr Wald und Weide, dazu der Hochleger über der Geländestufe im Norden – Platz für drei Almen.',
       spots: { ost: [[96, -8, 24]], hoch: [[-22, -121, 22]] } },
     gross: { name: 'Groß', R: 198, terrace: -114, wald: true, hint: 'Weites Almgebiet: Hochleger unter dem Hausberg, die Waldalm jenseits des Waldbachs und zwei Böden am Ostufer – Platz für fünf Almen.',
-      spots: { ost: [[108, -22, 26], [118, 96, 24]], hoch: [[-28, -156, 26]], wald: [[-154, 6, 25]] } },
+      spots: { ost: [[108, -22, 26], [118, 96, 24]], hoch: [[-28, -156, 26]], wald: [[-154, 6, 15]] } },
   };
   const DEFAULT_SEED = 4711, TER_H = 7, TER_W = 12;
   const KNOLL = { x: -40, z: -36 };         // Kapellenhügel

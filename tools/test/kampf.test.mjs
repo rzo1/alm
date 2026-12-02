@@ -450,9 +450,9 @@ test('Feindarten als Register: neue Art aus Daten, eigenes Verhalten, zufällige
   const g = boot(start({ clock: 10, knechte: 0 })), K = g.BALANCE.kampf, kf = g.Sim.kampf;
   // nur Daten: ein Bär mit dem Verhalten des Wolfs
   K.foes.baer = { name: 'Bär', plural: ['Bär', 'Bären'], akk: 'einen Bären', hp: 90, dmg: 12, range: 2, cd: 1.5, speed: 3.5, ai: 'wolf', via: 'wald', beast: true, scares: true, size: [1, 1] };
-  const [b] = kf.spawn('baer', 1, { x: 50, z: -40 });
+  const [b] = kf.spawn('baer', 1, { x: 22, z: -46 });   // auf der Wiese (im dichten Wald am Ostufer wäre auch ein Bär zu langsam für diese Frist)
   assert.ok(b && b.kind === 'baer' && b.hp === 90);
-  assert.ok(g.run(120, () => g.S().cows.length < 5) >= 0, 'der Bär jagt wie ein Wolf');
+  assert.ok(g.run(240, () => g.S().cows.length < 5) >= 0, 'der Bär jagt wie ein Wolf');   // die Kuh flieht in den Wald, dort sind beide langsam
   kf.hurtFoe(b, 999); g.run(1);
   assert.equal(g.Sim.stat('kampf.baer'), 1); assert.ok(g.toasts.some(t => /geschlagen/.test(t)));
   // eigenes Verhalten über das Register

@@ -5,7 +5,7 @@
 const Sim = (() => {
   let S = null;
   // Erweiterungspunkte für Module in eigenen Dateien (siehe src/ERWEITERN.md)
-  const HOOKS = { newGame: [], migrate: [], update: [], demolish: [], canPlace: [], market: [], marketSkip: [] };
+  const HOOKS = { newGame: [], migrate: [], update: [], demolish: [], canPlace: [], market: [], marketSkip: [], clearSite: [] };
   const DUTIES = {};   // Sonderaufträge: a.duty = { k, … } → DUTIES[k](a) liefert den Plan, geht Arbeit und Nachtruhe vor
   const NIGHT = {};    // Nachtarbeit: NIGHT[typ](a, b) === true → der Arbeiter dieses Gebäudes plant auch nachts wie am Tag (z. B. Jäger bei Wolfsalarm)
   // Wegegitter: Zellen à 2 m über die Spielfläche der aktiven Karte (klein: 112×112). Wird bei jedem Kartenwechsel
@@ -13,7 +13,7 @@ const Sim = (() => {
   // Palisaden: navFoe = Wegegitter der Feinde (wie nav, dazu sind Tore gesperrt), navOpen = Gitter ohne Wandstücke und Tore (Weg zum Durchbrechen),
   // wallId = Gebäude-Id des Wandstücks/Tors je Zelle (0 = keines), wallN = Zahl der Wandstücke und Tore
   const CELL = 2;
-  let NH, NN, navStatic, navWater, nav, navFoe, navOpen, wallId, gS, fS, from, mark, pathGuard;
+  let NH, NN, navStatic, navWater, nav, navFoe, navOpen, wallId, gS, fS, from, mark, shut, pathGuard;
   let wallN = 0;
   const gridSnap = v => Math.floor(v / CELL) * CELL + CELL / 2;   // Mitte der Gitterzelle (für Bauten mit grid: true)
   const VALLEY = { z: 128 };                   // Tal-Eingang des Saumpfads (wandert mit der Kartengröße)
@@ -21,8 +21,8 @@ const Sim = (() => {
     NH = NN = Terrain.PLAY_R + 10; VALLEY.z = Terrain.valleyZ;
     navStatic = new Uint8Array(NN * NN); navWater = new Uint8Array(NN * NN); nav = new Uint8Array(NN * NN);
     navFoe = new Uint8Array(NN * NN); navOpen = new Uint8Array(NN * NN); wallId = new Int32Array(NN * NN); wallN = 0;
-    gS = new Float32Array(NN * NN); fS = new Float32Array(NN * NN); from = new Int32Array(NN * NN); mark = new Uint32Array(NN * NN); markId = 0;
-    pathGuard = Math.max(20000, NN * NN);      // Abbruchgrenze der Wegsuche: auf großen Karten darf sie jede Zelle einmal besuchen
+    gS = new Float32Array(NN * NN); fS = new Float32Array(NN * NN); from = new Int32Array(NN * NN); mark = new Uint32Array(NN * NN); shut = new Uint32Array(NN * NN); markId = 0;
+    pathGuard = Math.max(20000, NN * NN * 4);  // Abbruchgrenze der Wegsuche: jede Zelle darf mehrfach in die Warteschlange (Wald und Wasser kosten unterschiedlich)
     for (let j = 0; j < NN; j++) for (let i = 0; i < NN; i++) {
       const x = -NH + (i + 0.5) * CELL, z = -NH + (j + 0.5) * CELL;
       navStatic[j * NN + i] = (!Terrain.inPlay(x, z) || Terrain.slope(x, z) > 0.62) ? 1 : 0;
@@ -36,10 +36,58 @@ const Sim = (() => {
   };
   const cellX = c => -NH + ((c % NN) + 0.5) * CELL, cellZ = c => -NH + (Math.floor(c / NN) + 0.5) * CELL;
 
+  // ------------------------------ Waldraster -------------------------------
+  // Dichter Wald bremst: navForest[c] = stehende Bäume im Umkreis von zwei Zellen (10 × 10 m), auf dem Saumpfad immer 0.
+  // Ab WOOD_DENSE Bäumen gilt die Zelle als dichter Wald. Das Raster fließt in die Wegkosten (findPath), in die Glättung der Wege
+  // und in die Gehgeschwindigkeit (follow) ein – für alle, die die Kern-Wegfunktionen benutzen. Es folgt dem Fällzustand S.trees
+  // über die Bus-Ereignisse tree:fell / tree:clear / tree:regrow und wird bei Kartenwechsel, Spielstart und Laden neu aufgebaut.
+  // Einzelne Bäume auf der Wiese bremsen nicht: Dichte = (Bäume − 2) / (WOOD_DENSE − 2), begrenzt auf 0…1 (WF = Nachschlagetabelle)
+  const WOOD_DENSE = 7, WF = new Float32Array(256);
+  for (let n = 0; n < 256; n++) WF[n] = clamp((n - 2) / (WOOD_DENSE - 2), 0, 1);
+  let navForest, forestOff, treeCell, standing, cellTrees;
+  function forestAdd(c, d) {
+    const ci = c % NN, cj = Math.floor(c / NN);
+    for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) {
+      const i = ci + di, j = cj + dj; if (i < 0 || j < 0 || i >= NN || j >= NN) continue;
+      const k = j * NN + i; if (!forestOff[k]) navForest[k] += d;
+    }
+  }
+  const treeUp = i => i < World.playTreeCount && S.trees[i] === undefined;
+  // Alles neu aus World.trees und S.trees (ohne Spielstand: alle Bäume stehen)
+  function buildForest() {
+    const n = World.playTreeCount;
+    navForest = new Uint8Array(NN * NN); forestOff = new Uint8Array(NN * NN); treeCell = new Int32Array(n); standing = new Uint8Array(n); cellTrees = new Map();
+    for (let c = 0; c < NN * NN; c++) { const x = cellX(c), z = cellZ(c); if (z > 4 && Math.abs(x - Terrain.pathX(z)) < 3) forestOff[c] = 1; }
+    for (let i = 0; i < n; i++) {
+      const t = World.trees[i], c = treeCell[i] = cellOf(t.x, t.z); if (c < 0) continue;
+      let l = cellTrees.get(c); if (!l) cellTrees.set(c, l = []); l.push(i);
+      if (!S || S.trees[i] === undefined) { standing[i] = 1; forestAdd(c, 1); }
+    }
+  }
+  // Ein Baum hat seinen Zustand gewechselt (gefällt, geräumt, nachgewachsen)
+  function treeChanged(i) {
+    if (!S || !(i < standing.length)) return;
+    const up = S.trees[i] === undefined ? 1 : 0; if (up === standing[i]) return;
+    standing[i] = up; if (treeCell[i] >= 0) forestAdd(treeCell[i], up ? 1 : -1);
+  }
+  for (const ev of ['tree:fell', 'tree:clear', 'tree:regrow']) Bus.on(ev, treeChanged);
+  // Walddichte 0…1 an einer Stelle (1 = dichter Wald)
+  const forestAt = (x, z) => { const c = cellOf(x, z); return c < 0 ? 0 : WF[navForest[c]]; };
+  // Bäume in einem Rechteck bzw. Umkreis (Indizes in World.trees); ohne Filter: die stehenden
+  function treesIn(x0, z0, x1, z1, keep) {
+    const out = [], i0 = Math.max(0, Math.floor((x0 + NH) / CELL)), i1 = Math.min(NN - 1, Math.floor((x1 + NH) / CELL)), j0 = Math.max(0, Math.floor((z0 + NH) / CELL)), j1 = Math.min(NN - 1, Math.floor((z1 + NH) / CELL));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const l = cellTrees.get(j * NN + i); if (!l) continue;
+      for (const k of l) { const t = World.trees[k]; if (t.x > x0 && t.x < x1 && t.z > z0 && t.z < z1 && (keep ? keep(k, t) : standing[k])) out.push(k); }
+    }
+    return out;
+  }
+  const treesNear = (x, z, r, keep) => treesIn(x - r, z - r, x + r, z + r, keep ? (k, t) => dist2(t.x, t.z, x, z) <= r && keep(k, t) : (k, t) => standing[k] && dist2(t.x, t.z, x, z) <= r);
+
   // ----------------------------- Wegfindung (A*) ---------------------------
   let markId = 0;
-  buildNav();
-  Bus.on('map:build', buildNav);
+  buildNav(); buildForest();
+  Bus.on('map:build', () => { buildNav(); buildForest(); });
   function freeCell(x, z) {
     const c = cellOf(clamp(x, -NH + 1, NH - 1), clamp(z, -NH + 1, NH - 1));
     if (c >= 0 && !nav[c]) return c;
@@ -65,12 +113,25 @@ const Sim = (() => {
     }
     return true;
   }
+  // Wald entlang einer Luftlinie (Dichte × Meter); -1, wenn sie versperrt ist. Die Glättung der Wege kürzt nur ab, wo die
+  // Luftlinie nicht mehr Wald durchquert als der gefundene Weg – sonst würde sie eine gerodete Schneise wieder wegoptimieren.
+  function lineForest(ax, az, bx, bz) {
+    const d = dist2(ax, az, bx, bz), n = Math.ceil(d / 0.8); let sum = 0;
+    for (let i = 1; i < n; i++) {
+      const t = i / n, c = cellOf(lerp(ax, bx, t), lerp(az, bz, t));
+      if (!(d * t < 1.6 || d * (1 - t) < 1.6) && (c < 0 || nav[c] || navWater[c] > 1)) return -1;
+      if (c >= 0) sum += WF[navForest[c]];
+    }
+    return sum * d / Math.max(1, n);
+  }
   // strict: liefert null statt der Luftlinie, wenn es keinen Weg gibt
   function findPath(ax, az, bx, bz, strict) {
     const s = freeCell(ax, az), g = freeCell(bx, bz);
     if (strict && (s < 0 || g < 0)) return null;
     if (s < 0 || g < 0 || s === g) return [[bx, bz]];
-    if (los(ax, az, bx, bz) && !nav[cellOf(bx, bz)]) return [[bx, bz]];
+    // Luftlinie: nur, wenn sie frei ist und (fast) keinen Wald durchquert – oder das Ziel gleich nebenan liegt
+    if (!nav[cellOf(bx, bz)]) { const lf = lineForest(ax, az, bx, bz); if (lf >= 0 && (lf <= 1.5 || dist2(ax, az, bx, bz) < 9)) return [[bx, bz]]; }
+    const WC = BALANCE.wald ? BALANCE.wald.cost : 0;
     markId++;
     const heap = [s]; gS[s] = 0; fS[s] = 0; from[s] = -1; mark[s] = markId;
     const gx = g % NN, gj = Math.floor(g / NN);
@@ -88,13 +149,15 @@ const Sim = (() => {
         }
       }
       if (cur === g) { found = true; break; }
+      if (shut[cur] === markId) continue;   // schon abgearbeitet (ein verbesserter Eintrag derselben Zelle kam früher dran)
+      shut[cur] = markId;
       const ci = cur % NN, cj = Math.floor(cur / NN);
       for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
         if (!di && !dj) continue;
         const i = ci + di, j = cj + dj; if (i < 0 || j < 0 || i >= NN || j >= NN) continue;
-        const k = j * NN + i; if (nav[k]) continue;
+        const k = j * NN + i; if (nav[k] || shut[k] === markId) continue;
         if (di && dj && (nav[cj * NN + i] || nav[j * NN + ci])) continue;
-        const ng = gS[cur] + (di && dj ? 1.4142 : 1) + navWater[k] * 2.5;
+        const ng = gS[cur] + (di && dj ? 1.4142 : 1) * (1 + WF[navForest[k]] * WC) + navWater[k] * 2.5;
         if (mark[k] === markId && ng >= gS[k]) continue;
         gS[k] = ng; from[k] = cur; mark[k] = markId;
         fS[k] = ng + Math.hypot(i - gx, j - gj);
@@ -107,17 +170,23 @@ const Sim = (() => {
     cells.reverse();
     const pts = [[ax, az]]; for (let i = 1; i < cells.length - 1; i++) pts.push([cellX(cells[i]), cellZ(cells[i])]);
     pts.push(nav[cellOf(bx, bz)] === 0 ? [bx, bz] : [cellX(g), cellZ(g)]);
+    // Glätten: so weit wie möglich abkürzen – aber nicht durch mehr Wald als auf dem gefundenen Weg
+    const pf = [0]; for (let k = 1; k < pts.length; k++) pf.push(pf[k - 1] + Math.max(0, lineForest(pts[k - 1][0], pts[k - 1][1], pts[k][0], pts[k][1])));
     const out = []; let i = 0;
     while (i < pts.length - 1) {
       let j = pts.length - 1;
-      while (j > i + 1 && !los(pts[i][0], pts[i][1], pts[j][0], pts[j][1])) j--;
+      for (; j > i + 1; j--) { const lf = lineForest(pts[i][0], pts[i][1], pts[j][0], pts[j][1]); if (lf >= 0 && lf <= pf[j] - pf[i] + 1) break; }
       out.push(pts[j]); i = j;
     }
     return out;
   }
   // Wegsuche auf einem anderen Gitter (Feinde, Durchbruch): null, wenn das Ziel nicht erreichbar ist
   function pathOn(grid, ax, az, bx, bz) { const keep = nav; nav = grid; try { return findPath(ax, az, bx, bz, true); } finally { nav = keep; } }
-  function follow(e, path, speed, dt) {
+  // wood: wie stark der Wald diesen Läufer bremst (1 = Mensch, Vieh mehr) – im dichten Wald geht es nur mit BALANCE.wald.slow voran
+  const COW_WOOD = 1.4;   // Vieh tut sich im Wald schwerer als Leute
+  function follow(e, path, speed, dt, wood) {
+    const fc = cellOf(e.x, e.z), fo = fc >= 0 ? WF[navForest[fc]] : 0;
+    if (fo && BALANCE.wald) speed *= Math.max(0.3, 1 - fo * (1 - BALANCE.wald.slow) * (wood || 1));
     let rem = speed * dt;
     while (rem > 0 && e.pi < path.length) {
       const p = path[e.pi], dx = p[0] - e.x, dz = p[1] - e.z, d = Math.hypot(dx, dz);
@@ -174,7 +243,7 @@ const Sim = (() => {
     nav.set(navStatic); navOpen.set(navStatic); if (wallN) wallId.fill(0); wallN = 0;
     for (const b of S.buildings) {
       const def = BUILDINGS[b.type];
-      if (def.open || b.host) continue;
+      if (def.open || b.host || (b.rod && b.rod.left.length)) continue;   // ein Bauplatz, der noch gerodet wird, ist begehbar
       const bar = def.wall || def.gate; if (bar) wallN++;   // Wandstücke sperren alle, Tore nur die Feinde
       const r = rectOf(b.type, b.x, b.z, b.rot);
       for (let z = r.z0 - 0.6; z <= r.z1 + 0.6; z += 1) for (let x = r.x0 - 0.6; x <= r.x1 + 0.6; x += 1) {
@@ -192,7 +261,18 @@ const Sim = (() => {
     const c = BUILDINGS[type].cost || {};
     return Object.keys(c).every(k => (S.res[k] || 0) >= c[k]);
   }
+  // Liefert { ok, why } – und, wenn gebaut werden darf, aber erst gerodet werden muss, zusätzlich note (Hinweis, kein Verbot) und trees
   function canPlace(type, x, z, rot, opt) {
+    const v = canPlaceRaw(type, x, z, rot, opt);
+    if (v.ok && HOOKS.clearSite.length) {
+      const def = BUILDINGS[type], px = def.grid ? gridSnap(x) : x, pz = def.grid ? gridSnap(z) : z, r = rectOf(type, px, pz, rot), m = siteMargin(def);
+      const n = treesIn(r.x0 - m, r.z0 - m, r.x1 + m, r.z1 + m).length;
+      if (n) return Object.assign({}, v, { trees: n, note: `Bauplatz im Wald: ${n === 1 ? 'ein Baum wird' : n + ' Bäume werden'} zuerst gefällt` });
+    }
+    return v;
+  }
+  const siteMargin = def => def.open || def.wall || def.gate ? 0.5 : 1.6;
+  function canPlaceRaw(type, x, z, rot, opt) {
     const def = BUILDINGS[type], wl = !!(def.wall || def.gate);
     if (def.grid) { x = gridSnap(x); z = gridSnap(z); }
     const r = rectOf(type, x, z, rot);
@@ -235,10 +315,15 @@ const Sim = (() => {
     if (def.slots) b.slots = [];
     if (type === 'stall') { b.shelter = false; b.milk = 0; }
     S.buildings.push(b);
-    const r = rectOf(type, x, z, rot), m = def.open || def.wall || def.gate ? 0.5 : 1.6;
-    World.trees.forEach((t, i) => {
-      if (i < World.playTreeCount && S.trees[i] !== -1 && t.x > r.x0 - m && t.x < r.x1 + m && t.z > r.z0 - m && t.z < r.z1 + m) { S.trees[i] = -1; Bus.emit('tree:clear', i); }
-    });
+    const r = rectOf(type, x, z, rot), m = siteMargin(def);
+    // Bäume auf dem Bauplatz: kostenlos/sofort gesetzte Gebäude (Startaufstellung, Missionen, Tests) räumen sie gleich weg; sonst werden
+    // die stehenden Bäume markiert (b.rod) und der Bau beginnt erst, wenn sie gefällt sind (Modul Wald, 2d_wald.js).
+    const mark = [];
+    for (const i of treesIn(r.x0 - m, r.z0 - m, r.x1 + m, r.z1 + m, k => S.trees[k] !== -1)) {
+      if (S.trees[i] === undefined && !opt.instant && HOOKS.clearSite.length) { mark.push(i); continue; }
+      delete S.holds[i]; S.trees[i] = -1; Bus.emit('tree:clear', i);
+    }
+    if (mark.length) { b.rod = { n: mark.length, left: mark, t: 0 }; for (const h of HOOKS.clearSite) h(b); }
     rebuildNav();
     Bus.emit('building:add', b);
     if (b.prog >= 1) Bus.emit('building:done', b);
@@ -405,8 +490,10 @@ const Sim = (() => {
   const act = (f, extra) => Object.assign({ k: 'do', f }, extra);
   const wait = (t, s) => ({ k: 'wait', t, s });
 
+  const X_WOOD = { plan: null, fell: null };   // vom Modul Wald gesetzt (Sim.X.wood)
   const PLANNERS = {
     holzfaeller(a, b) {
+      if (X_WOOD.plan) return X_WOOD.plan(a, b);   // Arbeitsgebiet und Rodung: Modul Wald (2d_wald.js); andere Module dürfen diesen Planer weiter umhüllen
       let best = -1, bd = 70;
       for (let i = 0; i < World.playTreeCount; i++) {
         if (S.trees[i] !== undefined || S.holds[i]) continue;
@@ -475,7 +562,7 @@ const Sim = (() => {
   const freeCellQuick = (x, z) => { const c = freeCell(x, z); return c < 0 ? 0 : c; };
 
   const ACTIONS = {
-    fell(a, st) { S.trees[st.tree] = BALANCE.treeRegrow; delete S.holds[st.tree]; a.carry = 'stamm'; Bus.emit('tree:fell', st.tree); },
+    fell(a, st) { if (X_WOOD.fell) return X_WOOD.fell(a, st); S.trees[st.tree] = BALANCE.treeRegrow; delete S.holds[st.tree]; a.carry = 'stamm'; Bus.emit('tree:fell', st.tree); },
     take(a, st) {
       if (S.res[st.res] >= st.n) {
         S.res[st.res] -= st.n; a.carry = st.res;
@@ -650,7 +737,7 @@ const Sim = (() => {
     switch (c.state) {
       case 'path': {
         c.anim = c.hurry ? 'run' : 'walk';
-        if (follow(c, c.path, BALANCE.cowSpeed * (c.hurry ? 3 : 1.4), dt)) {
+        if (follow(c, c.path, BALANCE.cowSpeed * (c.hurry ? 3 : 1.4), dt, COW_WOOD)) {
           c.state = c.next; c.hurry = false; c.t = 2 + Math.random() * 5;
           if (c.state === 'inStall') Bus.emit('cow:install', c);
         }
@@ -663,7 +750,7 @@ const Sim = (() => {
         c.t -= dt;
         if (c.moving) {
           c.anim = 'walk';
-          if (follow(c, c.path, BALANCE.cowSpeed, dt)) { c.moving = false; c.anim = Math.random() < 0.8 ? 'graze' : 'idle'; }
+          if (follow(c, c.path, BALANCE.cowSpeed, dt, COW_WOOD)) { c.moving = false; c.anim = Math.random() < 0.8 ? 'graze' : 'idle'; }
           if (Math.random() < dt * 0.35) Bus.emit('cow:bell', c);
         } else if (c.t <= 0) {
           const p = pasturePoint(c); c.path = [p]; c.pi = 0; c.moving = true; c.t = 7 + Math.random() * 12;
@@ -673,7 +760,7 @@ const Sim = (() => {
       case 'wait': c.anim = 'idle'; c.t -= dt; if (c.t <= 0) { c.hold = null; c.state = 'graze'; } break;
       case 'panic': {
         c.anim = 'run'; c.t -= dt;
-        if (follow(c, c.path, 5, dt)) { const a = Math.random() * TAU, x = c.x + Math.sin(a) * 9, z = c.z + Math.cos(a) * 9; c.path = Terrain.inPlay(x, z) && !nav[freeCellQuick(x, z)] && (!wallN || los(c.x, c.z, x, z)) ? [[x, z]] : [[c.x, c.z]]; c.pi = 0; }
+        if (follow(c, c.path, 5, dt, COW_WOOD)) { const a = Math.random() * TAU, x = c.x + Math.sin(a) * 9, z = c.z + Math.cos(a) * 9; c.path = Terrain.inPlay(x, z) && !nav[freeCellQuick(x, z)] && (!wallN || los(c.x, c.z, x, z)) ? [[x, z]] : [[c.x, c.z]]; c.pi = 0; }
         if (Math.random() < dt * 1.5) Bus.emit('cow:bell', c);
         if (c.t <= 0) { c.state = 'graze'; c.moving = false; c.t = 1; }
         break;
@@ -865,7 +952,7 @@ const Sim = (() => {
       needs: { food: BALANCE.rationFood[st.ration || 0], housing: 60, faith: 80, fest: 40 }, sat: 60, workSpeed: 1,
       immT: 6, trader: null, nextMarket: 2, seasonDay: 0, seasons: !!mission.seasons, tut: { step: 0, phase: 'intro', done: {} }, jobT: 0,
     };
-    rebuildNav();
+    rebuildNav(); buildForest();
     for (const b of st.buildings) place(b.type, b.x, b.z, b.rot, { free: true, instant: true });
     const alm = S.buildings.find(b => b.type === 'almhaus');
     for (const a of st.agents || []) addAgent(Object.assign({ home: alm && alm.id }, a));
@@ -923,10 +1010,10 @@ const Sim = (() => {
       const m = Terrain.sizeOf(S.map); S.map = { size: m.size, seed: m.seed };
       Terrain.configure(S.map);
       migrate();
-      rebuildNav();
+      rebuildNav(); buildForest();
     } catch (e) {
       // zurück zum vorigen Stand – samt seiner Karte (die Module richten ihre kartenabhängigen Zwischenspeicher über migrate wieder ein)
-      S = prev; if (S) { if (Terrain.configure(S.map)) for (const h of HOOKS.migrate) h(S); rebuildNav(); }
+      S = prev; if (S) { if (Terrain.configure(S.map)) for (const h of HOOKS.migrate) h(S); rebuildNav(); buildForest(); }
       throw e;
     }
     Bus.emit('state:new', S);
@@ -945,6 +1032,7 @@ const Sim = (() => {
     stepWeather(dt);
     for (const b of S.buildings) {
       if (b.prog < 1) {
+        if (b.rod && b.rod.left.length) continue;   // der Bauplatz wird noch gerodet
         b.prog += dt / BUILDINGS[b.type].buildTime;
         if (b.prog >= 1) { b.prog = 1; Bus.emit('building:done', b); S.jobT = 0; }
       }
@@ -994,7 +1082,9 @@ const Sim = (() => {
       // Palisaden: Wege der Feinde (null = nicht erreichbar), Weg ohne Wände (zum Durchbrechen), Wandstück an einer Stelle, Raster-Einrasten
       pathFoe: (ax, az, bx, bz) => pathOn(navFoe, ax, az, bx, bz), pathOpen: (ax, az, bx, bz) => pathOn(navOpen, ax, az, bx, bz),
       blockedFoe: (x, z) => { const c = cellOf(x, z); return c < 0 || !!navFoe[c]; }, wallAt: (x, z) => { const c = cellOf(x, z); return c < 0 ? 0 : wallId[c]; },
-      wallCount: () => wallN, snap: gridSnap, get NN() { return NN; } },
+      wallCount: () => wallN, snap: gridSnap, get NN() { return NN; },
+      // Wald: Dichte 0…1 an einer Stelle, Bäume in Rechteck/Umkreis, Waldanteil einer Luftlinie, Raster neu aufbauen
+      forestAt, treesIn, treesNear, lineForest, buildForest, treeUp, siteMargin, WOOD_DENSE, wood: X_WOOD, get navForest() { return navForest; } },
   };
 })();
 // „Händler bleibt aus“ (23_ereignisse.js): Solange die Sperre läuft, fallen ihre restlichen Markttage aus – Sim.marketIn() zählt sie mit.

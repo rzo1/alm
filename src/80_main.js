@@ -126,14 +126,14 @@ const Game = (() => {
     if (placing && placing.type === type) { cancelPlacing(); return; }
     UI.select(null);
     placing = { type, rot: 0, x: snapP(type, Cam.x), z: snapP(type, Cam.z), ok: false, why: '', touched: !IS_TOUCH };
-    updateGhost(); UI.setPlacing(type, placing.why);
+    updateGhost(); UI.setPlacing(type, placing.why, placing.note);
   }
   const snapP = (type, v) => BUILDINGS[type].grid ? Sim.X.snap(v) : Math.round(v);   // Rasterbauten (Palisade) rasten in der Gitterzelle ein
   function cancelPlacing() { if (!placing) return; placing = null; Gfx.setGhost(null); if (Sim.S) UI.setPlacing(null); }
   function updateGhost() {
     const p = placing, r = Sim.canPlace(p.type, p.x, p.z, p.rot), aff = Sim.canAfford(p.type);
-    p.ok = r.ok && aff; const why = !aff ? 'Zu wenig Bretter' : r.why;
-    if (why !== p.why) { p.why = why; UI.setPlacing(p.type, why); }
+    p.ok = r.ok && aff; const why = !aff ? 'Zu wenig Bretter' : r.why, note = p.ok && r.note ? r.note : '';   // note: Hinweis ohne Verbot (z. B. Bauplatz im Wald)
+    if (why !== p.why || note !== (p.note || '')) { p.why = why; p.note = note; UI.setPlacing(p.type, why, note); }
     Gfx.setGhost(p.type, p.x, p.z, p.rot, p.ok);
   }
   function movePlacing(sx, sy) { const g = Gfx.groundAt(sx, sy); if (g && placing) { placing.x = snapP(placing.type, g.x); placing.z = snapP(placing.type, g.z); placing.touched = true; updateGhost(); } }
@@ -297,4 +297,4 @@ const Game = (() => {
   boot();
   return { startMission, hooks: HOOKS, canvas, get speed() { return speed; }, get state() { return state; }, startTutorial, startMenu, save, setSpeed, startPlacing, confirmPlacing, outro, get placing() { return placing; } };
 })();
-window.ALM = { Game, Sim, Gfx, UI, Tutorial, Sound, Terrain, World, MISSIONS, BUILDINGS, BALANCE, Bus };
+window.ALM = { Game, Sim, Gfx, UI, Tutorial, Sound, Terrain, World, MISSIONS, BUILDINGS, BALANCE, Bus, Almanach, WaldView };

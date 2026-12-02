@@ -14,7 +14,7 @@ function spot(g, type, cx, cz, rot = 0) {
 }
 // regulär bauen (kostet Bretter, braucht Bauzeit)
 function build(g, type, cx, cz) { const p = spot(g, type, cx, cz); assert.ok(p, `Bauplatz für ${type} bei ${cx}/${cz}`); const b = g.Sim.place(type, p[0], p[1], 0); assert.ok(b, `${type} wird gebaut`); return b; }
-const finish = (g, b) => assert.ok(g.run(120, () => b.prog >= 1) >= 0, `${b.type} wird fertig`);
+const finish = (g, b) => assert.ok(g.run(1200, () => b.prog >= 1) >= 0, `${b.type} wird fertig`);   // am bewaldeten Ostufer wird der Bauplatz zuerst gerodet
 const home = g => g.Sim.almen.list().find(a => a.home);
 const BRIDGE = [59, 6], EAST = [80, 6];
 // Brücke bauen und abwarten, Almhütte am Ostufer gründen
