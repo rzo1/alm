@@ -169,12 +169,12 @@ if (mode === 'hang' || mode === 'all') {
     if (has) { if (r.raw.length) before++; if (r.fl.length) { bad++; console.log(name.padEnd(34), `Gefälle ${r.d} m – SCHWEBT NOCH: ${sum(r.fl)}`, JSON.stringify(r.fl.slice(0, 4))); } else if (r.raw.length) console.log(name.padEnd(34), `Gefälle ${r.d} m – ohne Ausgleich: ${sum(r.raw)} → jetzt nichts`); }
     await drop(r.id);
   };
-  const info = await ev(() => { const B = ALM.BUILDINGS, o = {}; for (const t in B) if (B[t].size) o[t] = { lv: (B[t].levels || []).length, slots: B[t].annexSlots || 0, hosts: B[t].annexOf || [] }; return o; });
+  const info = await ev(() => { const B = ALM.BUILDINGS, o = {}; for (const t in B) if (B[t].size) o[t] = { lv: (B[t].levels || []).length, slots: ALM.Sim.prop({ type: t, lvl: (B[t].levels || []).length }, 'annexSlots') || 0, hosts: B[t].annexOf || [] }; return o; });   // Plätze auf höchster Stufe
   for (const t of types) {
     for (let rot = 0; rot < 4; rot++) await run(`${t}-r${rot}`, { type: t, rot });
     for (let l = 1; l <= info[t].lv; l++) for (const rot of [0, 2]) await run(`${t}-stufe${l}-r${rot}`, { type: t, rot, lvl: l });
     const ann = types.filter(a => info[a].hosts.includes(t));
-    if (ann.length) for (let rot = 0; rot < 4; rot++) await run(`${t}-einbauten-r${rot}`, { type: t, rot, lvl: info[t].lv, annex: [0, 1, 2].map(i => ann[(i + rot) % ann.length]) });
+    if (ann.length) for (let rot = 0; rot < 4; rot++) await run(`${t}-einbauten-r${rot}`, { type: t, rot, lvl: info[t].lv, annex: [0, 1, 2].slice(0, Math.max(1, info[t].slots)).map(i => ann[(i + rot * 3) % ann.length]) });   // so viele Einbauten, wie das Haus Plätze hat – über die vier Drehungen kommen alle Arten dran
   }
   for (const t of ['wohnhuette', 'weide', 'almhaus', 'feuerstelle', 'huehnerstall']) if (info[t]) await run(`${t}-rohbau`, { type: t, rot: 1, prog: 0.3 });
   if (has) console.log(`Hanglage: ${before} Fälle schwebten ohne Ausgleich, ${bad} schweben noch.`);
