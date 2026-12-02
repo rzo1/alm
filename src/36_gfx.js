@@ -29,7 +29,15 @@ const Gfx = (() => {
       if (snap) { this.x = this.tx; this.z = this.tz; this.dist = this.tdist; this.az = this.taz; this.tilt = this.ttilt; }
     },
     clampTargets() {
-      const r = Math.hypot(this.tx, this.tz), max = Terrain.PLAY_R - 2; if (r > max) { this.tx *= max / r; this.tz *= max / r; }
+      const r = Math.hypot(this.tx, this.tz), max = Terrain.PLAY_R - 2;
+      if (r > max) {   // außerhalb der Spielfläche nur im Streifen des Gipfelanstiegs (Terrain.view): sonst zurück an den nächstgelegenen Rand
+        const v = Terrain.view, cx = this.tx * max / r, cz = this.tz * max / r; let ok = false, px = cx, pz = cz;
+        if (v) {
+          const dx = v.bx - v.ax, dz = v.bz - v.az, t = clamp(((this.tx - v.ax) * dx + (this.tz - v.az) * dz) / (dx * dx + dz * dz || 1), 0, 1), qx = v.ax + dx * t, qz = v.az + dz * t, d = Math.hypot(this.tx - qx, this.tz - qz);
+          if (d <= v.r) ok = true; else if (d - v.r < r - max) { px = qx + (this.tx - qx) * v.r / d; pz = qz + (this.tz - qz) * v.r / d; }
+        }
+        if (!ok) { this.tx = px; this.tz = pz; }
+      }
       this.tdist = clamp(this.tdist, 14, 63 + Terrain.PLAY_R);   // klein: 165; größere Karten lassen sich weiter überblicken this.ttilt = clamp(this.ttilt, -0.3, 0.3);
     },
     update(dt) {

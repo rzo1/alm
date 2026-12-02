@@ -250,6 +250,9 @@ const GfxWorld = (() => {
     }
     maskG.putImageData(im, 0, 0);
     maskG.globalCompositeOperation = 'lighter';
+    // Gipfelanstieg als Trittspur (der Teil jenseits des Passsteigs: Kehren durch den Fels bis zum Gipfel)
+    { const gr = Terrain.routes.gipfel, n0 = gr.n0 || 0; maskG.strokeStyle = 'rgba(200,0,0,0.9)'; maskG.lineWidth = 1.5 * MS / MW; maskG.lineCap = maskG.lineJoin = 'round';
+      maskG.beginPath(); for (let k = n0; k < gr.pts.length; k++) maskG[k === n0 ? 'moveTo' : 'lineTo'](m2c(gr.pts[k][0]), m2c(gr.pts[k][1])); maskG.stroke(); }
     for (let i = 0; i < World.playTreeCount + 600 && i < World.trees.length; i++) {
       const t = World.trees[i]; if (Math.abs(t.x) > MW / 2 - 1 || Math.abs(t.z) > MW / 2 - 1) continue;
       const cx = m2c(t.x), cy = m2c(t.z), r = 3.4 * t.s * MS / MW, g = maskG.createRadialGradient(cx, cy, 0, cx, cy, r);

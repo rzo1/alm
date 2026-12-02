@@ -20,6 +20,14 @@ const World = (() => {
   // Baumarten: Name und Holzertrag (Anteil von BALANCE.boardsPerTree, mindestens ein Brett)
   const TREES = [{ name: 'Fichte', wood: 1 }, { name: 'Lärche', wood: 1 }, { name: 'Zirbe', wood: 1 }, { name: 'Latsche', wood: 0.34 }];
 
+  // Am Eiskogel liegen keine Kulissenblöcke: nicht auf dem Horn (sie wären größer als das Kreuz) und nicht auf dem Gipfelanstieg
+  function amGipfel(x, z) {
+    if (Terrain.inPlay(x, z)) return false;   // auf der Spielfläche bleibt alles, wie es war
+    const G = Terrain.summit; if (dist2(x, z, G.x, G.z) < 105) return true;
+    const r = Terrain.routes.gipfel, p = r.pts; if (z > p[r.n0][1] + 14) return false;
+    for (let i = r.n0; i < p.length - 1; i++) { const dx = p[i + 1][0] - p[i][0], dz = p[i + 1][1] - p[i][1], t = clamp(((x - p[i][0]) * dx + (z - p[i][1]) * dz) / (dx * dx + dz * dz || 1), 0, 1); if (Math.hypot(x - p[i][0] - dx * t, z - p[i][1] - dz * t) < 11) return true; }
+    return false;
+  }
   // Hochgebirge: karge Hochalm – Zirben und Latschen in kleinen Gruppen, Blockwerk und Geröll, Bergwald nur unten im Tal
   function rebuildHG() {
     const map = Terrain.map, R = Terrain.PLAY_R, H = Terrain.HALF, D = R - 102, G = Terrain.glacier, TL = Terrain.treeline;
@@ -67,11 +75,11 @@ const World = (() => {
       const inner = r < 110 + D;
       if (inner) {
         const ice = Terrain.ice(x, z);
-        if (!free(x, z, -2) || ice > 0.5 && keep < 0.93) continue;
+        if (!free(x, z, -2) || ice > 0.5 && keep < 0.93 || amGipfel(x, z)) continue;
         const scree = Terrain.scree(x, z) + smooth(0.25, 0.6, Terrain.slope(x, z)) * 0.5 + (ice > 0 ? 0.4 : 0);
         if (scree < 0.3 && keep < 0.8) continue;
         rocks.push({ x, z, s: 0.35 + sz * sz * (scree > 0.6 ? 2.4 : 1.1), rot: rot * TAU, tilt: tilt * 0.6 });
-      } else rocks.push({ x, z, s: 1.2 + sz * 4.5, rot: rot * TAU, tilt: tilt * 0.6 });
+      } else if (!amGipfel(x, z)) rocks.push({ x, z, s: 1.2 + sz * 4.5, rot: rot * TAU, tilt: tilt * 0.6 });
     }
     // Bachsteine (erst unterhalb des Gletschertors)
     for (let z = G.zG + 1; z < 200 + D; z += 2.6) if (rnd() < 0.8)
@@ -134,6 +142,7 @@ const World = (() => {
     for (let i = 0; i < nRocks; i++) {
       const a = rnd() * TAU, r = 30 + Math.pow(rnd(), 0.7) * (380 + D), x = Math.cos(a) * r, z = Math.sin(a) * r, sz = rnd(), rot = rnd(), tilt = rnd(), keep = rnd();
       const inner = Math.abs(x) < XW + 6 && z > -(R + 4) && z < PZ + 14;
+      if (amGipfel(x, z)) continue;
       if (!inner) { rocks.push({ x, z, s: 1.2 + sz * 4.5, rot: rot * TAU, tilt: tilt * 0.6 }); continue; }
       if (!free(x, z, -2) || Terrain.onRoute(x, z, 4)) continue;
       const ice = Terrain.ice(x, z), up = z < TER - 14, scree = up ? Terrain.scree(x, z) + smooth(0.25, 0.6, Terrain.slope(x, z)) * 0.5 + (ice > 0 ? 0.4 : 0) : 0;

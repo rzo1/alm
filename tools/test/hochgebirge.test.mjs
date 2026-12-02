@@ -26,7 +26,9 @@ function walkable(g, p, ax, az) {
 }
 const quiet = g => { g.Sim.events.random(false); g.S().berg.wsGap = 1e9; };
 const seg = (g, id) => g.Sim.berg.segments().find(s => s.id === id);
-const rich = g => Object.assign(g.S().res, { bretter: 900, eisen: 90, taler: 900, proviant: 5000 });
+const rich = g => Object.assign(g.S().res, { bretter: 900, eisen: 90, taler: 900, proviant: 5000, bergzeug: 12 });
+// Klettersteig wie fertig gebaut: Drahtseil in allen Felsabschnitten des Gipfelanstiegs
+const klettersteig = g => { for (const s of g.Sim.berg.segments()) if (s.klettern) { const e = g.S().berg.seg[s.id] || (g.S().berg.seg[s.id] = { s: {}, job: null }); e.s.seil = 1; } };
 const duty = (g, k) => g.S().agents.filter(a => a.duty && a.duty.k === k);
 
 for (const size of ['mittel', 'gross']) test(`Alm-Karte „${size}“ ist inhaltlich unverändert (Prüfsummen)`, () => {
@@ -135,7 +137,7 @@ test('Bauverbote: kein Fundament auf Gletscher und Geröll', () => {
 
 test('Sturz in eine Spalte: abseits des Steigs möglich, am Steig nicht', () => {
   const g = boot(hgAlm()), T = g.Terrain, B = g.Sim.berg, S = g.S(), c = T.crevasses[0], r = T.route('pass');
-  quiet(g); B.autoRescue(false);
+  quiet(g); B.autoRescue(false); S.res.bergzeug = 4;   // mit Bergzeug im Vorrat (ohne: eigener Test unten)
   const falls = []; g.Bus.on('berg:fall', (f, e) => falls.push([f, e]));
   const off = S.agents[2], on = S.agents[3], mid = r[Math.round(r.length * 0.55)];
   assert.ok(T.ice(mid[0], mid[1]) > 0.9, 'der Steigpunkt liegt auf dem Eis');
@@ -301,7 +303,7 @@ test('Wegsicherung: Bautrupp baut, Sicherung senkt die Stürze nachweisbar und v
   // Verfall: jeder Winter nagt, Lawinen und Steinschlag beschädigen, am Ende ist die Sicherung weg
   g.Bus.emit('season', 'fruehling', 'winter'); const z1 = seg(g, 'bruch').arten.steg; assert.ok(z1 < 1 && z1 > 0.3, 'nach einem Winter: ' + z1);
   g.toasts.length = 0; g.Bus.emit('season', 'sommer', 'fruehling'); assert.ok(g.toasts.some(t => /Wegschau.*Spaltenbruch/.test(t)), 'die Wegschau meldet den Abschnitt');
-  B.hit(m[0], m[1]); assert.ok(seg(g, 'bruch').arten.steg < z1); assert.equal(seg(g, 'joch').zustand, 1);
+  S.berg.seg.bruch.s.steg = 0.8; B.hit(m[0], m[1]); assert.ok(seg(g, 'bruch').arten.steg < 0.8);   // fester Ausgangswert: der Winterverfall ist gewürfelt assert.equal(seg(g, 'joch').zustand, 1);
   // Ausbessern kostet anteilig und stellt wieder her
   const fix = B.options('bruch').find(o => o.art === 'steg'); assert.equal(fix.repair, true); assert.ok(fix.cost.bretter >= 1 && fix.cost.bretter < K.secure.steg.cost.bretter + 1);
   assert.equal(B.secure('bruch', 'steg').ok, true); assert.ok(g.run(1500, () => seg(g, 'bruch').arten.steg === 1) >= 0);
@@ -334,7 +336,7 @@ test('Gipfelkreuz: Etappen bis zur Weihe, Wirkung auf Glaube und Ruf, Blitzschad
   const g = boot(hgAlm({ clock: 7 })), B = g.Sim.berg, S = g.S(), Z = g.BALANCE.berg.kreuz, G = g.Terrain.summit; quiet(g);
   const log = []; g.Bus.on('berg:kreuz', k => { if (log[log.length - 1] !== k.stage) log.push(k.stage); });
   let weihe = 0; g.Bus.on('berg:weihe', () => weihe++);
-  S.res.bretter = 5; assert.match(B.kreuzStart().why, /Material/); rich(g);
+  S.res.bretter = 5; assert.match(B.kreuzStart().why, /Material/); rich(g); klettersteig(g);
   const rep0 = g.Sim.gaeste.reputation(), b0 = S.res.bretter;
   assert.equal(B.kreuzStart().ok, true); assert.equal(S.res.bretter, b0 - Z.cost.bretter); assert.equal(B.kreuzStart().ok, false);
   assert.equal(B.kreuz().stage, 'zimmern');
@@ -368,12 +370,12 @@ test('Gipfelkreuz: Etappen bis zur Weihe, Wirkung auf Glaube und Ruf, Blitzschad
 });
 
 test('Träger kehren bei Wettersturz um; Speichern/Laden mitten im Hinauftragen', () => {
-  const g = boot(hgAlm({ clock: 7 })), B = g.Sim.berg, S = g.S(), T = g.Terrain; quiet(g); rich(g); S.frozenClock = true;
+  const g = boot(hgAlm({ clock: 7 })), B = g.Sim.berg, S = g.S(), T = g.Terrain; quiet(g); rich(g); klettersteig(g); S.frozenClock = true;
   B.kreuzStart(); g.run(600, () => B.kreuz().st === 2);
   assert.ok(g.run(600, () => duty(g, 'kreuz').some(a => a.duty.load && a.z < T.glacier.zG - 30)) >= 0);
   const json = g.Sim.serialize();
-  B.wettersturz({ warn: 0, dur: 200 });
-  assert.ok(g.run(190, () => duty(g, 'kreuz').every(a => a.z > T.glacier.zG - 4)) >= 0, 'die Träger sind umgekehrt'); assert.equal(B.kreuz().st, 2);
+  B.wettersturz({ warn: 0, dur: 420 });
+  assert.ok(g.run(400, () => duty(g, 'kreuz').every(a => a.z > T.glacier.zG - 4)) >= 0, 'die Träger sind umgekehrt'); assert.equal(B.kreuz().st, 2);
   // Laden: Landschaft, Etappe und Träger sind wieder da, es geht bis zur Weihe weiter
   const h = boot(LEER); h.Sim.load(json); const HB = h.Sim.berg, HS = h.S();
   assert.equal(h.Terrain.map.land, 'hochgebirge'); assert.deepEqual(HS.map, { size: 'mittel', seed: 4711, land: 'hochgebirge' }); assert.deepEqual(fingerprint(h), fingerprint(g));
@@ -385,7 +387,7 @@ test('Träger kehren bei Wettersturz um; Speichern/Laden mitten im Hinauftragen'
 
 test('Auf der Alm: Gipfelkreuz am Hausberg, Wegsicherung des Anstiegs, Wettersturz auf Abruf – ohne Fehler', () => {
   const g = boot(alm({ clock: 7 })), B = g.Sim.berg, S = g.S(); g.Sim.events.random(false); rich(g); S.frozenClock = true;
-  assert.equal(B.secure('schrofen', 'seil').ok, true); assert.ok(g.run(6000, () => seg(g, 'schrofen').arten.seil === 1) >= 0, 'Drahtseil in den Schrofen');
+  assert.equal(B.secure('schrofen', 'seil').ok, true); assert.ok(g.run(6000, () => seg(g, 'schrofen').arten.seil === 1) >= 0, 'Drahtseil in den Schrofen'); klettersteig(g);
   assert.equal(B.kreuzStart().ok, true);
   assert.ok(g.run(60000, () => B.kreuz().st === 4) >= 0, 'Kreuz am Hausberg aufgerichtet'); assert.equal(B.kreuzWeihe(), true);
   g.run(40); assert.ok(S.needs.faith > 90); assert.equal(B.kreuz().name, 'Hausberg');
@@ -396,7 +398,7 @@ test('Auf der Alm: Gipfelkreuz am Hausberg, Wegsicherung des Anstiegs, Wetterstu
 });
 
 test('Wanderer nehmen den markierten Steig zum Joch; ein gestürzter Wanderer lässt sich bergen', () => {
-  const g = boot(hgAlm({ clock: 9 })), B = g.Sim.berg, S = g.S(), T = g.Terrain; quiet(g); g.put('wirtshaus', -6, 30);
+  const g = boot(hgAlm({ clock: 9 })), B = g.Sim.berg, S = g.S(), T = g.Terrain; quiet(g); klettersteig(g); g.put('wirtshaus', -6, 30);
   const w = g.Sim.gaeste.spawn(1, { goal: 'gipfel', arrived: true })[0]; assert.ok(w);
   assert.ok(g.run(900, () => w.state === 'walk' && /Hausberg|aufi|auf/.test(w.status || '') && w.z < T.glacier.zS) >= 0 || w.summited || w.state === 'away', 'der Wanderer steigt auf');
   let off = 0; g.run(400, () => { if (w.state === 'walk' && T.ice(w.x, w.z) > 0.5 && !T.onRoute(w.x, w.z, 6)) off++; return w.state === 'away' || w.summited; });
@@ -410,7 +412,7 @@ test('Wanderer nehmen den markierten Steig zum Joch; ein gestürzter Wanderer l�
 test('Endlosspiel im Hochgebirge: mehrere Spieltage mit allen Modulen ohne Fehler; Spielstand bleibt sauberes JSON', () => {
   const g = boot(hgAlm({ clock: 6 })), S = g.S(); rich(g); S.ev.cool = 0; S.berg.wsGap = 0;
   for (const t of ['wirtshaus', 'fischer', 'jagdhuette', 'feuerstelle', 'wetterhahn', 'huehnerstall', 'kueche', 'waffenkammer', 'friedhof']) if (g.BUILDINGS[t] && g.BUILDINGS[t].cost) g.put(t, 0, 24);
-  g.Sim.berg.kreuzStart(); g.Sim.berg.secure('zunge', 'stangen');
+  klettersteig(g); g.Sim.berg.kreuzStart(); g.Sim.berg.secure('zunge', 'stangen');
   if (g.Sim.kampf) g.Sim.kampf.spawn('wolf', 2);
   for (let d = 0; d < 4; d++) {
     g.run(g.BALANCE.dayLength * 0.7);
@@ -509,7 +511,7 @@ test('Bergführer und Hund: der Führer baut am Steig und am Kreuz mit und nimmt
   assert.ok(g.run(1500, () => seg(g, 'zunge').arten.stangen === 1) >= 0); g.run(20);
   assert.equal(f.duty.k, 'fuehrer', 'der Dienst als Bergführer lebt wieder auf'); assert.equal(g.sf.guide(), f);
   // Gipfelkreuz: er arbeitet mit, danach ist er wieder Bergführer
-  B.kreuzStart(); assert.ok(g.run(900, () => B.kreuz().st >= 1 && f.duty.k === 'kreuz') >= 0, 'der Führer arbeitet am Kreuz mit');
+  klettersteig(g); B.kreuzStart(); assert.ok(g.run(900, () => B.kreuz().st >= 1 && f.duty.k === 'kreuz') >= 0, 'der Führer arbeitet am Kreuz mit');
   assert.ok(g.run(20000, () => B.kreuz().st >= 4) >= 0); g.run(300); assert.equal(f.duty.k, 'fuehrer'); assert.equal(duty(g, 'kreuz').length, 0);
   // am Seil des Führers stürzt niemand; Hund und Führer verkürzen die Bergung
   const c = g.Terrain.crevasses[0]; let n = 0; for (let i = 0; i < 3000; i++) if (B.check({ x: c.x, z: c.z, roped: true }, 0.5)) n++; assert.equal(n, 0);

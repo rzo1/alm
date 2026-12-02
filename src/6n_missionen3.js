@@ -4,9 +4,11 @@
 //   pass         Über den Pass      die Jochalm, Schäferei, die erste Herde vom Schafjoch holen · Streuner am Gletscher, Holzmangel, erster Wettersturz
 //   wolle        Wolle und Wetter   Schur, Webstube, Lodenjanker für alle, Wetterhahn · Wetterstürze mitten im Sommer, Brennholz, Lieferung Loden
 //   hirtenhund   Der Hirtenhund     Hund (Streuner, Anschlagen, Wolf stellen), Streife der Wehrleute · versprengte Herde, ein Rudel, das der Herde folgt
-//   steinschlag  Steinschlag        Bergführer, Wegsicherung in Abschnitten, Lawinenverbau am Steig, Führung und Bergung · Steinschlag in der Jochrinne
+//   steinschlag  Steinschlag        Bergführer, Wegsicherung in Abschnitten, Lawinenverbau am Steig, Klettersteig auf den Eiskogel (Felsstufe, Gipfelgrat),
+//                                   Führung auf den Gipfel und Bergung · Steinschlag in der Jochrinne
 //   trieb        Der lange Trieb    der große Trieb übers Joch mit Hund, Führer, Unterstand · Wettersturz auf halbem Weg, Neuschnee, Wölfe am Rückweg
-//   eis          Im ewigen Eis      Gipfelkreuz in Etappen bis zur Weihe · früher Wintereinbruch, Lawine, Blitzschlag, knappe Vorräte
+//   eis          Im ewigen Eis      Klettersteig ausbessern, Bergzeug für die Träger, Gipfelkreuz in Etappen bis zur Weihe · früher Wintereinbruch,
+//                                   Lawine, Blitzschlag, knappe Vorräte
 //
 // Alle sechs spielen auf der Jochalm: Landschaft „Hochgebirge“, Karte „mittel“ (2g_hochgebirge.js). Hauptfigur bleibt Vroni – der Abschluss der
 // Kampagne II kündigt genau das an –, Sepp war als Bub Hüter hier oben, neu ist der wortkarge Bergführer Korbinian von jenseits des Jochs
@@ -21,6 +23,8 @@
 //   k3sturm (Wettersturz über dem Trieb ausgelöst), k3blitz (Blitzschlag ins Kreuz), k3versprengt (das Gewitter hat die Herde versprengt)
 // Vorbereitete Steigsicherungen schreibt prep() unmittelbar in S.berg.seg (dokumentierter Zustand des Bergmoduls) – eine Abkürzung für die
 // Startaufstellung, denn Sim.berg.secure() ließe erst einen Bautrupp aufsteigen.
+// Bergzeug (2g_hochgebirge.js: ein Stück je Person für Gletscher und Fels, aus dem Vorrat geliehen) liegt in jeder Mission im Startvorrat – wer aufs
+// Eis geht, soll es nicht ohne tun müssen; Korbinian hat als Bergführer sein eigenes. Nur in „eis“ fehlt eines für den dritten Träger (Kaufziel).
 // ---------------------------------------------------------------------------
 PORTRAITS.korbinian = 'Bergführer Korbinian'; PORTRAITS.pfarrer = 'Pfarrer Ägidius';
 // Übergang ins Endlosspiel („Hier weiterspielen“ nach einem Sieg): Die Jochalm erzeugt selbst nichts Essbares und kein Holz – in den Missionen
@@ -145,7 +149,7 @@ Sim.hooks.endless.push(S => {
     id: 'pass', campaign: 'schafe', title: 'Über den Pass', season: 'sommer', diff: 'normal', map: MAP, tradeGoals: {},
     start: {
       clock: 5.5, weather: 'clear', ration: 1, camera: CAM,
-      res: { taler: 180, bretter: 4, proviant: 110 },
+      res: { taler: 180, bretter: 4, proviant: 110, bergzeug: 3 },
       buildings: CORE, agents: [VRONI, SEPP], unlocked: ['wohnhuette', 'feuerstelle'],
     },
     setup: S => prep(S, { lvl: { wohnhuette: 1 }, knechte: 4 }),
@@ -245,7 +249,7 @@ Sim.hooks.endless.push(S => {
     deadline: { day: 3, clock: 18, label: 'Liefertermin', text: 'Der dritte Abend ist da, und die zwölf Ballen Loden liegen nicht beisammen. Der Xaver kauft sein Tuch jetzt beim Weber im Tal – „der liefert, aa wenn\'s schneibt“, sagt er.' },
     start: {
       clock: 7.5, weather: 'clear', ration: 1, camera: CAM,
-      res: { taler: 80, bretter: 22, proviant: 150 },
+      res: { taler: 80, bretter: 22, proviant: 150, bergzeug: 3 },
       buildings: ALM2, agents: [VRONI, SEPP, KORI], unlocked: UNLOCK,
     },
     setup: S => prep(S, { lvl: { wohnhuette: 1, almhaus: 1 }, annex: [KAMMER], knechte: 7, sheep: 20, wool: [0.955, 1] }),
@@ -344,7 +348,7 @@ Sim.hooks.endless.push(S => {
     id: 'hirtenhund', campaign: 'schafe', title: 'Der Hirtenhund', season: 'sommer', diff: 'normal', map: MAP, tradeGoals: {},
     start: {
       clock: 7.5, weather: 'clear', ration: 1, camera: CAM,
-      res: { taler: 170, bretter: 30, proviant: 170, wolle: 6, loden: 2 },
+      res: { taler: 170, bretter: 30, proviant: 170, wolle: 6, loden: 2, bergzeug: 3 },
       buildings: ALM3, agents: [VRONI, SEPP, KORI], unlocked: UNLOCK2,
     },
     setup: S => { prep(S, { lvl: { wohnhuette: 1, almhaus: 1 }, annex: [KAMMER, WEB], knechte: 7, sheep: 15, wool: [0.2, 0.7], janker: true, staff: { schaeferei: 2 } }); S.flags.k3herde = true; },
@@ -454,7 +458,7 @@ Sim.hooks.endless.push(S => {
     id: 'steinschlag', campaign: 'schafe', title: 'Steinschlag', season: 'sommer', diff: 'normal', map: MAP, tradeGoals: {},
     start: {
       clock: 7, weather: 'clear', ration: 1, camera: CAM, ruf: 44,
-      res: { taler: 150, bretter: 40, proviant: 180, bergkaese: 10, sirup: 12, speck: 8, wolle: 8, loden: 3 },
+      res: { taler: 190, bretter: 44, proviant: 180, bergkaese: 10, sirup: 12, speck: 8, wolle: 8, loden: 3, bergzeug: 4 },
       buildings: ALM4, agents: [VRONI, SEPP, KORI], unlocked: UNLOCK4,
     },
     setup: S => { prep(S, { lvl: { wohnhuette: 1, almhaus: 1 }, annex: [KAMMER, WEB], knechte: 11, sheep: 20, wool: [0.2, 0.7], dog: true, janker: true }); S.flags.k3herde = true; },
@@ -462,7 +466,7 @@ Sim.hooks.endless.push(S => {
     steps: [
       { id: 'fuehrer', chapter: 1, title: 'Der Bergführer',
         intro: [
-          { who: 'vroni', text: 'Ein Gasthaus auf der Jochalm! Der Xaver sagt, im Tal reden sie von nichts anderem als vom Schafjoch – und jeder Zweite will hinauf. Aber allein über den Gletscher, Sepp?' },
+          { who: 'vroni', text: 'Ein Gasthaus auf der Jochalm! Der Xaver sagt, im Tal reden sie von nichts anderem als vom Eiskogel überm Schafjoch – und jeder Zweite will hinauf. Aber allein über den Gletscher, Sepp?' },
           { who: 'sepp', text: 'Alloa geht da koana auffi, des gibt bloß Tote. Aber mia ham oan, der as Joch kennt wia sei Westntasch\'n. Mach an Korbinian zum Bergführer: acht Taler zahlt a jeder, den er auffibringt.' },
           { who: 'korbinian', text: 'Führ\'n tua i. Aber da Steig is nix für Stadtleut. Der g\'hört g\'richt.' },
         ],
@@ -487,6 +491,7 @@ Sim.hooks.endless.push(S => {
         intro: [
           { who: 'xaver', text: 'Eis\'nzeug hab i dabei: Klammern, Drahtseil, Beschläg. Sechs Taler as Bündel – a Stadtherr, der in a Spalt\'n fallt, kost\' di mehra, Vroni.' },
           { who: 'sepp', text: 'Über d\'Gletscherzung und übern Spalt\'nbruch g\'hör\'n Loatern und Steg, sunst deckt da erste Neischnee d\'Spalt\'n zua und koana siehgt s\' mehr. Zwoa Trupps kenna z\'gleich bau\'n.' },
+          { who: 'sepp', text: 'Und aufs Eis geht ma ned in de Holzschuah: In da Kammer hängt Bergzeug, vier Stück – Soal, Steigeis\'n, Pickel. A jeder nimmt si oans und bringt\'s wieder. Wer ohne geht, den holt d\'Spalt\'n.' },
         ],
         goals: [
           { id: 'e', type: 'res', key: 'eisen', n: 2, text: 'Kaufe Eisenzeug beim Händler (je Steg ein Bündel)', mark: 'trader', hl: '#trade-btn' },
@@ -519,32 +524,47 @@ Sim.hooks.endless.push(S => {
           { id: 'l', type: 'seg', seg: 'firn', art: 'verbau', text: 'Firnfeld unterm Lahner: baue den Lawinenverbau am Steig', mark: markRoute(11), hl: hlSeg('firn', 'verbau') },
           { id: 'a', type: 'fn', test: () => { const v = PASS_SEGS.filter(id => (segOf(id) || {}).sicher >= 0.3).length; return [v >= 5, cnt(v, 5)]; }, text: 'Alle fünf Abschnitte bis zum Schafjoch sind gesichert', after: 'l' },
         ],
-        outro: [{ who: 'korbinian', text: 'Jetzt derf\'n s\' kemma.' }],
+        outro: [{ who: 'korbinian', text: 'Bis zum Joch. Weiter ned.' }],
       },
-      { id: 'gaeste', chapter: 6, title: 'Zahlende Gäste',
+      { id: 'klettersteig', chapter: 6, title: 'Die Wand',
+        onStart: [{ do: 'trader' }, { do: 'focus', x: -68, z: -144, dist: 190 }],   // Blick vom Joch hinüber zum Eiskogel (Karte „mittel“)
+        intro: [
+          { who: 'vroni', text: 'Bis zum Joch ist der Steig gerichtet. Aber die Herrschaften im Tal reden nicht vom Joch, Korbinian. Sie reden vom Eiskogel – vom Gipfel.' },
+          { who: 'korbinian', text: 'Vom Joch umi is Fels. A Wand. Dann da Grat. Ohne Seil geht da koana auffi – i aa ned, ned mit Gäst.' },
+          { who: 'sepp', text: 'A Klettersteig g\'hört her, Madl: Drahtseil und Klammern in d\'Felsstuf\'n, dann am Gipfelgrat – je drei Bündl Eis\'n und zwoa Brettl. Z\'erst d\'Wand, sunst kimmt da Trupp gar ned zum Grat. Und in\'n Fels steigt ma bloß mit Bergzeug.' },
+        ],
+        goals: [
+          { id: 'e', type: 'fn', test: S => { const n = ['wand', 'grat'].filter(id => { const q = segOf(id) || { arten: {} }; return !!q.job || (q.arten.seil || 0) > 0; }).length; return S.res.eisen + n * 3 >= 6; }, text: 'Kaufe 6 Bündel Eisenzeug für zwei Drahtseile', mark: 'trader', hl: '#trade-btn' },
+          { id: 'w', type: 'seg', seg: 'wand', art: 'seil', text: 'Felsstufe über dem Joch: spanne Drahtseil und Klammern („Steig und Gipfel“ → Felsstufe)', mark: () => { const m = (segOf('wand') || {}).mitte; return m && { x: m[0], z: m[1], h: 6 }; }, hl: hlSeg('wand', 'seil') },
+          { id: 'g', type: 'seg', seg: 'grat', art: 'seil', text: 'Gipfelgrat: spanne Drahtseil und Klammern – dann ist der Klettersteig auf den Eiskogel gangbar', mark: () => { const m = (segOf('grat') || {}).mitte; return m && { x: m[0], z: m[1], h: 6 }; }, hl: hlSeg('grat', 'seil'), after: 'w' },
+        ],
+        onComplete: [{ do: 'traderGo' }],
+        outro: [{ who: 'korbinian', text: 'Hebt. Jetzt derf\'n s\' kemma.' }],
+      },
+      { id: 'gaeste', chapter: 7, title: 'Zahlende Gäste',
         onStart: [nextMorning(8, 9.5), { do: 'weather', type: 'clear', dur: 4000 }],
-        // Jeden Morgen sitzt eine Gruppe beim Frühstück, die aufs Joch will – so lange, bis genug Gäste oben waren (wer den Vormittag verpasst
+        // Jeden Morgen sitzt eine Gruppe beim Frühstück, die auf den Eiskogel will – so lange, bis genug Gäste oben waren (wer den Vormittag verpasst
         // oder den Führer anderswo eingespannt hat, bekommt am nächsten Tag eine neue Gelegenheit)
         tick: S => {
           if (Sim.stat('schafe.gefuehrt') >= GEFUEHRT || S.flags.k3gruppe === S.day || S.clock < 7.5 || S.clock > 10 || Sim.schafe.tour() || !Sim.builtOf('wirtshaus').length) return;
           if ((S.guests || []).some(g => g.goal === 'gipfel' && !g.summited && g.id !== S.flags.k3einzel)) return;
           S.flags.k3gruppe = S.day; Sim.gaeste.spawn(GEFUEHRT, { goal: 'gipfel', arrived: true });
-          Bus.emit('toast', 'Drei Gäste sitzen beim Frühstück im Gasthaus – sie wollen mit dem Bergführer aufs Schafjoch.', 'good');
+          Bus.emit('toast', 'Drei Gäste sitzen beim Frühstück im Gasthaus – sie wollen mit dem Bergführer auf den Eiskogel.', 'good');
         },
         timers: [
           // Während der Führer mit der Gruppe am Eis ist, steigt ein Einzelgänger auf eigene Faust hinterher – und versteigt sich
           { id: 'einzel', when: S => { const t = Sim.schafe.tour(); return !!t && t.st === 'oben'; }, do: [{ do: 'guests', n: 1, opt: { goal: 'gipfel', arrived: true }, name: 'Herr Praxmarer', flag: 'k3einzel' },
-            { do: 'call', fn: S => { if (S.flags.k3einzel === -1) S.flags.k3weg = true; } }, { do: 'toast', text: 'Ein Herr mit Spazierstock fragt im Gasthaus nach dem Weg zum Joch – und wartet nicht auf den Führer.', kind: 'warn' }] },
+            { do: 'call', fn: S => { if (S.flags.k3einzel === -1) S.flags.k3weg = true; } }, { do: 'toast', text: 'Ein Herr mit Spazierstock fragt im Gasthaus nach dem Weg zum Eiskogel – und wartet nicht auf den Führer.', kind: 'warn' }] },
           { id: 'verstiegen', when: S => { const g = einzel(S); return !!g && g.state === 'away'; }, do: [{ do: 'call', fn: S => { if (!Sim.schafe.accident(S.flags.k3einzel)) S.flags.k3weg = true; } }] },
           { id: 'fort', when: S => S.flags.k3einzel > 0 && !einzel(S), do: [{ do: 'flag', key: 'k3weg' }] },
         ],
         intro: [
-          { who: 'vroni', text: 'Die ersten drei sitzen schon beim Frühstück: zwei Herren aus der Stadt und eine Dame mit Schleier am Hut. Sie wollen aufs Schafjoch, alle drei.' },
-          { who: 'korbinian', text: 'Am Seil. Hinter mir. Koana geht alloa.' },
+          { who: 'vroni', text: 'Die ersten drei sitzen schon beim Frühstück: zwei Herren aus der Stadt und eine Dame mit Schleier am Hut. Sie wollen auf den Eiskogel, alle drei.' },
+          { who: 'korbinian', text: 'Am Seil. Hinter mir. Koana geht alloa. Bergzeug kriag\'n s\' von mir – kost\' extra.' },
           { who: 'sepp', text: 'Lass eahm Zeit, Madl – bis z\'Mittag san s\' drob\'n, am Nachmittag wieder herunt. Und pass auf, dass derweil koa anderer auf eigne Faust losrennt.' },
         ],
         goals: [
-          { id: 'f', type: 'stat', key: 'schafe.gefuehrt', n: GEFUEHRT, text: `Korbinian führt ${GEFUEHRT} Gäste aufs Schafjoch und bringt sie heil zurück`, mark: markKori },
+          { id: 'f', type: 'stat', key: 'schafe.gefuehrt', n: GEFUEHRT, text: `Korbinian führt ${GEFUEHRT} Gäste über den Klettersteig auf den Eiskogel und bringt sie heil zurück`, mark: markKori },
           { id: 'r', type: 'fn', test: S => Sim.stat('schafe.gerettet') > 0 || !!S.flags.k3weg, text: 'Ein Einzelgänger hat sich verstiegen – der Bergführer holt ihn herunter, sobald er frei ist', mark: markKori },
           { id: 't', type: 'fn', test: () => Sim.stat('berg.tote') === 0, text: 'Niemand kommt am Berg zu Schaden' },
         ],
@@ -555,8 +575,8 @@ Sim.hooks.endless.push(S => {
         ],
       },
     ],
-    victory: { title: 'Steinschlag', text: 'Stangen im Vorfeld, Stege über die Spalten, ein Drahtseil in der Jochrinne und ein Verbau unterm Lahner: Der Steig übers Schafjoch ist gesichert. Korbinian hat seine ersten Gäste hinaufgeführt – und einen heruntergeholt, der es besser wusste.',
-      stats: S => [['fuehrer', Sim.stat('schafe.gefuehrt'), 'Gäste aufs Joch geführt'], ['bergung', Sim.stat('schafe.gerettet'), 'Verstiegene geborgen'], ['eisen', Sim.stat('berg.gesichert'), 'Sicherungen am Steig gebaut'], ['taler', Math.floor(S.res.taler), 'Taler in der Kasse']] },
+    victory: { title: 'Steinschlag', text: 'Stangen im Vorfeld, Stege über die Spalten, ein Drahtseil in der Jochrinne, ein Verbau unterm Lahner – und ein Klettersteig durch die Felsstufe und über den Grat: Der Weg übers Schafjoch und hinauf auf den Eiskogel ist gesichert. Korbinian hat seine ersten Gäste auf den Gipfel geführt – und einen heruntergeholt, der es besser wusste.',
+      stats: S => [['fuehrer', Sim.stat('schafe.gefuehrt'), 'Gäste auf den Eiskogel geführt'], ['bergung', Sim.stat('schafe.gerettet'), 'Verstiegene geborgen'], ['eisen', Sim.stat('berg.gesichert'), 'Sicherungen am Steig gebaut'], ['taler', Math.floor(S.res.taler), 'Taler in der Kasse']] },
   };
 
   // =============================== 5 · Der lange Trieb ============================
@@ -567,7 +587,7 @@ Sim.hooks.endless.push(S => {
     deadline: { day: 3, clock: 18, label: 'Viehmarkt am Joch', text: 'Der dritte Abend ist da, und die Händler von drüben haben ihre Pferche abgebaut. Der Viehmarkt am Schafjoch ist vorüber – die Herde bleibt den Winter über auf der Jochalm, und das Heu reicht nicht für alle.' },
     start: {
       clock: 7, weather: 'clear', ration: 1, camera: CAM,
-      res: { taler: 60, bretter: 30, eisen: 0, proviant: 190, bergkaese: 4, wolle: 4, loden: 2 },
+      res: { taler: 60, bretter: 30, eisen: 0, proviant: 190, bergkaese: 4, wolle: 4, loden: 2, bergzeug: 4 },
       buildings: ALM4, agents: [VRONI, SEPP, KORI], unlocked: UNLOCK4,
     },
     setup: S => { prep(S, { lvl: { wohnhuette: 1, almhaus: 1 }, annex: [KAMMER, WEB], knechte: 11, sheep: 26, lambs: 4, wool: [0.95, 1], dog: true, guide: true, janker: true, segs: SEGS5 }); S.flags.k3herde = true; },
@@ -666,13 +686,13 @@ Sim.hooks.endless.push(S => {
   };
 
   // ================================ 6 · Im ewigen Eis =============================
-  const SEGS6 = { vorfeld: { stangen: 1 }, zunge: { steg: 1 }, bruch: { steg: 1 }, firn: { verbau: 1 }, joch: { seil: 1 }, wand: { seil: 0.8 }, rinne: { stangen: 0.8 }, grat: { stangen: 0.8 } };
+  const SEGS6 = { vorfeld: { stangen: 1 }, zunge: { steg: 1 }, bruch: { steg: 1 }, firn: { verbau: 1 }, joch: { seil: 1 }, wand: { seil: 0.8 }, rinne: { stangen: 0.8 }, grat: { stangen: 0.8, seil: 0.4 } };   // am Grat hat der Herbststurm das Seil gelockert: unter der Schwelle, der Klettersteig ist zu
   MISSIONS.eis = {
     id: 'eis', campaign: 'schafe', title: 'Im ewigen Eis', season: 'herbst', diff: 'normal', map: MAP, tradeGoals: {},
-    deadline: { day: 4, clock: 12, label: 'Wintereinbruch', text: 'Der Winter ist da. Meterhoch liegt der Schnee auf dem Steig, das Joch ist zu – und auf dem Eiskogel liegen die Balken unter einer weißen Decke. Das Kreuz muss bis zum Frühjahr warten.' },
+    deadline: { day: 5, clock: 12, label: 'Wintereinbruch', text: 'Der Winter ist da. Meterhoch liegt der Schnee auf dem Steig, das Joch ist zu – und auf dem Eiskogel liegen die Balken unter einer weißen Decke. Das Kreuz muss bis zum Frühjahr warten.' },
     start: {
       clock: 7, weather: 'clear', ration: 1, camera: CAM_N,
-      res: { taler: 300, bretter: 44, eisen: 1, proviant: 110, wolle: 10, loden: 4, bergkaese: 4 },
+      res: { taler: 380, bretter: 46, eisen: 1, proviant: 110, wolle: 10, loden: 4, bergkaese: 4, bergzeug: 1 },
       buildings: ALM4.concat([DACH]), agents: [VRONI, SEPP, KORI], unlocked: UNLOCK4,
     },
     setup: S => { prep(S, { lvl: { wohnhuette: 1, almhaus: 1 }, annex: [KAMMER, WEB], knechte: 11, sheep: 14, lambs: 4, wool: [0.3, 0.8], dog: true, guide: true, janker: true, segs: SEGS6 }); S.flags.k3herde = true; },
@@ -682,25 +702,29 @@ Sim.hooks.endless.push(S => {
         onStart: [{ do: 'trader' }],
         intro: [
           { who: 'vroni', text: 'Der Eiskogel. Jeden Morgen schau ich hinauf, und jeden Morgen denk ich an das, was der Korbinian gesagt hat: Da gehört ein Kreuz hin.' },
-          { who: 'korbinian', text: 'Mei Vata is drob\'n blieb\'n. Vor dreißg Jahr. … Zwölf Brettl, zwoa Bündl Eis\'n. Zimmern herunt, trag\'n zu zwoat, aufricht\'n drob\'n.' },
-          { who: 'sepp', text: 'Aber g\'schwind, Madl: In drei Tag macht da Winter as Joch zua, und dann geht koana mehr auffi bis zum Fruahjahr. Da Xaver is heit as letzte Moi da – Eis\'n, Brettl, Proviant, nimm, was d\' kriagst.' },
+          { who: 'korbinian', text: 'Mei Vata is drob\'n blieb\'n. Vor dreißg Jahr. … Zwölf Brettl, zwoa Bündl Eis\'n. Zimmern herunt, trag\'n zu dritt, aufricht\'n drob\'n.' },
+          { who: 'korbinian', text: 'Aber am Grat hängt as Seil nimmer. Da Herbststurm. Z\'erst des – sunst tragt koana an Balk\'n auffi.' },
+          { who: 'sepp', text: 'Aber g\'schwind, Madl: In vier Tag macht da Winter as Joch zua, und dann geht koana mehr auffi bis zum Fruahjahr. Da Xaver is heit as letzte Moi da – Eis\'n, Brettl, Proviant, nimm, was d\' kriagst.' },
+          { who: 'sepp', text: 'Und Bergzeug! Oans hängt no in da Kammer, da Korbinian hat sei eigns – für\'n dritt\'n Träger brauchst no oans vom Xaver. Ohne Soal und Steigeis\'n steigt da koana in d\'Wand.' },
         ],
         goals: [
-          { id: 'e', type: 'fn', test: S => S.res.eisen >= 3 || Sim.berg.kreuz().st >= 1, text: 'Kaufe Eisenzeug beim Händler: 3 Bündel (zwei fürs Kreuz, eines in Reserve)', mark: 'trader', hl: '#trade-btn' },
+          { id: 'e', type: 'fn', test: S => { const q = segOf('grat') || { arten: {} }; return S.res.eisen + (Sim.berg.kreuz().st >= 1 ? 2 : 0) + (q.job || q.arten.seil >= 0.99 ? 2 : 0) >= 5; }, text: 'Kaufe Eisenzeug beim Händler: 5 Bündel (zwei fürs Kreuz, zwei fürs Drahtseil am Grat, eines in Reserve)', mark: 'trader', hl: '#trade-btn' },
+          { id: 'bz', type: 'fn', test: () => { const z = Sim.berg.zeug(); return [z.gesamt >= 2, `${Math.min(z.gesamt, 2)} / 2`]; }, text: 'Kaufe Bergzeug beim Händler: zwei Stück müssen im Haus sein (je Träger eines – Korbinian hat sein eigenes)', mark: 'trader', hl: '#trade-btn' },
+          { id: 's', type: 'seg', seg: 'grat', art: 'seil', text: 'Bessere das Drahtseil am Gipfelgrat aus („Steig und Gipfel“ → Gipfelgrat → „Ausbessern“) – ohne Klettersteig kommt kein Balken hinauf', mark: 'building:kapelle', hl: hlSeg('grat', 'seil') },
           { id: 'k', type: 'kreuz', st: 1, text: 'Stifte das Gipfelkreuz (Kapelle anwählen → „Steig und Gipfel“ → „Gipfelkreuz stiften“)', mark: 'building:kapelle', hl: `[data-berg="kreuz"],${HL_STEIG}` },
           { id: 'z', type: 'kreuz', st: 2, text: 'Die Balken werden am Almhaus gezimmert', after: 'k' },
         ],
-        outro: [{ who: 'sepp', text: 'Sechs Balk\'n, a jeder so schwar wia a Kalbl. Und a jeder muaß übers Eis, über d\'Felsstuf\'n und an Grat auffi. Des werd a Schinderei.' }],
+        outro: [{ who: 'sepp', text: 'Vier Balk\'n, a jeder so schwar wia a Kalbl. Und a jeder muaß übers Eis, über d\'Felsstuf\'n und an Grat auffi. Des werd a Schinderei.' }],
       },
-      { id: 'tragen', chapter: 2, title: 'Sechs Balken',
+      { id: 'tragen', chapter: 2, title: 'Vier Balken',
         intro: [
-          { who: 'korbinian', text: 'Zwoa trag\'n. I geh mit. Bei Nacht und bei Wetter steig\'n ma ab.' },
+          { who: 'korbinian', text: 'Zwoa trag\'n, a jeder mit Bergzeug. I geh mit. Bei Nacht und bei Wetter steig\'n ma ab.' },
           { who: 'vroni', text: 'Und derweil richten wir herunten den Winter her. Der Xaver nimmt Loden und Wolle – und was wir an Brennholz und Proviant kriegen können, bleibt hier.' },
         ],
         goals: [
           { id: 'b', type: 'fn', test: () => { const k = Sim.berg.kreuz(); return [k.balken >= 2 || k.st >= 3, `${k.balken} / 2`]; }, text: 'Die ersten zwei Balken erreichen den Gipfel des Eiskogels', mark: () => { const a = Sim.S.agents.find(q => q.duty && q.duty.k === 'kreuz'); return a && { x: a.x, z: a.z, h: 5 }; } },
-          { id: 'h', type: 'res', key: 'bretter', n: 50, text: 'Brennholz für den Winter: 50 Bretter', mark: 'trader', hl: '#trade-btn' },
-          { id: 'p', type: 'res', key: 'proviant', n: 180, text: 'Proviant für den Winter: 180', mark: 'trader', hl: '#trade-btn' },
+          { id: 'h', type: 'res', key: 'bretter', n: 70, text: 'Brennholz für den Winter: 70 Bretter', mark: 'trader', hl: '#trade-btn' },
+          { id: 'p', type: 'res', key: 'proviant', n: 240, text: 'Proviant für den Winter: 240', mark: 'trader', hl: '#trade-btn' },
         ],
         onComplete: [{ do: 'traderGo' }],
         outro: [{ who: 'xaver', text: 'Pfiat eich, es Narr\'n da herob\'n! I geh, solang i an Weg no siehg. Im Fruahjahr kimm i wieder – und dann will i des Kreuz vom Tal aus seh\'n!' }],
@@ -720,7 +744,7 @@ Sim.hooks.endless.push(S => {
           { id: 'r', type: 'seg', seg: 'firn', art: 'verbau', min: 0.9, text: 'Bessere den Lawinenverbau am Firnfeld aus („Steig und Gipfel“ → Firnfeld → „Ausbessern“)', mark: 'building:kapelle', hl: hlSeg('firn', 'verbau'), after: 'l' },
           { id: 'f', type: 'fn', test: () => { const b = fold(); return !b || !b.keep; }, text: 'Lass die Herde wieder auf die Weide', mark: 'building:schaeferei', hl: '[data-act="sfKeep"]', after: 'w' },
         ],
-        outro: [{ who: 'vroni', text: 'Der Verbau hat das Ärgste gehalten. Aber der Steig liegt jetzt im Schnee, und jeder Schritt dauert doppelt so lang. Zwei Tage noch, Sepp.' }],
+        outro: [{ who: 'vroni', text: 'Der Verbau hat das Ärgste gehalten. Aber der Steig liegt jetzt im Schnee, und jeder Schritt dauert doppelt so lang. Viel Zeit bleibt uns nicht mehr, Sepp.' }],
       },
       { id: 'balken', chapter: 4, title: 'Hinauf, hinauf',
         onStart: [nextMorning(6.5, 13), { do: 'weather', type: 'clear', dur: 4000 }, { do: 'call', fn: () => Sim.berg.setSnow(Math.min(Sim.berg.snow(), 0.3)) }],
@@ -729,7 +753,7 @@ Sim.hooks.endless.push(S => {
           { who: 'sepp', text: 'I schau derweil nach de Schaf. Sechzehn Stück woll\'n mia in Winter bringa – was drüber is, tat i schlacht\'n oder am Xaver mitgeb\'n, wenn er no da waar. As Hei is knapp.' },
         ],
         goals: [
-          { id: 'b', type: 'kreuz', st: 3, text: 'Alle sechs Balken sind auf dem Eiskogel' },
+          { id: 'b', type: 'kreuz', st: 3, text: 'Alle vier Balken sind auf dem Eiskogel' },
           { id: 'n', type: 'sheep', n: 12, text: 'Halte mindestens 12 Schafe für den Winter' },
         ],
         outro: [{ who: 'korbinian', text: 'Alle drob\'n. Jetzt aufricht\'n.' }],

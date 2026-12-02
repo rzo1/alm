@@ -200,7 +200,7 @@ await ev(() => localStorage.removeItem('almsim.progress.v1'));
   await page.screenshot({ path: `${out}/probe-steinschlag-steig.png` });
   await click('[data-berg="seg:vorfeld"]'); await has('Gletschervorfeld', '[data-berg="sec:vorfeld:stangen"]');
   await click('[data-berg="sec:vorfeld:stangen"]'); check('Bautrupp fürs Gletschervorfeld bestellt', await ev(() => !!ALM.Sim.berg.segments().find(s => s.id === 'vorfeld').job));
-  for (const [seg, art] of [['zunge', 'steg'], ['bruch', 'steg'], ['joch', 'seil'], ['firn', 'verbau']]) {
+  for (const [seg, art] of [['zunge', 'steg'], ['bruch', 'steg'], ['joch', 'seil'], ['firn', 'verbau'], ['wand', 'seil'], ['grat', 'seil']]) {   // zuletzt der Klettersteig auf den Eiskogel
     await ev(() => ALM.UI.closeModal && ALM.UI.closeModal()); await sel('kapelle'); await click('[data-berg="open"]'); await click(`[data-berg="seg:${seg}"]`); await has(`Abschnitt ${seg}`, `[data-berg="sec:${seg}:${art}"]`);
   }
   await ev(() => ALM.UI.closeModal && ALM.UI.closeModal());
@@ -227,7 +227,10 @@ await ev(() => localStorage.removeItem('almsim.progress.v1'));
   await click('[data-act="sfDec_warten"]'); check('Hirten warten unter dem Unterstand', await ev(() => ALM.Sim.S.schafe.trieb.phase === 'warten' && !!ALM.Sim.S.schafe.trieb.shelter));
 
   await start('eis');
-  check('eis: Wintereinbruch als Stichtag in der Aufgabenliste', await ev(() => /Wintereinbruch: Tag 4, 12 Uhr/.test(document.querySelector('#objectives').textContent)));
+  check('eis: Wintereinbruch als Stichtag in der Aufgabenliste', await ev(() => /Wintereinbruch: Tag 5, 12 Uhr/.test(document.querySelector('#objectives').textContent)));
+  check('eis: der Klettersteig ist am Anfang zu (Seil am Grat), ein Bergzeug liegt im Haus', await ev(() => !ALM.Sim.berg.offen('gipfel') && ALM.Sim.berg.sperre().id === 'grat' && ALM.Sim.berg.zeug().gesamt === 1));
+  await sel('kapelle'); await click('[data-berg="open"]'); check('eis: das Fenster nennt die Sperre und den Bestand an Bergzeug', await ev(() => /Klettersteig gesperrt/.test(document.querySelector('#info').textContent) && /Bergzeug/.test(document.querySelector('#info').textContent)));
+  await click('[data-berg="seg:grat"]'); await has('Gipfelgrat', '[data-berg="sec:grat:seil"]'); await page.screenshot({ path: `${out}/probe-eis-klettersteig.png` });
   await rich(); await ev(() => { ALM.Sim.S.res.eisen = 5; }); await sel('kapelle'); await click('[data-berg="open"]'); await has('„Steig und Gipfel“', '[data-berg="kreuz"]');
   await click('[data-berg="kreuz"]'); check('Gipfelkreuz gestiftet', await ev(() => ALM.Sim.berg.kreuz().st === 1));
   await ev(() => { const k = ALM.Sim.S.berg.kreuz; k.st = 4; k.up = 6; k.t = 0; k.tag = ALM.Sim.S.day; ALM.UI.closeModal && ALM.UI.closeModal(); });

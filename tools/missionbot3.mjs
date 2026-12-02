@@ -65,6 +65,8 @@ export const BOTS = {
     if (id === 'stangen') sec('vorfeld', 'stangen');
     if (id === 'stege') { if (A.trader() && !S.tut.done.e) A.buyTo('eisen', 2); else { sec('zunge', 'steg'); sec('bruch', 'steg'); } }
     if (id === 'rinne') { if (A.trader() && !S.tut.done.e) A.buyTo('eisen', 3); else sec('joch', 'seil'); }
+    // Klettersteig auf den Eiskogel: erst die Felsstufe, dann der Grat (vorher lässt sich der Grat gar nicht sichern)
+    if (id === 'klettersteig') { if (A.trader() && !S.tut.done.e) A.buyTo('eisen', 6); else { sec('wand', 'seil'); if (S.tut.done.w) sec('grat', 'seil'); } }
     if (id === 'lahner') { sec('firn', 'verbau'); for (const q of ['vorfeld', 'zunge', 'bruch', 'joch']) if (B.segments().find(s => s.id === q).sicher < 0.3) sec(q, 'stangen'); }
   },
 
@@ -95,8 +97,15 @@ export const BOTS = {
     const fold = A.built('schaeferei')[0], k = B.kreuz();
     A.repairAll();
     if (A.trader()) { A.sell('loden'); A.sell('wolle'); }
-    if (id === 'stiften') { if (A.trader() && !S.tut.done.e) A.buyTo('eisen', 3); else if (k.st === 0) B.kreuzStart(); }
-    if (id === 'tragen' && A.trader()) { if (!S.tut.done.h) A.buyTo('bretter', 50); if (!S.tut.done.p) A.buyTo('proviant', 180); }
+    if (id === 'stiften') {
+      // Eisen fürs Kreuz und fürs Seil am Grat, ein Bergzeug für den dritten Träger; dann das Seil ausbessern (sonst ist der Klettersteig zu) und stiften
+      if (A.trader() && !S.tut.done.e) A.buyTo('eisen', 5);
+      if (A.trader() && !S.tut.done.bz) A.buyTo('bergzeug', 2);
+      const s = B.segments().find(q => q.id === 'grat'), o = B.options('grat').find(q => q.art === 'seil');
+      if (S.tut.done.e && s && !s.job && (s.arten.seil || 0) < 0.99 && o && o.ok) B.secure('grat', 'seil');
+      if (S.tut.done.e && k.st === 0 && (s.job || s.arten.seil >= 0.99)) B.kreuzStart();
+    }
+    if (id === 'tragen' && A.trader()) { if (!S.tut.done.h) A.buyTo('bretter', 70); if (!S.tut.done.p) A.buyTo('proviant', 240); }
     if (fold) { const storm = !!B.storm(); if (!!fold.keep !== storm) Sim.schafe.keep(fold.id, storm); }
     if (id === 'vorboten' && S.tut.done.l) { const s = B.segments().find(q => q.id === 'firn'), o = B.options('firn').find(q => q.art === 'verbau'); if (s && !s.job && (s.arten.verbau || 0) < 0.9 && o && o.ok) B.secure('firn', 'verbau'); }
     if (fold && !S.schafe.cars.length && S.sheep.length < 12 && S.season !== 'winter') Sim.schafe.buy(fold.id, 12 - S.sheep.length);

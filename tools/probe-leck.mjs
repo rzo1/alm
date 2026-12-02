@@ -14,7 +14,7 @@ const frames = n => page.evaluate(async n => { for (let i = 0; i < n; i++) await
 const step = async (name, fn, arg) => { const a = await m(); await page.evaluate(fn, arg); await frames(8); console.log(name.padEnd(46), a, ' → ', await m()); };
 await page.evaluate(() => ALM.Game.startMission('endlos', { season: 'sommer', map: 'klein' }));
 await page.waitForFunction(() => ALM.Game.state === 'game' && ALM.Sim.S.mode === 'endless'); await frames(20);
-await page.evaluate(() => { ALM.Sim.events.random(false); ALM.Sim.schwierigkeit.set('friedlich'); Object.assign(ALM.Sim.S.res, { bretter: 5000, taler: 5000, proviant: 5000 }); });
+await page.evaluate(() => { ALM.Sim.events.random(false); ALM.Sim.schwierigkeit.set('friedlich'); Object.assign(ALM.Sim.S.res, { bretter: 5000, taler: 5000, proviant: 5000, bergzeug: 12 }); });
 const run = `const run = async (sec) => { for (let t = 0; t < sec; t += 1) { for (let k = 0; k < 20; k++) ALM.Sim.update(1 / 20); if (t % 3 === 0) await new Promise(r => requestAnimationFrame(() => r())); } };`;
 const E = body => new Function('arg', `return (async () => { const { Sim, Gfx, UI, Game } = ALM; const S = Sim.S; ${run} ${body} })()`);
 await step('Leerlauf 60 s', E('await run(60);'));
@@ -52,7 +52,7 @@ await step('Hochgebirge: 4× Wettersturz', E('for (let i = 0; i < 4; i++) { Sim.
 await step('Hochgebirge: alle Abschnitte sichern', E('S.frozenClock = true; S.clock = 10; for (const s of Sim.berg.segments()) for (const o of Sim.berg.options(s.id)) { Sim.berg.secure(s.id, o.art); for (let t = 0; t < 900 && Sim.berg.segments().find(q => q.id === s.id).job; t += 30) await run(30); }'));
 await step('Hochgebirge: 3× Verfall + Ausbessern', E('for (let i = 0; i < 3; i++) { for (let k = 0; k < 6; k++) Sim.berg.winter(); await run(5); const s = Sim.berg.segments()[2]; Sim.berg.secure(s.id, "stangen"); await run(200); }'));
 await step('Hochgebirge: Sturz + Bergung 3×', E('for (let i = 0; i < 3; i++) { const c = ALM.Terrain.crevasses[0], a = S.agents[S.agents.length - 1]; for (let t = 0; t < 200 && !Sim.berg.falls().length; t++) { a.x = c.x; a.z = c.z; a.plan = [Sim.X.wait(99)]; delete a.seilT; await run(1); } await run(200); }'));
-await step('Hochgebirge: Gipfelkreuz bis zur Weihe, Blitz, Reparatur', E('Sim.berg.kreuzStart(); for (let t = 0; t < 9000 && Sim.berg.kreuz().st < 4; t += 30) await run(30); Sim.berg.kreuzWeihe(); await run(120); Sim.berg.kreuzHit(0.7); await run(5); Sim.berg.kreuzRepair(); await run(600);'));
+await step('Hochgebirge: Gipfelkreuz bis zur Weihe, Blitz, Reparatur', E('for (const q of Sim.berg.segments()) if (q.klettern) (S.berg.seg[q.id] || (S.berg.seg[q.id] = { s: {}, job: null })).s.seil = 1; Sim.berg.kreuzStart(); for (let t = 0; t < 9000 && Sim.berg.kreuz().st < 4; t += 30) await run(30); Sim.berg.kreuzWeihe(); await run(120); Sim.berg.kreuzHit(0.7); await run(5); Sim.berg.kreuzRepair(); await run(600);'));
 await step('Hochgebirge: Lawinenverbau, Steinschlag, Lawine', E('const q = ALM.Terrain.slides[1]; const b = Sim.place("lawinenverbau", Math.round(q.x - q.dx * 12), Math.round(q.z - q.dz * 12), 0, { free: true, instant: true }); await run(2); Sim.berg.hazard("rockfall"); await run(60); Sim.berg.hazard("avalanche", q.id); await run(80); if (b) Sim.demolish(b.id); await run(2);'));
 for (let i = 0; i < 3; i++) { await step('Hochgebirge → Alm mittel #' + i, to, { size: 'mittel' }); await step('Alm mittel → Hochgebirge #' + i, to, HG); }
 await step('Hochgebirge → Endlos klein', to, { size: 'klein' });

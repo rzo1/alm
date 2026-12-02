@@ -23,7 +23,7 @@ const shot = async (n, wait = 1200) => { await page.waitForTimeout(wait); await 
 const cam = (o, tilt = 0) => ev(([o, tilt]) => { ALM.Gfx.Cam.set(Object.assign({ tilt }, o), true); }, [o, tilt]);
 const ui = on => ev(on => { document.getElementById('ui').style.display = on ? '' : 'none'; }, on);
 const sim = sec => ev(sec => { for (let i = 0; i < sec * 20; i++) ALM.Sim.update(1 / 20); }, sec);
-const quiet = () => ev(() => { const S = ALM.Sim.S; S.clock = 11; ALM.Sim.setWeather('clear', 99999); S.frozenClock = true; ALM.Sim.events.random(false); S.berg.wsGap = 1e9; Object.assign(S.res, { bretter: 900, taler: 900, proviant: 3000, eisen: 60 }); });
+const quiet = () => ev(() => { const S = ALM.Sim.S; S.clock = 11; ALM.Sim.setWeather('clear', 99999); S.frozenClock = true; ALM.Sim.events.random(false); S.berg.wsGap = 1e9; Object.assign(S.res, { bretter: 900, taler: 900, proviant: 3000, eisen: 60, bergzeug: 8 }); });
 const BA = { size: 'gross', land: 'bergalm' };
 const start = async (map, viaDialog) => {
   const land = map.land || 'alm', size = map.size;
@@ -88,7 +88,16 @@ await cam({ x: -4, z: 2, dist: 60, az: 0.35 }); await shot('ba-12-regen-unten', 
 const w2 = await ev(() => ({ nebel: +ALM.BergView.info().fog.toFixed(2), treiben: +ALM.BergView.info().snowing.toFixed(2), kraftUnten: ALM.Sim.S.cows.filter(c => c.z > ALM.Terrain.highZ && c.kraft !== undefined).length }));
 console.log('  Wettersturz oben/unten:', JSON.stringify(w1), JSON.stringify(w2)); if (w1.wetter !== 'rain' || w1.treiben < 0.5 || w2.treiben > 0.1 || w2.nebel > 0.3 || w2.kraftUnten) fail('Wettersturz gilt nicht nur oben');
 await ev(() => { ALM.Sim.berg.endStorm(); ALM.Sim.berg.setSnow(0); ALM.Sim.setWeather('clear', 99999); });
-await cam({ x: T.summit.x, z: T.summit.z + 10, dist: 120, az: 0.6 }); await ev(() => { ALM.Sim.S.berg.kreuz.st = 5; ALM.Bus.emit('berg:kreuz'); }); await shot('ba-13-gipfel-mit-kreuz', 2500);
+// Gipfel: eigener Berg abseits des Jochs; Klettersteig und Kreuz aus mehreren Blickwinkeln; Sprungleiste „Anstieg“ / „Gipfel“
+await ev(() => { const S = ALM.Sim.S; ALM.GfxWorld.WU.uFresh.value = 0; for (const s of ALM.Sim.berg.segments()) if (s.route === 'gipfel') S.berg.seg[s.id] = { s: { stangen: 1, seil: 1 }, job: null }; S.berg.kreuz.st = 5; ALM.Bus.emit('berg:kreuz'); });
+const gip = await ev(() => { const T = ALM.Terrain, G = T.summit, P = T.pass; let top = -1e9; for (let x = G.x - 300; x <= G.x + 300; x += 5) for (let z = G.z - 300; z <= G.z + 300; z += 5) { const d = Math.hypot(x - G.x, z - G.z); if (d > 8 && d <= 300) top = Math.max(top, T.raw(x, z)); } return { hoehe: Math.round(G.y), joch: Math.round(T.h(P.x, P.z)), abstand: Math.round(Math.hypot(G.x - P.x, G.z - P.z)), umgebung: Math.round(top) }; });
+console.log('  Gipfel:', JSON.stringify(gip)); if (gip.abstand < 120 || gip.umgebung >= gip.hoehe || gip.hoehe < gip.joch + 140) fail('der Eiskogel ist kein eigenständiger, höchster Gipfel');
+await cam({ x: T.summit.x, z: T.summit.z, dist: 100, az: Math.atan2(T.summit.x, T.summit.z) }); await shot('ba-13-gipfel-mit-kreuz', 2500);
+await cam({ x: T.summit.x, z: T.summit.z, dist: 60, az: 0.95 }, -0.2); await shot('ba-13-gipfel-schraeg');
+await cam({ x: T.pass.x - 20, z: T.pass.z + 40, dist: 230, az: 2.3 }, -0.3); await shot('ba-13-anstieg-in-kehren');
+await ui(true); await ev(() => ALM.BergView.open(''));
+for (const id of ['steig', 'gipfel']) { await page.click(`[data-berg="jump:${id}"]`); await page.waitForTimeout(1500); const c = await ev(() => [ALM.Gfx.Cam.x, ALM.Gfx.Cam.z, ALM.Terrain.inPlay(ALM.Gfx.Cam.x, ALM.Gfx.Cam.z)]); if (c[2] || (id === 'gipfel' && Math.hypot(c[0] - T.summit.x, c[1] - T.summit.z) > 6)) fail(`Sprung „${id}“ kommt nicht an (${c})`); await shot('ba-13-sprung-' + id, 600); }
+await ui(false);
 await ui(true);
 // ---- Leistung ----
 if (perf) {

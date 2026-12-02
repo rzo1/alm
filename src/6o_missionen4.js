@@ -764,7 +764,8 @@ PORTRAITS.griesbacher = 'Oberaufseher Griesbacher';
     id: 'ueberberge', campaign: 'schmuggel', title: 'Über alle Berge', season: 'sommer', diff: 'normal', schmuggel: true, schmuggelOpt: { verdacht: 82, bekannt: 'alle', ruf: 40 }, tradeGoals: {},
     map: { size: 'mittel', land: 'hochgebirge' },
     start: { clock: 7.5, weather: 'clear', ration: 1, camera: { x: -8, z: -14, dist: 92, az: 0.3 },
-      res: { taler: 150, bretter: 60, proviant: 380, bergkaese: 14, sirup: 4, speck: 8, schnaps: 6, mehl: 10, gewehr: 8, munition: 120 },
+      // bergzeug: Wer übers Schafjoch geht, nimmt Seil und Steigeisen mit (2g_hochgebirge.js) – ohne wäre jeder Gang über den Pass riskanter (Sim.berg.gefahr())
+      res: { taler: 150, bretter: 60, proviant: 380, bergkaese: 14, sirup: 4, speck: 8, schnaps: 6, mehl: 10, gewehr: 8, munition: 120, bergzeug: 4 },
       buildings: JOCH, agents: PEOPLE, cows: 6, unlocked: UNLOCK_WEHR.filter(t => !['tanzboden', 'bruecke', 'almhuette', 'wirtshaus', 'lager_gaeste', 'fischer'].includes(t)) },
     setup: S => {
       prep(S, { lvl: { wohnhuette: 2, almhaus: 1 }, annex: [['almhaus', 'kueche'], BODEN, KELLER, WAFFEN], knechte: 10, hens: 5, bauten: true, kund: 6, wehr: true });

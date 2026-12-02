@@ -48,8 +48,9 @@ for (const size of SIZES) {
   // an die Ränder fahren (die Kamera darf die Spielfläche nicht verlassen)
   for (const [n, x, z, az] of [['nord', 0, -999, 0.3], ['ost', 999, 0, -1.2], ['sued', 0, 999, 2.8], ['west', -999, 0, 1.4]]) {
     await cam({ x, z, dist: 70, az }); await page.waitForTimeout(1500);   // die Kamera gleitet an die Grenze zurück
-    const c = await ev(() => [ALM.Gfx.Cam.x, ALM.Gfx.Cam.z]);
-    if (Math.hypot(c[0], c[1]) > R + 0.5) fail(`${size}: Kamera außerhalb der Spielfläche (${c})`);
+    // außerhalb der Spielfläche darf die Kamera nur im Streifen des Gipfelanstiegs sein (Terrain.view: vom Einstieg bis zum Gipfel)
+    const c = await ev(() => { const C = ALM.Gfx.Cam, v = ALM.Terrain.view, dx = v.bx - v.ax, dz = v.bz - v.az, t = Math.max(0, Math.min(1, ((C.x - v.ax) * dx + (C.z - v.az) * dz) / (dx * dx + dz * dz))); return [C.x, C.z, Math.hypot(C.x - v.ax - dx * t, C.z - v.az - dz * t) - v.r]; });
+    if (Math.hypot(c[0], c[1]) > R + 0.5 && c[2] > 0.5) fail(`${size}: Kamera außerhalb der Spielfläche und des Gipfelstreifens (${c})`);
     await shot(`${size}-3-rand-${n}`, 900);
   }
   await ui(true);
@@ -119,9 +120,9 @@ mem.length = 0;
 for (const s of ['klein', 'klein', 'klein', 'gross', 'klein', 'mittel', 'klein', 'gross', 'klein', 'gross']) { await start(s); await snap(s); }
 console.log('  Grafikspeicher (Karte/Geometrien/Texturen):', mem.map(m => m.join('/')).join('  '));
 {
-  const same = (mem[2][1] - mem[0][1]) / 2, cross = (mem[8][1] - mem[2][1]) / 6, grossD = mem[9][1] - mem[3][1] - 6 * same, texD = mem[8][2] - mem[2][2];
+  const same = (mem[2][1] - mem[0][1]) / 2, cross = (mem[8][1] - mem[2][1]) / 6, grossD = mem[9][1] - mem[3][1] - 6 * Math.max(0, same), texD = mem[8][2] - mem[2][2];   // die Zählung schwankt um einige Geometrien (Figuren, Rauch): ein negatives „same“ darf das Maß nicht aufblähen (wie in probe-hochgebirge.mjs)
   console.log(`  je Neustart ohne Kartenwechsel: ${same.toFixed(1)} Geometrien, mit Kartenwechsel: ${cross.toFixed(1)}; Groß→…→Groß bereinigt: ${grossD.toFixed(0)}; Texturen: ${texD >= 0 ? '+' : ''}${texD}`);
-  if (cross > same + 4 || grossD > 12 || texD > 1) fail('Grafikspeicher wächst beim Kartenwechsel');
+  if (cross > Math.max(0, same) + 4 || grossD > 12 || texD > 1) fail('Grafikspeicher wächst beim Kartenwechsel');
 }
 await start('klein');
 await ui(false); await cam({ x: 0, z: 0, dist: 165, az: 0 }, 0.3); await shot('klein-9-nach-wechsel', 2500); await ui(true);
