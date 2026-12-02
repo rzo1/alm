@@ -18,6 +18,7 @@ const Models = (() => {
     M = {
       wood: std('wood', 1.0, 1.0, 0xeae4dc), stone: std('stone', 1.0, 1.15, 0xf2f0ea), roof: std('shingle', 1.0, 1.1, 0xe6e2dc), plaster: std('plaster', 1.0, 0.6, 0xffffff),
       plain: Tex.weather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 })),
+      ground: Tex.weather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), 2),   // bewachsener Boden am Gebäude (Erdhügel): im Winter verschneit
       metal: Tex.weather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.75 })),
       window: new THREE.MeshStandardMaterial({ color: 0x1b222c, emissive: 0xffb04a, emissiveIntensity: 0, roughness: 0.2 }),
       fire: new THREE.MeshStandardMaterial({ color: 0x2a0d00, emissive: 0xff6a1a, emissiveIntensity: 2.6 }),
@@ -29,7 +30,7 @@ const Models = (() => {
 
   // ----------------------------- Modell-Baukasten --------------------------
   class MB {
-    constructor() { this.parts = {}; this.stack = [new THREE.Matrix4()]; this.ud = { smoke: [] }; }
+    constructor() { this.parts = {}; this.stack = [new THREE.Matrix4()]; this.ud = { smoke: [] }; this.recs = []; }
     get top() { return this.stack[this.stack.length - 1]; }
     at(x, y, z, ry, fn) {
       const m = new THREE.Matrix4().makeRotationY(ry || 0).setPosition(x, y, z);
@@ -42,9 +43,11 @@ const Models = (() => {
         o.q || new THREE.Quaternion().setFromEuler(new THREE.Euler(o.rx || 0, o.ry || 0, o.rz || 0, 'YXZ')), new THREE.Vector3(o.sx || 1, o.sy || 1, o.sz || 1));
       g.applyMatrix4(this.top.clone().multiply(m));
       const part = this.parts[mat] || (this.parts[mat] = { pos: [], nor: [], uv: [], col: [] });
+      const rec = { mat, i0: part.pos.length / 3, n: g.attributes.position.count, lo: [1e9, 1e9, 1e9], hi: [-1e9, -1e9, -1e9] }; this.recs.push(rec);
       const p = g.attributes.position, n = g.attributes.normal, u = g.attributes.uv, c = C(o.c === undefined ? 0xffffff : o.c), s = 0.39, gr = this.grime && mat !== 'fire' && mat !== 'window';
       for (let i = 0; i < p.count; i++) {
         const x = p.getX(i), y = p.getY(i), z = p.getZ(i), nx = n.getX(i), ny = n.getY(i), nz = n.getZ(i);
+        if (x < rec.lo[0]) rec.lo[0] = x; if (y < rec.lo[1]) rec.lo[1] = y; if (z < rec.lo[2]) rec.lo[2] = z; if (x > rec.hi[0]) rec.hi[0] = x; if (y > rec.hi[1]) rec.hi[1] = y; if (z > rec.hi[2]) rec.hi[2] = z;
         // Gebäude: zum Boden hin dunkler (Spritzwasser, Schmutz, weniger Himmelslicht), oben von der Sonne gebleicht
         const k = gr ? 0.74 + 0.30 * clamp((y + 0.3) / 3.2, 0, 1) : 1;
         part.pos.push(x, y, z); part.nor.push(nx, ny, nz); part.col.push(c.r * k, c.g * k, c.b * k);
@@ -153,9 +156,56 @@ const Models = (() => {
         const p = this.parts[k], geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.Float32BufferAttribute(p.pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(p.nor, 3));
         geo.setAttribute('uv', new THREE.Float32BufferAttribute(p.uv, 2)); geo.setAttribute('color', new THREE.Float32BufferAttribute(p.col, 3));
-        const mesh = new THREE.Mesh(geo, M[k]); mesh.castShadow = cast; mesh.receiveShadow = true; g.add(mesh);
+        const mesh = new THREE.Mesh(geo, M[k.split('#')[0]]); mesh.castShadow = cast; mesh.receiveShadow = true; g.add(mesh);
+        if (k.endsWith('#fix')) mesh.userData.fix = 1;       // Stützmauer: wird beim Hochziehen des Rohbaus nicht mitgestaucht
       }
       g.userData = this.ud; return g;
+    }
+    // ---- Hanglage: nichts darf schweben -------------------------------------------------------------------------------
+    // Ein Gebäude steht auf der Höhe seiner höchsten Grundriss-Ecke; hAt(x, z) ist das Gelände darunter (≤ 0 an der Talseite).
+    // settle() sorgt nach dem Modellieren zentral dafür, dass alles Bodenkontakt hat – auch bei Modellen der Module:
+    //  • geschlossene Gebäude, deren Modell hAt nicht selbst benutzt: eine Stützmauer (Terrasse) unter allem, was am Boden steht;
+    //  • offene Gebäude und Modelle, die sich selbst ans Gelände legen: Teile ohne Halt werden nach unten bis zum Boden verlängert.
+    static support(recs, groundAt, tol = 0.15) {
+      const ok = recs.map(r => { let g = -1e9; for (const [x, z] of [[r.lo[0], r.lo[2]], [r.hi[0], r.lo[2]], [r.lo[0], r.hi[2]], [r.hi[0], r.hi[2]], [(r.lo[0] + r.hi[0]) / 2, (r.lo[2] + r.hi[2]) / 2]]) g = Math.max(g, groundAt(x, z)); return r.lo[1] <= g + 0.25; });
+      const touch = (a, b) => a.lo[0] <= b.hi[0] + tol && a.hi[0] >= b.lo[0] - tol && a.lo[1] <= b.hi[1] + tol && a.hi[1] >= b.lo[1] - tol && a.lo[2] <= b.hi[2] + tol && a.hi[2] >= b.lo[2] - tol;
+      const spread = () => { for (let ch = true; ch;) { ch = false; for (let i = 0; i < recs.length; i++) if (!ok[i]) for (let j = 0; j < recs.length; j++) if (ok[j] && touch(recs[i], recs[j])) { ok[i] = ch = true; break; } } };
+      spread(); return { ok, spread };
+    }
+    settle(hAt, o = {}) {
+      const R = this.recs, low = R.filter(r => r.lo[1] <= 0.35 && r.hi[1] > -3.5); if (!low.length) return;
+      let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+      const grow = (ax, az, bx, bz) => { x0 = Math.min(x0, ax); x1 = Math.max(x1, bx); z0 = Math.min(z0, az); z1 = Math.max(z1, bz); };
+      for (const r of low) grow(r.lo[0], r.lo[2], r.hi[0], r.hi[2]);
+      for (const q of o.pads || []) grow(q[0], q[1], q[2], q[3]);
+      x0 -= 0.25; x1 += 0.25; z0 -= 0.25; z1 += 0.25;
+      let lo = 0; const nx = Math.ceil((x1 - x0) / 1.2), nz = Math.ceil((z1 - z0) / 1.2);
+      for (let i = 0; i <= nx; i++) for (let j = 0; j <= nz; j++) lo = Math.min(lo, hAt(lerp(x0, x1, i / nx), lerp(z0, z1, j / nz)));
+      if (lo > -0.14) return;                                    // ebener Bauplatz: nichts zu tun
+      if (o.terrace) {
+        const bot = lo - 0.5, top = -0.07;
+        this.stack.push(new THREE.Matrix4());
+        this.box('stone#fix', x1 - x0, top - bot, z1 - z0, (x0 + x1) / 2, bot, (z0 + z1) / 2, { c: 0x8f8a80 });
+        this.box('stone#fix', x1 - x0 - 0.1, 0.05, z1 - z0 - 0.1, (x0 + x1) / 2, top - 0.01, (z0 + z1) / 2, { c: 0x5a4d40 });
+        this.stack.pop();
+        this.terrace = { x0, x1, z0, z1, top: top + 0.04 };
+        return;
+      }
+      const S = MB.support(R, hAt), ok = S.ok;
+      R.map((r, i) => i).filter(i => !ok[i] && R[i].lo[1] <= 0.6).sort((a, b) => R[a].lo[1] - R[b].lo[1]).forEach(i => {
+        if (ok[i]) return;
+        const r = R[i], P = this.parts[r.mat].pos, yb = r.lo[1] + 0.08;
+        for (let k = r.i0; k < r.i0 + r.n; k++) if (P[k * 3 + 1] <= yb) { P[k * 3 + 1] = Math.min(P[k * 3 + 1], hAt(P[k * 3], P[k * 3 + 2]) - 0.12); r.lo[1] = Math.min(r.lo[1], P[k * 3 + 1]); }
+        ok[i] = true; S.spread();
+      });
+    }
+    // Prüfung: Teile ohne Bodenkontakt und ohne Auflage auf einem gestützten Teil → [{ mat, x, y, z, gap }]
+    floating(hAt, extra = []) {
+      const R = this.recs.concat(extra), t = this.terrace;
+      const gAt = (x, z) => { const g = hAt(x, z); return t && x >= t.x0 && x <= t.x1 && z >= t.z0 && z <= t.z1 ? Math.max(g, t.top) : g; };
+      const ok = MB.support(R, gAt).ok, out = [];
+      R.forEach((r, i) => { if (!ok[i]) { const x = (r.lo[0] + r.hi[0]) / 2, z = (r.lo[2] + r.hi[2]) / 2; out.push({ mat: r.mat, x: +x.toFixed(2), y: +r.lo[1].toFixed(2), z: +z.toFixed(2), gap: +(r.lo[1] - gAt(x, z)).toFixed(2) }); } });
+      return out;
     }
   }
 
@@ -310,7 +360,7 @@ const Models = (() => {
     },
     kaesekeller(b) {
       // Erdhügel mit Steinfront
-      b.ball('plain', 3.4, 0, -0.2, -0.6, { sy: 0.62, sz: 1.05, c: 0x466a22, detail: 2 });
+      b.ball('ground', 3.4, 0, -0.2, -0.6, { sy: 0.62, sz: 1.05, c: 0x3f5c22, detail: 2 });
       b.box('stone', 6.4, 3.9, 0.7, 0, -0.9, 2.1, { c: 0xa7a298 }); b.box('stone', 6.8, 0.3, 0.9, 0, 3.0, 2.1, { c: 0x8a857c });
       for (const s of [-1, 1]) b.box('stone', 0.7, 2.6, 2.4, s * 3.05, -0.9, 1.1, { c: 0x9c978d });
       b.box('wood', 1.5, 1.9, 0.14, 0, 0, 2.48, { c: 0x3b2a1c }); b.cyl('wood', 0.75, 0.75, 0.14, 0, 0, 2.48, { rx: Math.PI / 2, y: 1.9, c: 0x3b2a1c, seg: 14 });
@@ -352,9 +402,245 @@ const Models = (() => {
     },
   };
   const LOOKS = {};   // zusätzliche Figuren-Aussehen: LOOKS.name = rnd => ({ shirt, vest, pants, hair, sock, hat, beard, cape })
-  function building(type, hAt) {
-    const b = new MB(); b.grime = true; (B[type] || B.heustadel)(b, hAt || (() => 0));
+
+  // ----------------------------- Ausbaustufen ------------------------------
+  // LV.typ = [Modell der 1. Ausbaustufe, Modell der 2. …] – gleiche Signatur wie B.typ, gleicher Grundriss wie das Grundgebäude.
+  // Mehrstöckiges Haus: Sockel, gemauertes Erdgeschoss, Blockbau darüber, Dach. Liefert die Maße für Fenster, Balkone, Kamine.
+  function haus(b, o) {
+    const { w, d, base = 0.6, g = 2.3, u = 2.2, pitch = 1.8, ov = 1.0, sock = 0.4, gm = 'plaster', gc = 0xece5d6, wc, rc, gcol } = o;
+    b.base(w + sock, d + sock, base);
+    b.box(gm, w, g, d, 0, base, 0, { c: gc });
+    const r = b.house({ w: w + 0.14, d: d + 0.14, h: u, y: base + g, pitch, ov, wc, rc, gc: gcol });
+    b.box('wood', w + 0.34, 0.2, d + 0.34, 0, base + g - 0.1, 0, { c: 0x4a3524 });        // Gurtbalken zwischen den Geschossen
+    return Object.assign(r, { G: base, U: base + g, F: d / 2 + 0.08, X: w / 2 + 0.08 });
+  }
+  // Balkon an einer Seitenwand (sx = ±1)
+  const sideBalcony = (b, sx, len, y, x, o) => b.at(0, 0, 0, sx * Math.PI / 2, () => b.balcony(len, y, x, o));
+  // Laube: Pfosten, die den Balkon tragen
+  const porch = (b, w, y0, y1, z, n, c = 0x4a3524) => { for (let i = 0; i < n; i++) b.box('wood', 0.2, y1 - y0, 0.2, -w / 2 + 0.1 + i * (w - 0.2) / (n - 1), y0, z, { c }); };
+  // Glockentürmchen auf dem First
+  function turret(b, x, y, z) {
+    b.box('wood', 1.0, 0.5, 1.0, x, y - 0.2, z, { c: 0x5a4330 });
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box('wood', 0.14, 1.15, 0.14, x + sx * 0.4, y + 0.3, z + sz * 0.4, { c: 0x4a3524 });
+    b.box('wood', 1.05, 0.12, 1.05, x, y + 1.4, z, { c: 0x4a3524 });
+    b.add('roof', new THREE.ConeGeometry(0.95, 1.5, 4), { x, y: y + 2.25, z, ry: Math.PI / 4, c: 0x5a5148 });
+    b.box('metal', 0.04, 0.3, 0.04, x, y + 1.1, z, { c: 0x2a2a2c }); b.cyl('metal', 0.13, 0.3, 0.42, x, y + 0.7, z, { c: 0xc9a23a, seg: 10 });
+    b.box('metal', 0.05, 0.7, 0.05, x, y + 3.0, z, { c: 0xd8b24a }); b.ball('metal', 0.1, x, y + 3.75, z, { c: 0xd8b24a, detail: 1 });
+  }
+  const LV = {
+    wohnhuette: [
+      b => {   // Wohnhaus: gemauertes Erdgeschoss, Obergeschoss im Blockbau, Balkon mit Geranien
+        const r = haus(b, { w: 6.2, d: 5.0, base: 0.6, g: 2.2, u: 2.0, pitch: 1.7, ov: 1.0, wc: 0x8a5d38, rc: 0x66594e, gcol: 0x7c5231 }), S = { shutter: 0x2f6b3f }, SF = { shutter: 0x2f6b3f, flowers: 0xd12a2a };
+        b.door(-1.4, r.G, r.F, 0); b.window(1.3, r.G + 0.95, r.F, 0, SF);
+        for (const x of [-1.6, 1.6]) b.window(x, r.U + 0.8, r.F + 0.02, 0, S);
+        b.window(0, r.top + 0.3, r.F + 0.04, 0, { w: 0.6, h: 0.6, shutter: 0x2f6b3f });
+        for (const sx of [-1, 1]) { b.window(sx * r.X, r.G + 0.95, 0.4 * sx, sx * Math.PI / 2, S); b.window(sx * r.X, r.U + 0.8, -0.3 * sx, sx * Math.PI / 2, SF); }
+        b.window(0.8, r.G + 0.95, -r.F, Math.PI, S); b.window(-1.2, r.U + 0.8, -r.F, Math.PI, S);
+        b.balcony(5.6, r.U - 0.05, 2.5, { flowers: 0xd12a2a });
+        b.chimney(1.6, r.roofAt(1.6) - 0.45, -1.0, 1.6, { rate: 1 });
+        b.stones(5, 6, 5, r.roofAt, 5);
+        b.box('stone', 1.6, 0.3, 0.9, -1.4, 0.3, 3.0, { c: 0x8f8a80 }); b.box('stone', 1.9, 0.3, 0.7, -1.4, 0, 3.6, { c: 0x8f8a80 });
+        b.box('wood', 1.6, 0.08, 0.4, 1.4, 1.05, 2.8, { c: 0x5a3e28 }); b.box('wood', 0.1, 0.45, 0.4, 0.75, 0.6, 2.8, { c: 0x4a3323 }); b.box('wood', 0.1, 0.45, 0.4, 2.05, 0.6, 2.8, { c: 0x4a3323 });
+        b.woodpile(-3.4, 0.6, -0.6, Math.PI / 2, 7, 0.5);
+      },
+      b => {   // Großes Wohnhaus: zwei volle Geschosse und Dachstube, umlaufender Balkon auf Laubenpfosten, Giebelbalkon, zwei Kamine
+        const r = haus(b, { w: 6.2, d: 5.0, base: 0.6, g: 2.3, u: 2.5, pitch: 2.1, ov: 1.2, wc: 0x86593a, rc: 0x5f554b, gcol: 0x77502f }), S = { shutter: 0x2f6b3f }, SF = { shutter: 0x2f6b3f, flowers: 0xd12a2a };
+        b.door(-1.4, r.G, r.F, 0, { c: 0x4f6b4a }); b.window(1.3, r.G + 0.95, r.F, 0, SF);
+        for (const x of [-1.9, 0, 1.9]) b.window(x, r.U + 0.95, r.F + 0.02, 0, { w: 0.7, h: 0.85, shutter: 0x2f6b3f });
+        b.window(0, r.top + 0.5, r.F + 0.04, 0, { w: 0.7, h: 0.75, shutter: 0x2f6b3f });
+        for (const sx of [-1, 1]) { b.window(sx * r.X, r.G + 0.95, 0.5 * sx, sx * Math.PI / 2, S); for (const z of [-1.2, 1.1]) b.window(sx * r.X, r.U + 0.95, z, sx * Math.PI / 2, { w: 0.7, h: 0.85, shutter: 0x2f6b3f }); }
+        b.window(0.8, r.G + 0.95, -r.F, Math.PI, S); for (const x of [-1.5, 1.5]) b.window(x, r.U + 0.95, -r.F, Math.PI, S);
+        b.balcony(6.4, r.U - 0.05, 2.5, { flowers: 0xd12a2a });
+        for (const sx of [-1, 1]) sideBalcony(b, sx, 4.2, r.U - 0.05, 3.1, { flowers: 0xd12a2a });
+        porch(b, 6.3, 0, r.U - 0.05, 3.4, 4);
+        b.balcony(2.6, r.top + 0.05, 2.55, { flowers: 0xf2c230 });
+        b.chimney(1.7, r.roofAt(1.7) - 0.45, -1.0, 1.8, { rate: 1 }); b.chimney(-1.6, r.roofAt(-1.6) - 0.45, 0.6, 1.5, { rate: 0.7 });
+        b.stones(6, 6, 5, r.roofAt, 5);
+        b.box('stone', 1.6, 0.3, 0.9, -1.4, 0.3, 3.0, { c: 0x8f8a80 }); b.box('stone', 1.9, 0.3, 0.7, -1.4, 0, 3.75, { c: 0x8f8a80 });
+        b.box('wood', 1.6, 0.08, 0.4, 1.4, 1.05, 2.8, { c: 0x5a3e28 }); b.box('wood', 0.1, 0.45, 0.4, 0.75, 0.6, 2.8, { c: 0x4a3323 }); b.box('wood', 0.1, 0.45, 0.4, 2.05, 0.6, 2.8, { c: 0x4a3323 });
+        b.woodpile(-3.4, 0.6, -1.4, Math.PI / 2, 5, 0.5);
+      }],
+    almhaus: [
+      b => {   // Ausgebautes Almhaus: verputztes Erdgeschoss, neues Obergeschoss, langer Balkon mit Geranien, zweiter Kamin
+        const r = haus(b, { w: 9.4, d: 7.4, base: 0.9, g: 2.4, u: 2.1, pitch: 2.0, ov: 1.15, sock: 0.6, wc: 0x7b6955, rc: 0x62594f, gcol: 0x6f5d4b }), S = { shutter: 0x4f6b4a }, SF = { shutter: 0x4f6b4a, flowers: 0xc8232c };
+        b.door(0.2, r.G, r.F, 0, { c: 0x4b3625 }); b.window(-2.8, r.G + 1.0, r.F, 0, SF); b.window(3.1, r.G + 1.0, r.F, 0, SF);
+        for (const x of [-3.0, 0, 3.0]) b.window(x, r.U + 0.8, r.F + 0.02, 0, S);
+        b.window(0, r.top + 0.4, r.F + 0.04, 0, { w: 0.7, h: 0.7, shutter: 0x4f6b4a });
+        for (const sx of [-1, 1]) { b.window(sx * r.X, r.G + 1.0, 2.0, sx * Math.PI / 2, S); for (const z of [-1.6, 1.4]) b.window(sx * r.X, r.U + 0.8, z, sx * Math.PI / 2, S); }
+        b.balcony(8.6, r.U - 0.05, 3.7, { flowers: 0xc8232c });
+        b.chimney(2.6, r.roofAt(2.6) - 0.5, -1.5, 1.8, { rate: 0.8 }); b.chimney(-2.4, r.roofAt(-2.4) - 0.5, 0.8, 1.5, { rate: 0.5 });
+        b.stones(9, 9, 7, r.roofAt, 3);
+        almProps(b);
+      },
+      b => {   // Stattlicher Almhof: zwei hohe Geschosse, umlaufender Balkon auf Laubenpfosten, Giebelbalkon, Glockentürmchen, Fahne
+        const r = haus(b, { w: 9.4, d: 7.4, base: 0.9, g: 2.5, u: 2.6, pitch: 2.35, ov: 1.3, sock: 0.6, gc: 0xf2ecdf, wc: 0x7a5a40, rc: 0x5a5148, gcol: 0x6d4f37 }), S = { shutter: 0x4f6b4a }, SF = { shutter: 0x4f6b4a, flowers: 0xc8232c };
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box('stone', 0.5, 2.5, 0.5, sx * 4.52, 0.9, sz * 3.52, { c: 0xb5afa3 });      // Eckquader
+        b.door(0.2, r.G, r.F, 0, { w: 1.2, h: 2.0, c: 0x4f6b4a }); b.window(-2.8, r.G + 1.0, r.F, 0, SF); b.window(3.1, r.G + 1.0, r.F, 0, SF);
+        for (const x of [-3.3, -1.1, 1.1, 3.3]) b.window(x, r.U + 1.0, r.F + 0.02, 0, { w: 0.75, h: 0.9, shutter: 0x4f6b4a });
+        for (const x of [-1.2, 1.2]) b.window(x, r.top + 0.55, r.F + 0.04, 0, { w: 0.65, h: 0.75, shutter: 0x4f6b4a });
+        for (const sx of [-1, 1]) { b.window(sx * r.X, r.G + 1.0, 2.2, sx * Math.PI / 2, S); for (const z of [-2.2, 0, 2.2]) b.window(sx * r.X, r.U + 1.0, z, sx * Math.PI / 2, { w: 0.75, h: 0.9, shutter: 0x4f6b4a }); }
+        for (const x of [-2.5, 2.5]) b.window(x, r.U + 1.0, -r.F, Math.PI, S);
+        b.balcony(9.7, r.U - 0.05, 3.7, { flowers: 0xc8232c });
+        for (const sx of [-1, 1]) sideBalcony(b, sx, 6.4, r.U - 0.05, 4.7, { flowers: 0xc8232c });
+        porch(b, 9.6, 0, r.U - 0.05, 4.6, 5);
+        b.balcony(4.2, r.top + 0.1, 3.75, { flowers: 0xf2c230 });
+        b.chimney(2.9, r.roofAt(2.9) - 0.5, -1.6, 1.9, { rate: 0.9 }); b.chimney(-2.8, r.roofAt(-2.8) - 0.5, 0.9, 1.6, { rate: 0.6 });
+        turret(b, 0, r.ridge + 0.2, -0.6);
+        b.cyl('wood', 0.06, 0.08, 8.6, -5.25, -0.4, 4.25, { c: 0xd9d2c0, seg: 6 });
+        b.box('plain', 1.5, 0.42, 0.04, -4.45, 7.5, 4.25, { c: 0xf4f1e8 }); b.box('plain', 1.5, 0.42, 0.04, -4.45, 7.08, 4.25, { c: 0x3f77b8 });
+        b.stones(9, 9, 7, r.roofAt, 3);
+        almProps(b);
+      }],
+    almhuette: [
+      b => {   // Ausgebaute Almhütte: volles Obergeschoss, Balkon mit gelben Blumen, Almglocke, Fahne
+        const r = haus(b, { w: 7.0, d: 5.0, base: 0.6, g: 2.2, u: 1.95, pitch: 1.85, ov: 1.05, gc: 0xe9e2d2, wc: 0x8f6a45, rc: 0x5a5148, gcol: 0x835f3d }), S = { shutter: 0xa3242b }, SF = { shutter: 0xa3242b, flowers: 0xf2c230 };
+        b.door(1.7, r.G, r.F, 0, { h: 1.85, c: 0x4b3625 }); b.window(-1.3, r.G + 0.95, r.F, 0, SF);
+        for (const x of [-2.0, 0, 2.0]) b.window(x, r.U + 0.75, r.F + 0.02, 0, { w: 0.7, h: 0.8, shutter: 0xa3242b });
+        b.window(0, r.top + 0.35, r.F + 0.04, 0, { w: 0.6, h: 0.6, shutter: 0xa3242b });
+        for (const sx of [-1, 1]) { b.window(sx * r.X, r.G + 0.95, 1.2, sx * Math.PI / 2, S); b.window(sx * r.X, r.U + 0.75, 0, sx * Math.PI / 2, SF); }
+        b.window(-1, r.G + 0.95, -r.F, Math.PI, S); b.window(1.2, r.U + 0.75, -r.F, Math.PI, S);
+        b.balcony(6.4, r.U - 0.05, 2.5, { flowers: 0xf2c230 });
+        b.chimney(-1.9, r.roofAt(-1.9) - 0.45, -0.8, 1.6, { rate: 0.8 }); b.chimney(2.0, r.roofAt(2.0) - 0.45, 0.4, 1.3, { rate: 0.5 });
+        b.stones(5, 6.4, 4.6, r.roofAt, 21);
+        b.box('stone', 1.7, 0.3, 0.8, 1.7, 0.3, 2.95, { c: 0x8f8a80 }); b.box('stone', 2.0, 0.3, 0.7, 1.7, 0, 3.5, { c: 0x8f8a80 });
+        b.beam('wood', [0, r.ridge - 0.25, 2.3], [0, r.ridge - 0.25, 3.85], 0.16, { c: 0x4a3524 });
+        b.box('metal', 0.04, 0.3, 0.04, 0, r.ridge - 0.6, 3.6, { c: 0x2a2a2c }); b.cyl('metal', 0.14, 0.3, 0.42, 0, r.ridge - 1.0, 3.6, { c: 0xc9a23a, seg: 10 });
+        b.cyl('wood', 0.05, 0.07, 8.4, -3.75, -0.4, 3.75, { c: 0xd9d2c0, seg: 6 });
+        b.box('plain', 1.3, 0.36, 0.04, -3.05, 7.24, 3.75, { c: 0xf4f1e8 }); b.box('plain', 1.3, 0.36, 0.04, -3.05, 6.88, 3.75, { c: 0x3f77b8 });
+        b.barrel(-2.9, 0, 3.4); b.barrel(-2.25, 0, 3.6, 0.85); b.milkcan(0.2, 0, 3.3); b.milkcan(-0.25, 0, 3.5);
+        b.box('wood', 0.8, 0.6, 0.8, 3.4, 0, 3.4, { c: 0x8a6a45, ry: 0.3 });
+        b.woodpile(3.72, 0.6, -0.7, Math.PI / 2, 6, 0.5);
+      }],
+  };
+  // Lager und Handelsplatz vor dem Almhaus (alle Stufen): Stufen, Fässer, Kisten, Milchkannen, Bank, Holzstoß
+  function almProps(b) {
+    b.box('stone', 2.2, 0.3, 1.1, 0.2, 0.6, 4.4, { c: 0x8f8a80 }); b.box('stone', 2.6, 0.3, 0.9, 0.2, 0.3, 5.0, { c: 0x8f8a80 });
+    b.woodpile(-4.95, 0.9, 1.2, Math.PI / 2, 7, 0.5);
+    b.barrel(-3.9, 0, 4.7); b.barrel(-4.6, 0, 4.9, 0.85); b.box('wood', 0.8, 0.6, 0.8, -3.2, 0, 5.1, { c: 0x8a6a45, ry: 0.3 }); b.box('wood', 0.7, 0.5, 0.7, -3.3, 0.6, 5.05, { c: 0x77583a, ry: -0.2 });
+    b.milkcan(3.6, 0, 4.6); b.milkcan(4.05, 0, 4.85);
+    b.box('wood', 2.0, 0.08, 0.4, 3.2, 1.35, 4.05, { c: 0x5a3e28 }); b.box('wood', 0.1, 0.45, 0.4, 2.4, 0.9, 4.05, { c: 0x4a3323 }); b.box('wood', 0.1, 0.45, 0.4, 4.0, 0.9, 4.05, { c: 0x4a3323 });
+  }
+
+  // ------------------------------- Einbauten -------------------------------
+  // Einbauten (Gebäude mit b.host) haben kein eigenes Modell – am Wirtsgebäude zeigt ein kleiner Anbau, was eingebaut ist.
+  // ANNEX.typ = (b, platz, hAt) => …  zeichnet im Platz-Koordinatensystem: Ursprung am Boden an der Hauswand, x entlang der Wand,
+  // +z von der Wand weg; höchstens etwa 2,9 m breit und 1,3 m tief. Rauchpunkte über b.ud.smoke, Reifeplätze über b.ud.cheese.
+  // ANNEX_SLOTS.wirtstyp = [[x, z, Drehung], …] – feste Plätze in Gebäudekoordinaten, je Einbau einer (überdecken sich nicht).
+  const ANNEX_SLOTS = {
+    almhaus: [[4.8, -1.2, Math.PI / 2], [-4.8, -1.9, -Math.PI / 2], [0.5, -3.8, Math.PI]],
+    almhuette: [[-3.6, -0.9, -Math.PI / 2], [0.4, -2.6, Math.PI]],
+    wirtshaus: [[5.1, -2.5, Math.PI / 2]],
+  };
+  const ANNEX = {
+    // Kellerabgang: gemauerter Vorbau mit Bogentür, daneben das Reifebrett mit Käselaiben
+    kaesekeller(b) {
+      b.box('stone', 1.9, 4.2, 1.1, -0.45, -2.6, 0.55, { c: 0xa7a298 });
+      b.add('roof', new THREE.BoxGeometry(2.25, 0.14, 1.5), { x: -0.45, y: 1.8, z: 0.62, rx: 0.28, c: 0x5d544b });
+      b.box('wood', 1.0, 1.0, 0.1, -0.45, 0, 1.12, { c: 0x3b2a1c }); b.cyl('wood', 0.5, 0.5, 0.1, -0.45, 0, 1.12, { rx: Math.PI / 2, y: 1.0, c: 0x3b2a1c, seg: 12 });
+      b.box('wood', 0.84, 0.98, 0.08, -0.45, 0, 1.17, { c: 0x5c3d24 }); b.cyl('wood', 0.42, 0.42, 0.08, -0.45, 0, 1.17, { rx: Math.PI / 2, y: 0.98, c: 0x5c3d24, seg: 12 });
+      for (const y of [0.3, 0.85]) b.box('metal', 0.84, 0.06, 0.03, -0.45, y, 1.22, { c: 0x2a2a2c });
+      b.box('stone', 1.3, 0.2, 0.6, -0.45, -0.1, 1.5, { c: 0x8f8a80 });
+      for (const x of [0.75, 1.45]) b.box('wood', 0.08, 1.45, 0.45, x, -0.1, 0.3, { c: 0x5a4330 });
+      b.ud.cheese = [];
+      for (const y of [0.45, 0.95]) { b.box('wood', 0.8, 0.05, 0.5, 1.1, y, 0.3, { c: 0x7d6044 }); b.ud.cheese.push(b.point(0.93, y + 0.1, 0.3).toArray(), b.point(1.27, y + 0.1, 0.3).toArray()); }
+      b.add('roof', new THREE.BoxGeometry(1.0, 0.08, 0.75), { x: 1.1, y: 1.45, z: 0.36, rx: 0.25, c: 0x64584e });
+      b.cyl('plain', 0.17, 0.17, 0.1, 1.1, 1.0, 0.42, { c: 0xe0c060, seg: 10, rx: Math.PI / 2 - 0.3, y: 1.14 });      // ein Laib lehnt immer am Brett
+    },
+    // Sennerei: Vordach mit Kupferkessel über dem Feuer, zweiter Kamin an der Hauswand
+    sennerei(b) {
+      for (const x of [-1.25, 1.25]) b.box('wood', 0.15, 2.5, 0.15, x, -0.4, 1.15, { c: 0x5a4330 });
+      b.add('roof', new THREE.BoxGeometry(3.0, 0.14, 1.7), { y: 2.3, z: 0.62, rx: 0.26, c: 0x64584e });
+      b.box('stone', 2.7, 0.3, 1.3, 0, -0.2, 0.65, { c: 0x8f8a80 });
+      b.at(0.3, 0.1, 0.7, 0, () => {
+        for (let i = 0; i < 6; i++) { const a = i / 6 * TAU; b.ball('stone', 0.15, Math.cos(a) * 0.42, 0.08, Math.sin(a) * 0.42, { c: 0x77726a, detail: 0 }); }
+        b.ball('fire', 0.17, 0, 0.12, 0, { detail: 0, sy: 0.6 });
+        b.add('metal', new THREE.SphereGeometry(0.46, 12, 7, 0, TAU, Math.PI / 2, Math.PI / 2), { y: 0.86, c: 0xc17a3a }); b.cyl('metal', 0.48, 0.46, 0.07, 0, 0.83, 0, { c: 0xd08a45, seg: 12 });
+        b.cyl('plain', 0.42, 0.42, 0.02, 0, 0.85, 0, { c: 0xf4f0e2, seg: 12 });
+        for (const [x, z] of [[-0.7, -0.25], [0.7, -0.25], [0, 0.4]]) b.beam('wood', [x, 0, z], [0, 1.75, 0], 0.07, { c: 0x4a3524 });
+        b.box('metal', 0.03, 0.85, 0.03, 0, 0.9, 0, { c: 0x2a2a2c });
+        b.ud.smoke.push(b.point(0, 1.1, 0).toArray().concat(0.4));
+      });
+      b.box('stone', 0.5, 5.6, 0.46, -1.0, -0.4, 0.23, { c: 0xa49e94 }); b.box('stone', 0.66, 0.14, 0.62, -1.0, 5.2, 0.23, { c: 0x7d776f });
+      b.ud.smoke.push(b.point(-1.0, 5.5, 0.23).toArray().concat(1.2));
+      b.milkcan(-0.55, 0.1, 0.95); b.milkcan(1.0, 0.1, 0.3);
+    },
+    // Küche: gemauerter Backofen mit Kuppel und Kamin, Brotschieber, Holzstoß
+    kueche(b) {
+      b.box('stone', 1.55, 3.5, 1.15, -0.5, -2.6, 0.58, { c: 0xb0a595 });
+      b.ball('plaster', 0.74, -0.5, 0.88, 0.58, { sy: 0.78, sz: 0.76, c: 0xe6dccb, detail: 2 });
+      b.box('stone', 0.6, 0.46, 0.1, -0.5, 0.9, 1.1, { c: 0x8a857c }); b.box('fire', 0.4, 0.3, 0.06, -0.5, 0.94, 1.15);
+      b.box('stone', 0.44, 4.2, 0.42, -0.5, 0.9, 0.22, { c: 0xa49e94 }); b.box('stone', 0.6, 0.14, 0.58, -0.5, 5.1, 0.22, { c: 0x7d776f });
+      b.ud.smoke.push(b.point(-0.5, 5.4, 0.22).toArray().concat(1.0));
+      b.beam('wood', [0.45, 0, 1.0], [0.3, 1.9, 0.12], 0.05, { c: 0x7d6044 }); b.box('wood', 0.34, 0.03, 0.4, 0.46, 0.02, 1.1, { c: 0x8a6a45 });
+      b.woodpile(1.15, 0, 0.3, 0, 4, 0.55);
+    },
+    // Waffenkammer: Gewehrständer, Schild an der Wand, Fahne
+    waffenkammer(b) {
+      for (const x of [-0.75, 0.75]) b.box('wood', 0.09, 1.25, 0.34, x, -0.1, 0.22, { c: 0x4a3524 });
+      for (const y of [0.2, 1.0]) b.box('wood', 1.6, 0.08, 0.3, 0, y, 0.22, { c: 0x5a4330 });
+      for (const x of [-0.45, -0.15, 0.15, 0.45]) { b.beam('wood', [x, 0.28, 0.32], [x, 1.25, 0.14], 0.07, { c: 0x6b4426 }); b.beam('metal', [x, 1.2, 0.15], [x, 1.85, 0.05], 0.04, { c: 0x3a3c40 }); }
+      b.cyl('plain', 0.44, 0.44, 0.06, 1.35, 0, 0.06, { rx: Math.PI / 2, y: 1.7, c: 0xa3242b, seg: 14 }); b.cyl('plain', 0.28, 0.28, 0.07, 1.35, 0, 0.07, { rx: Math.PI / 2, y: 1.7, c: 0xf1ece0, seg: 12 });
+      b.ball('metal', 0.1, 1.35, 1.7, 0.12, { c: 0x8a8d92, detail: 1 });
+      b.beam('wood', [-1.3, 1.5, 0.05], [-1.3, 2.9, 1.25], 0.07, { c: 0x5a4330 });                    // Fahnenstange schräg von der Wand (bleibt unter dem Balkon)
+      b.box('plain', 0.04, 0.6, 0.3, -1.3, 2.0, 0.95, { c: 0xa3242b }); b.box('plain', 0.04, 0.6, 0.3, -1.3, 2.0, 0.65, { c: 0xf1ece0 });
+    },
+  };
+  // Rückfall für unbekannte Einbautypen: Zunftschild am schmiedeeisernen Ausleger
+  function annexSign(b) {
+    b.beam('metal', [0, 2.6, 0], [0, 2.6, 1.0], 0.07, { c: 0x26262a }); b.beam('metal', [0, 2.15, 0], [0, 2.6, 0.6], 0.05, { c: 0x26262a });
+    b.box('plain', 0.08, 0.6, 0.72, 0, 1.78, 0.62, { c: 0x3b2a1c }); b.box('plain', 0.1, 0.48, 0.6, 0, 1.84, 0.62, { c: 0xdcb44c });
+  }
+  // Einbau noch im Bau: Gerüststangen mit Laufbrett
+  function annexFrame(b) {
+    for (const x of [-1.1, 1.1]) { b.cyl('wood', 0.06, 0.07, 3.2, x, -0.4, 1.05, { c: 0xb89a6a, seg: 6 }); b.beam('wood', [x, 1.5, 1.05], [x, 1.5, 0], 0.07, { c: 0xb89a6a }); }
+    b.box('wood', 2.5, 0.06, 0.5, 0, 1.55, 0.6, { c: 0xc7a878 }); b.beam('wood', [-1.1, 0.1, 1.05], [1.1, 1.5, 1.05], 0.06, { c: 0xb89a6a }); b.box('wood', 2.4, 0.07, 0.07, 0, 2.5, 1.05, { c: 0xb89a6a });
+  }
+  // Baugerüst um ein Gebäude (während eines Umbaus)
+  function scaffold(type, hAt = () => 0) {
+    const def = BUILDINGS[type], w = def.size[0] + 0.5, d = def.size[1] + 0.5, H = def.h + 1.0, b = new MB(), c = 0xb89a6a;
+    const nx = Math.max(2, Math.round(w / 2.6)), nz = Math.max(2, Math.round(d / 2.6));
+    const pole = (x, z) => { const y = Math.min(0, hAt(x, z)) - 0.4; b.cyl('wood', 0.06, 0.07, H - y, x, y, z, { c, seg: 6 }); };
+    for (const sz of [-1, 1]) for (let i = 0; i <= nx; i++) pole(-w / 2 + i * w / nx, sz * d / 2);
+    for (const sx of [-1, 1]) for (let i = 1; i < nz; i++) pole(sx * w / 2, -d / 2 + i * d / nz);
+    for (let y = 2.1; y < H; y += 2.1) {
+      for (const sz of [-1, 1]) { b.box('wood', w + 0.3, 0.08, 0.08, 0, y, sz * d / 2, { c }); b.box('wood', w, 0.05, 0.5, 0, y + 0.08, sz * (d / 2 - 0.28), { c: 0xc7a878 }); }
+      for (const sx of [-1, 1]) { b.box('wood', 0.08, 0.08, d + 0.3, sx * w / 2, y, 0, { c }); b.box('wood', 0.5, 0.05, d, sx * (w / 2 - 0.28), y + 0.08, 0, { c: 0xc7a878 }); }
+    }
+    for (const sz of [-1, 1]) b.beam('wood', [-w / 2, 0.1, sz * d / 2], [-w / 2 + w / nx, 2.1, sz * d / 2], 0.06, { c });
+    b.beam('wood', [w / 2, 0.1, -d / 2], [w / 2, 2.1, -d / 2 + d / nz], 0.06, { c });
+    b.beam('wood', [w / 2 + 0.5, 0, d / 2 - 1.2], [w / 2, 2.15, d / 2 - 0.4], 0.07, { c, t2: 0.3 });      // Leiter
+    b.settle(hAt);
     return b.build();
+  }
+
+  // Plätze der Einbauten als Rechtecke in Gebäudekoordinaten (die Stützmauer reicht auch unter leere Plätze)
+  const annexSlots = type => (ANNEX_SLOTS[type] || []).concat((() => { const sz = (BUILDINGS[type] || { size: [6, 5] }).size; return [[sz[0] / 2 - 0.3, 0, Math.PI / 2], [-sz[0] / 2 + 0.3, 0, -Math.PI / 2], [0, -sz[1] / 2 + 0.3, Math.PI]]; })());
+  const slotPads = type => (ANNEX_SLOTS[type] || []).map(s => { const c = Math.cos(s[2]), sn = Math.sin(s[2]), xs = [], zs = []; for (const [lx, lz] of [[-1.7, 0], [1.7, 0], [-1.7, 1.75], [1.7, 1.75]]) { xs.push(s[0] + lx * c + lz * sn); zs.push(s[1] - lx * sn + lz * c); } return [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)]; });
+  // opt.lvl = Ausbaustufe (0 = Grundgebäude). Module rufen wie bisher mit zwei Argumenten auf. opt.raw: ohne Hangausgleich (nur für die Prüfung).
+  function model(type, hAt, opt) {
+    const o = opt || {}, lv = LV[type], fn = (o.lvl > 0 && lv && lv[Math.min(o.lvl, lv.length) - 1]) || B[type] || B.heustadel, h = hAt || (() => 0);
+    const b = new MB(); b.grime = true; let used = false;
+    fn(b, (x, z) => { used = true; return h(x, z); }, o);
+    const def = BUILDINGS[type] || {};
+    if (hAt && !o.raw) b.settle(h, { terrace: !def.open && !used, pads: slotPads(type) });
+    return b;
+  }
+  const building = (type, hAt, opt) => model(type, hAt, opt).build();
+  function annexModels(hostType, list, hAt) {
+    const slots = annexSlots(hostType);
+    return list.map((q, i) => {
+      const s = slots[i % slots.length], b = new MB(), platz = { x: s[0], z: s[1], ry: s[2], i, host: hostType }; b.grime = true;
+      b.at(s[0], 0, s[1], s[2], () => { if (!q.done) annexFrame(b); else if (ANNEX[q.type]) ANNEX[q.type](b, platz, hAt || (() => 0)); else annexSign(b); });
+      return b;
+    });
+  }
+  // Anbauteile eines Wirtsgebäudes: list = [{ type, done }] in fester Reihenfolge → je Einbau eine Gruppe (userData.smoke/cheese in Gebäudekoordinaten)
+  const annexes = (hostType, list, hAt) => annexModels(hostType, list, hAt).map(b => b.build());
+  // Prüfung „schwebt etwas?": Modell samt Einbauten gegen das Gelände hAt → Liste der Teile ohne Halt (leer = gut)
+  function floaters(type, hAt, opt = {}) {
+    const b = model(type, hAt, opt), extra = [];
+    for (const a of annexModels(type, (opt.annex || []).map(t => ({ type: t, done: true })), hAt)) extra.push(...a.recs);
+    return b.floating(hAt, extra);
   }
 
   // -------------------------------- Figuren --------------------------------
@@ -525,5 +811,5 @@ const Models = (() => {
     g.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.material = M.ghostOk; o.renderOrder = 5; } });
     return g;
   }
-  return { initMaterials, building, human, animateHuman, quadruped, animateQuad, bush, cheeseWheel, ghost, MB, B, LOOKS, C, partMesh, get M() { return M; } };
+  return { initMaterials, building, human, animateHuman, quadruped, animateQuad, bush, cheeseWheel, ghost, MB, B, LV, ANNEX, ANNEX_SLOTS, annexes, scaffold, floaters, LOOKS, C, partMesh, get M() { return M; } };
 })();
