@@ -90,9 +90,9 @@ Sim.kadaver = (() => {
   }
   Bus.on('agent:job', (a, b) => { if (a && b && BUILDINGS[b.type]) a.beruf = BUILDINGS[b.type].worker; });
   const roleOf = a => a.beruf || (a.base === 'knecht' ? 'Knecht' : a.base === 'vroni' ? 'Sennerin' : a.base === 'sepp' ? 'Altknecht' : 'Bewohner');
-  const fromAgent = (a, cause, tainted) => a && add('mensch', a.x, a.z, { name: a.name, title: roleOf(a), look: a.base || a.look, seed: a.id, hd: a.hd, cause, tainted });
-  Bus.on('agent:dead', (a, cause) => fromAgent(a, cause || 'kampf', a.sick > 0));
-  Bus.on('agent:died', (a, cause) => fromAgent(a, cause || 'plague', true));
+  const fromAgent = (a, cause, tainted, job) => a && add('mensch', a.x, a.z, { name: a.name, title: (job && job.name) || roleOf(a), look: a.base || a.look, seed: a.id, hd: a.hd, cause, tainted });
+  Bus.on('agent:dead', (a, cause, job) => fromAgent(a, cause || 'kampf', a.sick > 0, job));   // job = { type, name } der letzten Stelle (drittes Argument des Ereignisses)
+  Bus.on('agent:died', (a, cause, job) => fromAgent(a, cause || 'plague', true, job));
   Bus.on('foe:dead', f => { if (f) add(f.kind === 'wolf' ? 'wolf' : 'feind', f.x, f.z, { sub: f.kind === 'wolf' ? null : f.kind, seed: f.id, hd: f.hd, cause: 'kampf', gun: !!f.gun, look: f.kind }); });
   const fromCow = (c, cause) => c && add('kuh', c.x, c.z, { name: c.name, hue: c.hue, seed: c.id, hd: c.hd, cause, tainted: c.sick > 0 || cause === 'plague' });
   Bus.on('cow:dead', (c, cause) => fromCow(c, cause || 'wolf'));
@@ -276,14 +276,15 @@ Sim.kadaver = (() => {
     const S = Sim.S, out = { plague: 0, cattle: 0, wolf: 0 }; if (!S || !S.corpses) return out;
     let n = 0;
     for (const c of S.corpses) if (c.rot) { n++; out.plague += K.plague * rotK(c); out.cattle += K.cattle * rotK(c); }
-    out.wolf = n ? 1 - Math.pow(1 - K.wolfChance, n) : 0;
+    const cf = Sim.diff('corpse');   // Schwierigkeitsgrad: Folgen liegengelassener Kadaver
+    out.plague *= cf; out.cattle *= cf; out.wolf = n ? (1 - Math.pow(1 - K.wolfChance, n)) * cf : 0;
     return out;
   }
   function contagion(S, dh) {
     if (!Sim.events || !Sim.events.trigger) return;
     for (const c of S.corpses) {
       if (!c.rot) continue;
-      const k = rotK(c) * dh;
+      const k = rotK(c) * dh * Sim.diff('corpse');
       if (Math.random() < K.plague * k) {
         const near = S.agents.filter(a => !a.arriving && !a.asleep && !(a.sick > 0) && !(S.t < a.immune) && dist2(a.x, a.z, c.x, c.z) < K.radius);
         if (near.length) {

@@ -8,8 +8,15 @@
 //             Auswahlrahmen: Umschalt + Ziehen mit der linken Taste – oder das Ziehen auf einem Wehrmann beginnen
 //             (gewöhnliches Ziehen auf der Wiese verschiebt weiterhin die Karte).
 //             Rechtsklick (ohne Ziehen) auf den Boden = hingehen, auf einen Feind = angreifen. Rechts-Ziehen dreht die Kamera wie bisher.
-//   Tasten:   G = alle Wehrleute auswählen, H = Stellung halten, Esc = Auswahl aufheben.
+//   Tasten:   G = alle Wehrleute auswählen, H = Stellung halten, L = Sturm läuten / Entwarnung, Esc = Auswahl aufheben.
 //   Touch:    Wehrmann antippen, dann Ziel (Boden oder Feind) antippen. Knopf „Alle Wehrleute“ unten links.
+//   Alarm:    Knopf #kampf-alarm („Sturm läuten“ / „Entwarnung“) weckt und bietet alle Wehrfähigen auf – auch nachts, auch ohne Waffenkammer;
+//             bei Gefahr blinkt er. #kampf-roster öffnet die Wehr-Übersicht (jeden einzeln aufbieten, auch Schlafende). Beides steht auch
+//             im Infofenster von Kapelle, Wachturm und Waffenkammer.
+//   Palisade: Wandstück wählen und mit gedrückter linker Maustaste eine Linie ziehen (Klick = ein Stück); auf Touch Stück für Stück.
+//
+// Feindarten: Aussehen und Texte kommen aus BALANCE.kampf.foes[kind] (model, look, weapon, plural, sub, states); eigene Modelle meldet ein
+// Modul mit KampfView.models.name = seed => ({ root, body, legs, head, tail, t, quad: true }) an. Unbekannte Arten erscheinen als Gestalt im Diebsgewand.
 //
 // Die Knöpfe „Aufbieten“ erscheinen im Bewohnerfenster, sobald es ernst wird: im Endlosspiel, bei Gefahr,
 // wenn eine Waffenkammer steht oder eine Mission S.flags.wehr = true setzt.
@@ -18,6 +25,7 @@ const KampfView = (() => {
   const K = BALANCE.kampf, kf = Sim.kampf, PLAT = 5.18;
   let ready = false, hooked = false, frame = 0, uiT = 0, howlT = 8, shiftDown = false;
   let hud = null, statusEl = null, allBtn = null, boxEl = null, lastStatus = '', lastBtn = '';
+  let alarmBtn = null, rosterBtn = null, lineEl = null, lastAlarm = '';
 
   // ------------------------------- Aussehen --------------------------------
   Models.LOOKS.dieb = r => ({ shirt: 0x4a463c, vest: 0x2b2824, pants: 0x35302a, hair: 0x1d1612, sock: 0x2b2824, hat: 0x1f1c19, cape: r() < 0.5 ? 0x3a372f : 0 });
@@ -193,8 +201,11 @@ const KampfView = (() => {
     let p = pulses[0]; for (const q of pulses) if (q.t <= 0) { p = q; break; } else if (q.t < p.t) p = q;
     p.t = 1.1; p.x = x; p.z = z; p.foe = foe || null; p.m.material.color.copy(mat.color); p.m.visible = true;
   }
+  const MODELS = { wolf };   // eigene Modelle je Feindart (BALANCE.kampf.foes[kind].model)
+  const fdef = kind => kf.defOf(kind);
   function addFoe(f) {
-    const o = f.kind === 'wolf' ? wolf(f.id) : Models.human(f.kind, f.id);
+    const def = fdef(f.kind), mk = def.model && MODELS[def.model];
+    const o = mk ? mk(f.id) : Models.human(Models.LOOKS[def.look] ? def.look : Models.LOOKS[f.kind] ? f.kind : 'dieb', f.id);
     o.kind = f.kind; o.dying = -1; o.seen = frame;
     o.root.position.set(f.x, Terrain.h(f.x, f.z), f.z); o.root.rotation.y = f.hd;
     Gfx.scene.add(o.root); fObj.set(f.id, o); return o;
@@ -233,7 +244,7 @@ const KampfView = (() => {
       } else {
         const aim = f.anim === 'aim';
         Models.animateHuman(o, aim ? 'idle' : f.anim, dt, null, 1.15);
-        if (f.anim === 'gather') { hideWeapons(o); o.props.axe.visible = false; } else showWeapon(o, f.kind === 'soeldner' ? (f.gun ? 'gewehr' : 'saebel') : 'knueppel', aim);
+        if (f.anim === 'gather') { hideWeapons(o); o.props.axe.visible = false; } else showWeapon(o, f.gun ? 'gewehr' : fdef(f.kind).weapon || 'knueppel', aim);
       }
       bar(f.x, o.root.position.y + (o.quad ? 1.5 : 2.6) * big ** 0.5, f.z, f.hp / f.max, COL.foe, big);
     }
@@ -276,15 +287,16 @@ const KampfView = (() => {
     for (const t of tracers) if (t.t > 0) { t.t -= dt; t.l.visible = t.t > 0; t.l.material.opacity = clamp(t.t / 0.09, 0, 1); }
     for (const fl of flashes) if (fl.t > 0) { fl.t -= dt; fl.s.visible = fl.t > 0; fl.s.material.opacity = clamp(fl.t / 0.09, 0, 1); }
     // Wölfe heulen ab und zu
-    if (S.foes.length) { howlT -= dt; if (howlT <= 0) { howlT = 10 + Math.random() * 12; const w = S.foes.find(f => f.kind === 'wolf' && f.state !== 'flee'); if (w) Sound.playAt('howl', w.x, w.z, 320); } }
+    if (S.foes.length) { howlT -= dt; if (howlT <= 0) { howlT = 10 + Math.random() * 12; const w = S.foes.find(f => fdef(f.kind).model === 'wolf' && f.state !== 'flee'); if (w) Sound.playAt('howl', w.x, w.z, 320); } }
     uiT -= dt; if (uiT <= 0) { uiT = 0.25; updateDom(S, sel); }
   });
   Gfx.hooks.pick.push((ray, test, sphereT, big) => {
-    for (const f of Sim.S.foes || []) test(sphereT(ray, f.x, Terrain.h(f.x, f.z) + (f.kind === 'wolf' ? 0.7 : 1.1), f.z, 1.15 * big) - 3, 'foe', f);
+    for (const f of Sim.S.foes || []) test(sphereT(ray, f.x, Terrain.h(f.x, f.z) + (fdef(f.kind).beast ? 0.7 : 1.1), f.z, 1.15 * big) - 3, 'foe', f);
   });
 
   // ------------------------------- Ereignisse ------------------------------
-  const heightOf = e => e.kind === 'wolf' ? 0.7 : e.milk !== undefined ? 1.0 : 1.4;
+  const beast = e => !!e.kind && !!fdef(e.kind).beast;
+  const heightOf = e => beast(e) ? 0.7 : e.milk !== undefined ? 1.0 : 1.4;
   Bus.on('kampf:shot', (from, to, hit) => {
     if (!ready) return;
     const stones = from.duty && from.duty.k === 'turm' && Sim.S.res.munition < 1 && !from.kind;
@@ -306,15 +318,15 @@ const KampfView = (() => {
   Bus.on('kampf:hit', (from, to) => {
     if (!ready) return;
     if (to.type) { Sound.playAt('chop', to.x, to.z, 130); const d = Sim.doorOf(to); Gfx.dust(d[0], Terrain.h(d[0], d[1]) + 1, d[1], 3, 1.2); return; }
-    Sound.playAt(from.kind === 'wolf' && Math.random() < 0.5 ? 'growl' : 'hit', to.x, to.z, 130);
+    Sound.playAt(beast(from) && Math.random() < 0.5 ? 'growl' : 'hit', to.x, to.z, 130);
     const y = Terrain.h(to.x, to.z) + heightOf(to);
     for (let i = 0; i < 3; i++) Gfx.emit(to.x, y, to.z, { life: 0.4 + Math.random() * 0.3, vx: (Math.random() - 0.5) * 2, vy: 1 + Math.random() * 1.4, vz: (Math.random() - 0.5) * 2, s0: 0.13, s1: 0.1, a: 0.9, r: 0.55, g: 0.08, b: 0.06, grav: 1 });
   });
-  Bus.on('foe:dead', f => { const o = fObj.get(f.id); if (o) { o.dying = 0; if (!o.quad) hideWeapons(o); } Gfx.setHover(null); Sound.playAt(f.kind === 'wolf' ? 'yelp' : 'hit', f.x, f.z, 200); });
+  Bus.on('foe:dead', f => { const o = fObj.get(f.id); if (o) { o.dying = 0; if (!o.quad) hideWeapons(o); } Gfx.setHover(null); Sound.playAt(beast(f) ? 'yelp' : 'hit', f.x, f.z, 200); });
   Bus.on('foe:gone', () => Gfx.setHover(null));
-  Bus.on('foe:hurt', f => { if (f.kind === 'wolf' && Math.random() < 0.35) Sound.playAt('yelp', f.x, f.z, 160); });
-  Bus.on('raid:warn', kind => Sound.play(kind === 'wolf' ? 'howl' : 'alarm'));
-  Bus.on('raid:start', kind => Sound.play(kind === 'wolf' ? 'howl' : 'alarm'));
+  Bus.on('foe:hurt', f => { if (beast(f) && Math.random() < 0.35) Sound.playAt('yelp', f.x, f.z, 160); });
+  Bus.on('raid:warn', kind => Sound.play(fdef(kind).model === 'wolf' ? 'howl' : 'alarm'));
+  Bus.on('raid:start', kind => Sound.play(fdef(kind).model === 'wolf' ? 'howl' : 'alarm'));
   Bus.on('raid:over', () => { if (Sim.S && Sim.S.mode !== 'menu') Sound.play('goal'); });
   Bus.on('cow:dead', c => { if (ready) { Gfx.dust(c.x, Terrain.h(c.x, c.z) + 0.6, c.z, 10, 2); Sound.playAt('moo', c.x, c.z, 220); } });
   Bus.on('cow:panic', c => Sound.playAt('moo', c.x, c.z, 160));
@@ -332,19 +344,13 @@ const KampfView = (() => {
   const active = S => S.mode === 'endless' || S.foes.length > 0 || !!S.kampf.pending || !!S.flags.wehr || kf.wehr().length > 0 || S.buildings.some(b => b.type === 'waffenkammer');
   const hpBar = v => UI.bar(Math.ceil(v * 20) * 5, v < 0.4 ? 'low' : '');
   const wName = a => { const d = a.duty, w = K.weapons; return d.arm === 'gewehr' ? (Sim.S.res.munition >= 1 ? 'Gewehr' : `${w[d.melee].name} (Gewehr ohne Munition)`) : w[d.arm].name; };
-  const FOE_SUB = { wolf: 'Hungriger Räuber aus dem Bergwald', dieb: 'Hat es auf Vieh und Vorräte abgesehen', soeldner: 'Marodierender Landsknecht' };
-  const FOE_STATE = {
-    wolf: { come: 'Schleicht heran', main: 'Auf der Jagd', eat: 'Frisst an seinem Riss', flee: 'Flieht in den Wald' },
-    dieb: { come: 'Schleicht den Saumpfad herauf', main: 'Sucht nach Beute', drive: 'Treibt eine Kuh davon', loot: 'Räumt das Almhaus aus', flee: 'Macht sich aus dem Staub' },
-    soeldner: { come: 'Zieht den Saumpfad herauf', main: 'Plündert und brandschatzt', loot: 'Plündert das Almhaus', flee: 'Zieht ab' },
-  };
   const hintText = () => IS_TOUCH ? 'Tippe auf die Wiese, um die Auswahl dorthin zu schicken – auf einen Feind, um ihn anzugreifen.'
     : 'Rechtsklick auf den Boden: hingehen · Rechtsklick auf einen Feind: angreifen · Umschalt+Ziehen: Auswahlrahmen · G: alle Wehrleute.';
   UI.ext.agent.push((a, S) => {
     let h = '';
     if (a.hp !== undefined) h += `<div class="row"><span>Gesundheit</span>${hpBar(a.hp)}</div>`;
     if (kf.isWehr(a)) h += `<button class="btn wide" data-act="kDismiss">Zurück an die Arbeit</button>`;
-    else if (active(S) && kf.eligible(a) && (!a.duty || a.duty.k === 'turm')) h += `<button class="btn gold wide" data-act="kMuster">Aufbieten (${kf.hasArmory() && S.res.gewehr >= 1 ? 'Gewehr' : K.weapons[kf.meleeFor(a)].name})</button>`;
+    else if (active(S) && kf.eligible(a) && (!a.duty || a.duty.k === 'turm' || kf.isHiding(a))) h += `<button class="btn gold wide" data-act="kMuster">Aufbieten (${kf.hasArmory() && S.res.gewehr >= 1 ? 'Gewehr' : K.weapons[kf.meleeFor(a)].name})</button>`;
     return h;
   });
   UI.ext.sel.wehr = (sel, S) => {
@@ -361,7 +367,8 @@ const KampfView = (() => {
   UI.ext.sel.foe = (sel, S) => {
     const f = sel.ref; if (!S.foes.includes(f)) return null;
     const n = kf.wehr().length;
-    return `<h3>${K.foes[f.kind].name}</h3><div class="sub">${FOE_SUB[f.kind]}</div><div class="status bad">${FOE_STATE[f.kind][f.state] || ''}</div><div class="row"><span>Lebenskraft</span>${UI.bar(Math.ceil(f.hp / f.max * 20) * 5, 'low')}</div>` +
+    const def = fdef(f.kind);
+    return `<h3>${def.name}</h3><div class="sub">${def.sub || ''}</div><div class="status bad">${(def.states && def.states[f.state]) || ''}</div><div class="row"><span>Lebenskraft</span>${UI.bar(Math.ceil(f.hp / f.max * 20) * 5, 'low')}</div>` +
       (n ? `<button class="btn gold wide" data-act="kAttack">Alle Wehrleute: angreifen!</button>` : `<div class="hint">Biete Knechte auf (Bewohner anwählen → „Aufbieten“), um dich zu wehren.</div>`);
   };
   UI.ext.info.waffenkammer = (b, S) => {
@@ -372,13 +379,16 @@ const KampfView = (() => {
       <button class="btn gold wide" data-act="kMusterAll" ${free ? '' : 'disabled'}>Alle aufbieten (${free})</button>
       <button class="btn wide" data-act="kDismissAll" ${w.length ? '' : 'disabled'}>Alle entlassen</button>
       <button class="btn wide" data-act="kSelAll" ${w.length ? '' : 'disabled'}>Alle Wehrleute auswählen</button>
+      ${rosterHTML(S, false)}
       <div class="hint">Gewehre und Munition gibt es beim Händler. Wer kein Gewehr bekommt, kämpft mit Axt, Mistgabel oder Knüppel. Ohne Munition geht es in den Nahkampf.</div>`;
   };
   UI.ext.info.wachturm = (b, S) => {
     const a = b.worker && Sim.getA(b.worker), up = a && a.onTower;
     return `<div class="row"><span>${UI.ic('munition')} Munition</span><b class="${S.res.munition < 1 ? 'bad' : ''}">${Math.floor(S.res.munition)}</b></div>
       <div class="row"><span>Reichweite</span><b>${S.res.munition >= 1 ? K.weapons.turm.range : K.weapons.steine.range} m</b></div>
-      <div class="hint">${up ? `Besetzt: Überfälle werden ${K.towerWarn} Sekunden früher gemeldet.` : 'Erst wenn der Wächter oben steht, warnt der Turm früher.'}${S.res.munition < 1 ? ' Ohne Munition wirft der Wächter nur Steine.' : ''}</div>`;
+      <div class="hint">${up ? `Besetzt: Überfälle werden ${K.towerWarn} Sekunden früher gemeldet.` : 'Erst wenn der Wächter oben steht, warnt der Turm früher.'}${S.res.munition < 1 ? ' Ohne Munition wirft der Wächter nur Steine.' : ''}</div>
+      <div class="row sm"><span>Bei Gefahr selbst Sturm läuten</span><div class="seg"><button class="${b.sturm ? '' : 'on'}" data-act="kSturmOff">Aus</button><button class="${b.sturm ? 'on' : ''}" data-act="kSturmOn">An</button></div></div>
+      <div class="hint">${b.sturm ? 'Der Wächter weckt bei Gefahr alle Wehrfähigen und gibt danach Entwarnung.' : 'Der Wächter meldet die Gefahr nur – ob Sturm geläutet wird, entscheidest du.'}</div>${alarmBlock(S)}`;
   };
   UI.ext.act.kMuster = sel => { const a = sel.ref; if (kf.muster(a.id)) { Sound.play('place'); UI.select(wehrSel([a.id])); } };
   UI.ext.act.kDismiss = sel => { kf.dismiss(sel.ref.id); };
@@ -389,30 +399,157 @@ const KampfView = (() => {
   UI.ext.act.kSelAll = () => selectAll();
   UI.ext.act.kAttack = sel => { kf.order(kf.wehr().map(a => a.id), { attack: sel.ref.id }); };
 
+  // ------------------------- Sturmläuten und Wehr-Übersicht -------------------
+  function toggleAlarm() {
+    const S = Sim.S; if (!S || S.mode === 'menu') return;
+    if (kf.alarmed()) { const n = kf.allClear(); UI.toast(n ? `Entwarnung: ${n} ${n === 1 ? 'Wehrmann geht' : 'Wehrleute gehen'} zurück ${Sim.isNight() ? 'ins Bett' : 'an die Arbeit'}.` : 'Entwarnung.', 'good'); }
+    else { const n = kf.alarm(); UI.toast(n ? `Sturmgeläut! ${n} ${n === 1 ? 'Wehrfähiger greift' : 'Wehrfähige greifen'} zu den Waffen – die Arbeit ruht bis zur Entwarnung.` : 'Es ist niemand da, der zu den Waffen greifen könnte.', n ? 'warn' : undefined); }
+    uiT = 0; UI.refresh();
+  }
+  Bus.on('kampf:alarm', on => { if (!ready || !Sim.S || Sim.S.mode === 'menu') return; if (on) { Sound.play('alarm'); Sound.play('bell', 0.9, 520); } else Sound.play('bell', 0.6, 330); });
+  Bus.on('kampf:towerAlarm', () => { if (ready && Sim.S && Sim.S.mode !== 'menu') { Sound.play('alarm', 0.8); uiT = 0; } });
+  const ROS = { wehr: 'aufgeboten', turm: 'auf dem Turm', verwundet: 'verwundet', krank: 'krank', versteckt: 'versteckt sich', schlaeft: 'schläft', arbeitet: 'arbeitet', beschaeftigt: 'beschäftigt', frei: 'ohne Arbeit' };
+  // Liste aller Wehrfähigen mit Zustand und Knopf je Person (full = als Dialog mit Alarmknopf)
+  function rosterHTML(S, full) {
+    const list = kf.roster(), on = kf.alarmed();
+    const rows = list.map(r => `<div class="kampf-ros"><span><b>${r.name}</b> <small>${ROS[r.state] || r.state}${r.state === 'wehr' || r.can ? ' · ' + ((K.weapons[r.weapon] || {}).name || '') : ''}</small></span>${r.state === 'wehr' ? `<button class="btn" data-kwho="${r.id}">Entlassen</button>` : `<button class="btn gold" data-kwho="${r.id}" ${r.can ? '' : 'disabled'}>Aufbieten</button>`}</div>`).join('');
+    if (!full) return `<h4>Wehrfähige</h4>${rows || '<div class="hint">Niemand da.</div>'}`;
+    return `<button class="close">✕</button><h2>Wehr-Übersicht</h2>${rows || '<div class="hint">Es ist niemand auf der Alm, der zu den Waffen greifen könnte.</div>'}
+      <button class="btn ${on ? '' : 'gold'} wide" data-k="alarm">🔔 ${on ? 'Entwarnung – alle entlassen' : 'Sturm läuten – alle wecken und aufbieten'}</button><button class="btn wide" data-k="close">Schließen</button>
+      <div class="hint">Auch wer schläft, lässt sich hier aufbieten. Nach der Entwarnung gehen nachts alle wieder ins Bett.</div>`;
+  }
+  function openRoster() {
+    if (!Sim.S) return;
+    Sound.play('click'); UI.openModal('kampf', rosterHTML(Sim.S, true));
+    const box = document.getElementById('modal-box');
+    box.onclick = e => {
+      const b = e.target.closest('[data-k],.close'); if (!b) return;
+      if (b.dataset && b.dataset.k === 'alarm') { toggleAlarm(); box.innerHTML = rosterHTML(Sim.S, true); } else UI.closeModal();
+    };
+  }
+  const alarmBlock = S => active(S) ? `<button class="btn ${kf.alarmed() ? '' : 'gold'} wide" data-act="kAlarm">🔔 ${kf.alarmed() ? 'Entwarnung' : 'Sturm läuten'}</button><button class="btn wide" data-act="kRoster">Wehr-Übersicht</button>` : '';
+  UI.ext.act.kAlarm = () => toggleAlarm();
+  UI.ext.act.kRoster = () => openRoster();
+  UI.ext.act.kSturmOn = sel => { kf.setSturm(sel.ref.id, true); UI.refresh(); };
+  UI.ext.act.kSturmOff = sel => { kf.setSturm(sel.ref.id, false); UI.refresh(); };
+  { const prevKap = UI.ext.info.kapelle; UI.ext.info.kapelle = (b, S) => (prevKap ? prevKap(b, S) || '' : '') + alarmBlock(S); }   // die Glocke der Kapelle läutet Sturm (verkettet mit anderen Zusätzen)
+
+  // -------------------------------- Palisade -------------------------------
+  // Vorschaubild, Baugeist und Rückfall: eine gerade Reihe Stämme. In der Szene zeichnet rebuildWalls() alle Wandstücke gemeinsam
+  // (ein InstancedMesh, Stämme je nach Nachbarn gesetzt – so schließen Ecken und Linien lückenlos, und viele Stücke kosten kaum Leistung).
+  const LOG = (b, x, z, h, c) => { b.cyl('wood', 0.17, 0.21, h, x, -0.3, z, { seg: 6, c }); b.add('wood', new THREE.ConeGeometry(0.17, 0.42, 6), { x, y: h - 0.3 + 0.21, z, c }); };
+  Models.B.palisade = b => { [-0.8, -0.4, 0, 0.4, 0.8].forEach((x, i) => LOG(b, x, 0, 2.7 + (i % 2) * 0.18, i % 2 ? 0x8a6a48 : 0x7a5a3c)); b.box('wood', 2, 0.14, 0.1, 0, 1.5, 0.2, { c: 0x5a4330 }); };
+  Models.B.tor = b => {
+    for (const x of [-0.86, 0.86]) { b.cyl('wood', 0.2, 0.25, 3.5, x, -0.3, 0, { seg: 7, c: 0x6b4c30 }); b.add('wood', new THREE.ConeGeometry(0.2, 0.4, 7), { x, y: 3.4, c: 0x6b4c30 }); }
+    b.box('wood', 2.2, 0.24, 0.3, 0, 2.75, 0, { c: 0x5a4330 });
+    for (const sx of [-1, 1]) b.at(sx * 0.66, 0, 0, sx * 0.45, () => {   // zwei Torflügel, einen Spalt offen
+      b.box('wood', 0.62, 2.45, 0.09, -sx * 0.31, 0.15, 0, { c: 0x8a6a48 });
+      for (const y of [0.6, 1.9]) b.box('metal', 0.62, 0.09, 0.11, -sx * 0.31, y, 0, { c: 0x3a3c40 });
+      b.beam('wood', [-sx * 0.04, 0.3, 0.06], [-sx * 0.58, 2.4, 0.06], 0.07, { c: 0x5a4330 });
+    });
+  };
+  let logs = null, logCap = 0, wallsDirty = true, wallsBusy = false, wallT = 0, linePrev = null;
+  const dummy = new THREE.Object3D(), tint = new THREE.Color();
+  function logMesh(cap) {
+    const g = Models.partMesh(b => LOG(b, 0, 0, 2.85, 0xffffff)); let m = null; g.traverse(o => { if (o.isMesh) m = o; });
+    const im = new THREE.InstancedMesh(m.geometry, m.material, cap);
+    im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false; im.count = 0; Gfx.scene.add(im);
+    return im;
+  }
+  function rebuildWalls(S) {
+    wallsDirty = false; wallsBusy = false;
+    const walls = S.buildings.filter(b => BUILDINGS[b.type].wall), need = walls.length * 9;
+    if (!walls.length) { if (logs) logs.count = 0; return; }
+    if (!logs || logCap < need) { if (logs) { Gfx.scene.remove(logs); logs.dispose(); } logCap = Math.ceil(need / 512) * 512 + 512; logs = logMesh(logCap); }
+    const X = Sim.X, C = X.CELL; let n = 0;
+    for (const b of walls) {
+      const o = Gfx.buildingObj(b.id); if (o && o.g.visible) o.g.visible = false;   // das Einzelmodell dient nur als Vorschau
+      const nb = (dx, dz) => { const id = X.wallAt(b.x + dx, b.z + dz); return !!id && id !== b.id; };
+      let dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(d => nb(d[0] * C, d[1] * C));
+      if (!dirs.length) dirs = b.rot & 1 ? [[0, 1], [0, -1]] : [[1, 0], [-1, 0]];
+      else if (dirs.length === 1) dirs.push([-dirs[0][0], -dirs[0][1]]);   // Endstück: füllt seine Zelle ganz
+      const pts = [[0, 0]]; for (const d of dirs) for (const r of [0.4, 0.8]) pts.push([d[0] * r, d[1] * r]);
+      const hp = Sim.hpOf(b), pr = b.prog < 1 ? 0.04 + 0.96 * b.prog : 1; if (b.prog < 1) wallsBusy = true;
+      for (const p of pts) {
+        const x = b.x + p[0], z = b.z + p[1], h = Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1;
+        dummy.position.set(x, Terrain.h(x, z), z);
+        dummy.rotation.set((h - 0.5) * (0.07 + (1 - hp) * 0.7), h * 6.28, (0.5 - (h * 7 % 1)) * (0.07 + (1 - hp) * 0.7));
+        dummy.scale.set(1, (0.9 + 0.2 * h) * pr * (0.6 + 0.4 * hp), 1); dummy.updateMatrix();
+        logs.setMatrixAt(n, dummy.matrix); logs.setColorAt(n, tint.setHex(0x8a6a48).multiplyScalar((0.85 + 0.4 * h) * (0.55 + 0.45 * hp))); n++;
+      }
+    }
+    logs.count = n; logs.instanceMatrix.needsUpdate = true; if (logs.instanceColor) logs.instanceColor.needsUpdate = true;
+  }
+  for (const ev of ['building:add', 'building:remove', 'building:done', 'building:damaged', 'building:repaired']) Bus.on(ev, b => { if (b && BUILDINGS[b.type] && (BUILDINGS[b.type].wall || BUILDINGS[b.type].gate)) wallsDirty = true; });
+  Bus.on('kampf:gate', g => { const o = ready && Gfx.buildingObj(g.id); if (o) o.g.rotation.y = g.rot * Math.PI / 2; wallsDirty = true; });
+  Gfx.hooks.reset.push(() => { wallsDirty = true; if (logs) logs.count = 0; hideLine(); });
+  Gfx.hooks.update.push((S, dt) => {
+    if (!ready) return;
+    wallT -= dt;
+    if (wallsDirty || (wallsBusy && wallT <= 0)) { wallT = 0.1; rebuildWalls(S); }
+  });
+  // Linie ziehen: Vorschau aus halb durchsichtigen Klötzen (grün = wird gebaut, gelb = Bretter fehlen, rot = kein Bauplatz)
+  function showLine(type, a, b, sx, sy) {
+    if (!linePrev) {
+      linePrev = new THREE.InstancedMesh(new THREE.BoxGeometry(1.8, 2.4, 1.8), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.5, depthWrite: false }), K.lineMax + 1);
+      linePrev.frustumCulled = false; linePrev.renderOrder = 6; Gfx.scene.add(linePrev);
+    }
+    const S = Sim.S, cost = BUILDINGS[type].cost || {}, pts = kf.wallLine(a.x, a.z, b.x, b.z);
+    let can = Infinity; for (const k in cost) can = Math.min(can, Math.floor((S.res[k] || 0) / cost[k]));
+    let ok = 0, short = 0, bad = 0;
+    pts.forEach((p, i) => {
+      const free = Sim.canPlace(type, p[0], p[1], 0).ok;
+      dummy.position.set(p[0], Terrain.h(p[0], p[1]) + 1.2, p[1]); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+      linePrev.setMatrixAt(i, dummy.matrix);
+      if (!free) { bad++; tint.setRGB(1.2, 0.2, 0.15); } else if (ok >= can) { short++; tint.setRGB(1.2, 0.9, 0.2); } else { ok++; tint.setRGB(0.3, 1.1, 0.3); }
+      linePrev.setColorAt(i, tint);
+    });
+    linePrev.count = pts.length; linePrev.visible = true; linePrev.instanceMatrix.needsUpdate = true; if (linePrev.instanceColor) linePrev.instanceColor.needsUpdate = true;
+    if (lineEl) {
+      const cs = Object.keys(cost).map(k => `${ok * cost[k]} ${RES[k].name}`).join(', ');
+      lineEl.textContent = `${ok} ${ok === 1 ? 'Stück' : 'Stücke'} · ${cs}${short ? ` · für ${short} fehlen Bretter` : ''}${bad ? ` · ${bad} ohne Bauplatz` : ''}`;
+      lineEl.style.display = 'block'; lineEl.style.left = sx + 16 + 'px'; lineEl.style.top = sy + 14 + 'px';
+    }
+  }
+  function hideLine() { if (linePrev) linePrev.visible = false; if (lineEl) lineEl.style.display = 'none'; }
+
   // Statuszeile und Knopf „Alle Wehrleute“ (unten links), Auswahlrahmen
   function initDom() {
     const host = document.getElementById('hud'); if (!host || hud) return;
     const st = document.createElement('style');
     st.textContent = `#kampf-hud{position:absolute;left:8px;bottom:128px;display:flex;flex-direction:column;gap:6px;align-items:flex-start;max-width:min(380px,62vw)}
       #kampf-status{padding:6px 12px;font-size:14px;line-height:1.3}#kampf-status.alarm{color:#ffd9c9;border-color:#7a2a1c}
+      #kampf-alarm.blink{animation:kampf-blink .9s ease-in-out infinite;border-color:#c0392b;color:#ffe2d6}
+      @keyframes kampf-blink{50%{filter:brightness(1.8);box-shadow:0 0 14px #ff5a3a}}
+      .kampf-ros{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:14px}.kampf-ros span{flex:1}.kampf-ros small{opacity:.75}.kampf-ros .btn{padding:3px 9px;min-height:30px}
+      #kampf-line{position:fixed;z-index:7;pointer-events:none;display:none;padding:3px 8px;font-size:13px;border-radius:5px;background:rgba(30,20,10,.85);color:#f4ecc4}
       #kampf-box{position:fixed;border:2px solid #a6f08a;background:rgba(150,230,120,.15);pointer-events:none;z-index:6;display:none;border-radius:3px}
       @media (max-height:520px){#kampf-hud{bottom:118px}#kampf-status{font-size:12.5px;padding:4px 9px}}`;
     document.head.appendChild(st);
     hud = document.createElement('div'); hud.id = 'kampf-hud'; hud.className = 'hidden';
-    hud.innerHTML = `<div id="kampf-status" class="wood hidden"></div><button class="btn hidden" id="kampf-all"></button>`;
+    hud.innerHTML = `<div id="kampf-status" class="wood hidden"></div><button class="btn hidden" id="kampf-alarm"></button><button class="btn hidden" id="kampf-roster">Wehr-Übersicht</button><button class="btn hidden" id="kampf-all"></button>`;
     host.appendChild(hud);
     statusEl = hud.querySelector('#kampf-status'); allBtn = hud.querySelector('#kampf-all');
     allBtn.addEventListener('click', selectAll);
+    alarmBtn = hud.querySelector('#kampf-alarm'); rosterBtn = hud.querySelector('#kampf-roster');
+    alarmBtn.addEventListener('click', toggleAlarm); rosterBtn.addEventListener('click', openRoster);
+    lineEl = document.createElement('div'); lineEl.id = 'kampf-line'; document.body.appendChild(lineEl);
+    document.addEventListener('click', e => {   // Knöpfe „Aufbieten/Entlassen“ je Person (Wehr-Übersicht im Dialog und in den Infofenstern)
+      const b = e.target.closest('[data-kwho]'); if (!b || !Sim.S) return;
+      const id = +b.dataset.kwho, a = Sim.getA(id); if (!a) return;
+      if (kf.isWehr(a)) kf.dismiss(id); else if (kf.muster(id)) Sound.play('place'); else Sound.play('error');
+      if (UI.modal === 'kampf') document.getElementById('modal-box').innerHTML = rosterHTML(Sim.S, true); else UI.refresh();
+    });
     boxEl = document.createElement('div'); boxEl.id = 'kampf-box'; document.body.appendChild(boxEl);
   }
   function updateDom(S, sel) {
     if (!hud) return;
     const n = kf.wehr().length, p = S.kampf.pending, cnt = {};
     for (const f of S.foes) cnt[f.kind] = (cnt[f.kind] || 0) + 1;
-    const NAMES_PL = { wolf: ['Wolf', 'Wölfe'], dieb: ['Viehdieb', 'Viehdiebe'], soeldner: ['Söldner', 'Söldner'] };
-    let txt = Object.keys(cnt).map(k => `${cnt[k]} ${NAMES_PL[k][cnt[k] === 1 ? 0 : 1]}`).join(', ');
+    const pl = k => { const d = fdef(k); return d.plural || [d.name, d.name]; };
+    let txt = Object.keys(cnt).map(k => `${cnt[k]} ${pl(k)[cnt[k] === 1 ? 0 : 1]}`).join(', ');
     if (txt) txt = `⚠ ${txt} auf der Alm!`;
-    else if (p) txt = `⚠ ${NAMES_PL[p.kind][1]} im Anmarsch …`;
+    else if (p) txt = `⚠ ${pl(p.kind)[1]} im Anmarsch …`;
     const alarm = !!txt;
     if (sel.length) txt += `${txt ? '<br>' : ''}${sel.length} ${sel.length === 1 ? 'Wehrmann' : 'Wehrleute'} ausgewählt – ${IS_TOUCH ? 'Ziel antippen' : 'Rechtsklick: Ziel'}`;
     else if (alarm && !n) txt += '<br>Bewohner anwählen → „Aufbieten“';
@@ -421,7 +558,15 @@ const KampfView = (() => {
     if (txt !== lastStatus) { lastStatus = txt; statusEl.innerHTML = txt; statusEl.classList.toggle('hidden', !txt); }
     statusEl.classList.toggle('alarm', alarm);
     if (btn !== lastBtn) { lastBtn = btn; allBtn.textContent = btn; allBtn.classList.toggle('hidden', !btn); }
-    hud.classList.toggle('hidden', !txt && !btn);
+    // Sturmläuten: sichtbar, sobald das Aufbieten überhaupt ein Thema ist; blinkt bei Gefahr, solange niemand geweckt ist
+    const on = kf.alarmed(), showA = S.mode !== 'menu' && active(S);
+    const aTxt = !showA ? '' : `🔔 ${on ? 'Entwarnung' : 'Sturm läuten'}${IS_TOUCH ? '' : ' · L'}`;
+    if (aTxt !== lastAlarm) { lastAlarm = aTxt; alarmBtn.textContent = aTxt; alarmBtn.classList.toggle('hidden', !aTxt); }
+    alarmBtn.classList.toggle('gold', !!aTxt && alarm && !on);
+    alarmBtn.classList.toggle('blink', !!aTxt && alarm && !on);
+    alarmBtn.title = on ? 'Alle Wehrleute entlassen – nachts gehen sie wieder schlafen' : 'Weckt alle Wehrfähigen und bietet sie auf';
+    rosterBtn.classList.toggle('hidden', !(showA && (alarm || n > 0)));
+    hud.classList.toggle('hidden', !txt && !btn && !aTxt);
   }
 
   // -------------------------------- Eingabe --------------------------------
@@ -448,10 +593,26 @@ const KampfView = (() => {
       if (touch && cur.length && (!hit || hit.kind === 'foe')) return orderAt(sx, sy, hit);
       return false;
     });
+    // Palisade: mit gedrückter linker Taste eine Linie ziehen (Kosten je Stück); ein Klick ohne Ziehen setzt wie gewohnt ein Stück
+    G.hooks.drag.push(e => {
+      const p = G.placing; if (!p || !BUILDINGS[p.type].line || e.pointerType === 'touch' || e.button !== 0) return null;
+      const g0 = Gfx.groundAt(e.clientX, e.clientY); if (!g0) return null;
+      const type = p.type; let g1 = g0;
+      return {
+        move(x, y) { const g = Gfx.groundAt(x, y); if (g) { g1 = g; showLine(type, g0, g1, x, y); } },
+        end(x, y) {
+          hideLine(); const g = Gfx.groundAt(x, y) || g1, r = kf.buildLine(type, g0.x, g0.z, g.x, g.z);
+          Sound.play(r.placed.length ? 'place' : 'error');
+          if (r.short) UI.toast(`Für ${r.short} ${r.short === 1 ? 'Wandstück' : 'Wandstücke'} fehlen die Bretter.`, 'warn');
+          else if (!r.placed.length) UI.toast('Hier lässt sich keine Palisade ziehen.', 'warn');
+        },
+        cancel() { hideLine(); },
+      };
+    });
     G.hooks.rclick.push((sx, sy) => selIds().length ? (orderAt(sx, sy, Gfx.pick(sx, sy)), true) : false);
     // Auswahlrahmen: Umschalt + Ziehen oder Ziehen, das auf einem Wehrmann beginnt
     G.hooks.drag.push(e => {
-      if (e.pointerType === 'touch' || e.button !== 0 || !boxEl) return null;
+      if (e.pointerType === 'touch' || e.button !== 0 || !boxEl || G.placing) return null;
       let start = e.shiftKey;
       if (!start) { const h = Gfx.pick(e.clientX, e.clientY); start = !!h && h.kind === 'agent' && kf.isWehr(h.ref); }
       if (!start) return null;
@@ -471,12 +632,13 @@ const KampfView = (() => {
       if (e.key === 'Shift') shiftDown = true;
       if (e.target.tagName === 'INPUT' || G.state !== 'game' || UI.modal || UI.dialogOpen() || G.placing || e.ctrlKey || e.metaKey) return;
       const k = e.key.toLowerCase();
-      if (k === 'g' && kf.wehr().length) selectAll();
+      if (k === 'l' && active(Sim.S)) toggleAlarm();
+      else if (k === 'g' && kf.wehr().length) selectAll();
       else if (k === 'h' && selIds().length) { kf.order(selIds(), { hold: true }); Sound.play('click'); }
     });
     window.addEventListener('keyup', e => { if (e.key === 'Shift') shiftDown = false; });
     window.addEventListener('blur', () => { shiftDown = false; });
   }
 
-  return { wolf, selectAll, wehrSel, selIds };
+  return { wolf, selectAll, wehrSel, selIds, models: MODELS };
 })();

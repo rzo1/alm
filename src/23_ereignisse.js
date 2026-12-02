@@ -272,13 +272,14 @@ BALANCE.events = {
     if (!a || a.sick > 0 || a.arriving || (!o.force && S.t < a.immune)) return false;
     a.sick = P.dur * (0.8 + Math.random() * 0.4); a.sickAge = 0; a.crisis = 0; a.med = false;
     a.sev = !core(a) && (o.severe !== undefined ? !!o.severe : Math.random() < P.severe * (S.fed < 0.5 ? 2 : 1)) ? 1 : 0;
+    const jb = a.job && Sim.getB(a.job); if (jb) a.wasJob = jb.type; else delete a.wasJob;   // die Stelle wird jetzt frei – für agent:died merken
     X.freeAgent(a); a.duty = { k: 'krank' }; a.plan = []; a.status = 'Fühlt sich krank';
     if (!find('plague')) begin('plague', { warn: 0, n: 0 });
     Bus.emit('agent:sick', a);
     return true;
   }
   function cure(a) {
-    delete a.sick; delete a.sev; delete a.crisis; delete a.med; delete a.sickAge; a.immune = Sim.S.t + E.plague.immune;
+    delete a.sick; delete a.sev; delete a.crisis; delete a.med; delete a.sickAge; delete a.wasJob; a.immune = Sim.S.t + E.plague.immune;
     if (a.duty && a.duty.k === 'krank') a.duty = null;
     a.asleep = false; a.plan = []; a.status = 'Ist wieder gesund';
     Bus.emit('agent:cured', a);
@@ -301,7 +302,7 @@ BALANCE.events = {
         if (a.crisis === P.crisisWarn) toast(`${a.name} geht es sehr schlecht! Ohne Medizin oder kräftiges Essen übersteht ${a.name} das Fieber vielleicht nicht.`, 'warn');
         if (a.crisis >= P.crisisEnd) {
           if (Math.random() < (S.fed < 0.5 ? 1 : P.die * P.dieRation[S.ration])) {
-            toast(`${a.name} ist am Fieber gestorben.`, 'warn'); Sim.addStat('ev.deaths', 1); Bus.emit('agent:died', a, 'plague'); removeAgent(a); continue;
+            toast(`${a.name} ist am Fieber gestorben.`, 'warn'); Sim.addStat('ev.deaths', 1); Bus.emit('agent:died', a, 'plague', a.wasJob ? { type: a.wasJob, name: (BUILDINGS[a.wasJob] || {}).worker || '' } : null); removeAgent(a); continue;
           }
           a.sev = 0; toast(`${a.name} hat das Schlimmste überstanden.`, 'good');
         }
@@ -477,7 +478,7 @@ BALANCE.events = {
     const ev = S.ev; if (!ev) return;
     ev.mk = (ev.mk || 0) + 1;
     let e = find('blockade');
-    if (!e && !ev.off && ev.mk >= E.blockade.fromMarket && ev.mk - (ev.mkLast || -99) > E.blockade.pause && Math.random() < E.chance.blockade) e = begin('blockade', { warn: 0 });
+    if (!e && !ev.off && ev.mk >= E.blockade.fromMarket && ev.mk - (ev.mkLast || -99) > E.blockade.pause && Math.random() < E.chance.blockade * Sim.diff('events')) e = begin('blockade', { warn: 0 });
     if (!e || e.cleared || e.left <= 0) return;
     e.left--; e.until = S.day + 1; ev.mkLast = ev.mk;
     if (e.told) toast(`Markttag – aber der Händler bleibt weiter aus: ${REASONS[e.r].text}.`, 'warn');
@@ -761,14 +762,14 @@ BALANCE.events = {
   }
   // Zufall: nur im Endlosspiel, nach der Schonfrist und nie während eine andere Katastrophe läuft
   let striking = false;
-  const quiet = S => S.mode !== 'endless' || S.ev.off || S.ev.cool > 0 || busy() || raid();
+  const quiet = S => S.mode !== 'endless' || S.ev.off || S.ev.cool > 0 || busy() || raid() || Sim.diff('events') <= 0;
   function randomEvents(dt, S) {
     const ev = S.ev;
     if (S.mode !== 'endless' || ev.off) return;
     ev.cool -= dt; ev.chk -= dt;
     if (ev.chk > 0) return; ev.chk = E.check;
     if (ev.cool > 0 || busy() || raid()) return;
-    const C = E.chance, w = S.weather, f = k => sf(S, k), day = BALANCE.dayLength, roll = p => Math.random() < p * E.check;
+    const C = E.chance, w = S.weather, f = k => sf(S, k), day = BALANCE.dayLength, roll = (p, k) => Math.random() < p * E.check * Sim.diff(k || 'events');   // Schwierigkeitsgrad: Faktor auf alle Chancen
     if (w.type === 'storm') {
       if (roll(C.flood / 45 * f('flood')) && trigger('flood')) return;
       if (roll(C.lightning / 45 * f('lightning')) && trigger('fire', { cause: 'blitz', strength: 0.4 })) return;
@@ -787,10 +788,10 @@ BALANCE.events = {
     let slide = 0; for (const b of S.buildings) { if (b.host) continue; const h = slopePath(b.x, b.z); if (h.risk > 0.25) slide = Math.max(slide, h.risk * (1 - 0.8 * shelter(forestOn(h.path).length, h.path))); }
     if (slide > 0 && roll(C.avalanche / day * f('avalanche') * (snowy(S) ? 1.5 : w.rain > 0.3 ? 3 : 0.6) * slide) && trigger('avalanche')) return;
     if (roll(C.rockfall / day * f('rockfall')) && trigger('rockfall')) return;
-    if (S.cows.length >= 2 && roll(C.cattle / day)) trigger('cattlePlague');
+    if (S.cows.length >= 2 && roll(C.cattle / day, 'plague')) trigger('cattlePlague');
   }
   Bus.on('raid:over', () => { const S = Sim.S; if (S && S.ev) S.ev.cool = Math.max(S.ev.cool, E.afterRaid); });
-  Bus.on('trader:arrived', () => { const S = Sim.S; if (S && S.ev && !quiet(S) && Math.random() < E.chance.plague) trigger('plague'); });
+  Bus.on('trader:arrived', () => { const S = Sim.S; if (S && S.ev && !quiet(S) && Math.random() < E.chance.plague * Sim.diff('plague')) trigger('plague'); });
   Bus.on('lightning', (x, z) => {     // ein echter Einschlag direkt neben einem Gebäude
     const S = Sim.S; if (striking || !S || !S.ev || quiet(S) || sf(S, 'lightning') <= 0) return;
     let best = null, bd = E.fire.strikeDist;
@@ -801,7 +802,7 @@ BALANCE.events = {
   Bus.on('building:repaired', b => { delete b.soot; });   // Ruß verschwindet mit der Reparatur
 
   // ------------------------------ Einbindung -------------------------------
-  const fresh = () => ({ list: [], nextId: 1, cool: E.grace, chk: E.check, hunger: 0, stage: 0, leaveT: 0, sickT: 0 });
+  const fresh = () => ({ list: [], nextId: 1, cool: E.grace * Sim.diff('grace'), chk: E.check, hunger: 0, stage: 0, leaveT: 0, sickT: 0 });
   Sim.hooks.newGame.push(S => { S.ev = fresh(); });
   Sim.hooks.migrate.push(S => {
     const f = fresh(); if (!S.ev || typeof S.ev !== 'object') S.ev = f;

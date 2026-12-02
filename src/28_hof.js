@@ -343,7 +343,7 @@ const RECIPES = [
     else if (s.mode === 'endless' && !s.frozenClock && s.clock > 7 && s.clock < 18 && s.weather.rain < 0.3 && s.hens.some(h => h.st !== 'in')) {
       // von selbst nur im Endlosspiel, bei Tag und trockenem Wetter – und nur, wenn es etwas zu holen gibt
       s.eagleT -= dt;
-      if (s.eagleT <= 0) { s.eagleT = H.eagleEvery[0] + Math.random() * (H.eagleEvery[1] - H.eagleEvery[0]); eagle(); }
+      if (s.eagleT <= 0) { const ef = Sim.diff('eagle'); s.eagleT = (H.eagleEvery[0] + Math.random() * (H.eagleEvery[1] - H.eagleEvery[0])) / Math.max(0.1, ef); if (ef > 0) eagle(); }
     }
     stepDishes();
   });

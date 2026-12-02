@@ -125,9 +125,10 @@ const Game = (() => {
     if (state !== 'game') return;
     if (placing && placing.type === type) { cancelPlacing(); return; }
     UI.select(null);
-    placing = { type, rot: 0, x: Math.round(Cam.x), z: Math.round(Cam.z), ok: false, why: '', touched: !IS_TOUCH };
+    placing = { type, rot: 0, x: snapP(type, Cam.x), z: snapP(type, Cam.z), ok: false, why: '', touched: !IS_TOUCH };
     updateGhost(); UI.setPlacing(type, placing.why);
   }
+  const snapP = (type, v) => BUILDINGS[type].grid ? Sim.X.snap(v) : Math.round(v);   // Rasterbauten (Palisade) rasten in der Gitterzelle ein
   function cancelPlacing() { if (!placing) return; placing = null; Gfx.setGhost(null); if (Sim.S) UI.setPlacing(null); }
   function updateGhost() {
     const p = placing, r = Sim.canPlace(p.type, p.x, p.z, p.rot), aff = Sim.canAfford(p.type);
@@ -135,12 +136,13 @@ const Game = (() => {
     if (why !== p.why) { p.why = why; UI.setPlacing(p.type, why); }
     Gfx.setGhost(p.type, p.x, p.z, p.rot, p.ok);
   }
-  function movePlacing(sx, sy) { const g = Gfx.groundAt(sx, sy); if (g && placing) { placing.x = Math.round(g.x); placing.z = Math.round(g.z); placing.touched = true; updateGhost(); } }
+  function movePlacing(sx, sy) { const g = Gfx.groundAt(sx, sy); if (g && placing) { placing.x = snapP(placing.type, g.x); placing.z = snapP(placing.type, g.z); placing.touched = true; updateGhost(); } }
   function confirmPlacing(keep) {
     const p = placing; if (!p) return;
     updateGhost();
     if (!p.ok) { Sound.play('error'); UI.toast(p.why || 'Hier kann nicht gebaut werden.', 'warn'); return; }
     const b = Sim.place(p.type, p.x, p.z, p.rot);
+    if (BUILDINGS[p.type].line) keep = true;   // Wandstücke setzt man in Serie
     if (b) { if (!keep || !Sim.canAfford(p.type)) cancelPlacing(); else updateGhost(); }
   }
 
@@ -174,7 +176,7 @@ const Game = (() => {
       startAudio(); canvas.setPointerCapture(e.pointerId);
       ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
       if (state !== 'game') return;
-      if (ptrs.size === 1) { drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, btn: e.button, moved: false, touch: e.pointerType === 'touch', own: null }; if (!placing) for (const f of HOOKS.drag) if ((drag.own = f(e))) break; }
+      if (ptrs.size === 1) { drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, btn: e.button, moved: false, touch: e.pointerType === 'touch', own: null }; if (!placing || BUILDINGS[placing.type].line) for (const f of HOOKS.drag) if ((drag.own = f(e))) break; }   // Linienbauten (Palisade) lassen sich ziehen
       else if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), a: Math.atan2(b.y - a.y, b.x - a.x), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 }; if (drag) { drag.moved = true; if (drag.own) { drag.own.cancel(); drag.own = null; } } }
     });
     canvas.addEventListener('pointermove', e => {
@@ -264,7 +266,7 @@ const Game = (() => {
     Bus.on('agent:job', (a, b) => { if (Sim.S.mode !== 'menu' && Sim.S.t > 1) UI.toast(`${a.name} arbeitet jetzt: ${BUILDINGS[b.type].worker} (${BUILDINGS[b.type].name}).`); });
     Bus.on('trader:arrived', () => { if (Sim.S.mode !== 'menu') { UI.toast('Händler Xaver ist am Almhaus angekommen!', 'good'); Sound.play('bell', 0.8, 700); } });
     Bus.on('weather', t => { if (state !== 'game') return; if (t === 'brewing') UI.toast('Dunkle Wolken ziehen auf – ein Gewitter naht!', 'warn'); else if (t === 'storm') UI.toast('Das Gewitter ist da!', 'warn'); });
-    Bus.on('building:done', b => { if (state === 'game' && Sim.S.t > 1) UI.toast(`${BUILDINGS[b.type].name} ist fertig.`, 'good'); });
+    Bus.on('building:done', b => { if (state === 'game' && Sim.S.t > 1 && !BUILDINGS[b.type].wall) UI.toast(`${BUILDINGS[b.type].name} ist fertig.`, 'good'); });
   }
   function openSettings(back) {
     UI.openSettings(settings, k => { if (k === 'quality') { settings.auto = false; Gfx.setQuality(settings.quality); } else Sound.setVolume(settings); store.set(LS.settings, settings); Bus.emit('settings', k, settings[k]); }, back);
@@ -295,4 +297,4 @@ const Game = (() => {
   boot();
   return { startMission, hooks: HOOKS, canvas, get speed() { return speed; }, get state() { return state; }, startTutorial, startMenu, save, setSpeed, startPlacing, confirmPlacing, outro, get placing() { return placing; } };
 })();
-window.ALM = { Game, Sim, Gfx, UI, Tutorial, Sound, Terrain, World, MISSIONS, BUILDINGS, Bus };
+window.ALM = { Game, Sim, Gfx, UI, Tutorial, Sound, Terrain, World, MISSIONS, BUILDINGS, BALANCE, Bus };

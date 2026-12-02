@@ -10,6 +10,11 @@ const Sim = (() => {
   const CELL = 2, NH = 112, NN = NH;           // Wegegitter: 112×112 Zellen à 2 m
   const navStatic = new Uint8Array(NN * NN), navWater = new Uint8Array(NN * NN);
   let nav = new Uint8Array(NN * NN);
+  // Palisaden: navFoe = Wegegitter der Feinde (wie nav, dazu sind Tore gesperrt), navOpen = Gitter ohne Wandstücke und Tore (Weg zum Durchbrechen),
+  // wallId = Gebäude-Id des Wandstücks/Tors je Zelle (0 = keines), wallN = Zahl der Wandstücke und Tore
+  const navFoe = new Uint8Array(NN * NN), navOpen = new Uint8Array(NN * NN), wallId = new Int32Array(NN * NN);
+  let wallN = 0;
+  const gridSnap = v => Math.floor(v / CELL) * CELL + CELL / 2;   // Mitte der Gitterzelle (für Bauten mit grid: true)
   for (let j = 0; j < NN; j++) for (let i = 0; i < NN; i++) {
     const x = -NH + (i + 0.5) * CELL, z = -NH + (j + 0.5) * CELL;
     navStatic[j * NN + i] = (!Terrain.inPlay(x, z) || Terrain.slope(x, z) > 0.62) ? 1 : 0;
@@ -49,8 +54,10 @@ const Sim = (() => {
     }
     return true;
   }
-  function findPath(ax, az, bx, bz) {
+  // strict: liefert null statt der Luftlinie, wenn es keinen Weg gibt
+  function findPath(ax, az, bx, bz, strict) {
     const s = freeCell(ax, az), g = freeCell(bx, bz);
+    if (strict && (s < 0 || g < 0)) return null;
     if (s < 0 || g < 0 || s === g) return [[bx, bz]];
     if (los(ax, az, bx, bz) && !nav[cellOf(bx, bz)]) return [[bx, bz]];
     markId++;
@@ -84,7 +91,7 @@ const Sim = (() => {
         while (h > 0) { const p = (h - 1) >> 1; if (fS[heap[p]] <= fS[heap[h]]) break; const t = heap[p]; heap[p] = heap[h]; heap[h] = t; h = p; }
       }
     }
-    if (!found) return [[bx, bz]];
+    if (!found) return strict ? null : [[bx, bz]];
     const cells = []; for (let c = g; c !== -1; c = from[c]) cells.push(c);
     cells.reverse();
     const pts = [[ax, az]]; for (let i = 1; i < cells.length - 1; i++) pts.push([cellX(cells[i]), cellZ(cells[i])]);
@@ -97,6 +104,8 @@ const Sim = (() => {
     }
     return out;
   }
+  // Wegsuche auf einem anderen Gitter (Feinde, Durchbruch): null, wenn das Ziel nicht erreichbar ist
+  function pathOn(grid, ax, az, bx, bz) { const keep = nav; nav = grid; try { return findPath(ax, az, bx, bz, true); } finally { nav = keep; } }
   function follow(e, path, speed, dt) {
     let rem = speed * dt;
     while (rem > 0 && e.pi < path.length) {
@@ -142,16 +151,21 @@ const Sim = (() => {
     return best;
   }
   function rebuildNav() {
-    nav.set(navStatic);
+    nav.set(navStatic); navOpen.set(navStatic); if (wallN) wallId.fill(0); wallN = 0;
     for (const b of S.buildings) {
-      if (BUILDINGS[b.type].open || b.host) continue;
+      const def = BUILDINGS[b.type];
+      if (def.open || b.host) continue;
+      const bar = def.wall || def.gate; if (bar) wallN++;   // Wandstücke sperren alle, Tore nur die Feinde
       const r = rectOf(b.type, b.x, b.z, b.rot);
       for (let z = r.z0 - 0.6; z <= r.z1 + 0.6; z += 1) for (let x = r.x0 - 0.6; x <= r.x1 + 0.6; x += 1) {
         const c = cellOf(x, z); if (c < 0) continue;
         const cx = cellX(c), cz = cellZ(c);
-        if (cx > r.x0 - 0.3 && cx < r.x1 + 0.3 && cz > r.z0 - 0.3 && cz < r.z1 + 0.3) nav[c] = 1;
+        if (!(cx > r.x0 - 0.3 && cx < r.x1 + 0.3 && cz > r.z0 - 0.3 && cz < r.z1 + 0.3)) continue;
+        if (bar) { if (!wallId[c]) wallId[c] = b.id; if (!def.gate) nav[c] = 1; } else { nav[c] = 1; navOpen[c] = 1; }
       }
     }
+    navFoe.set(nav);
+    if (wallN) for (let c = 0; c < wallId.length; c++) if (wallId[c]) navFoe[c] = 1;
   }
 
   function canAfford(type) {
@@ -159,7 +173,9 @@ const Sim = (() => {
     return Object.keys(c).every(k => (S.res[k] || 0) >= c[k]);
   }
   function canPlace(type, x, z, rot, opt) {
-    const def = BUILDINGS[type], r = rectOf(type, x, z, rot);
+    const def = BUILDINGS[type], wl = !!(def.wall || def.gate);
+    if (def.grid) { x = gridSnap(x); z = gridSnap(z); }
+    const r = rectOf(type, x, z, rot);
     // Module können die Platzierung entscheiden: { ok, why } = endgültig (auch Erlaubnis, z. B. Brücke im Bach), nichts = Standardprüfung
     for (const h of HOOKS.canPlace) { const v = h(type, x, z, rot, r, opt); if (v) return typeof v === 'string' ? { ok: false, why: v } : v; }
     let hmin = 1e9, hmax = -1e9;
@@ -173,19 +189,24 @@ const Sim = (() => {
     const fake = { type, x, z, rot }, myDoor = doorOf(fake);
     for (const b of S.buildings) {
       if (b.host) continue;
-      const o = rectOf(b.type, b.x, b.z, b.rot), m = 1.2;
-      if (r.x0 < o.x1 + m && r.x1 > o.x0 - m && r.z0 < o.z1 + m && r.z1 > o.z0 - m) return { ok: false, why: 'Zu nah an einem Gebäude' };
+      // Wandstücke und Tore stoßen lückenlos aneinander und dürfen dicht an Hauswände heran (ein Eingang haben sie nicht)
+      const bd = BUILDINGS[b.type], bw = !!(bd.wall || bd.gate), m = wl && bw ? -0.05 : (wl || bw) && !bd.open && !def.open ? (wl ? -1 : 0) : 1.2;
+      const o = rectOf(b.type, b.x, b.z, b.rot);
+      if (r.x0 < o.x1 + m && r.x1 > o.x0 - m && r.z0 < o.z1 + m && r.z1 > o.z0 - m) return { ok: false, why: wl && bw ? 'Hier steht schon ein Wandstück' : 'Zu nah an einem Gebäude' };
+      if (bw) continue;
       const d = doorOf(b);
       if (d[0] > r.x0 - 1 && d[0] < r.x1 + 1 && d[1] > r.z0 - 1 && d[1] < r.z1 + 1) return { ok: false, why: 'Versperrt einen Eingang' };
-      if (myDoor[0] > o.x0 - 1 && myDoor[0] < o.x1 + 1 && myDoor[1] > o.z0 - 1 && myDoor[1] < o.z1 + 1) return { ok: false, why: 'Eingang ist versperrt' };
+      if (!wl && myDoor[0] > o.x0 - 1 && myDoor[0] < o.x1 + 1 && myDoor[1] > o.z0 - 1 && myDoor[1] < o.z1 + 1) return { ok: false, why: 'Eingang ist versperrt' };
     }
     for (const b of World.bushes) if (b.x > r.x0 - 1.5 && b.x < r.x1 + 1.5 && b.z > r.z0 - 1.5 && b.z < r.z1 + 1.5) return { ok: false, why: 'Hier wächst Holunder' };
     const dc = cellOf(myDoor[0], myDoor[1]);
+    if (wl) return { ok: true, why: '' };
     if (dc < 0 || navStatic[dc] || Terrain.isWater(myDoor[0], myDoor[1])) return { ok: false, why: 'Eingang nicht erreichbar' };
     return { ok: true, why: '' };
   }
   function place(type, x, z, rot, opt = {}) {
     const def = BUILDINGS[type];
+    if (def.grid) { x = gridSnap(x); z = gridSnap(z); }
     if (!opt.free) {
       if (!canAfford(type) || !canPlace(type, x, z, rot).ok) return null;
       for (const k in def.cost) S.res[k] -= def.cost[k];
@@ -194,7 +215,7 @@ const Sim = (() => {
     if (def.slots) b.slots = [];
     if (type === 'stall') { b.shelter = false; b.milk = 0; }
     S.buildings.push(b);
-    const r = rectOf(type, x, z, rot), m = def.open ? 0.5 : 1.6;
+    const r = rectOf(type, x, z, rot), m = def.open || def.wall || def.gate ? 0.5 : 1.6;
     World.trees.forEach((t, i) => {
       if (i < World.playTreeCount && S.trees[i] !== -1 && t.x > r.x0 - m && t.x < r.x1 + m && t.z > r.z0 - m && t.z < r.z1 + m) { S.trees[i] = -1; Bus.emit('tree:clear', i); }
     });
@@ -601,7 +622,7 @@ const Sim = (() => {
       case 'wait': c.anim = 'idle'; c.t -= dt; if (c.t <= 0) { c.hold = null; c.state = 'graze'; } break;
       case 'panic': {
         c.anim = 'run'; c.t -= dt;
-        if (follow(c, c.path, 5, dt)) { const a = Math.random() * TAU, x = c.x + Math.sin(a) * 9, z = c.z + Math.cos(a) * 9; c.path = Terrain.inPlay(x, z) && !nav[freeCellQuick(x, z)] ? [[x, z]] : [[c.x, c.z]]; c.pi = 0; }
+        if (follow(c, c.path, 5, dt)) { const a = Math.random() * TAU, x = c.x + Math.sin(a) * 9, z = c.z + Math.cos(a) * 9; c.path = Terrain.inPlay(x, z) && !nav[freeCellQuick(x, z)] && (!wallN || los(c.x, c.z, x, z)) ? [[x, z]] : [[c.x, c.z]]; c.pi = 0; }
         if (Math.random() < dt * 1.5) Bus.emit('cow:bell', c);
         if (c.t <= 0) { c.state = 'graze'; c.moving = false; c.t = 1; }
         break;
@@ -747,7 +768,7 @@ const Sim = (() => {
     else {
       S.heatT -= dt;
       if (S.heatT <= 0) {
-        S.heatT = BALANCE.heatInterval;
+        S.heatT = BALANCE.heatInterval / Math.max(0.1, diff('heat'));   // milder Winter: seltener nachlegen
         const homes = S.buildings.filter(b => b.prog >= 1 && prop(b, 'housing') && S.agents.some(a => a.home === b.id && !a.arriving)).length;
         const want = Math.ceil(homes * heat), take = Math.min(want, Math.floor(S.res.bretter));
         S.res.bretter -= take; if (take) addStat('burned.bretter', take);
@@ -771,11 +792,14 @@ const Sim = (() => {
   function addStat(key, n) { S.stats[key] = (S.stats[key] || 0) + n; }
   const stat = key => S.stats[key] || 0;
 
+  // Schwierigkeitsgrad: Faktor einer Stellschraube aus BALANCE.diff[S.diff] (Daten und Umschalten in 2c_schwierigkeit.js); unbekannt = 1
+  const diff = key => { const d = S && BALANCE.diff && BALANCE.diff[S.diff], v = d && d[key]; return typeof v === 'number' ? v : 1; };
+
   // ------------------------------ Spielstart -------------------------------
   function newGame(mission) {
     const st = mission.start;
     S = {
-      v: SAVE_VERSION, mission: mission.id, mode: mission.mode || (mission.id === 'menu' ? 'menu' : 'tutorial'), season: mission.season || 'sommer',
+      v: SAVE_VERSION, mission: mission.id, mode: mission.mode || (mission.id === 'menu' ? 'menu' : 'tutorial'), season: mission.season || 'sommer', diff: mission.diff || 'normal',
       t: 0, day: 1, clock: st.clock, frozenClock: !!st.frozenClock, nextId: 1,
       res: Object.assign(Object.fromEntries(RES_ORDER.map(k => [k, 0])), st.res),
       stats: {}, flags: {}, unlocked: (st.unlocked || []).slice(), buildings: [], agents: [], cows: [], trees: {}, holds: {},
@@ -785,7 +809,7 @@ const Sim = (() => {
       needs: { food: BALANCE.rationFood[st.ration || 0], housing: 60, faith: 80, fest: 40 }, sat: 60, workSpeed: 1,
       immT: 6, trader: null, nextMarket: 2, seasonDay: 0, seasons: !!mission.seasons, tut: { step: 0, phase: 'intro', done: {} }, jobT: 0,
     };
-    nav.set(navStatic);
+    rebuildNav();
     for (const b of st.buildings) place(b.type, b.x, b.z, b.rot, { free: true, instant: true });
     const alm = S.buildings.find(b => b.type === 'almhaus');
     for (const a of st.agents || []) addAgent(Object.assign({ home: alm && alm.id }, a));
@@ -817,6 +841,7 @@ const Sim = (() => {
       MIGRATIONS[v](); S.v = v + 1;
     }
     for (const k of RES_ORDER) if (S.res[k] === undefined) S.res[k] = 0;
+    if (!S.diff) S.diff = 'normal';   // Stände aus der Zeit vor den Schwierigkeitsgraden
     if (S.warm === undefined) { S.warm = 1; S.heatT = BALANCE.heatInterval; }
     if (S.nextMarket === undefined) { S.nextMarket = S.day + 1; S.seasonDay = 0; S.seasons = S.mode === 'endless'; if (S.trader && S.trader.t < 1e6 && S.mode !== 'endless') S.trader.t = 1e9; }
     if (S.mode === 'endless') unlockAll();   // auch Gebäude, die es beim Speichern noch nicht gab
@@ -886,7 +911,7 @@ const Sim = (() => {
   }
 
   return {
-    get S() { return S; }, newGame, load, serialize, update,
+    get S() { return S; }, newGame, load, serialize, update, diff,
     canPlace, canAfford, place, demolish, rectOf, doorOf, localToWorld, getB, getA, builtOf,
     buyCow, cowBlock, milkCow, milkBlock, adoptStrays, isNight, setShelter, cowsSheltered, cowsGrazing, setWeather, spawnTrader, sell, buy, setRation,
     stat, addStat, housing, findPath, MARKET, marketIn, buyPrice, nightFrom, nightTo,
@@ -899,6 +924,10 @@ const Sim = (() => {
     // Innenleben für Erweiterungsmodule (nicht für Oberfläche/Grafik gedacht)
     X: { PLANNERS, ACTIONS, DUTIES, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley,
       done, isNight, driveToStall, trimMilk, navWater, cellX, cellZ, pasturePoint, freshName, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
-      blocked: (x, z) => { const c = cellOf(x, z); return c < 0 || !!nav[c]; } },
+      blocked: (x, z) => { const c = cellOf(x, z); return c < 0 || !!nav[c]; },
+      // Palisaden: Wege der Feinde (null = nicht erreichbar), Weg ohne Wände (zum Durchbrechen), Wandstück an einer Stelle, Raster-Einrasten
+      pathFoe: (ax, az, bx, bz) => pathOn(navFoe, ax, az, bx, bz), pathOpen: (ax, az, bx, bz) => pathOn(navOpen, ax, az, bx, bz),
+      blockedFoe: (x, z) => { const c = cellOf(x, z); return c < 0 || !!navFoe[c]; }, wallAt: (x, z) => { const c = cellOf(x, z); return c < 0 ? 0 : wallId[c]; },
+      wallCount: () => wallN, snap: gridSnap, NN },
   };
 })();
