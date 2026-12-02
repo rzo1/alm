@@ -6,7 +6,8 @@
 //                      Gilt als Handbefehl (setzt b.shelter über Sim.setShelter). Liefert die Zahl der betroffenen Ställe.
 //   ringState()        { stalls, cows, in, canIn, canOut } – Ställe mit Kühen, Kühe gesamt, davon im Stall/auf dem Weg dorthin, was die Glocke gerade bewirken kann
 //   hasVane()          steht ein benutzbarer Wetterhahn?
-//   autoIn(stallId)    hält der Hirte die Kühe dieses Stalls gerade selbsttätig drin? → '' | 'wetter' | 'nacht'
+//   autoIn(stallId)    hält der Hirte die Kühe dieses Stalls gerade selbsttätig drin? → '' | 'wetter' | 'nacht' (| Anlass eines anderen Moduls, z. B. 'winter')
+//   reasons            Liste weiterer Anlässe fürs Eintreiben: reasons.push((S, stall) => '' | 'anlass') – gilt auch für Ställe ohne Hirten
 //   fireLit()          brennt irgendwo ein Feuer?
 //   fires()            [{ id, x, z }] aller brennenden Feuerstellen (hält z. B. Wölfe fern)
 //   setFire(id, on)    Schalter einer Feuerstelle (aus = spart Holz)
@@ -45,7 +46,10 @@ BALANCE.fireFestRate = 0.6;        // … je Sekunde
   const hasVane = () => Sim.S.buildings.some(b => b.type === 'wetterhahn' && Sim.usable(b));
   const stormy = S => S.weather.type === 'brewing' || S.weather.type === 'storm';
   // Anlass, aus dem der Hirte dieses Stalls die Kühe von selbst drin hält ('' = keiner)
+  // Weitere Anlässe anderer Module (z. B. 'winter' aus dem Jahreslauf): (S, stall) => '' | Anlass – gelten auch ohne Hirten
+  const REASONS = [];
   function reason(S, b, vane) {
+    for (const f of REASONS) { const r = f(S, b); if (r) return r; }
     if (!Sim.usable(b) || !herder(b)) return '';
     if (vane && stormy(S)) return 'wetter';
     return X.isNight() ? 'nacht' : '';
@@ -173,7 +177,7 @@ BALANCE.fireFestRate = 0.6;        // … je Sekunde
   }
   // Vor dem Schlafengehen ans Feuer: ein Sonderauftrag, der erst NACH Feierabend beginnt (der Arbeitstag wird nicht kürzer)
   // und von selbst endet – danach greift die normale Nachtruhe.
-  const gatherTime = S => X.isNight() && S.clock >= BALANCE.nightFrom && S.clock < BALANCE.fireGatherUntil;
+  const gatherTime = S => X.isNight() && S.clock >= Sim.nightFrom() && S.clock < Sim.nightFrom() + BALANCE.fireGatherUntil - BALANCE.nightFrom;   // Feierabend folgt der Jahreszeit
   // Sitzplätze: vier Bänke mit je drei Plätzen im Kreis ums Feuer (dieselben Maße nutzt das Modell); wer keinen Platz findet, steht dazwischen
   const BENCH = { r: 2.7, gap: 0.62, seats: 12 };
   function seatOf(b, s) {
@@ -231,5 +235,5 @@ BALANCE.fireFestRate = 0.6;        // … je Sekunde
     if (tick <= 0) { tick = 0.5; stepStalls(S); gather(S); }
   });
 
-  Sim.komfort = { ringAll, ringState, hasVane, autoIn: id => { const b = Sim.getB(id); return (b && !b.autoOff && b.auto) || ''; }, fireLit, fires, setFire, gathering, seatOf, BENCH };
+  Sim.komfort = { ringAll, ringState, hasVane, autoIn: id => { const b = Sim.getB(id); return (b && !b.autoOff && b.auto) || ''; }, fireLit, fires, setFire, gathering, seatOf, BENCH, reasons: REASONS };
 })();

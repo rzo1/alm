@@ -293,7 +293,10 @@ const Sim = (() => {
     }
   }
   // Feierabend: nachts wird nicht gearbeitet (bei angehaltener Uhr – Titelbild, Siegesfeier – gibt es keine Nacht)
-  const isNight = () => !S.frozenClock && (S.clock >= BALANCE.nightFrom || S.clock < BALANCE.nightTo);
+  // Läuft das Jahr, folgt der Arbeitstag der Jahreszeit (SEASONS[k].nightFrom/nightTo): lange Sommertage, kurze Wintertage
+  const nightFrom = () => { const s = S.seasons && SEASONS[S.season]; return s && s.nightFrom !== undefined ? s.nightFrom : BALANCE.nightFrom; };
+  const nightTo = () => { const s = S.seasons && SEASONS[S.season]; return s && s.nightTo !== undefined ? s.nightTo : BALANCE.nightTo; };
+  const isNight = () => !S.frozenClock && (S.clock >= nightFrom() || S.clock < nightTo());
   function addAgent(o) {
     const a = { id: S.nextId++, name: o.name, look: o.look, base: o.look, x: o.x, z: o.z, hd: o.hd || 0, anim: 'idle', carry: null,
       job: null, home: o.home || null, plan: [], status: 'Ruht sich aus', arriving: false, mood: Math.random() * 8 - 4 };
@@ -643,8 +646,11 @@ const Sim = (() => {
   const MARKET = [3.5, 13.5];
   function spawnTrader() {
     if (S.trader) return;
-    const prices = {}; for (const k in BALANCE.prices) prices[k] = Math.max(1, Math.round(BALANCE.prices[k] * (0.9 + Math.random() * 0.25)));
+    // Läuft das Jahr, schwanken die Preise mit der Jahreszeit (SEASONS[k].sell / .buy = { Ware: Faktor })
+    const sf = (S.seasons && SEASONS[S.season].sell) || {}, bf = S.seasons && SEASONS[S.season].buy;
+    const prices = {}; for (const k in BALANCE.prices) prices[k] = Math.max(1, Math.round(BALANCE.prices[k] * (0.9 + Math.random() * 0.25) * (sf[k] || 1)));
     S.trader = { x: Terrain.pathX(VALLEY.z), z: VALLEY.z, hd: Math.PI, state: 'coming', path: trailFromValley(MARKET[0], MARKET[1]), pi: 0, prices, t: 1e9, anim: 'walk' };
+    if (bf) { S.trader.buy = {}; for (const k in bf) if (BALANCE.buy[k]) S.trader.buy[k] = Math.max(1, Math.round(BALANCE.buy[k] * bf[k])); }
     Bus.emit('trader:spawn', S.trader);
   }
   function stepTrader(dt) {
@@ -712,9 +718,12 @@ const Sim = (() => {
   }
   function buy(res, n) {
     const t = S.trader; if (!t || t.state !== 'waiting') return 0;
-    n = Math.min(n, Math.floor(S.res.taler / BALANCE.buy[res])); if (n <= 0) return 0;
-    S.res.taler -= n * BALANCE.buy[res]; S.res[res] += n; Bus.emit('bought', res, n); return n;
+    const p = buyPrice(res);
+    n = Math.min(n, Math.floor(S.res.taler / p)); if (n <= 0) return 0;
+    S.res.taler -= n * p; S.res[res] += n; Bus.emit('bought', res, n); return n;
   }
+  // Einkaufspreis beim Händler (je Jahreszeit kann er vom Grundpreis abweichen)
+  const buyPrice = res => (S.trader && S.trader.buy && S.trader.buy[res]) || BALANCE.buy[res];
 
   // ------------------------------ Bedürfnisse ------------------------------
   function stepNeeds(dt) {
@@ -840,7 +849,7 @@ const Sim = (() => {
   function update(dt) {
     S.t += dt;
     if (!S.frozenClock) {
-      const night = S.clock > 21.5 || S.clock < 4.5;
+      const night = S.clock > nightFrom() + 0.5 || S.clock < nightTo() - 0.5;
       S.clock += dt * 24 / BALANCE.dayLength * (night ? BALANCE.nightSpeed : 1);
       if (S.clock >= 24) { S.clock -= 24; S.day++; stepSeason(); Bus.emit('newday', S.day); }
     }
@@ -879,7 +888,7 @@ const Sim = (() => {
     get S() { return S; }, newGame, load, serialize, update,
     canPlace, canAfford, place, demolish, rectOf, doorOf, localToWorld, getB, getA, builtOf,
     buyCow, cowBlock, milkCow, milkBlock, adoptStrays, isNight, setShelter, cowsSheltered, cowsGrazing, setWeather, spawnTrader, sell, buy, setRation,
-    stat, addStat, housing, findPath, MARKET, marketIn,
+    stat, addStat, housing, findPath, MARKET, marketIn, buyPrice, nightFrom, nightTo,
     // Übergang ins Endlosspiel (nach einer Mission): Jahreslauf und Markttage beginnen
     unlockAll,
     goEndless() { S.mode = 'endless'; unlockAll(); S.seasons = true; S.nextMarket = Math.max(S.nextMarket || 0, S.day + 1); },
@@ -888,7 +897,7 @@ const Sim = (() => {
     hooks: HOOKS,
     // Innenleben für Erweiterungsmodule (nicht für Oberfläche/Grafik gedacht)
     X: { PLANNERS, ACTIONS, DUTIES, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley,
-      done, isNight, driveToStall, navWater, cellX, cellZ, pasturePoint, freshName, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
+      done, isNight, driveToStall, trimMilk, navWater, cellX, cellZ, pasturePoint, freshName, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
       blocked: (x, z) => { const c = cellOf(x, z); return c < 0 || !!nav[c]; } },
   };
 })();

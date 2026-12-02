@@ -78,11 +78,12 @@ const WEATHER = {
 // Jahreszeiten: Im Endlosspiel (und in Missionen mit seasons: true) läuft das Jahr durch; days = Länge in Spieltagen.
 // Im Winter ist der Saumpfad verschneit (trader: false) – dann kommt kein Händler, die Alm lebt von ihren Vorräten.
 // work = Arbeitstempo, grow = Nachwachsen von Holunder und Bäumen, heat = Brennholz (Bretter) je bewohntem Haus und Heizrunde.
+// nightFrom/nightTo = Feierabend und Tagwerksbeginn dieser Jahreszeit (gilt nur bei laufendem Jahr, sonst BALANCE.nightFrom/nightTo).
 const SEASONS = {
-  fruehling: { name: 'Frühling', grass: [0.9, 1.1, 0.8], snowLine: 190, milk: 0.9, days: 4, trader: true, work: 1, grow: 1, heat: 0 },
-  sommer:    { name: 'Sommer',   grass: [1, 1, 1],       snowLine: 205, milk: 1.0, days: 6, trader: true, work: 1, grow: 1, heat: 0 },
-  herbst:    { name: 'Herbst',   grass: [1.25, 0.95, 0.6], snowLine: 200, milk: 0.8, days: 4, trader: true, work: 0.95, grow: 0.6, heat: 0 },
-  winter:    { name: 'Winter',   grass: [1.6, 1.7, 1.9], snowLine: 20,  milk: 0.4, days: 3, trader: false, work: 0.7, grow: 0, heat: 1 },
+  fruehling: { name: 'Frühling', grass: [0.9, 1.1, 0.8], snowLine: 190, milk: 0.9, days: 4, trader: true, work: 1, grow: 1, heat: 0, nightFrom: 21, nightTo: 5 },
+  sommer:    { name: 'Sommer',   grass: [1, 1, 1],       snowLine: 205, milk: 1.0, days: 6, trader: true, work: 1, grow: 1, heat: 0, nightFrom: 21.5, nightTo: 4.5 },
+  herbst:    { name: 'Herbst',   grass: [1.25, 0.95, 0.6], snowLine: 200, milk: 0.8, days: 4, trader: true, work: 0.95, grow: 0.6, heat: 0, nightFrom: 20, nightTo: 5.5 },
+  winter:    { name: 'Winter',   grass: [1.6, 1.7, 1.9], snowLine: 20,  milk: 0.4, days: 3, trader: false, work: 0.7, grow: 0, heat: 1, nightFrom: 18.5, nightTo: 7 },
 };
 const SEASON_ORDER = ['fruehling', 'sommer', 'herbst', 'winter'];
 

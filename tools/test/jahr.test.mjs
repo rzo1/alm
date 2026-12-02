@@ -69,7 +69,7 @@ test('Winter: Holunder wächst nicht nach, im Sommer schon', () => {
   g.S().bushes[0].n = 0; g.S().season = 'winter';
   g.run(g.BALANCE.bushRegrow * 3); assert.equal(g.S().bushes[0].n, 0);
   g.S().season = 'sommer';
-  g.run(g.BALANCE.bushRegrow * 1.5); assert.ok(g.S().bushes[0].n >= 1);
+  g.run(g.BALANCE.bushRegrow * 1.5 / g.SEASONS.sommer.holler); assert.ok(g.S().bushes[0].n >= 1);   // im Hochsommer trägt der Holunder wenig (2a_jahr.js)
 });
 
 test('Jahreslauf: alte Spielstände bekommen Markttag und Jahreslauf nachgetragen', () => {

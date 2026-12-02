@@ -40,6 +40,11 @@ BUILD_ORDER.push('fischer');                                        // erscheint
   `Sim.repair(id)`, `Sim.hpOf(b)`, `Sim.usable(b)`. Die Oberfläche zeigt Zustand und „Reparieren“ schon an.
 - Wege: `Sim.findPath(ax, az, bx, bz)`, `X.follow(e, path, speed, dt)` (braucht `e.pi`), `X.blocked(x, z)`, `X.trailFromValley(tx, tz)`; Tal-Eingang `X.VALLEY`.
 - Sonst: `X.isNight()`, `X.nearestB(typ, x, z)`, `Sim.builtOf(typ)`, `X.addAgent`, `X.freshName`, `Sim.addStat/stat`.
+- Jahreslauf (`2a_jahr.js`, greift nur bei `S.seasons`): Arbeitszeit je Jahreszeit `Sim.nightFrom()/nightTo()` (`SEASONS[k].nightFrom/nightTo`);
+  verderbliche Ware kennzeichnen mit `RES.x.perish = Sekunden` (720 = ein Spieltag); Heulager `BUILDINGS.x.hay = Menge`; Hilfskraft, die ein Modul
+  selbst einteilt, `BUILDINGS.x.hand = 'Name'`; Preise je Jahreszeit `SEASONS[k].sell/.buy = { ware: faktor }` (Einkauf über `Sim.buyPrice(ware)`);
+  weitere Anlässe fürs Eintreiben der Kühe `Sim.komfort.reasons.push((S, stall) => '' | 'anlass')`. Abfragen und Auslöser über `Sim.jahr`.
+  Dateien `2a_…`/`6a_…` sortieren nach `29_…`/`69_…` (weitere Module: `2b_`, `6b_` …).
 - Meldungen an den Spieler: `Bus.emit('toast', text, 'warn'|'good'|undefined)`. Eigene Ereignisse frei über `Bus.emit/on`.
 - **Zufällige Ereignisse nur bei `S.mode === 'endless'`.** Für Missionen und Tests braucht jedes Ereignis einen direkten Auslöser
   als Funktion (z. B. `Sim.events.trigger('flood')`), anzuhängen über `Sim.name = { … }`.
