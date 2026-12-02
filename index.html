@@ -650,7 +650,7 @@ const CAMPAIGNS = [
 const Sim = (() => {
   let S = null;
   // Erweiterungspunkte für Module in eigenen Dateien (siehe src/ERWEITERN.md)
-  const HOOKS = { newGame: [], migrate: [], update: [], demolish: [], canPlace: [] };
+  const HOOKS = { newGame: [], migrate: [], update: [], demolish: [], canPlace: [], market: [] };
   const DUTIES = {};   // Sonderaufträge: a.duty = { k, … } → DUTIES[k](a) liefert den Plan, geht Arbeit und Nachtruhe vor
   const CELL = 2, NH = 112, NN = NH;           // Wegegitter: 112×112 Zellen à 2 m
   const navStatic = new Uint8Array(NN * NN), navWater = new Uint8Array(NN * NN);
@@ -1298,7 +1298,8 @@ const Sim = (() => {
       // Markttag: nur alle paar Tage, morgens – und nie, wenn der Saumpfad verschneit ist
       if (S.mode === 'endless' && S.day >= S.nextMarket && S.clock >= BALANCE.marketFrom && S.clock < BALANCE.marketTo - 3) {
         S.nextMarket = S.day + BALANCE.marketEvery;
-        if (SEASONS[S.season].trader) spawnTrader();
+        // market-Haken: liefert einer false, fällt dieser Markttag aus (z. B. Saumpfad versperrt)
+        if (SEASONS[S.season].trader && !HOOKS.market.map(h => h(S)).includes(false)) spawnTrader();
       }
       return;
     }
@@ -1826,10 +1827,11 @@ for (const k of ['gewehr', 'munition']) if (!RES_ORDER.includes(k)) RES_ORDER.pu
 BALANCE.buy.gewehr = 25; BALANCE.buy.munition = 1;
 
 BALANCE.kampf = {
-  grace: 900,                    // Schonfrist im Endlosspiel in Sekunden, bevor der erste Überfall kommen kann
-  interval: [540, 960],          // Abstand zwischen zwei Überfällen (Sekunden, von – bis)
-  chance: { wolf: 5, dieb: 3, soeldner: 2 },   // Gewichte der Überfallarten
-  soeldnerFromDay: 5,            // Söldner frühestens ab diesem Spieltag
+  grace: 1500,                   // Schonfrist im Endlosspiel in Sekunden, bevor der erste Überfall kommen kann
+  interval: [1300, 2300],        // Abstand zwischen zwei Überfällen (Sekunden, von – bis)
+  afterEvent: 240,               // Atempause nach einer Katastrophe (Hochwasser, Brand, Seuche …), bevor ein Überfall kommen kann
+  chance: { wolf: 5, dieb: 3, soeldner: 1 },   // Gewichte der Überfallarten
+  soeldnerFromDay: 12,           // Söldner frühestens ab diesem Spieltag
   warn: { wolf: 12, dieb: 0, soeldner: 25 },   // Vorwarnzeit in Sekunden
   towerWarn: 30,                 // zusätzliche Vorwarnzeit mit besetztem Wachturm
   hpAgent: 100,                  // Lebenspunkte eines Bewohners (a.hp ist der Anteil davon)
@@ -1840,8 +1842,8 @@ BALANCE.kampf = {
   fireRadius: 20,                // Wölfe meiden brennende Feuerstellen in diesem Umkreis
   panicRadius: 14, cowBite: 0.2, eatTime: 22, wolfStay: 150,   // nach einem Riss frisst das Rudel; ist es satt (ein Riss je zwei Wölfe), zieht es ab
   scare: 8, lootTime: 5,         // Diebe fliehen, wenn ein Wehrmann so nah ist
-  raidTime: 110, plunder: 0.35,  // Söldner: Dauer des Überfalls, Anteil der geraubten Taler
-  buildDmg: 0.04, buildCd: 2, razeTo: 0.45, igniteChance: 0.3,
+  raidTime: 75, plunder: 0.35,   // Söldner: Dauer des Überfalls, Anteil der geraubten Taler
+  buildDmg: 0.04, buildCd: 2, razeTo: 0.6, igniteChance: 0.1,
   weapons: {
     knueppel: { name: 'Knüppel', dmg: 9, range: 1.8, cd: 1.1 },
     gabel:    { name: 'Mistgabel', dmg: 12, range: 2.3, cd: 1.3 },
@@ -1851,9 +1853,9 @@ BALANCE.kampf = {
     steine:   { name: 'Steine', dmg: 5, range: 15, cd: 2.2, ranged: true, free: true },
   },
   foes: {
-    wolf:     { name: 'Wolf', hp: 40, dmg: 9, range: 1.9, cd: 1.2, speed: 6.2, flee: 0.35 },
+    wolf:     { name: 'Wolf', hp: 40, dmg: 6, range: 1.9, cd: 1.2, speed: 6.2, flee: 0.35 },
     dieb:     { name: 'Viehdieb', hp: 55, dmg: 7, range: 1.8, cd: 1.3, speed: 4.0, fleeK: 1.3 },
-    soeldner: { name: 'Söldner', hp: 110, dmg: 14, range: 1.9, cd: 1.4, speed: 3.4, flee: 0.25, aggro: 12, gun: { dmg: 16, range: 18, cd: 5, hit: 0.5 } },
+    soeldner: { name: 'Söldner', hp: 110, dmg: 14, range: 1.9, cd: 1.4, speed: 3.4, flee: 0.25, aggro: 8, gun: { dmg: 16, range: 18, cd: 5, hit: 0.5 } },
   },
 };
 
@@ -2301,6 +2303,8 @@ Sim.kampf = (() => {
     const k = S.kampf; if (!k || !S.foes) return;
     // Zufällige Überfälle: nur im Endlosspiel, nach der Schonfrist, nie zwei zugleich
     if (S.mode === 'endless' && !k.pending && !S.foes.length) {
+      // kein Überfall, solange eine Katastrophe des Ereignismoduls läuft oder droht – und danach erst eine Atempause
+      if (Sim.events && Sim.events.busy && Sim.events.busy()) k.next = Math.max(k.next, K.afterEvent);
       k.next -= dt;
       if (k.next <= 0) {
         if (!k.kind) k.kind = rollKind(S);
@@ -2414,10 +2418,13 @@ Sim.kampf = (() => {
 // warnText), Beginn (start), Verlauf (step → true = vorbei) und Ende (end).
 //
 // Öffentliche API – Sim.events:
-//   trigger(name, opt)   löst ein Ereignis aus; name: 'flood' | 'avalanche' | 'fire' | 'plague' | 'cattlePlague' | 'famine'.
+//   trigger(name, opt)   löst ein Ereignis aus; name: 'flood' | 'avalanche' | 'rockfall' | 'fire' | 'bridge' | 'plague' | 'cattlePlague' |
+//                        'famine' | 'blockade'.
 //                        opt.warn = Vorwarnzeit in s (0 = sofort; Vorgabe je Ereignis aus BALANCE.events), dazu je Ereignis:
 //                        flood { level 0…1 } · avalanche { id | x, z, power } · fire { id, cause, strength } ·
-//                        plague { n, ids, severe } · cattlePlague { n, ids, severe } · famine { spoil (Vorgabe true), stage 1…3 }.
+//                        plague { n, ids, severe } · cattlePlague { n, ids, severe } · famine { spoil (Vorgabe true), stage 1…3 } ·
+//                        rockfall { id | cow | x, z, power } (Steinschlag) · bridge { id, power 0…1, cause } (Sturm reißt an der Brücke) ·
+//                        blockade { reason: Index in REASONS, markets } (Händler bleibt aus).
 //                        Liefert das Ereignis ({ id, k, phase: 'warn'|'run', t, x, z, … }) oder null, wenn es hier nicht geht
 //                        (keine Kühe; avalanche ohne id/x/z, wenn kein Gebäude unter einem Steilhang steht).
 //   ignite(gebäudeId, ursache)   steckt ein Gebäude in Brand (b.fire > 0 = Stärke 0…1) → true/false
@@ -2428,24 +2435,43 @@ Sim.kampf = (() => {
 //   flooded(x, z, level = 1)     Wassertiefe an dieser Stelle bei Hochwasser (0 = trocken); floodLevel() = aktueller Pegel 0…1
 //   shore(gebäudeId)             Uferverbau gegen Hochwasser (kostet BALANCE.events.flood.shoreCost) → b.shore = true
 //   isolate(kuhId, an) / cull(kuhId) / treatCow(kuhId)   Viehseuche: absondern, notschlachten, Medizin geben
+//   dispatch(bewohnerId?)        Händler bleibt aus: einen Knecht (ohne Angabe den nächsten freien) ins Tal schicken, der den Weg frei macht
+//   blockade()                   die laufende Sperre ({ reason, fix, cost, left, sent, … }) oder null; REASONS = Liste der Gründe
+//   busy()                       läuft oder droht gerade eine Katastrophe? (darauf nimmt das Kampfmodul Rücksicht)
 //   random(an)                   zufällige Ereignisse für diesen Spielstand ab-/anschalten
 // Bus-Ereignisse: event:warn (e) · event:start (e) · event:end (e) · fire:start (b, ursache) · fire:douse (b, a) ·
 //   fire:out (b, 'crew'|'rain'|'burnt'|'destroyed'|'script') · avalanche:hit (e, schaden) · flood:loss (verluste) ·
 //   agent:sick (a) · agent:cured (a) · agent:died (a, ursache) · agent:left (a) · agent:remove (a) ·
-//   cow:sick (c) · cow:cured (c) · cow:died (c, ursache) · hunger:stage (stufe)
+//   cow:sick (c) · cow:cured (c) · cow:died (c, ursache) · cow:hurt (c) · hunger:stage (stufe) · rockfall:hit (e, getroffene) ·
+//   bridge:hit (b, schaden, zerstört) · trader:blocked (e) · dispatch:start (a, e) · dispatch:back (a, e)
 // Neue Felder: S.ev { list, nextId, cool, chk, hunger, stage, … } · b.fire, b.soot, b.soaked, b.shore · a.sick, a.sev, a.crisis, a.med,
-//   a.immune, a.duty.k = 'loeschen'|'krank'|'leave' · c.sick, c.sev, c.crisis, c.iso, c.immune · Ware „medizin“.
+//   a.immune, a.duty.k = 'loeschen'|'krank'|'leave'|'wegbau' · c.sick, c.sev, c.crisis, c.iso, c.immune · Ware „medizin“.
 // Statistik (Sim.stat): ev.fire, ev.fire.out, ev.flood, ev.avalanche, ev.plague, ev.cattlePlague, ev.deaths, ev.left, ev.cowsLost
-// Zufällig treten Ereignisse nur im Endlosspiel auf (Schonfrist, nie zwei Katastrophen zugleich) – siehe BALANCE.events.
+// Zufällig treten Ereignisse nur im Endlosspiel auf (Schonfrist, nie zwei Katastrophen zugleich, nicht während eines Überfalls)
+// – siehe BALANCE.events. Die Jahreszeit prägt die Gefahren (BALANCE.events.season): Schneeschmelze und Lawinen im Frühling,
+// Gewitterbrände im Sommer, Lawinen statt Muren im Winter.
 // ---------------------------------------------------------------------------
 RES.medizin = { name: 'Medizin' }; RES_ORDER.push('medizin');
 BALANCE.buy.medizin = 12;
 BALANCE.events = {
   grace: 900,              // Schonfrist im Endlosspiel (s), bevor überhaupt etwas passiert
-  gap: [360, 720],         // Ruhe nach einer Katastrophe (s, von–bis)
+  gap: [540, 1080],       // Ruhe nach einer Katastrophe (s, von–bis)
   check: 15,               // so oft (s) wird gewürfelt
   // Wahrscheinlichkeiten: je Gewitter (flood, lightning), je windiger Minute (sparks), je Spieltag (avalanche, cattle), je Händlerbesuch (plague)
-  chance: { flood: 0.4, lightning: 0.35, sparks: 0.3, avalanche: 0.3, cattle: 0.12, plague: 0.07 },
+  // (Markttag); dazu je Frühlingstag (melt = Schneeschmelze), je Spieltag (rockfall), je Gewitter (gale = Sturm an der Brücke), je Markttag (blockade)
+  chance: { flood: 0.4, lightning: 0.35, sparks: 0.3, avalanche: 0.3, cattle: 0.12, plague: 0.15, melt: 0.3, rockfall: 0.35, gale: 0.3, blockade: 0.12 },
+  // Die Jahreszeit prägt die Gefahren: Faktor auf die Chancen (fehlt = 1)
+  season: {
+    fruehling: { flood: 1.5, melt: 1, lightning: 0.6, sparks: 0.8, avalanche: 1.4, rockfall: 1.5 },
+    sommer:    { flood: 1, melt: 0, lightning: 1.5, sparks: 1.5, avalanche: 0.8, rockfall: 1 },
+    herbst:    { flood: 1, melt: 0, lightning: 0.6, sparks: 1, avalanche: 1, rockfall: 1 },
+    winter:    { flood: 0, melt: 0, lightning: 0, sparks: 0.6, avalanche: 1.5, rockfall: 0.5, gale: 1.3 },
+  },
+  snow: ['winter', 'fruehling'],   // in diesen Jahreszeiten geht statt der Mure eine Lawine ab
+  afterRaid: 240,          // Ruhe nach einem Überfall (s), bevor wieder eine Katastrophe kommen kann
+  rockfall: { warn: 6, risk: 0.2, run: 30, speed: 14, settle: 3, radius: 5, dmg: 0.22, hurt: 35, cow: 0.5, gapK: 0.35 },
+  bridge: { warn: 15, gale: [0.45, 0.75], flood: 0.6, wind: 1.8, gapK: 0.5 },
+  blockade: { markets: 3, away: 200, fromMarket: 3, pause: 3 },   // Sperre in Markttagen; Arbeit im Tal (s); frühestens ab dem n-ten Markttag; Markttage Pause danach
   flood: { warn: 40, rise: 14, hold: 34, fall: 22, reach: 16, height: 1.9, slope: 0.06, dmg: 0.011, depth: 0.8, shoreK: 0.25, shoreCost: { bretter: 4 }, loss: 0.3 },
   avalanche: { warn: 28, scan: 90, steep: 0.45, near: 10, far: 35, width: 7, forest: 6, forestK: 1, dmg: 0.7, radius: 8, speed: 9, settle: 6 },
   fire: { start: 0.3, grow: 0.012, burn: 0.0125, rainK: 1.5, spread: 0.03, spreadDist: 9, spreadMin: 0.45, soak: 45,
@@ -2462,7 +2488,7 @@ BALANCE.events = {
   const find = k => Sim.S.ev.list.find(e => e.k === k);
   const bname = b => BUILDINGS[b.type].name;
   const core = a => a.base === 'vroni' || a.base === 'sepp';   // Vroni und Sepp gehen nie fort und sterben nie
-  const burns = b => !BUILDINGS[b.type].open && !BUILDINGS[b.type].fireproof && b.type !== 'feuerstelle';
+  const burns = b => !b.host && !BUILDINGS[b.type].open && !BUILDINGS[b.type].fireproof && b.type !== 'feuerstelle';
   const gap = () => E.gap[0] + Math.random() * (E.gap[1] - E.gap[0]);
   const rectDist = (b, x, z) => { const r = Sim.rectOf(b.type, b.x, b.z, b.rot); return Math.hypot(Math.max(0, r.x0 - x, x - r.x1), Math.max(0, r.z0 - z, z - r.z1)); };
   const rectGap = (a, b) => { const p = Sim.rectOf(a.type, a.x, a.z, a.rot), q = Sim.rectOf(b.type, b.x, b.z, b.rot); return Math.hypot(Math.max(0, p.x0 - q.x1, q.x0 - p.x1), Math.max(0, p.z0 - q.z1, q.z0 - p.z1)); };
@@ -2486,10 +2512,13 @@ BALANCE.events = {
   function finish(e) {
     const S = Sim.S, D = DEFS[e.k], i = S.ev.list.indexOf(e); if (i < 0) return;
     S.ev.list.splice(i, 1); if (D.end) D.end(e, S);
-    if (D.major) S.ev.cool = Math.max(S.ev.cool, gap());
+    if (D.major) S.ev.cool = Math.max(S.ev.cool, gap() * (D.gapK ? D.gapK() : 1));
     Bus.emit('event:end', e);
   }
-  const busy = () => Sim.S.ev.list.some(e => DEFS[e.k].major || e.phase === 'run');
+  const busy = () => Sim.S.ev.list.some(e => DEFS[e.k].major || (e.k === 'famine' && e.phase === 'run'));
+  const raid = () => !!(Sim.kampf && (Sim.kampf.threat() || Sim.kampf.pending()));   // Überfall läuft oder ist angekündigt
+  const sf = (S, k) => { const t = E.season[S.season]; return t && t[k] !== undefined ? t[k] : 1; };
+  const snowy = S => E.snow.includes(S.season);
 
   // ------------------------------- Hochwasser ------------------------------
   // Wassertiefe an einer Stelle beim Pegel lvl (0…1): das Wasser steigt im Bachbett und breitet sich auf tiefem Ufergelände aus
@@ -2519,11 +2548,25 @@ BALANCE.events = {
     Bus.emit('flood:loss', lost);
   }
 
+  // Brücken trifft die Flutwelle am Höchststand: eine heile wird schwer beschädigt, eine angeschlagene weggerissen
+  function hitBridge(b, dmg, cause) {
+    const S = Sim.S, id = b.id; Sim.damage(id, dmg, cause);
+    const gone = !Sim.getB(id), what = cause === 'flood' ? 'Das Hochwasser' : 'Der Sturm';
+    toast(gone ? `${what} hat die Brücke fortgerissen! Was am anderen Ufer steht, bleibt – Neues gibt es dort erst wieder mit einer Brücke.`
+      : Sim.usable(b) ? `${what} hat die Brücke beschädigt – bessere sie aus, bevor das nächste Unwetter kommt.` : `${what} hat die Brücke schwer beschädigt: Sie trägt nicht mehr. Repariere sie!`, 'warn');
+    Bus.emit('bridge:hit', b, dmg, gone);
+    return gone;
+  }
+  function floodBridges(e, S) {
+    for (const b of S.buildings.slice()) if (b.type === 'bruecke' && b.prog >= 1) hitBridge(b, E.bridge.flood * e.max * (b.shore ? E.flood.shoreK : 1), 'flood');
+  }
+
   // ------------------------------ Lawine / Mure ----------------------------
   // Sturzbahn: vom Gebäude dem steilsten Anstieg nach bergauf. Gefährdet ist, wer unterhalb eines Steilhangs steht.
-  const hazCache = {};
+  const hazCache = {}; let hazN = 0;
   function slopePath(x, z) {
     const key = Math.round(x) + '|' + Math.round(z); if (hazCache[key]) return hazCache[key];
+    if (++hazN > 5000) { hazN = 0; for (const k in hazCache) delete hazCache[k]; }
     const A = E.avalanche, pts = [[x, z]], h0 = Terrain.h(x, z);
     let px = x, pz = z, maxS = 0, d0 = -1, rel = 0;
     for (let d = 3; d <= A.scan; d += 3) {
@@ -2557,7 +2600,7 @@ BALANCE.events = {
   }
   // Schutzwirkung 0…1: dichter Wald = E.avalanche.forest Bäume je 10 m Sturzbahn
   const shelter = (trees, path) => clamp(trees / Math.max(1, (path.length - 1) * 0.3 * E.avalanche.forest), 0, 1);
-  const slideName = S => S.season === 'winter' ? 'Lawine' : 'Mure';
+  const slideName = (S, e) => (e ? e.snow : snowy(S)) ? 'Lawine' : 'Mure';
 
   // --------------------------------- Feuer ---------------------------------
   function ignite(id, cause, strength) {
@@ -2780,7 +2823,7 @@ BALANCE.events = {
       ev.leaveT -= dt;
       if (ev.leaveT <= 0) {
         ev.leaveT = H.leaveEvery;
-        const c = S.agents.filter(a => !core(a) && !a.arriving && !(a.duty && a.duty.k === 'leave') && !(a.sick > 0));
+        const c = S.agents.filter(a => !core(a) && !a.arriving && !(a.duty && (a.duty.k === 'leave' || a.duty.k === 'wegbau')) && !(a.sick > 0));
         if (c.length) { const a = pick(c); X.freeAgent(a); a.duty = { k: 'leave' }; a.plan = []; a.asleep = false; a.carry = 'buendel'; toast(`${a.name} hat genug vom Hungern und zieht ins Tal.`, 'warn'); }
       }
     }
@@ -2794,18 +2837,77 @@ BALANCE.events = {
     }
   }
 
+  // ---------------------- Händler bleibt aus / Entsendung ------------------
+  // fix: Ein entsandter Knecht kann den Grund beheben (cost = Material dafür); sonst hilft nur warten (markets = Dauer in Markttagen)
+  const REASONS = [
+    { text: 'Der Saumpfad ist von einer Mure verschüttet', fix: true, cost: {}, job: 'Schaufelt im Tal den Saumpfad frei', w: 3 },
+    { text: 'Der Steg im Tal ist weggespült', fix: true, cost: { bretter: 6 }, job: 'Zimmert im Tal einen neuen Steg', w: 2 },
+    { text: 'Umgestürzte Bäume versperren den Saumpfad', fix: true, cost: {}, job: 'Sägt im Tal den Saumpfad frei', w: 2 },
+    { text: 'Das Muli des Händlers lahmt', fix: false, markets: 1, w: 2 },
+    { text: 'Im Tal tobt ein Unwetter', fix: false, markets: 1, w: 2 },
+    { text: 'Im Tal ist Kirchweih, der Händler feiert mit', fix: false, markets: 1, w: 1 },
+  ];
+  const affordable = c => Object.keys(c || {}).every(k => (Sim.S.res[k] || 0) >= c[k]);
+  const trailDown = () => { const pts = []; for (let z = 25; z <= X.VALLEY.z; z += 5) pts.push([Terrain.pathX(z), z]); return pts; };
+  // Wer sich entsenden lässt: gesund, ohne Sonderauftrag, nicht Vroni oder Sepp
+  const canSend = a => !!a && !core(a) && !a.duty && !a.arriving && !(a.sick > 0) && !(a.hp < 0.5);
+  function dispatch(agentId) {
+    const S = Sim.S, e = find('blockade'); if (!e || e.sent || e.cleared) return false;
+    const R = REASONS[e.r]; if (!R.fix || !affordable(R.cost)) return false;
+    let a = agentId ? Sim.getA(agentId) : null;
+    if (!agentId) { let bd = 1e9; for (const q of S.agents) { if (!canSend(q)) continue; const d = dist2(q.x, q.z, Terrain.pathX(20), 20) + (q.job ? 500 : 0); if (d < bd) { bd = d; a = q; } } }
+    if (!canSend(a)) return false;
+    for (const k in R.cost) S.res[k] -= R.cost[k];
+    X.freeAgent(a); a.duty = { k: 'wegbau', st: 'down' }; a.plan = []; a.asleep = false; a.carry = 'werkzeug';
+    e.sent = a.id; e.wt = E.blockade.away;
+    toast(`${a.name} zieht mit Schaufel und Säge ins Tal, um den Weg für den Händler frei zu machen.`, 'good');
+    Bus.emit('dispatch:start', a, e);
+    return true;
+  }
+  X.DUTIES.wegbau = a => {
+    const d = a.duty;
+    if (d.st === 'down') return [X.go(Terrain.pathX(20), 20, 'Zieht mit Werkzeug ins Tal'), X.act('evDown')];
+    if (d.st === 'work') { const e = find('blockade'); return [X.act('evBed'), X.wait(2, e ? REASONS[e.r].job : 'Arbeitet im Tal')]; }
+    const home = (a.home && Sim.getB(a.home)) || X.nearestB('almhaus', 0, 0), p = home ? Sim.doorOf(home) : [Terrain.pathX(20), 20];
+    return [Object.assign(X.go(p[0], p[1], 'Kommt aus dem Tal zurück'), { trail: true }), X.act('evBack')];
+  };
+  X.ACTIONS.evDown = a => { const pts = trailDown(), l = pts[pts.length - 1]; a.plan = [Object.assign(X.go(l[0], l[1], 'Steigt ins Tal hinab'), { path: pts }), X.act('evValley')]; a.pi = 0; };
+  X.ACTIONS.evValley = a => { if (a.duty && a.duty.k === 'wegbau') a.duty.st = 'work'; };
+  X.ACTIONS.evBack = a => {
+    const S = Sim.S, e = find('blockade');
+    a.duty = null; a.carry = null; a.status = 'Ist aus dem Tal zurück';
+    if (!e || e.sent !== a.id) return;
+    e.cleared = 1; e.sent = null;
+    const open = SEASONS[S.season].trader !== false;
+    if (S.nextMarket === undefined || S.nextMarket > S.day + 1) S.nextMarket = S.day + 1;
+    toast(`${a.name} ist zurück: Der Weg ist frei! ${open ? 'Morgen kommt der Händler außer der Reihe.' : 'Sobald der Schnee weg ist, kommt der Händler wieder.'}`, 'good');
+    Bus.emit('dispatch:back', a, e);
+  };
+  // Markttag (Haken des Kerns): false = der Händler kommt nicht
+  Sim.hooks.market.push(S => {
+    const ev = S.ev; if (!ev) return;
+    ev.mk = (ev.mk || 0) + 1;
+    let e = find('blockade');
+    if (!e && !ev.off && ev.mk >= E.blockade.fromMarket && ev.mk - (ev.mkLast || -99) > E.blockade.pause && Math.random() < E.chance.blockade) e = begin('blockade', { warn: 0 });
+    if (!e || e.cleared || e.left <= 0) return;
+    e.left--; e.until = S.day + 1; ev.mkLast = ev.mk;
+    if (e.told) toast(`Markttag – aber der Händler bleibt weiter aus: ${REASONS[e.r].text}.`, 'warn');
+    e.told = 1; Bus.emit('trader:blocked', e);
+    return false;
+  });
+
   // ------------------------------ Ereignisdaten ----------------------------
   const DEFS = {
     flood: {
       name: () => 'Hochwasser', major: true, warn: () => E.flood.warn,
       setup(e, o, S) {
-        e.max = clamp(o.level || 1, 0.2, 1.5); e.lvl = 0; e.lost = false; e.hit = 0;
+        e.max = clamp(o.level || 1, 0.2, 1.5); e.lvl = 0; e.lost = false; e.hit = 0; if (o.melt) e.melt = 1;
         let best = null, bd = 0;
         for (const b of S.buildings) { const d = floodDepth(b, e.max); if (d > bd) { bd = d; best = b; } }
         const alm = S.buildings.find(b => b.type === 'almhaus'), z = best ? best.z : alm ? alm.z : 0;
         e.x = best ? best.x : Terrain.streamX(z); e.z = z; e.n = S.buildings.filter(b => floodDepth(b, e.max) > 0).length;
       },
-      warnText: e => `Der Bach schwillt bedrohlich an – Hochwasser droht! ${e.n ? (e.n === 1 ? 'Ein Gebäude am Ufer ist' : e.n + ' Gebäude am Ufer sind') + ' in Gefahr (Uferverbau schützt).' : 'Am Ufer steht zum Glück nichts.'}`,
+      warnText: e => `${e.melt ? 'Schneeschmelze! Der Bach schwillt bedrohlich an' : 'Der Bach schwillt bedrohlich an'} – Hochwasser droht! ${e.n ? (e.n === 1 ? 'Ein Gebäude am Ufer ist' : e.n + ' Gebäude am Ufer sind') + ' in Gefahr (Uferverbau schützt).' : 'Am Ufer steht zum Glück nichts.'}`,
       start() { toast('Hochwasser! Der Bach tritt über die Ufer.', 'warn'); },
       text: e => e.phase === 'warn' ? `Der Bach steigt – noch ${Math.ceil(e.t)} s` : e.lvl >= e.max * 0.98 ? 'Der Bach ist über die Ufer getreten' : e.age < E.flood.rise ? 'Das Wasser steigt' : 'Das Wasser geht zurück',
       step(e, dt, S) {
@@ -2815,11 +2917,12 @@ BALANCE.events = {
         if (e.acc >= 1) {
           e.acc -= 1;
           for (const b of S.buildings.slice()) {
+            if (b.host) continue;
             const d = floodDepth(b, e.lvl); if (d <= 0) continue;
             if (!b.evWet) { b.evWet = 1; e.hit++; }
-            Sim.damage(b.id, F.dmg * clamp(d / F.depth, 0.25, 1) * (b.shore ? F.shoreK : 1) * (BUILDINGS[b.type].open ? 0.4 : 1), 'flood');
+            if (b.type !== 'bruecke') Sim.damage(b.id, F.dmg * clamp(d / F.depth, 0.25, 1) * (b.shore ? F.shoreK : 1) * (BUILDINGS[b.type].open ? 0.4 : 1), 'flood');
           }
-          if (!e.lost && e.lvl >= e.max * 0.98) { e.lost = true; floodLoss(e, S); }
+          if (!e.lost && e.lvl >= e.max * 0.98) { e.lost = true; floodLoss(e, S); floodBridges(e, S); }
         }
         return a >= F.rise + F.hold + F.fall;
       },
@@ -2829,12 +2932,12 @@ BALANCE.events = {
       },
     },
     avalanche: {
-      name: (e, S) => slideName(S), major: true, warn: () => E.avalanche.warn,
+      name: (e, S) => slideName(S, e), major: true, warn: () => E.avalanche.warn,
       setup(e, o, S) {
         let b = o.id ? Sim.getB(o.id) : null, x = o.x, z = o.z;
         if (!b && x === undefined) {
           let br = 0;
-          for (const q of S.buildings) { const h = slopePath(q.x, q.z), r = h.risk * (1.2 - shelter(forestOn(h.path).length, h.path)); if (h.risk > 0.25 && r > br) { br = r; b = q; } }
+          for (const q of S.buildings) { if (q.host) continue; const h = slopePath(q.x, q.z), r = h.risk * (1.2 - shelter(forestOn(h.path).length, h.path)); if (h.risk > 0.25 && r > br) { br = r; b = q; } }
           if (!b) return false;
         }
         if (b) { x = b.x; z = b.z; e.tid = b.id; }
@@ -2843,30 +2946,31 @@ BALANCE.events = {
           const r = Math.hypot(x, z), dx = r > 5 ? x / r : 0, dz = r > 5 ? z / r : -1; path = [];
           for (let d = 45; d >= 0; d -= 3) path.push([x + dx * d, z + dz * d]);
         }
-        e.path = path.map(p => [+p[0].toFixed(1), +p[1].toFixed(1)]); e.len = (path.length - 1) * 3; e.x = x; e.z = z; e.p = 0; e.power = o.power || 1; e.done = false;
+        e.path = path.map(p => [+p[0].toFixed(1), +p[1].toFixed(1)]); e.len = (path.length - 1) * 3; e.x = x; e.z = z; e.p = 0; e.power = o.power || 1; e.done = false; e.snow = o.snow !== undefined ? !!o.snow : snowy(S);
         e.trees = forestOn(e.path).length;
       },
-      warnText: (e, S) => { const b = Sim.getB(e.tid); return `Es grollt am Berg${b ? ' über: ' + bname(b) : ''}! Eine ${slideName(S)} droht${shelter(e.trees, e.path) >= 1 ? ' – der Schutzwald darüber steht dicht.' : e.trees ? ' – der Schutzwald darüber ist licht.' : ' – und kein Schutzwald hält sie auf.'}`; },
+      warnText: (e, S) => { const b = Sim.getB(e.tid); return `Es grollt am Berg${b ? ' über: ' + bname(b) : ''}! Eine ${slideName(S, e)} droht${shelter(e.trees, e.path) >= 1 ? ' – der Schutzwald darüber steht dicht.' : e.trees ? ' – der Schutzwald darüber ist licht.' : ' – und kein Schutzwald hält sie auf.'}`; },
       start(e, S) {
         const A = E.avalanche, idx = forestOn(e.path), prot = shelter(idx.length, e.path);
         e.trees = idx.length; e.prot = prot; e.dmgK = e.power * Math.max(0, 1 - A.forestK * prot);
         for (const i of idx) if (i < World.playTreeCount && Math.random() < (prot >= 1 ? 0.3 : 0.6)) { S.trees[i] = BALANCE.treeRegrow * 2; delete S.holds[i]; Bus.emit('tree:clear', i); }
-        toast(`Die ${slideName(S)} geht ab!`, 'warn');
+        toast(`Die ${slideName(S, e)} geht ab!`, 'warn');
       },
-      text: (e, S) => e.phase === 'warn' ? `Es grollt am Hang – noch ${Math.ceil(e.t)} s · Schutzwald ${Math.round(shelter(e.trees, e.path) * 100)} %` : e.done ? 'Der Staub legt sich' : `Die ${slideName(S)} donnert zu Tal`,
+      text: (e, S) => e.phase === 'warn' ? `Es grollt am Hang – noch ${Math.ceil(e.t)} s · Schutzwald ${Math.round(shelter(e.trees, e.path) * 100)} %` : e.done ? 'Der Staub legt sich' : `Die ${slideName(S, e)} donnert zu Tal`,
       step(e, dt, S) {
         const A = E.avalanche;
         e.p = Math.min(1, e.age * A.speed / e.len);
         if (e.p >= 1 && !e.done) {
           e.done = true; let total = 0; const names = [];
           if (e.dmgK > 0.02) for (const b of S.buildings.slice()) {
+            if (b.host || !S.buildings.includes(b)) continue;
             const d = rectDist(b, e.x, e.z); if (d > A.radius) continue;
             const dmg = A.dmg * e.dmgK * (b.id === e.tid ? 1 : 0.6 * (1 - d / A.radius) + 0.2);
             names.push(bname(b)); total += dmg; Sim.damage(b.id, dmg, 'avalanche');
           }
           e.total = total; Bus.emit('avalanche:hit', e, total);
-          if (!names.length) toast(e.prot >= 1 ? `Der Schutzwald hat die ${slideName(S)} aufgehalten!` : `Die ${slideName(S)} hat nichts getroffen.`, 'good');
-          else toast(`Die ${slideName(S)} hat getroffen: ${list(names)}.${e.prot > 0.3 ? ' Der Schutzwald hat Schlimmeres verhindert.' : e.trees < 3 ? ' Ohne Schutzwald am Hang trifft sie mit voller Wucht.' : ''}`, 'warn');
+          if (!names.length) toast(e.prot >= 1 ? `Der Schutzwald hat die ${slideName(S, e)} aufgehalten!` : `Die ${slideName(S, e)} hat nichts getroffen.`, 'good');
+          else toast(`Die ${slideName(S, e)} hat getroffen: ${list(names)}.${e.prot > 0.3 ? ' Der Schutzwald hat Schlimmeres verhindert.' : e.trees < 3 ? ' Ohne Schutzwald am Hang trifft sie mit voller Wucht.' : ''}`, 'warn');
         }
         return e.age > e.len / A.speed + A.settle;
       },
@@ -2936,6 +3040,107 @@ BALANCE.events = {
       },
       end(e, S) { for (const c of S.cows) delete c.iso; if (S.cows.length) toast('Die Viehseuche ist überstanden.', 'good'); },
     },
+    rockfall: {
+      name: () => 'Steinschlag', major: true, gapK: () => E.rockfall.gapK, warn: () => E.rockfall.warn,
+      setup(e, o, S) {
+        const R = E.rockfall, b = o.id ? Sim.getB(o.id) : null, cow = o.cow ? getC(o.cow) : null;
+        let x = o.x, z = o.z;
+        if (b) { x = b.x; z = b.z; e.what = bname(b); } else if (cow) { x = cow.x; z = cow.z; e.what = 'der Weide'; }
+        else if (x === undefined) {     // irgendein Ziel unter einer Felswand: Gebäude, Vieh auf der Weide, Leute auf dem Weg
+          const c = [];
+          for (const q of S.buildings) if (!q.host && slopePath(q.x, q.z).risk > R.risk) c.push([q.x, q.z, bname(q)]);
+          for (const q of S.cows) if (q.state !== 'inStall' && slopePath(q.x, q.z).risk > R.risk) c.push([q.x, q.z, 'der Weide']);
+          for (const q of S.agents) if (!q.asleep && !q.arriving && Terrain.inPlay(q.x, q.z) && slopePath(q.x, q.z).risk > R.risk) c.push([q.x, q.z, 'dem Weg']);
+          if (!c.length) return false;
+          const t = pick(c); x = t[0]; z = t[1]; e.what = t[2];
+        }
+        let path = slopePath(x, z).path;
+        if (path.length < 4) { const r = Math.hypot(x, z), dx = r > 5 ? x / r : 0, dz = r > 5 ? z / r : -1; path = []; for (let d = R.run; d >= 0; d -= 3) path.push([x + dx * d, z + dz * d]); }
+        path = path.slice(-Math.round(R.run / 3) - 1);
+        e.path = path.map(q => [+q[0].toFixed(1), +q[1].toFixed(1)]); e.len = Math.max(3, (path.length - 1) * 3); e.x = x; e.z = z; e.p = 0; e.done = false; e.power = o.power || 1; e.dmgK = 0.4;
+      },
+      warnText: e => `Steinschlag! Über ${e.what || 'der Alm'} lösen sich Felsbrocken – weg da!`,
+      start(e, S) {     // wer es merkt, rennt (nur wer gerade nichts Dringenderes tut)
+        for (const a of S.agents) {
+          if (a.asleep || a.duty || a.arriving || dist2(a.x, a.z, e.x, e.z) > E.rockfall.radius + 2 || Math.random() < 0.4) continue;
+          const dx = a.x - e.x, dz = a.z - e.z, d = Math.hypot(dx, dz) || 1; X.releaseHolds(a); a.carry = null;
+          a.plan = [X.go(a.x + dx / d * 11, a.z + dz / d * 11, 'Rennt vor dem Steinschlag davon')];
+        }
+      },
+      text: e => e.phase === 'warn' ? `Felsbrocken lösen sich über ${e.what || 'der Alm'}` : e.done ? 'Der Staub legt sich' : 'Steine poltern herab',
+      step(e, dt, S) {
+        const R = E.rockfall;
+        e.p = Math.min(1, e.age * R.speed / e.len);
+        if (e.p >= 1 && !e.done) {
+          e.done = true; const hit = [];
+          for (const b of S.buildings.slice()) {
+            if (b.host || !S.buildings.includes(b) || rectDist(b, e.x, e.z) > R.radius - 1) continue;
+            hit.push(bname(b)); Sim.damage(b.id, R.dmg * e.power * (BUILDINGS[b.type].open ? 0.5 : 1), 'rockfall');
+          }
+          for (const c of S.cows.slice()) {
+            if (c.state === 'inStall' || dist2(c.x, c.z, e.x, e.z) > R.radius) continue;
+            c.hp = (c.hp === undefined ? 1 : c.hp) - R.cow * e.power; Bus.emit('cow:hurt', c);
+            if (c.hp <= 0) { hit.push(c.name + ' (erschlagen)'); removeCow(c, 'rockfall'); }
+            else { hit.push(c.name + ' (verletzt)'); if (c.state === 'graze' || c.state === 'wait') { c.state = 'panic'; c.t = 6; c.path = [[c.x, c.z]]; c.pi = 0; c.hold = null; } }
+          }
+          for (const a of S.agents.slice()) {
+            if (a.asleep || a.arriving || dist2(a.x, a.z, e.x, e.z) > R.radius) continue;
+            // verletzt, aber nie tödlich: Lebenspunkte verwaltet das Kampfmodul (heilt mit der Zeit)
+            const hpNow = a.hp === undefined ? 1 : a.hp, pts = Math.min(R.hurt * e.power, (hpNow - 0.15) * 100);
+            if (pts <= 0) continue;
+            if (Sim.kampf && Sim.kampf.hurtAgent) Sim.kampf.hurtAgent(a, pts, 'steinschlag'); else Bus.emit('agent:hurt', a, 'steinschlag');
+            hit.push(a.name + ' (verletzt)');
+          }
+          e.hits = hit.length; Bus.emit('rockfall:hit', e, hit);
+          toast(hit.length ? `Der Steinschlag hat getroffen: ${list(hit, 4)}.` : 'Der Steinschlag ist niedergegangen – zum Glück hat er niemanden getroffen.', hit.length ? 'warn' : 'good');
+        }
+        return e.age > e.len / R.speed + R.settle;
+      },
+    },
+    bridge: {
+      name: () => 'Sturm an der Brücke', major: true, gapK: () => E.bridge.gapK, warn: () => E.bridge.warn,
+      setup(e, o, S) {
+        const c = S.buildings.filter(b => b.type === 'bruecke' && b.prog >= 1), b = o.id ? Sim.getB(o.id) : c.length ? pick(c) : null;
+        if (!b) return false;
+        e.tid = b.id; e.x = b.x; e.z = b.z; if (o.power !== undefined) e.power = o.power; e.cause = o.cause === 'flood' ? 'flood' : 'storm';
+      },
+      warnText: () => 'Sturmböen rütteln an der Brücke! Ist sie nicht gut in Schuss, reißt es sie fort.',
+      start(e) { const b = Sim.getB(e.tid); if (b) hitBridge(b, e.power !== undefined ? e.power : lerp(E.bridge.gale[0], E.bridge.gale[1], Math.random()), e.cause); },
+      text: e => e.phase === 'warn' ? `Böen rütteln am Steg – noch ${Math.ceil(e.t)} s` : 'Der Sturm zerrt an der Brücke',
+      step: e => e.age > 4,
+    },
+    blockade: {
+      name: () => 'Händler bleibt aus',
+      setup(e, o, S) {
+        let r = o.reason;
+        if (!(r >= 0 && r < REASONS.length)) { let t = Math.random() * REASONS.reduce((q, x) => q + x.w, 0); r = 0; for (let i = 0; i < REASONS.length; i++) { t -= REASONS[i].w; if (t < 0) { r = i; break; } } }
+        e.r = r; e.left = o.markets || REASONS[r].markets || E.blockade.markets; e.sent = null; e.wt = 0; e.until = 0;
+        const alm = S.buildings.find(b => b.type === 'almhaus') || S.buildings[0]; if (alm) { e.x = alm.x; e.z = alm.z; }
+      },
+      start(e) {
+        const R = REASONS[e.r], c = Object.keys(R.cost || {}).map(k => `${R.cost[k]} ${RES[k].name}`).join(', ');
+        toast(`Der Händler bleibt aus: ${R.text}. ${R.fix ? `Schick einen Knecht ins Tal, der das richtet (Gefahren-Fenster oder Almhaus${c ? ', kostet ' + c : ''}) – sonst fallen ${e.left === 1 ? 'der nächste Markttag' : 'die nächsten ' + e.left + ' Markttage'} aus.` : 'Da hilft nur warten.'}`, 'warn');
+      },
+      text(e, S) {
+        const R = REASONS[e.r], a = e.sent && Sim.getA(e.sent);
+        if (a && a.duty) return a.duty.st === 'work' ? `${a.name} macht den Weg frei – noch ${Math.ceil(e.wt)} s` : a.duty.st === 'down' ? `${a.name} ist unterwegs ins Tal` : `${a.name} kommt zurück – der Weg ist frei`;
+        return `${R.text} · ${e.left > 0 ? (e.left === 1 ? 'der nächste Markttag fällt aus' : `${e.left} Markttage fallen aus`) : 'bald wieder frei'}`;
+      },
+      step(e, dt, S) {
+        const a = e.sent && Sim.getA(e.sent), on = !!a && !!a.duty && a.duty.k === 'wegbau';
+        if (e.sent && !on) {      // der Entsandte ist ausgefallen (krank geworden, umgekommen …)
+          e.sent = null;
+          if (e.fixed) { e.cleared = 1; if (S.nextMarket > S.day + 1) S.nextMarket = S.day + 1; toast('Der Weg ins Tal ist frei – der Händler kommt bald wieder.', 'good'); }
+          else toast('Der entsandte Knecht ist nicht bis ins Tal gekommen – der Weg bleibt versperrt.', 'warn');
+        }
+        if (on && a.duty.st === 'work') {
+          e.wt -= dt;
+          if (e.wt <= 0) { e.fixed = 1; a.duty.st = 'up'; a.asleep = false; a.plan = []; a.x = Terrain.pathX(X.VALLEY.z); a.z = X.VALLEY.z; }
+        }
+        return !!e.cleared || (!e.sent && e.left <= 0 && S.day >= e.until);
+      },
+      end(e) { if (!e.cleared) toast('Der Weg ins Tal ist wieder frei – zum nächsten Markttag kommt der Händler.', 'good'); },
+    },
     famine: {
       name: e => e.phase === 'warn' ? 'Vorräte knapp' : 'Hunger', manual: true,
       setup(e, o, S) { const alm = S.buildings.find(b => b.type === 'almhaus') || S.buildings[0]; if (alm) { e.x = alm.x; e.z = alm.z; } },
@@ -2967,34 +3172,38 @@ BALANCE.events = {
   }
   // Zufall: nur im Endlosspiel, nach der Schonfrist und nie während eine andere Katastrophe läuft
   let striking = false;
-  const quiet = S => S.mode !== 'endless' || S.ev.off || S.ev.cool > 0 || busy();
+  const quiet = S => S.mode !== 'endless' || S.ev.off || S.ev.cool > 0 || busy() || raid();
   function randomEvents(dt, S) {
     const ev = S.ev;
     if (S.mode !== 'endless' || ev.off) return;
     ev.cool -= dt; ev.chk -= dt;
     if (ev.chk > 0) return; ev.chk = E.check;
-    if (ev.cool > 0 || busy()) return;
-    const C = E.chance, w = S.weather, roll = p => Math.random() < p * E.check;
+    if (ev.cool > 0 || busy() || raid()) return;
+    const C = E.chance, w = S.weather, f = k => sf(S, k), day = BALANCE.dayLength, roll = p => Math.random() < p * E.check;
     if (w.type === 'storm') {
-      if (roll(C.flood / 45) && trigger('flood')) return;
-      if (roll(C.lightning / 45) && trigger('fire', { cause: 'blitz', strength: 0.4 })) return;
+      if (roll(C.flood / 45 * f('flood')) && trigger('flood')) return;
+      if (roll(C.lightning / 45 * f('lightning')) && trigger('fire', { cause: 'blitz', strength: 0.4 })) return;
+      if (w.wind >= E.bridge.wind && roll(C.gale / 45 * f('gale')) && trigger('bridge')) return;
     }
-    if (w.wind >= E.fire.windMin && w.rain < 0.3 && roll(C.sparks / 60)) {
-      for (const f of S.buildings) {
-        if (f.type !== 'feuerstelle' || !f.lit) continue;
+    if (f('melt') > 0 && w.type !== 'storm' && roll(C.melt / day * f('melt')) && trigger('flood', { melt: true })) return;   // Schneeschmelze
+    if (w.wind >= E.fire.windMin && w.rain < 0.3 && roll(C.sparks / 60 * f('sparks'))) {
+      for (const fs of S.buildings) {
+        if (fs.type !== 'feuerstelle' || fs.lit !== true) continue;
         let best = null, bd = E.fire.sparkDist;
-        for (const b of S.buildings) if (burns(b) && !(b.fire > 0)) { const d = rectGap(f, b); if (d < bd) { bd = d; best = b; } }
+        for (const b of S.buildings) if (burns(b) && !(b.fire > 0) && b.prog >= 1) { const d = rectGap(fs, b); if (d < bd) { bd = d; best = b; } }
         if (best && ignite(best.id, 'funken')) return;
       }
     }
-    // Muren gehen vor allem bei Regen ab und dort, wo der Schutzwald fehlt
-    let slide = 0; for (const b of S.buildings) { const h = slopePath(b.x, b.z); if (h.risk > 0.25) slide = Math.max(slide, h.risk * (1 - 0.8 * shelter(forestOn(h.path).length, h.path))); }
-    if (slide > 0 && roll(C.avalanche / BALANCE.dayLength * (w.rain > 0.3 ? 3 : 1) * slide) && trigger('avalanche')) return;
-    if (S.cows.length >= 2 && roll(C.cattle / BALANCE.dayLength)) trigger('cattlePlague');
+    // Muren gehen vor allem bei Regen ab, Lawinen (Winter, Frühling) auch so – und beide dort, wo der Schutzwald fehlt
+    let slide = 0; for (const b of S.buildings) { if (b.host) continue; const h = slopePath(b.x, b.z); if (h.risk > 0.25) slide = Math.max(slide, h.risk * (1 - 0.8 * shelter(forestOn(h.path).length, h.path))); }
+    if (slide > 0 && roll(C.avalanche / day * f('avalanche') * (snowy(S) ? 1.5 : w.rain > 0.3 ? 3 : 0.6) * slide) && trigger('avalanche')) return;
+    if (roll(C.rockfall / day * f('rockfall')) && trigger('rockfall')) return;
+    if (S.cows.length >= 2 && roll(C.cattle / day)) trigger('cattlePlague');
   }
+  Bus.on('raid:over', () => { const S = Sim.S; if (S && S.ev) S.ev.cool = Math.max(S.ev.cool, E.afterRaid); });
   Bus.on('trader:arrived', () => { const S = Sim.S; if (S && S.ev && !quiet(S) && Math.random() < E.chance.plague) trigger('plague'); });
   Bus.on('lightning', (x, z) => {     // ein echter Einschlag direkt neben einem Gebäude
-    const S = Sim.S; if (striking || !S || !S.ev || quiet(S)) return;
+    const S = Sim.S; if (striking || !S || !S.ev || quiet(S) || sf(S, 'lightning') <= 0) return;
     let best = null, bd = E.fire.strikeDist;
     for (const b of S.buildings) if (burns(b)) { const d = rectDist(b, x, z); if (d < bd) { bd = d; best = b; } }
     if (best) ignite(best.id, 'blitz', 0.4);
@@ -3045,7 +3254,9 @@ BALANCE.events = {
       if (!Object.keys(c).every(k => (S.res[k] || 0) >= c[k])) return false;
       for (const k in c) S.res[k] -= c[k]; b.shore = true; Bus.emit('building:shored', b); return true;
     },
-    isolate, cull, treatCow,
+    isolate, cull, treatCow, dispatch, canSend, REASONS,
+    blockade: () => { const e = Sim.S && Sim.S.ev && find('blockade'); return e ? Object.assign({}, e, REASONS[e.r], { reason: e.r }) : null; },
+    busy: () => !!(Sim.S && Sim.S.ev) && busy(),
     random(on) { Sim.S.ev.off = !on; },
     DEFS,
   };
@@ -6471,7 +6682,7 @@ const UI = (() => {
   const click = () => Sound.play('click');
   // Erweiterungspunkte: info[Gebäudetyp](b, S) → HTML-Zusatz; sel[Art](sel, S) → HTML für eigene Auswahl-Arten (null = Auswahl ungültig);
   // act[Name](sel, S) → Klick auf data-act="Name"; agent(a, S) → HTML-Zusatz im Bewohnerfenster
-  const EXT = { info: {}, sel: {}, act: {}, agent: [] };
+  const EXT = { info: {}, sel: {}, act: {}, agent: [], cow: [] };
 
   function init() {
     root = $('#ui');
@@ -6624,7 +6835,7 @@ const UI = (() => {
     }
     if (sel.kind === 'cow') {
       const c = sel.ref; if (!S.cows.includes(c)) return null;
-      return `<h3>${c.name}</h3><div class="sub">Milchkuh${c.stall ? '' : ' · herrenlos'}</div><div class="status${c.stall ? '' : ' bad'}">${c.stall ? STATE_COW[c.state] || '' : 'Hat keinen Stall – ein Kuhstall mit freiem Platz nimmt sie auf.'}</div><div class="row"><span>${ic('milch')} Milch</span>${bar(c.milk / BALANCE.milkMax * 100)}</div><button class="btn gold wide" data-act="milk" ${Sim.milkBlock(c.id) ? 'disabled' : ''} title="${Sim.milkBlock(c.id)}">${ic('milch')} Selber melken</button><div class="hint">${Sim.milkBlock(c.id) || 'Eine Kanne ist bereit.'} Kühe geben nur auf der Weide Milch. Bei Gewitter gehören sie in den Stall.</div>`;
+      return `<h3>${c.name}</h3><div class="sub">Milchkuh${c.stall ? '' : ' · herrenlos'}</div><div class="status${c.stall ? '' : ' bad'}">${c.stall ? STATE_COW[c.state] || '' : 'Hat keinen Stall – ein Kuhstall mit freiem Platz nimmt sie auf.'}</div><div class="row"><span>${ic('milch')} Milch</span>${bar(c.milk / BALANCE.milkMax * 100)}</div>${EXT.cow.map(f => f(c, S) || '').join('')}<button class="btn gold wide" data-act="milk" ${Sim.milkBlock(c.id) ? 'disabled' : ''} title="${Sim.milkBlock(c.id)}">${ic('milch')} Selber melken</button><div class="hint">${Sim.milkBlock(c.id) || 'Eine Kanne ist bereit.'} Kühe geben nur auf der Weide Milch. Bei Gewitter gehören sie in den Stall.</div>`;
     }
     if (sel.kind === 'bush') { const b = S.bushes[sel.ref]; return `<h3>Holunderstrauch</h3><div class="sub">Wild gewachsen am Bach</div><div class="row"><span>${ic('holunder')} Reife Dolden</span>${bar(b.n / BALANCE.bushMax * 100)}</div><div class="hint">Eine Sudhütte in der Nähe erntet die Dolden und kocht Sirup daraus.</div>`; }
     if (sel.kind === 'trader') return `<h3>Händler Xaver</h3><div class="sub">Fahrender Händler aus dem Tal</div><div class="status">${sel.ref.state === 'waiting' ? 'Wartet am Almhaus auf Kundschaft' : sel.ref.state === 'coming' ? 'Steigt den Saumpfad herauf' : 'Zieht zurück ins Tal'}</div>${sel.ref.state === 'waiting' ? `<button class="btn gold wide" data-act="trade">${ic('taler')} Handeln</button>` : ''}`;
@@ -7554,6 +7765,23 @@ const KampfView = (() => {
     g.strokeStyle = '#b9bcc0'; g.lineWidth = 4; g.beginPath(); g.moveTo(40, 30); g.lineTo(54, 8); g.stroke(); g.fillStyle = '#ffab8f'; g.font = 'bold 20px Georgia'; g.textAlign = 'center'; g.fillText('leer', 30, 49);
   };
 
+  D.ev_rockfall = g => {
+    g.fillStyle = '#8f8a80'; g.beginPath(); g.moveTo(2, 60); g.lineTo(2, 10); g.lineTo(20, 4); g.lineTo(30, 26); g.lineTo(22, 60); g.closePath(); g.fill();
+    g.fillStyle = '#6b655c'; g.beginPath(); g.moveTo(2, 60); g.lineTo(12, 30); g.lineTo(22, 60); g.closePath(); g.fill();
+    g.fillStyle = '#5a5148'; for (const [x, y, r] of [[38, 18, 6], [46, 34, 8], [36, 44, 5], [52, 52, 6]]) { g.beginPath(); g.moveTo(x - r, y); g.lineTo(x - r * 0.3, y - r); g.lineTo(x + r, y - r * 0.4); g.lineTo(x + r * 0.7, y + r * 0.8); g.lineTo(x - r * 0.5, y + r); g.closePath(); g.fill(); }
+    g.strokeStyle = '#3a3026'; g.lineWidth = 2.5; for (const [x, y] of [[36, 8], [47, 22], [40, 36]]) { g.beginPath(); g.moveTo(x, y); g.lineTo(x - 5, y - 8); g.stroke(); }
+  };
+  D.ev_bridge = g => {
+    g.strokeStyle = '#6fa3c0'; g.lineWidth = 5; for (const y of [50, 58]) { g.beginPath(); g.moveTo(4, y); for (let x = 4; x <= 60; x += 14) g.quadraticCurveTo(x + 3.5, y - 5, x + 7, y), g.quadraticCurveTo(x + 10.5, y + 5, x + 14, y); g.stroke(); }
+    g.fillStyle = '#7a5536'; g.save(); g.translate(18, 34); g.rotate(-0.12); g.fillRect(-16, -4, 26, 7); g.fillRect(-12, 3, 4, 14); g.restore(); g.save(); g.translate(48, 30); g.rotate(0.45); g.fillRect(-10, -4, 22, 7); g.fillRect(4, 3, 4, 12); g.restore();
+    g.strokeStyle = '#f4ecd8'; g.lineWidth = 3; for (const [y, w] of [[8, 34], [16, 24], [24, 30]]) { g.beginPath(); g.moveTo(10, y); g.quadraticCurveTo(10 + w * 0.6, y - 5, 10 + w, y + 2); g.stroke(); }
+  };
+  D.ev_blockade = g => {
+    g.fillStyle = '#24365a'; g.beginPath(); g.ellipse(32, 30, 20, 4, 0, 0, TAU); g.fill(); g.fillStyle = '#1d1d22'; g.fillRect(22, 10, 20, 20); g.fillStyle = '#b8862e'; g.fillRect(22, 24, 20, 4);
+    g.fillStyle = '#8a6a45'; g.fillRect(18, 40, 28, 16); g.strokeStyle = '#3a2616'; g.lineWidth = 2; g.strokeRect(18, 40, 28, 16);
+    g.strokeStyle = '#c0392b'; g.lineWidth = 7; g.beginPath(); g.moveTo(10, 10); g.lineTo(54, 56); g.moveTo(54, 10); g.lineTo(10, 56); g.stroke();
+  };
+
   // --------------------------------- Klänge --------------------------------
   const K = Sound.kit;
   Sound.FX.ev_alarm = (k = 1) => { const t = K.now(); for (let i = 0; i < 7; i++) [[1, 1], [2.76, 0.5], [5.4, 0.25]].forEach(([m, a]) => K.tone('sine', 830 * m, t + i * 0.2, 0.002, 0.32, 0.17 * a * k, null, { rev: true })); };
@@ -7574,17 +7802,24 @@ const KampfView = (() => {
 .ev-row:hover{filter:brightness(1.25)}.ev-row .ic{width:32px;height:32px;flex:none}.ev-row b{display:block;font-size:14.5px;line-height:1.1}.ev-row small{display:block;font-size:12px;opacity:.9;line-height:1.2}
 .ev-row.run{border-color:#7a2010;background:linear-gradient(rgba(140,50,25,.75),rgba(60,16,8,.8));animation:evpulse 1.3s infinite}.ev-row.warn b{color:#ffd98a}
 @keyframes evpulse{50%{box-shadow:0 0 12px 2px rgba(255,120,60,.7)}}
+.ev-send{display:block;width:100%;padding:5px 8px;min-height:34px;font-size:13px;margin:0 0 3px}.ev-send .ic{width:16px;height:16px}
 .ev-btns{display:flex;gap:4px;flex-wrap:wrap;margin:2px 0 6px 12px}.ev-btns .btn{padding:4px 9px;min-height:32px;font-size:12.5px}
 @media (max-width:820px),(max-height:520px){#ev-panel{bottom:96px;width:auto;max-width:46vw;padding:5px 5px 2px;gap:3px}#ev-panel h4{display:none}.ev-row{min-height:34px;padding:2px 8px 2px 3px}.ev-row .ic{width:24px;height:24px}.ev-row b{font-size:12.5px}.ev-row small{display:none}}`;
   document.head.appendChild(style);
 
   let panel = null, panelHTML = '', uiT = 0;
-  const ICON = { flood: 'ev_flood', avalanche: 'ev_avalanche', fire: 'ev_fire', plague: 'ev_plague', cattlePlague: 'ev_cattlePlague', famine: 'ev_famine' };
+  const ICON = { flood: 'ev_flood', avalanche: 'ev_avalanche', fire: 'ev_fire', plague: 'ev_plague', cattlePlague: 'ev_cattlePlague', famine: 'ev_famine', rockfall: 'ev_rockfall', bridge: 'ev_bridge', blockade: 'ev_blockade' };
+  // Knopf „Knecht entsenden“, solange der Händler aus einem behebbaren Grund ausbleibt
+  function sendBtn(S, agentId) {
+    const b = Sim.events.blockade(); if (!b || !b.fix || b.sent || b.cleared) return '';
+    const c = b.cost || {}, can = Object.keys(c).every(k => (S.res[k] || 0) >= c[k]) && (agentId ? Sim.events.canSend(Sim.getA(agentId)) : S.agents.some(Sim.events.canSend));
+    return `<button class="btn gold ev-send" data-ev="send${agentId ? ':' + agentId : ''}" ${can ? '' : 'disabled'}>${agentId ? 'Ins Tal schicken: Weg frei machen' : 'Knecht ins Tal entsenden'}${Object.keys(c).length ? ' (' + Object.keys(c).map(k => `${UI.ic(k)} ${c[k]}`).join(' ') + ')' : ''}</button>`;
+  }
   function jump(id) {
     const S = Sim.S, e = S.ev.list.find(q => q.id === id); if (!e) return;
     Sound.play('click');
     Gfx.Cam.set({ x: e.x, z: e.z, dist: Math.min(Gfx.Cam.tdist, 46) });
-    const b = e.k === 'fire' ? Sim.getB(e.bid) : e.k === 'avalanche' ? Sim.getB(e.tid) : e.k === 'famine' ? S.buildings.find(q => q.type === 'almhaus') : null;
+    const b = e.k === 'fire' ? Sim.getB(e.bid) : e.k === 'avalanche' || e.k === 'bridge' ? Sim.getB(e.tid) : e.k === 'famine' || e.k === 'blockade' ? S.buildings.find(q => q.type === 'almhaus') : null;
     if (b) UI.select({ kind: 'building', ref: b });
     else if (e.k === 'cattlePlague') { const c = S.cows.find(q => q.sick > 0); if (c) UI.select(c.state === 'inStall' ? { kind: 'building', ref: Sim.getB(c.stall) } : { kind: 'cow', ref: c }); }
   }
@@ -7598,7 +7833,7 @@ const KampfView = (() => {
   function updatePanel(S) {
     const p = ensurePanel(); if (!p) return;
     const l = S.mode === 'menu' ? [] : Sim.events.active();
-    const html = l.length ? '<h4>Gefahren</h4>' + l.map(e => `<button class="ev-row ${e.phase}" data-evgo="${e.id}" title="Hinspringen">${UI.ic(ICON[e.k])}<span><b>${e.name}</b><small>${e.text}</small></span></button>`).join('') : '';
+    const html = l.length ? '<h4>Gefahren</h4>' + l.map(e => `<button class="ev-row ${e.phase}" data-evgo="${e.id}" title="Hinspringen">${UI.ic(ICON[e.k])}<span><b>${e.name}</b><small>${e.text}</small></span></button>${e.k === 'blockade' ? sendBtn(S) : ''}`).join('') : '';
     if (html !== panelHTML) { panelHTML = html; p.innerHTML = html; p.classList.toggle('hidden', !html); }
   }
 
@@ -7613,7 +7848,7 @@ const KampfView = (() => {
     if (b.fire > 0) { const n = S.agents.filter(a => a.duty && a.duty.k === 'loeschen' && a.duty.b === b.id).length; h += `<div class="status bad">Es brennt! ${n ? n + (n === 1 ? ' Helfer trägt' : ' Helfer tragen') + ' Wasser vom Bach herbei.' : 'Niemand ist frei zum Löschen.'}</div><div class="row"><span>${UI.ic('ev_fire')} Feuer</span>${UI.bar(b.fire * 100, 'low')}</div>`; }
     if (!BUILDINGS[b.type].open) {
       const hz = Sim.events.hazard(b.id);
-      if (hz && hz.risk > 0.25) h += `<div class="row"><span>${UI.ic('ev_avalanche')} ${S.season === 'winter' ? 'Lawinengefahr' : 'Murengefahr'}</span><b class="${hz.forest < 0.5 ? 'bad' : ''}">${hz.risk > 0.6 ? 'hoch' : 'mittel'}</b></div><div class="row sm"><span>Schutzwald am Hang</span>${UI.bar(hz.forest * 100, hz.forest < 0.5 ? 'low' : '')}</div>${hz.forest < 1 ? '<div class="hint">Jeder Baum am Hang darüber bremst die Mure – wer dort abholzt, lebt gefährlich.</div>' : ''}`;
+      if (hz && hz.risk > 0.25) h += `<div class="row"><span>${UI.ic('ev_avalanche')} ${BALANCE.events.snow.includes(S.season) ? 'Lawinengefahr' : 'Murengefahr'}</span><b class="${hz.forest < 0.5 ? 'bad' : ''}">${hz.risk > 0.6 ? 'hoch' : 'mittel'}</b></div><div class="row sm"><span>Schutzwald am Hang</span>${UI.bar(hz.forest * 100, hz.forest < 0.5 ? 'low' : '')}</div>${hz.forest < 1 ? '<div class="hint">Jeder Baum am Hang darüber bremst die Mure – wer dort abholzt, lebt gefährlich.</div>' : ''}`;
       const r = Sim.rectOf(b.type, b.x, b.z, b.rot);
       if (Math.max(Sim.events.flooded(b.x, b.z), Sim.events.flooded(r.x0, r.z0), Sim.events.flooded(r.x1, r.z0), Sim.events.flooded(r.x0, r.z1), Sim.events.flooded(r.x1, r.z1)) > 0) {
         const c = E.flood.shoreCost, can = Object.keys(c).every(k => (S.res[k] || 0) >= c[k]);
@@ -7623,6 +7858,7 @@ const KampfView = (() => {
     const ill = S.agents.filter(a => a.sick > 0 && a.home === b.id);
     if (ill.length) h += `<div class="status bad">${UI.ic('ev_plague')} Krank im Bett: ${ill.map(a => a.name + (a.sev && a.crisis >= E.plague.crisisWarn ? ' (schwer)' : '')).join(', ')}</div>`;
     if (b.type === 'stall') { const cs = S.cows.filter(c => c.stall === b.id && c.sick > 0); if (cs.length) h += `<div class="status bad">${UI.ic('ev_cattlePlague')} Viehseuche im Stall – kranke Kühe geben keine Milch und stecken die anderen an.</div>` + cs.map(c => cowRow(c, S)).join(''); }
+    if (b.type === 'almhaus') { const k = Sim.events.active('blockade')[0]; if (k) h += `<div class="status bad">${UI.ic('ev_blockade')} Der Händler bleibt aus. ${k.text}</div>${sendBtn(S)}`; }
     if (b.type === 'almhaus' && (S.res.medizin >= 1 || Sim.events.sick().length)) h += `<div class="row"><span>${UI.ic('medizin')} Medizin</span><b>${Math.floor(S.res.medizin)}</b></div>`;
     return h;
   }
@@ -7636,16 +7872,14 @@ const KampfView = (() => {
     if (a.sick > 0) return `<div class="status bad">${UI.ic('ev_plague')} ${a.sev && a.crisis >= E.plague.crisisWarn ? 'Schwer krank – braucht Medizin oder kräftiges Essen!' : 'Krank – arbeitet nicht und steckt Mitbewohner an.'}${a.med ? ' Hat Medizin bekommen.' : ''}</div>`;
     if (a.duty && a.duty.k === 'loeschen') return `<div class="status bad">${UI.ic('ev_fire')} Hilft in der Eimerkette.</div>`;
     if (a.duty && a.duty.k === 'leave') return '<div class="status bad">Hat genug vom Hungern und verlässt die Alm.</div>';
+    if (a.duty && a.duty.k === 'wegbau') return `<div class="status">${UI.ic('ev_blockade')} Macht im Tal den Weg für den Händler frei.</div>`;
+    if (Sim.events.canSend(a)) return sendBtn(S, a.id);
     return '';
   });
-  // Das Kuhfenster des Kerns hat keinen Erweiterungspunkt: der Zusatz wird nach jedem Neuzeichnen angehängt
-  function cowExtra() {
-    const sel = UI.selection, p = document.getElementById('info'); if (!p || !sel || sel.kind !== 'cow' || !(sel.ref.sick > 0)) return;
-    const c = sel.ref, key = `${c.id}|${c.iso ? 1 : 0}|${c.sev && c.crisis >= E.cattle.crisisWarn ? 1 : 0}|${Sim.S.res.medizin >= 1 ? 1 : 0}`, old = p.querySelector('.ev-cow');
-    if (old && old.dataset.k === key) return;
-    if (old) old.remove();
-    p.insertAdjacentHTML('beforeend', `<div class="ev-cow" data-k="${key}"><div class="status bad">${UI.ic('ev_cattlePlague')} Viehseuche – gibt keine Milch und steckt Stallgenossen an.</div>${cowRow(c, Sim.S)}</div>`);
-  }
+  UI.ext.cow.push((c, S) => {
+    if (c.sick > 0) return `<div class="status bad">${UI.ic('ev_cattlePlague')} Viehseuche – gibt keine Milch und steckt Stallgenossen an.</div>${cowRow(c, S)}`;
+    return c.hp < 1 ? '<div class="status bad">Verletzt – erholt sich mit der Zeit.</div>' : '';
+  });
   document.addEventListener('click', e => {
     const t = e.target.closest('[data-ev]'); if (!t || t.disabled) return;
     const [act, id] = t.dataset.ev.split(':'), ev = Sim.events; let ok = true;
@@ -7653,11 +7887,12 @@ const KampfView = (() => {
     else if (act === 'treat') ok = ev.treatCow(+id);
     else if (act === 'cull') { ok = ev.cull(+id); if (ok) Sound.play('moo', 0.5); }
     else if (act === 'shore') ok = ev.shore(+id);
-    Sound.play(ok ? 'click' : 'error'); UI.refresh(); cowExtra();
+    else if (act === 'send') { ok = ev.dispatch(id ? +id : undefined); if (!ok) UI.toast('Gerade ist niemand frei, den du ins Tal schicken könntest (oder es fehlt das Material).', 'warn'); }
+    Sound.play(ok ? 'click' : 'error'); UI.refresh(); panelHTML = '-';
   });
 
   // ------------------------------ Szenenobjekte ----------------------------
-  let flames = [], floodMesh = null, floodU = null, floodLvl = 0, rocks = [], marks = [], snd = { cr: 0, al: 0, ru: 0, wa: 0 }, obs = null;
+  let flames = [], floodMesh = null, floodU = null, floodLvl = 0, rocks = [], marks = [], snd = { cr: 0, al: 0, ru: 0, wa: 0 };
   function buildScene() {
     const scene = Gfx.scene;
     for (const f of flames) scene.remove(f.g); for (const r of rocks) scene.remove(r); for (const m of marks) scene.remove(m); if (floodMesh) scene.remove(floodMesh);
@@ -7740,6 +7975,7 @@ const KampfView = (() => {
   // Traglasten: Löscheimer und Bündel der Abwanderer
   const PROPS = {
     eimer: [b => { b.cyl('wood', 0.17, 0.13, 0.3, 0, 0, 0, { c: 0x8a6a45, seg: 9 }); b.cyl('metal', 0.175, 0.175, 0.04, 0, 0.22, 0, { c: 0x3a3a3c, seg: 9 }); b.cyl('plain', 0.15, 0.15, 0.02, 0, 0.27, 0, { c: 0x4f8fb0, seg: 9 }); }, 0, 0.84, 0.38],
+    werkzeug: [b => { b.cyl('wood', 0.022, 0.022, 1.25, 0, 0, 0, { rx: 1.0, c: 0x7d6044, seg: 5 }); b.box('metal', 0.2, 0.26, 0.03, 0, 0.42, -0.58, { rx: 1.0, c: 0x8a8d92 }); }, 0.24, 1.42, 0],
     buendel: [b => { b.cyl('wood', 0.02, 0.02, 1.1, 0, 0, 0, { rx: 1.1, c: 0x6b4c30, seg: 5 }); b.ball('plain', 0.2, 0, 0.3, -0.5, { c: 0xb8554a, detail: 1, sy: 0.85 }); }, 0.24, 1.42, 0],
   };
   function carryProp(h, want) {
@@ -7765,7 +8001,7 @@ const KampfView = (() => {
     Tutorial.CHECK.fireOut = g => { const n = g.n || 1, v = Math.min(n, Sim.stat('ev.fire.out')); return [v >= n && !Sim.events.burning().length, n > 1 ? `${v} / ${n}` : '']; };
     Tutorial.CHECK.healthy = () => [!Sim.events.sick().length && !Sim.events.sickCows().length];
     Tutorial.ACT.event = a => Sim.events.trigger(a.ev, a);
-    if (!obs && window.MutationObserver) { const p = document.getElementById('info'); if (p) { obs = new MutationObserver(cowExtra); obs.observe(p, { childList: true }); } }
+    Tutorial.CHECK.traderFree = () => [!Sim.events.blockade()];
   });
 
   Gfx.hooks.update.push((S, dt, night) => {
@@ -7801,42 +8037,42 @@ const KampfView = (() => {
     let mi = 0;
     for (const a of S.agents) {
       const h = Gfx.agentObj(a.id); if (!h) continue;
-      const want = a.carry === 'eimer' || a.carry === 'buendel' ? a.carry : null; if (h.evWant !== want) carryProp(h, want);
+      const want = PROPS[a.carry] ? a.carry : null; if (h.evWant !== want) carryProp(h, want);
       if (a.sick > 0 && !a.asleep && mi < marks.length) { const m = marks[mi++]; m.visible = true; m.position.set(a.x, Terrain.h(a.x, a.z) + 2.75 + Math.sin(t * 3 + a.id) * 0.12, a.z); m.rotation.y = t * 2; }
     }
     for (const c of S.cows) if (c.sick > 0 && c.state !== 'inStall' && mi < marks.length) { const m = marks[mi++]; m.visible = true; m.position.set(c.x, Terrain.h(c.x, c.z) + 2.5 + Math.sin(t * 3 + c.id) * 0.12, c.z); m.rotation.y = t * 2; }
     for (let i = mi; i < marks.length; i++) if (marks[i].visible) marks[i].visible = false;
     // ---- Hochwasser ----
-    let fe = null, ae = null; for (const e of S.ev.list) { if (e.k === 'flood') fe = e; else if (e.k === 'avalanche') ae = e; }
+    let fe = null, ae = null; for (const e of S.ev.list) { if (e.k === 'flood') fe = e; else if (e.k === 'avalanche' || e.k === 'rockfall') ae = e; }
     const target = fe ? (fe.phase === 'warn' ? 0.15 * clamp(1 - fe.t / E.flood.warn, 0, 1) + 0.02 : Math.max(fe.lvl, 0.02)) : 0;
     floodLvl = lerp(floodLvl, target, Math.min(1, dt * 1.6)); floodMesh.visible = floodLvl > 0.004; floodU.uLvl.value = floodLvl;
     if (fe && !quiet) { snd.wa -= dt; if (snd.wa <= 0) { snd.wa = 1.1; Sound.playAt('ev_water', Terrain.streamX(Gfx.Cam.z), Gfx.Cam.z, 150, 0); } }
     // ---- Lawine / Mure ----
     if (ae) {
-      const path = ae.path, cloud = (x, z, n, sp) => slideCloud(x, z, n, sp, S.season === 'winter');
+      const path = ae.path, small = ae.k === 'rockfall', A = E[ae.k], cloud = (x, z, n, sp) => slideCloud(x, z, n, sp, !!ae.snow);
       if (ae.phase === 'warn') {
         if (Math.random() < dt * 2.5) cloud(path[0][0] + rnd(6), path[0][1] + rnd(6), 2, 2);
         snd.ru -= dt; if (snd.ru <= 0 && !quiet) { snd.ru = 4 + Math.random() * 3; Sound.playAt('ev_rumble', path[0][0], path[0][1], 260, 0); }
       } else {
         pathAt(path, ae.p, pt);
-        if (!ae.done) { const n = Math.ceil(dt * 110); for (let i = 0; i < n; i++) { pathAt(path, ae.p - Math.random() * 0.2, pt2); cloud(pt2.x + rnd(8), pt2.z + rnd(8), 1, 3); } }
-        else if (Math.random() < dt * 14 * Math.max(0, 1 - (ae.age - ae.len / E.avalanche.speed) / E.avalanche.settle)) cloud(pt.x + rnd(12), pt.z + rnd(12), 1, 4);
-        const n = Math.round(rocks.length * clamp(0.3 + (ae.dmgK === undefined ? 1 : ae.dmgK), 0.3, 1));
+        if (!ae.done) { const n = Math.ceil(dt * (small ? 30 : 110)); for (let i = 0; i < n; i++) { pathAt(path, ae.p - Math.random() * 0.2, pt2); cloud(pt2.x + rnd(8), pt2.z + rnd(8), 1, 3); } }
+        else if (Math.random() < dt * 14 * Math.max(0, 1 - (ae.age - ae.len / A.speed) / A.settle)) cloud(pt.x + rnd(small ? 5 : 12), pt.z + rnd(small ? 5 : 12), 1, 4);
+        const n = small ? 4 : Math.round(rocks.length * clamp(0.3 + (ae.dmgK === undefined ? 1 : ae.dmgK), 0.3, 1)), lk = small ? 0.35 : 1;
         for (let i = 0; i < rocks.length; i++) {
           const r = rocks[i], u = clamp(ae.p - r.userData.lag, 0, 1 - r.userData.lag * 0.6); r.visible = i < n && u > 0; if (!r.visible) continue;
           pathAt(path, u, pt2); pathAt(path, Math.min(1, u + 0.02), pt);
-          const dx = pt.x - pt2.x, dz = pt.z - pt2.z, dl = Math.hypot(dx, dz) || 1, x = pt2.x - dz / dl * r.userData.lat * (0.3 + u), z = pt2.z + dx / dl * r.userData.lat * (0.3 + u), roll = ae.done ? 0 : 1;
+          const dx = pt.x - pt2.x, dz = pt.z - pt2.z, dl = Math.hypot(dx, dz) || 1, x = pt2.x - dz / dl * r.userData.lat * lk * (0.3 + u), z = pt2.z + dx / dl * r.userData.lat * lk * (0.3 + u), roll = ae.done ? 0 : 1;
           r.position.set(x, Terrain.h(x, z) + r.scale.y * 0.5 + roll * Math.abs(Math.sin(t * 7 + i * 1.3)) * 1.3, z); if (roll) { r.rotation.x += dt * 7; r.rotation.z += dt * 4; }
         }
       }
     } else if (rocks[0].visible || rocks.some(r => r.visible)) for (const r of rocks) r.visible = false;
     // ---- Warnfenster ----
-    uiT -= dt; if (uiT <= 0) { uiT = 0.25; updatePanel(S); cowExtra(); }
+    uiT -= dt; if (uiT <= 0) { uiT = 0.25; updatePanel(S); }
   });
 
   // Einmalige Effekte und Klänge
   const live = () => Sim.S && Sim.S.mode !== 'menu';
-  Bus.on('event:warn', e => { if (!live()) return; panelHTML = '-'; if (e.k === 'avalanche') Sound.play('ev_rumble', 0.9); else if (e.k === 'plague') Sound.play('ev_cough', 0.8); else if (e.k === 'cattlePlague') Sound.play('moo', 0.5); else if (e.k === 'flood') Sound.play('ev_water', 0.9); });
+  Bus.on('event:warn', e => { if (!live()) return; panelHTML = '-'; if (e.k === 'avalanche' || e.k === 'rockfall') Sound.play('ev_rumble', 0.9); else if (e.k === 'bridge') Sound.play('ev_water', 0.7); else if (e.k === 'plague') Sound.play('ev_cough', 0.8); else if (e.k === 'cattlePlague') Sound.play('moo', 0.5); else if (e.k === 'flood') Sound.play('ev_water', 0.9); });
   Bus.on('event:start', e => { if (!live()) return; panelHTML = '-'; if (e.k === 'avalanche') Sound.playAt('ev_roar', e.x, e.z, 320, 0); else if (e.k === 'flood') Sound.play('ev_water', 1); else if (e.k === 'fire') Sound.play('ev_alarm', 1); });
   Bus.on('event:end', () => { panelHTML = '-'; });
   Bus.on('fire:start', b => { if (live()) Sound.playAt('ev_crackle', b.x, b.z, 200, 0); });
@@ -7846,7 +8082,10 @@ const KampfView = (() => {
     Sound.playAt('ev_hiss', b.x, b.z, 110, 0);
   });
   Bus.on('fire:out', (b, how) => { if (how === 'crew' && live()) Sound.play('goal'); if (how !== 'destroyed') look(b); });
-  Bus.on('avalanche:hit', (e, dmg) => { slideCloud(e.x, e.z, 36, 13, Sim.S.season === 'winter'); if (dmg > 0) Sound.playAt('ev_crash', e.x, e.z, 260, 0); });
+  Bus.on('rockfall:hit', (e, hit) => { slideCloud(e.x, e.z, 14, 6, false); Sound.playAt('ev_crash', e.x, e.z, 220, 0); });
+  Bus.on('bridge:hit', (b, dmg, gone) => { for (let i = 0; i < 5; i++) Gfx.dust(b.x + rnd(10), Terrain.h(b.x, b.z) + 1.5, b.z + rnd(4), 6, 4); if (live()) Sound.playAt(gone ? 'ev_crash' : 'treefall', b.x, b.z, 260, 0); });
+  Bus.on('dispatch:back', () => { if (live()) Sound.play('goal'); });
+  Bus.on('avalanche:hit', (e, dmg) => { slideCloud(e.x, e.z, 36, 13, !!e.snow); if (dmg > 0) Sound.playAt('ev_crash', e.x, e.z, 260, 0); });
   Bus.on('agent:sick', a => { if (live()) Sound.playAt('ev_cough', a.x, a.z, 120, 0); });
   Bus.on('agent:died', () => { if (live()) Sound.play('chapel'); });
   Bus.on('cow:sick', c => { if (live()) Sound.playAt('moo', c.x, c.z, 140); });
