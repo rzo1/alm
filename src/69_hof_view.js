@@ -252,10 +252,10 @@
   // ------------------------------- Infofenster -----------------------------
   const ic = UI.ic;
   UI.ext.info.huehnerstall = (b, S) => {
-    const hens = S.hens.filter(h => h.stall === b.id), out = hens.filter(h => h.st !== 'in').length, block = Sim.hof.henBlock(b.id), cap = BUILDINGS.huehnerstall.hens;
+    const hens = S.hens.filter(h => h.stall === b.id), out = hens.filter(h => h.st !== 'in').length, block = Sim.hof.henBlock(b.id), cap = Sim.prop(b, 'hens');
     let h = `<div class="row"><span>${ic('huhn')} Hühner</span><b>${hens.length} / ${cap}</b></div>`;
     if (hens.length) h += `<div class="status">${b.shut ? 'Eingesperrt – sicher vor dem Adler, aber sie legen weniger.' : out ? `${out} ${out === 1 ? 'scharrt' : 'scharren'} draußen` : 'Alle im Stall'}</div>`;
-    h += `<div class="row"><span>${ic('ei')} Eier im Nest</span><b>${b.eggs || 0} / ${BALANCE.hof.eggCap}</b></div>`;
+    h += `<div class="row"><span>${ic('ei')} Eier im Nest</span><b>${b.eggs || 0} / ${Sim.prop(b, 'nests') || BALANCE.hof.eggCap}</b></div>`;
     if (S.eagle) h += `<div class="status bad">Ein Adler ist über der Alm!</div>`;
     h += `<button class="btn gold wide" data-act="buyhen" ${block ? 'disabled' : ''}>Huhn kaufen (${ic('taler')} ${BALANCE.hof.henPrice})</button>`;
     if (block) h += `<div class="status bad">${block}</div>`;

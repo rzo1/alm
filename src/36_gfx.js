@@ -171,7 +171,7 @@ const Gfx = (() => {
     const b = o.b, g = o.g;
     for (const c of g.children.slice()) if (c.userData.mdl) drop(c);
     for (const w of o.wheels) drop(w); o.wheels = [];
-    const m = Models.building(b.type, o.hAt, { lvl: b.lvl || 0 });
+    const m = Models.building(b.type, o.hAt, { lvl: b.lvl || 0, ref: b });
     o.fix = []; o.reveal = !m.children.some(c => c.userData.fix) && (!!BUILDINGS[b.type].open || m.children.some(c => { c.geometry.computeBoundingBox(); return c.geometry.boundingBox.min.y < -0.7; }));
     for (const c of m.children.slice()) { c.userData.mdl = 1; if (c.userData.fix) o.fix.push(c); g.add(c); }
     Object.assign(g.userData, m.userData); o.smoke0 = m.userData.smoke || []; o.lvl = b.lvl || 0;
@@ -185,7 +185,7 @@ const Gfx = (() => {
     o.annex = []; o.aw = [];
     const list = Sim.S ? Sim.S.buildings.filter(q => q.host === o.b.id && q.id !== skipId) : [];
     let sm = o.smoke0;
-    if (list.length) Models.annexes(o.b.type, list.map(q => ({ type: q.type, done: q.prog >= 1 })), o.hAt).forEach((p, i) => {
+    if (list.length) Models.annexes(o.b.type, list.map(q => ({ type: q.type, done: q.prog >= 1 })), o.hAt, o.b.lvl || 0).forEach((p, i) => {
       p.traverse(c => { if (c.isMesh) c.userData.mdl = 1; });
       if (p.userData.smoke && p.userData.smoke.length) sm = sm.concat(p.userData.smoke);
       for (const pt of p.userData.cheese || []) { const w = Models.cheeseWheel(); w.scale.setScalar(0.55); w.position.fromArray(pt); w.visible = false; p.add(w); o.aw.push({ w, q: list[i], k: o.aw.filter(e => e.q === list[i]).length }); }
@@ -444,7 +444,7 @@ const Gfx = (() => {
   return { init, update, render, Cam, pick, groundAt, toScreen, setGhost, setMarker, thumbnail, dust, smoke, emit, chips, place, drop, share, hooks: HOOKS,
     get scene() { return scene; }, get camera() { return camera; }, buildingObj: id => bObj.get(id), agentObj: id => aObj.get(id), cowObj: id => cObj.get(id),
     // Prüfung für tools/probe-gfx.mjs: Teile des Gebäudes (samt Einbauten) ohne Bodenkontakt; raw = ohne Hangausgleich
-    floaters(id, raw) { const o = bObj.get(id); return o ? Models.floaters(o.b.type, o.hAt, { lvl: o.b.lvl || 0, raw, annex: Sim.S.buildings.filter(q => q.host === id && q.prog >= 1).map(q => q.type) }) : null; },
+    floaters(id, raw) { const o = bObj.get(id); return o ? Models.floaters(o.b.type, o.hAt, { lvl: o.b.lvl || 0, ref: o.b, raw, annex: Sim.S.buildings.filter(q => q.host === id && q.prog >= 1).map(q => q.type) }) : null; },
     info() { const i = renderer.info; return { calls: i.render.calls, tris: i.render.triangles, geo: i.memory.geometries, tex: i.memory.textures }; }, setSelection(s) { sel = s; }, setHover(h) { hover = h; }, get selection() { return sel; },
     resize: (w, h) => GfxCore.resize(w, h), setQuality: n => GfxCore.setQuality(n) };
 })();

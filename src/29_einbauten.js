@@ -1,13 +1,134 @@
 // ---------------------------------------------------------------------------
-// EINBAUTEN: welche Betriebe der Module sich statt als eigenes Gebäude in ein Haus einbauen lassen
-// (Mehrzweckgebäude – spart Bauplätze der Alm). Steht hinter allen Modulen, weil es deren Gebäudetypen braucht.
+// AUSBAU UND EINBAUTEN: Ausbaustufen der Betriebe aus den Modulen 21–28 und die Zuordnung, welcher Betrieb sich statt als
+// eigenes Gebäude in welches Haus einbauen lässt (Mehrzweckgebäude – spart Bauplätze der Alm).
+//
+// So bekommt ein Gebäude eine Ausbaustufe (ein Datensatz plus ein Modell, siehe src/ERWEITERN.md „Ausbaustufen und Einbauten“):
+//   BUILDINGS.x.levels = [{ name, cost, time, <kennwert>: neuerWert, …, notes: ['Stichpunkt'] }]   – im eigenen Modul oder unten in LEVELS
+//   Models.LV.x = [(b, hAt, opt) => …]                                                              – Modell der Stufe im selben Grundriss
+//   und überall, wo das Modul den Kennwert liest: Sim.prop(gebäude, 'kennwert') statt BUILDINGS.x.kennwert.
+// Allgemeine Kennwerte, die der Kern schon versteht (jedes Gebäude, jede Stufe):
+//   speed (Faktor auf alle Arbeitsschritte im Betrieb), maxWorkers, staff (Kopfzahl ohne eigene Zuteilung), tough (Faktor auf jeden Schaden),
+//   annexSlots, annexNoise, housing, comfort, faith, hay (Heufassung, 2a_jahr.js). Ein Kennwert darf eine Funktion des Gebäudes sein.
+//
+// Öffentliche API  Sim.ausbau
+//   perks(typ, stufe)       Stichpunkte, was Stufe „stufe“ (0 = erste Ausbaustufe) gegenüber dem Stand davor bringt – aus den Daten erzeugt
+//   PERKS.kennwert = (neu, alt, typ) => 'Text' | ''   Wortlaut je Kennwert; Module tragen ihre eigenen ein (unbekannte Kennwerte bleiben stumm)
+//   upgradable(typ)         hat das Gebäude Ausbaustufen?
+//   hosts(typ)              Wirtsgebäude eines Einbaus als [{ type, lvl, name }] (lvl = ab dieser Stufe hat der Wirt Platz)
+//   guests(typ, stufe?)     Betriebe, die sich in dieses Gebäude einbauen lassen (ab der genannten Stufe; ohne Angabe: irgendwann)
+//   into(typ, wirte, opt)   Einbau anmelden (auch von Modulen, die nach dieser Datei laden); opt.noise = Störfaktor im Wohnhaus
+//   nearWater(b)            steht das Gebäude nah genug an einem Bach für ein Wasserrad?
+//   wire()                  Zuordnung erneut anwenden (läuft von selbst bei Spielstart und beim Laden – für Module, die später laden)
 // ---------------------------------------------------------------------------
 (() => {
-  const into = (type, hosts) => { const d = BUILDINGS[type]; if (!d || d.future) return; d.annexOf = (d.annexOf || []).concat(hosts.filter(h => BUILDINGS[h] && !(d.annexOf || []).includes(h))); };
-  into('kueche', ['almhaus', 'almhuette', 'wirtshaus']);       // Küche im Almhaus oder gleich im Gasthaus
-  into('waffenkammer', ['almhaus', 'almhuette']);              // Gewehrschrank in der Stube
-  into('kaesekeller', ['wirtshaus']);                          // Keller unterm Gasthaus
-  if (BUILDINGS.wirtshaus && !BUILDINGS.wirtshaus.future) BUILDINGS.wirtshaus.annexSlots = 1;
-  // Mehr Personal: diesen Betrieben lässt sich eine zweite Kraft zuteilen
-  for (const t of ['fischer', 'jagdhuette', 'kueche', 'wirtshaus']) if (BUILDINGS[t] && BUILDINGS[t].worker && !BUILDINGS[t].maxWorkers) BUILDINGS[t].maxWorkers = 2;
+  // ---- Ausbaustufen der Modul-Gebäude (die des Kerns stehen in 10_data.js, die des Heuschobers in 2a_jahr.js) ----
+  const LEVELS = {
+    huehnerstall: [{ name: 'Hühnerhof', cost: { bretter: 8, taler: 10 }, time: 8, hens: 10, nests: 20, cover: 0.6 }],
+    kueche: [{ name: 'Große Almküche', cost: { bretter: 14, taler: 30 }, time: 12, speed: 1.5, stock: 10 }],
+    wachturm: [{ name: 'Hoher Wachturm', cost: { bretter: 14, taler: 15 }, time: 12, reach: 1.25, warn: 45, eye: 9, plat: 7.48, annexSlots: 1 },
+               { name: 'Gemauerter Wachturm', cost: { bretter: 18, taler: 60 }, time: 18, reach: 1.4, warn: 60, eye: 10, plat: 8.28, tough: 0.5, maxWorkers: 2, signal: true }],
+    fischer: [{ name: 'Fischerhütte mit Reusen', cost: { bretter: 10, taler: 15 }, time: 10, traps: 120 }],
+    jagdhuette: [{ name: 'Jagdhaus', cost: { bretter: 12, taler: 25 }, time: 10, meat: 3, notes: ['Hochsitz und Zerwirkraum'] }],
+    wirtshaus: [{ name: 'Großes Berggasthaus', cost: { bretter: 30, taler: 60 }, time: 16, beds: 7, seats: 12, annexSlots: 2 },
+                { name: 'Berghotel', cost: { bretter: 45, taler: 150 }, time: 24, beds: 12, seats: 16, maxWorkers: 3, notes: ['Veranda und Bettenstock'] }],
+    feuerstelle: [{ name: 'Dorfplatz mit Linde', cost: { bretter: 10, taler: 30 }, time: 10, seats: 18, fest: 50 }],
+    bruecke: [{ name: 'Steinbrücke', cost: { bretter: 12, taler: 60 }, time: 18, tough: 0.2 }],
+  };
+  // ---- Einbauten: [Betrieb, Wirtsgebäude, Störfaktor im Wohnhaus (1 = annexNoise des Wirts)] – fehlende Typen werden übersprungen ----
+  const HOME = ['wohnhuette'];   // Wohnhaus und Großes Wohnhaus (die einfache Wohnhütte hat keinen Platz: annexSlots erst ab Stufe 1)
+  const ANNEX = [
+    ['kueche', ['almhaus', 'almhuette', 'wirtshaus'].concat(HOME), 1],     // Küche im Almhaus, im Gasthaus oder als Stube mit Herd
+    ['waffenkammer', ['almhaus', 'almhuette', 'wachturm'].concat(HOME), 0.5],   // Gewehrschrank in der Stube, Rüstkammer im Turm
+    ['kaesekeller', ['wirtshaus'], 1],                                     // Keller unterm Gasthaus
+    ['sennerei', ['stall'], 1],                                            // Stallsennerei (Kuhstall ab Stufe 2); Sennerei und Käsekeller gehören nicht ins Wohnhaus
+    // Häusliches der Module, die später laden (werden angemeldet, sobald es sie gibt):
+    ['webstube', HOME.concat(['almhaus', 'almhuette']), 0.75],             // Spinn- und Webstube
+    ['brennerei', HOME.concat(['wirtshaus']), 1.5],                        // Brennkessel im Keller
+    ['raeucherkammer', HOME.concat(['almhaus', 'almhuette']), 1.5],        // Selch im Rauchfang
+    ['kraxenkammer', HOME, 0.5], ['versteck', HOME, 0.5],                  // Schmuggel
+    ['speicher', HOME.concat(['almhaus', 'almhuette']), 0.25],             // Vorratskammer
+  ];
+  const real = t => BUILDINGS[t] && !BUILDINGS[t].future;
+  function into(type, hosts, opt) {
+    const d = BUILDINGS[type]; if (!real(type)) return false;
+    d.annexOf = (d.annexOf || []).concat(hosts.filter(h => real(h) && !(d.annexOf || []).includes(h)));
+    if (opt && opt.noise !== undefined && d.noise === undefined) d.noise = opt.noise;
+    return true;
+  }
+  function wire() {
+    for (const t in LEVELS) if (real(t) && !BUILDINGS[t].levels) BUILDINGS[t].levels = LEVELS[t];
+    for (const [t, hosts, noise] of ANNEX) into(t, hosts, { noise });
+    if (real('wirtshaus') && !BUILDINGS.wirtshaus.annexSlots) BUILDINGS.wirtshaus.annexSlots = 1;
+    // Mehr Personal: diesen Betrieben lässt sich eine zweite Kraft zuteilen
+    for (const t of ['fischer', 'jagdhuette', 'kueche', 'wirtshaus']) if (BUILDINGS[t] && BUILDINGS[t].worker && !BUILDINGS[t].maxWorkers) BUILDINGS[t].maxWorkers = 2;
+  }
+  wire();
+  Sim.hooks.newGame.unshift(wire); Sim.hooks.migrate.unshift(wire);   // Module mit höherer Dateinummer sind erst jetzt geladen
+
+  // ---- Was eine Stufe bringt: Stichpunkte aus den Daten ----
+  const pct = v => Math.round(v * 100) + ' %', more = v => '+' + Math.round((v - 1) * 100) + ' %';
+  const cmp = (einheit, vorher) => (n, o) => o !== undefined && o !== n ? `${n} statt ${o} ${einheit}` : `${n} ${einheit}${vorher || ''}`;
+  const K = () => BALANCE.kampf || {}, W = () => (K().weapons || {}).turm || { range: 0 };
+  const PERKS = {
+    housing: cmp('Betten'),
+    comfort: (n, o) => o !== undefined && n !== o ? `Wohnlichkeit ${n} statt ${o}` : '',
+    annexSlots: (n, o) => o ? `${n} statt ${o} Einbauten` : n === 1 ? 'Platz für einen Einbau' : `Platz für ${n} Einbauten`,
+    annexNoise: n => `je Einbau ${n} Punkte weniger Wohnlichkeit`,
+    cows: cmp('Kühe'),
+    hay: (n, o) => o ? `${n} statt ${o} Heu` : `Heuboden für ${n} Heu`,
+    staff: n => n === 2 ? 'zweite Kraft ohne eigene Zuteilung' : `${n} Leute ohne eigene Zuteilung`,
+    maxWorkers: (n, o) => `bis zu ${n} Arbeitskräfte${o ? ` (statt ${o})` : ''}`,
+    speed: n => typeof n === 'number' ? `arbeitet ${more(n).slice(1)} schneller` : '',
+    tough: n => n < 1 ? `gemauert: nimmt nur ${pct(n)} des Schadens` : '',
+    faith: (n, o) => `Glaube ${n} statt ${o}`,
+    boards: (n, o) => `${n} statt ${o || BALANCE.boardsPerTree} Bretter je Baum`,
+    milk: n => `Tränke: ${more(n)} Milch`,
+    calm: n => n ? 'Unterstand: keine Panik bei Gewitter' : '',
+    slots: cmp('Reifeplätze'),
+    ripen: n => `reift ${more(n).slice(1)} schneller`,
+    hens: cmp('Hennen'),
+    nests: (n, o) => `${n} statt ${o || (BALANCE.hof || {}).eggCap || '?'} Nestplätze`,
+    cover: n => `Schutzdach: der Adler geht in ${pct(n)} der Fälle leer aus`,
+    stock: (n, o) => `kocht bis ${n} statt ${o || (BALANCE.hof || {}).dishStock || '?'} Portionen auf Vorrat`,
+    reach: n => `schießt ${Math.round(W().range * n)} statt ${W().range} m weit`,
+    warn: (n, o) => `${n} statt ${o || K().towerWarn || 0} s Vorwarnzeit`,
+    signal: n => n ? 'Signalfeuer hält nachts die Wölfe fern' : '',
+    traps: n => `Reusen: alle ${n} s eine Forelle ohne Arbeit`,
+    meat: (n, o) => `${n} statt ${o || (BALANCE.nahrung || {}).meat || '?'} Wildbret je Stück`,
+    beds: cmp('Gästebetten'),
+    seats: (n, o, t) => t === 'feuerstelle' ? `${n} statt ${o || 12} Sitzplätze am Feuer` : cmp('Sitzplätze')(n, o),
+    fest: (n, o) => `Feierlaune bis ${n} statt ${o || BALANCE.fireFest || '?'}`,
+  };
+  const SKIP = { name: 1, cost: 1, time: 1, notes: 1, desc: 1 };
+  // Wert eines Kennwerts vor der Stufe i (Grundgebäude oder die letzte Stufe davor, die ihn setzt)
+  function before(d, i, key) { for (let l = i - 1; l >= 0; l--) if (d.levels[l][key] !== undefined) return d.levels[l][key]; return d[key]; }
+  function perks(type, i) {
+    const d = BUILDINGS[type], lv = d && d.levels && d.levels[i], out = []; if (!lv) return out;
+    for (const key in lv) {
+      if (SKIP[key] || !PERKS[key]) continue;
+      const o = before(d, i, key), t = PERKS[key](lv[key], typeof o === 'function' ? undefined : o, type);
+      if (t) out.push(t);
+    }
+    if (lv.annexSlots) { const g = guests(type, i + 1).filter(t => !guests(type, i).includes(t)); if (g.length) out.push('nimmt auf: ' + g.map(t => BUILDINGS[t].name).join(', ')); }
+    return out.concat(lv.notes || []);
+  }
+  const upgradable = type => !!(BUILDINGS[type] && BUILDINGS[type].levels && BUILDINGS[type].levels.length);
+  // Ab welcher Stufe hat ein Gebäude Platz für Einbauten (-1 = nie)?
+  function slotLevel(type) {
+    const d = BUILDINGS[type]; if (!d) return -1; if (d.annexSlots) return 0;
+    const i = (d.levels || []).findIndex(l => l.annexSlots); return i < 0 ? -1 : i + 1;
+  }
+  const lvName = (type, lvl) => lvl > 0 ? BUILDINGS[type].levels[lvl - 1].name : BUILDINGS[type].name;
+  const hosts = type => ((BUILDINGS[type] || {}).annexOf || []).filter(real).map(h => ({ type: h, lvl: slotLevel(h) })).filter(h => h.lvl >= 0).map(h => Object.assign(h, { name: lvName(h.type, h.lvl) }));
+  function guests(type, lvl) {
+    const sl = slotLevel(type); if (sl < 0 || (lvl !== undefined && lvl < sl)) return [];
+    return BUILD_ORDER.filter(t => real(t) && (BUILDINGS[t].annexOf || []).includes(type));
+  }
+  // Wasserrad: nur, wo ein Bach nah genug vorbeifließt
+  const WATER = 13;
+  function nearWater(b) {
+    for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; for (const r of [WATER * 0.5, WATER]) if (Terrain.isWater(b.x + Math.sin(a) * r, b.z + Math.cos(a) * r)) return true; }
+    return false;
+  }
+  Sim.ausbau = { perks, PERKS, upgradable, hosts, guests, into, wire, nearWater, slotLevel, LEVELS, WATER };
 })();

@@ -150,7 +150,7 @@ BALANCE.fireFestRate = 0.6;        // … je Sekunde
   }
   const takeBoard = S => { if (S.res.bretter < 1) return false; S.res.bretter -= 1; Sim.addStat('burned.bretter', 1); return true; };
   function stepFires(dt, dh, S) {
-    const night = X.isNight(); let any = false;
+    const night = X.isNight(); let any = false, fest = BALANCE.fireFest;
     for (const b of S.buildings) {
       if (b.type !== 'feuerstelle' || b.prog < 1) continue;
       const want = night && b.on !== false && Sim.usable(b);
@@ -171,20 +171,21 @@ BALANCE.fireFestRate = 0.6;        // … je Sekunde
         if (takeBoard(S)) b.fuel += 1;
         else { b.fuel = 0; b.lit = false; b.dry = true; Bus.emit('fire:out', b, 'holz'); Bus.emit('toast', 'Das Feuer am Dorfplatz ist ausgegangen – die Bretter sind aufgebraucht.', 'warn'); break; }
       }
-      if (b.lit) any = true;
+      if (b.lit) { any = true; if (b.lvl) fest = Math.max(fest, Sim.prop(b, 'fest') || 0); }   // Dorfplatz mit Linde (Ausbaustufe): mehr Feierlaune
     }
     // ein brennendes Feuer hebt die Stimmung (mehrere Feuer zählen nicht doppelt, größere Feste anderer Module bleiben unberührt)
-    if (any && S.festBoost < BALANCE.fireFest) S.festBoost = Math.min(BALANCE.fireFest, S.festBoost + BALANCE.fireFestRate * dt);
+    if (any && S.festBoost < fest) S.festBoost = Math.min(fest, S.festBoost + BALANCE.fireFestRate * dt);
   }
   // Vor dem Schlafengehen ans Feuer: ein Sonderauftrag, der erst NACH Feierabend beginnt (der Arbeitstag wird nicht kürzer)
   // und von selbst endet – danach greift die normale Nachtruhe.
   const gatherTime = S => X.isNight() && S.clock >= Sim.nightFrom() && S.clock < Sim.nightFrom() + BALANCE.fireGatherUntil - BALANCE.nightFrom;   // Feierabend folgt der Jahreszeit
   // Sitzplätze: vier Bänke mit je drei Plätzen im Kreis ums Feuer (dieselben Maße nutzt das Modell); wer keinen Platz findet, steht dazwischen
-  const BENCH = { r: 2.7, gap: 0.62, seats: 12 };
+  const BENCH = { r: 2.7, gap: 0.62, seats: 12, r2: 3.05 };
   function seatOf(b, s) {
-    let ang, r = BENCH.r, off = 0;
+    let ang, r = BENCH.r, off = 0; const more = (Sim.prop(b, 'seats') || BENCH.seats) - BENCH.seats;
     if (s < BENCH.seats) { ang = Math.PI / 4 + Math.floor(s / 3) * Math.PI / 2; off = (s % 3 - 1) * BENCH.gap; }
-    else { const k = s - BENCH.seats; ang = (k % 4) * Math.PI / 2 + ((k >> 2) % 3 - 1) * 0.36; r = 3.1; }
+    else if (s < BENCH.seats + more) { const k = s - BENCH.seats; ang = (k >> 1) * Math.PI / 2 + Math.PI / 2; r = BENCH.r2; off = (k % 2 - 0.5) * BENCH.gap * 1.3; }   // Ausbaustufe: kurze Bänke zwischen den langen (hinten und an den Seiten)
+    else { const k = s - BENCH.seats - more; ang = (k % 4) * Math.PI / 2 + ((k >> 2) % 3 - 1) * 0.36; r = 3.1; }
     return Sim.localToWorld(b, Math.sin(ang) * r + Math.cos(ang) * off, Math.cos(ang) * r - Math.sin(ang) * off);
   }
   X.DUTIES.feuer = a => {
@@ -201,7 +202,7 @@ BALANCE.fireFestRate = 0.6;        // … je Sekunde
       plan.push(X.go(s[0], s[1], 'Geht zum Feuer am Dorfplatz'));
       return plan;
     }
-    return [X.anim('idle', 2.5, a.duty.s < BENCH.seats ? 'Sitzt am Feuer' : 'Steht am Feuer', { fx: b.x, fz: b.z })];
+    return [X.anim('idle', 2.5, a.duty.s < (Sim.prop(b, 'seats') || BENCH.seats) ? 'Sitzt am Feuer' : 'Steht am Feuer', { fx: b.x, fz: b.z })];
   };
   function gather(S) {
     if (!gatherTime(S)) return;

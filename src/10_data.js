@@ -17,33 +17,45 @@ const RES_ORDER = ['taler', 'bretter', 'proviant', 'milch', 'kaese', 'bergkaese'
 
 const BUILDINGS = {
   // levels: Ausbaustufen (überschreiben Werte des Grundgebäudes); annexSlots: so viele Betriebe lassen sich einbauen (siehe annexOf)
+  // Jede Stufe: name, cost, time (Umbauzeit in Sekunden) und die Kennwerte, die sie ändert – gelesen wird immer über Sim.prop(b, 'wert').
+  // Was eine Stufe bringt, zeigt das Infofenster aus diesen Kennwerten (Sim.ausbau.perks, 29_einbauten.js); notes = zusätzliche Stichpunkte.
   almhaus:     { name: 'Altes Almhaus', size: [10, 8], h: 6.5, fixed: true, housing: 2, comfort: 60, annexSlots: 1,
                  levels: [{ name: 'Ausgebautes Almhaus', cost: { bretter: 18, taler: 30 }, time: 14, housing: 4, comfort: 80, annexSlots: 2 },
                           { name: 'Stattlicher Almhof', cost: { bretter: 30, taler: 80 }, time: 20, housing: 6, comfort: 100, annexSlots: 3 }],
                  desc: 'Großvaters Almhaus. Verwittert, aber standhaft – Lager, Vorratskammer und Handelsplatz der Alm.' },
   kapelle:     { name: 'Bergkapelle', size: [5, 7], h: 9, fixed: true, faith: 80,
+                 levels: [{ name: 'Bergkirche', cost: { bretter: 30, taler: 80 }, time: 24, faith: 95, annexSlots: 1, notes: ['Turm mit Uhr und zweiter Glocke'] }],
                  desc: 'Die kleine Kapelle auf dem Hügel. Ihr Glöcklein gibt den Bewohnern Zuversicht.' },
-  heustadel:   { name: 'Heustadel', size: [6, 5], h: 4.5, fixed: true,
+  heustadel:   { name: 'Heustadel', size: [6, 5], h: 4.5, fixed: true, annexSlots: 1,
                  desc: 'Ein alter Stadel voll duftendem Bergheu.' },
   holzfaeller: { name: 'Holzfällerhütte', size: [6, 5], h: 4, cost: { bretter: 4 }, buildTime: 7, worker: 'Holzknecht', look: 'knecht', maxWorkers: 3,   // maxWorkers: so viele Leute lassen sich dem Betrieb zuteilen
-                
+                 // Sägewerk: am Bach treibt ein Wasserrad das Gatter (speed darf wie jeder Kennwert eine Funktion des Gebäudes sein)
+                 levels: [{ name: 'Sägewerk', cost: { bretter: 24, taler: 30 }, time: 16, boards: 4, speed: b => Sim.ausbau.nearWater(b) ? 2 : 1.4, maxWorkers: 4, annexSlots: 1,
+                            notes: ['Sägegatter: sägt 40 % schneller – am Bach mit Wasserrad doppelt so schnell'] }],
                  desc: 'Der Holzknecht fällt Bäume in der Umgebung und sägt sie zu Brettern. Am besten nah am Wald bauen.' },
   wohnhuette:  { name: 'Wohnhütte', size: [7, 6], h: 5.5, cost: { bretter: 8 }, buildTime: 9, housing: 2, comfort: 100,
-                 levels: [{ name: 'Wohnhaus', cost: { bretter: 12 }, time: 10, housing: 4 }, { name: 'Großes Wohnhaus', cost: { bretter: 20, taler: 25 }, time: 14, housing: 6 }],
+                 // annexNoise: Ein Betrieb im Wohnhaus stört (Lärm, Rauch) – je Einbau sinkt die Wohnlichkeit um so viele Punkte (× BUILDINGS.einbau.noise)
+                 levels: [{ name: 'Wohnhaus', cost: { bretter: 12 }, time: 10, housing: 4, annexSlots: 1, annexNoise: 8 }, { name: 'Großes Wohnhaus', cost: { bretter: 20, taler: 25 }, time: 14, housing: 6, annexSlots: 2 }],
                  desc: 'Bietet Platz für zwei Knechte. Neue Bewohner steigen aus dem Tal herauf.' },
   weide:       { name: 'Weide', size: [18, 14], h: 1.5, cost: { bretter: 6 }, buildTime: 5, open: true,
+                 levels: [{ name: 'Weide mit Unterstand', cost: { bretter: 10 }, time: 8, milk: 1.15, calm: true }],
                  desc: 'Eingezäunte Almwiese. Hier grasen die Kühe und geben Milch.' },
   stall:       { name: 'Kuhstall', size: [10, 7], h: 6, cost: { bretter: 10 }, buildTime: 10, worker: 'Hirte', look: 'hirte', cows: 6, maxWorkers: 2,
+                 levels: [{ name: 'Großer Kuhstall', cost: { bretter: 16, taler: 20 }, time: 12, cows: 9, annexSlots: 1 },
+                          { name: 'Stallhof mit Heuboden', cost: { bretter: 26, taler: 50 }, time: 16, cows: 12, hay: 20, staff: 2, maxWorkers: 3, annexSlots: 2 }],
                  desc: 'Heimat der Kühe. Der Hirte melkt die Tiere und bringt die Milch in den Stall.' },
   // annexOf: lässt sich statt als eigenes Gebäude auch in diese Gebäude einbauen (zählt dann nicht als Gebäude der Alm)
   sennerei:    { name: 'Sennerei', size: [7, 6], h: 5.5, cost: { bretter: 12 }, buildTime: 10, worker: 'Sennerin', look: 'knecht', maxWorkers: 2, annexOf: ['almhaus'],
+                 levels: [{ name: 'Große Sennerei', cost: { bretter: 16, taler: 30 }, time: 12, batch: 2, maxWorkers: 3, notes: ['Großer Kessel: zwei Laibe je Arbeitsgang'] }],
                  desc: 'Im Kupferkessel wird aus zwei Kannen Milch ein Laib Käse. Kurze Wege zum Stall sparen Zeit.' },
-  kaesekeller: { name: 'Käsekeller', size: [7, 7], h: 4, cost: { bretter: 10 }, buildTime: 9, slots: 8, annexOf: ['almhaus'],
+  kaesekeller: { name: 'Käsekeller', size: [7, 7], h: 4, cost: { bretter: 10 }, buildTime: 9, slots: 8, annexOf: ['almhaus'], annexSlots: 1,
+                 levels: [{ name: 'Tiefer Käsekeller', cost: { bretter: 14, taler: 25 }, time: 12, slots: 14, ripen: 1.25, annexSlots: 2 }],
                  desc: 'Im kühlen Keller reift Jungkäse zu würzigem Bergkäse heran. Fasst acht Laibe.' },
   sudhuette:   { name: 'Sudhütte', size: [6, 5], h: 4.5, cost: { bretter: 8 }, buildTime: 8, worker: 'Sirupkocher', look: 'knecht', maxWorkers: 2,
+                 levels: [{ name: 'Sudhaus', cost: { bretter: 12, taler: 20 }, time: 10, batch: 2, maxWorkers: 3, notes: ['Zweiter Kessel: zwei Körbe Holunder und zwei Flaschen Sirup je Gang'] }],
                  desc: 'Der Knecht erntet Holunder von den Sträuchern und kocht daraus Sirup.' },
   // Gesamtvision – in späteren Kampagnen freigeschaltet
-  raeucherkammer: { name: 'Räucherkammer', future: true }, saegewerk: { name: 'Sägewerk', future: true },
+  raeucherkammer: { name: 'Räucherkammer', future: true },   // das Sägewerk ist die Ausbaustufe der Holzfällerhütte
   brennerei: { name: 'Brennerei', future: true }, wirtshaus: { name: 'Wirtshaus', future: true },
   markt: { name: 'Markt', future: true }, lager: { name: 'Lager', future: true }, wachturm: { name: 'Wachturm', future: true },
 };

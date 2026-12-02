@@ -81,11 +81,13 @@ const RECIPES = [
   const X = Sim.X, H = BALANCE.hof, DEF = BUILDINGS.huehnerstall;
   const S = () => Sim.S;
   const stallOf = h => Sim.getB(h.stall);
-  const ladder = b => Sim.localToWorld(b, 0, 1.3);          // Fuß der Hühnerleiter (im Auslauf)
-  const gate = b => Sim.localToWorld(b, 0, DEF.size[1] / 2 + 1.3);   // vor dem Gatter
+  // Als Einbau (Hühnersteige an Stall oder Stadel) liegen Leiter und Auslauf an der Vorderwand des Wirtsgebäudes, seitlich neben dem Eingang
+  const depth = b => { const h = b.host && Sim.getB(b.host); return h ? BUILDINGS[h.type].size[1] : DEF.size[1]; };
+  const ladder = b => b.host ? Sim.localToWorld(b, 2.6, depth(b) / 2 + 0.3) : Sim.localToWorld(b, 0, 1.3);          // Fuß der Hühnerleiter (im Auslauf)
+  const gate = b => Sim.localToWorld(b, b.host ? 2.6 : 0, depth(b) / 2 + 1.3);   // vor dem Gatter
   const dusk = () => !S().frozenClock && (S().clock >= H.dusk || S().clock < H.dawn);
   const hensOf = b => S().hens.filter(h => h.stall === b.id);
-  const room = b => DEF.hens - hensOf(b).length;
+  const room = b => Sim.prop(b, 'hens') - hensOf(b).length;
 
   // ------------------------------- Hühner ----------------------------------
   function addHen(stallId) {
@@ -97,7 +99,7 @@ const RECIPES = [
   function henBlock(stallId) {
     const b = Sim.getB(stallId);
     if (!b || b.type !== 'huehnerstall' || !X.done(b)) return 'Der Hühnerstall ist noch nicht fertig.';
-    if (room(b) <= 0) return `Der Stall ist voll (${DEF.hens} Hühner) – baue einen weiteren Hühnerstall.`;
+    if (room(b) <= 0) return `Der Stall ist voll (${Sim.prop(b, 'hens')} Hühner) – ${Sim.nextLevel(b) ? 'baue ihn aus oder ' : ''}baue einen weiteren Hühnerstall.`;
     if (S().res.taler < H.henPrice) return `Zu wenig Taler (${Math.floor(S().res.taler)} von ${H.henPrice}).`;
     return '';
   }
@@ -120,7 +122,7 @@ const RECIPES = [
     const b = stallOf(h); if (!b) return;
     const wantIn = wantInAll || !!b.shut || wolfNear(h, H.wolfScare);
     // Legen: nur am Tag; draußen beim Scharren am besten, eingesperrt deutlich weniger, im Winter kaum
-    if (!night && Sim.usable(b) && (b.eggs || 0) < H.eggCap) {
+    if (!night && Sim.usable(b) && (b.eggs || 0) < (Sim.prop(b, 'nests') || H.eggCap)) {
       const lay = SEASONS[S().season].lay;
       h.e += dt / H.eggTime * (lay === undefined ? 1 : lay) * (h.st === 'in' ? H.shutLay : 1);
       if (h.e >= 1) { h.e = 0; b.eggs = (b.eggs || 0) + 1; Bus.emit('hen:cluck', h); }
@@ -146,7 +148,7 @@ const RECIPES = [
     h.t -= dt;
     if (h.t <= 0) {
       // neues Fleckchen im Auslauf vor dem Stall suchen (gerade Linie, kein Wegenetz nötig)
-      const p = Sim.localToWorld(b, Math.random() * 9 - 4.5, DEF.size[1] / 2 + 0.9 + Math.random() * 6);
+      const p = Sim.localToWorld(b, Math.random() * 9 - 4.5, depth(b) / 2 + 0.9 + Math.random() * 6);
       if (Terrain.inPlay(p[0], p[1]) && !Terrain.isWater(p[0], p[1]) && !X.blocked(p[0], p[1]) && X.los(h.x, h.z, p[0], p[1])) { h.tx = p[0]; h.tz = p[1]; h.mv = true; }
       else h.t = 1;
     } else if (Math.random() < dt * 0.03) Bus.emit('hen:cluck', h);
@@ -288,6 +290,13 @@ const RECIPES = [
       }
       const ty = Terrain.h(h.x, h.z) + 0.4, dx = h.x - e.x, dy = ty - e.y, dz = h.z - e.z, d = Math.hypot(dx, dy, dz), s = 14 * dt;
       if (d <= Math.max(s, 0.8)) {
+        // Hühnerhof (Ausbaustufe, Kennwert cover): die Henne rettet sich oft unters Schutzdach am Auslauf
+        const hs = stallOf(h), cov = hs && hs.lvl ? Sim.prop(hs, 'cover') || 0 : 0;
+        if (cov && Math.random() < cov) {
+          Sim.addStat('hof.gerettet', 1); Bus.emit('eagle:scared', e, h);
+          if (S().mode !== 'menu') Bus.emit('toast', 'Der Adler stößt herab – die Henne rettet sich unters Schutzdach.', 'good');
+          sendHome(h, hs); leave(e); return;
+        }
         e.x = h.x; e.y = ty; e.z = h.z; e.got = true;
         removeHen(h, 'adler'); Bus.emit('eagle:strike', e, h);
         if (S().mode !== 'menu') Bus.emit('toast', 'Der Adler hat ein Huhn geschlagen! Im Stall wären die Hennen sicher gewesen.', 'warn');
@@ -315,7 +324,7 @@ const RECIPES = [
     for (const k of ask) { const r = RECIPES.find(q => q.id === k); if (r && recipeOn(b, r.id) && !missing(r).length) return r; }
     for (let i = 0; i < RECIPES.length; i++) {
       const r = RECIPES[((b.ri || 0) + i) % RECIPES.length];
-      if (recipeOn(b, r.id) && !missing(r).length && (S().res[r.id] || 0) < H.dishStock) return r;   // nicht auf Halde kochen: Gerichte verderben
+      if (recipeOn(b, r.id) && !missing(r).length && (S().res[r.id] || 0) < (Sim.prop(b, 'stock') || H.dishStock)) return r;   // nicht auf Halde kochen: Gerichte verderben
     }
     return null;
   }

@@ -67,18 +67,19 @@ const Almanach = (() => {
       ${tabelle(['Ware', 'Händler zahlt', 'Nährwert'], ['milch', 'kaese', 'bergkaese'].map(k => [`${ic(k)} ${ware(k)}`, `${num(B.prices[k] || 0)} Taler`, num((FOOD.find(f => f[0] === k) || [0, 0])[1])]))}
       <p>Für den Bergkäse steckt ${B.milkPerCheese}-mal Milch im Laib – und er bringt das ${num(B.prices.bergkaese / B.prices.kaese)}fache des Jungkäses. Sennerei und Käsekeller lassen sich auch ins Almhaus einbauen (siehe „Almen“).</p>` },
 
-    { id: 'almen', title: 'Almen', need: () => !!B.alm, html: () => { const A = B.alm, lv = t => (BUILDINGS[t].levels || []).map(l => [l.name, kosten(l.cost), l.housing ? `${l.housing} Betten` : '–', l.annexSlots ? `${l.annexSlots} Einbauten` : '–']);
+    { id: 'almen', title: 'Almen', need: () => !!B.alm, html: () => { const A = B.alm, lv = t => (BUILDINGS[t].levels || []).map((l, i) => [`${l.name} <small>(${i ? BUILDINGS[t].levels[i - 1].name : name(t)})</small>`, kosten(l.cost), sek(l.time || 10), Sim.ausbau.perks(t, i).join(' · ') || '–']);
       const klein = Object.keys(BUILDINGS).filter(t => built(t) && Sim.almen.kindOf(t) === 'klein').map(name), anx = Object.keys(BUILDINGS).filter(t => built(t) && BUILDINGS[t].annexOf);
       return `<h3>Almen</h3>
       ${zitat(`Mehra wia ${A.main} Häusa vertragt koa Alm – nachad wird’s a Dorf, und des mog da Berg ned.`, 'Sepp')}
       <p>Jede Alm hat einen Mittelpunkt (auf der Heimalm das Almhaus) und ein Einzugsgebiet von ${A.radius} Metern. Nur dort darfst du bauen – und je Alm höchstens <b>${A.main} Hauptgebäude</b> und <b>${A.pastures} Weiden</b>. Der Zähler über der Bauleiste zeigt, wie viele Plätze schon vergeben sind.</p>
       <p>Nicht mitgezählt werden die festen Gebäude, Einbauten und Kleinbauten${klein.length ? ` (${klein.join(', ')})` : ''}.</p>
       <h4>Ausbauen statt neu bauen</h4>
-      <p>Wohngebäude lassen sich im Infofenster ausbauen – mehr Betten, ohne einen Bauplatz zu verbrauchen:</p>
-      ${tabelle(['Stufe', 'Kosten', 'Platz', 'Einbauten'], Object.keys(BUILDINGS).filter(t => built(t) && BUILDINGS[t].levels).flatMap(lv))}
+      <p>Wohnhäuser und Betriebe lassen sich im Infofenster ausbauen – mehr Leistung auf demselben Bauplatz, der Betrieb läuft während des Umbaus weiter. In der Bauleiste tragen ausbaubare Gebäude ein kleines ▲. Die Reparatur eines ausgebauten Gebäudes kostet entsprechend mehr; eingebaute Betriebe lassen sich nicht ausbauen.</p>
+      ${tabelle(['Stufe', 'Kosten', 'Umbau', 'Nutzen'], Object.keys(BUILDINGS).filter(t => built(t) && BUILDINGS[t].levels).flatMap(lv))}
       <h4>Einbauten</h4>
       <p>Manche Betriebe müssen kein eigenes Haus sein. Als Einbau sitzen sie in einem anderen Gebäude und zählen nicht zur Grenze:</p>
-      ${tabelle(['Betrieb', 'lässt sich einbauen in'], anx.map(t => [name(t), BUILDINGS[t].annexOf.filter(built).map(name).join(', ')]))}
+      ${tabelle(['Betrieb', 'lässt sich einbauen in'], anx.map(t => [name(t), Sim.ausbau.hosts(t).map(h => h.name).join(', ')]))}
+      ${BUILDINGS.wohnhuette.levels ? `<p>Ein Betrieb im Wohnhaus stört die Bewohner ein wenig (Lärm, Rauch): Je Einbau sinkt die Wohnlichkeit um bis zu ${BUILDINGS.wohnhuette.levels[0].annexNoise} Punkte – eine Waffenkammer stört weniger als eine Küche.</p>` : ''}
       ${built('bruecke') && built('almhuette') ? `<h4>Brücke und zweite Alm</h4>
       <p>Jenseits des Bachs ist Platz für eine zweite Alm. Dazu braucht es zuerst eine <b>${name('bruecke')}</b> (${kosten(BUILDINGS.bruecke.cost)}) und drüben eine <b>${name('almhuette')}</b> (${kosten(BUILDINGS.almhuette.cost)}) als neuen Mittelpunkt. In ihrem Umkreis darfst du wieder ${A.main} Hauptgebäude und ${A.pastures} Weiden errichten. Die Vorräte bleiben gemeinsam.</p>
       <p>Geht die Brücke bei Sturm oder Hochwasser zu Bruch, müssen Leute und Vieh durch den Bach waten – das kostet Zeit.</p>` : ''}`; } },
@@ -203,7 +204,8 @@ const Almanach = (() => {
     { id: 'gebaeude', title: 'Gebäude', html: S => { const types = Object.keys(BUILDINGS).filter(built);
       const card = t => { const d = BUILDINGS[t], locked = S && !d.fixed && !(S.unlocked || []).includes(t) && !S.buildings.some(b => b.type === t);
         const facts = [d.fixed ? 'steht von Anfang an' : `Kosten: ${kosten(d.cost)}`, d.buildTime ? `Bauzeit ${sek(d.buildTime)}` : '', d.worker ? `Arbeitsplatz: ${d.worker}` : d.hand ? `Hilfskraft: ${d.hand}` : '', d.housing ? `${d.housing} Betten` : '',
-          d.levels ? `Ausbau: ${d.levels.map(l => l.name).join(' → ')}` : '', d.annexOf ? `Einbau möglich in: ${d.annexOf.filter(built).map(name).join(', ')}` : '', d.small ? 'Kleinbau – zählt nicht zur Alm-Grenze' : ''].filter(Boolean);
+          d.levels ? `Ausbau: ${d.levels.map((l, i) => `${l.name} (${kosten(l.cost)}${Sim.ausbau.perks(t, i).length ? ': ' + Sim.ausbau.perks(t, i).join(', ') : ''})`).join(' → ')}` : '', d.annexOf && Sim.ausbau.hosts(t).length ? `Einbau möglich in: ${Sim.ausbau.hosts(t).map(h => h.name).join(', ')}` : '',
+          Sim.ausbau.guests(t).length ? `nimmt als Einbau auf: ${Sim.ausbau.guests(t).map(name).join(', ')}` : '', d.small ? 'Kleinbau – zählt nicht zur Alm-Grenze' : ''].filter(Boolean);
         return `<div class="alm-card${locked ? ' locked' : ''}" data-typ="${t}"><img src="${UI.thumb(t)}" alt=""><div><b>${d.name}</b>${locked ? ' <small>(noch nicht freigeschaltet)</small>' : ''}<p>${d.desc || ''}</p><small>${facts.join(' · ')}</small></div></div>`; };
       return `<h3>Gebäude</h3>` + Oberflaeche.groups(types).map(g => `<h4>${g.cat.name}</h4>` + g.types.map(card).join('')).join(''); } },
 

@@ -242,6 +242,16 @@ Sim.nahrung = (() => {
       X.go(d[0], d[1], 'Trägt den Fang zur Fischerhütte'), X.act('deliver', { res: 'forelle', n: 1 }));
     return plan;
   };
+  function stepTraps(b, dt, st) {
+    const every = Sim.prop(b, 'traps'), fk = seasonK('fish'); if (!every || !Sim.usable(b) || fk <= 0 || iced() || flood()) return;
+    b.trapT = (b.trapT === undefined ? every : b.trapT) - dt * fk; if (b.trapT > 0) return;
+    b.trapT = every;
+    let best = -1, bn = N.fishKeep;
+    SECTIONS.forEach((s, i) => { if (dist2(s.x, s.z, b.x, b.z) <= N.fishRange && st.fish[i].n > bn) { bn = st.fish[i].n; best = i; } });
+    if (best < 0) return;
+    st.fish[best].n -= 1; st.res.forelle += 1; Sim.addStat('produced.forelle', 1); Sim.addStat('caught.forelle', 1); Sim.addStat('caught.reuse', 1);
+    Bus.emit('produced', 'forelle', 1, { x: b.x, z: b.z });
+  }
   X.ACTIONS.catch = (a, st) => {
     const f = S().fish[st.sec];
     if (!f || f.n <= N.fishKeep || flood()) { a.plan = [X.wait(1.5, 'Nichts gefangen')]; return; }
@@ -260,7 +270,7 @@ Sim.nahrung = (() => {
     const b = a.job && Sim.getB(a.job), d = b ? Sim.doorOf(b) : [a.x, a.z], ang = Math.atan2(a.x - g.x, a.z - g.z);
     return [Object.assign(X.go(g.x + Math.sin(ang) * 1.2, g.z + Math.cos(ang) * 1.2, 'Geht zum erlegten Wild'), { game: g.id }),
       X.anim('gather', 3.5, 'Bricht das Wild auf', { fx: g.x, fz: g.z, game: g.id }), X.act('dress', { game: g.id }),
-      X.go(d[0], d[1], 'Trägt Wildbret zur Jagdhütte'), X.act('deliver', { res: 'wildbret', n: N.meat })];
+      X.go(d[0], d[1], 'Trägt Wildbret zur Jagdhütte'), X.act('deliver', { res: 'wildbret', n: (b && Sim.prop(b, 'meat')) || N.meat })];   // Zerwirkraum (Ausbaustufe): mehr Wildbret je Stück
   }
   // ---- Jäger gegen Wölfe (öffentliche Kampf-API: foes(), pending(), hurtFoe()) ----
   const wolvesNow = () => Sim.kampf && S().foes && S().foes.length ? Sim.kampf.foes().filter(f => f.kind === 'wolf' && !f.dead && !f.gone) : [];
@@ -404,6 +414,8 @@ Sim.nahrung = (() => {
     if (n.seed > 0) { const k = n.seed; n.seed = 0; spawnGame(k); }
     // Forellen wachsen nach – in leergefischten Abschnitten deutlich langsamer
     for (const f of st.fish) if (f.n < N.fishMax) { f.t += dt * (f.n >= 1 ? 1 : 0.5); if (f.t >= N.fishRegrow) { f.t = 0; f.n++; } }
+    // Reusen (Ausbaustufe der Fischerhütte, Kennwert traps = Sekunden je Fang): Grundertrag ohne Arbeit, auch nachts – nicht bei Eis, Hochwasser oder leerem Bach
+    for (const b of st.buildings) if (b.lvl && b.type === 'fischer') stepTraps(b, dt, st);
     for (let i = st.game.length - 1; i >= 0; i--) stepGame(st.game[i], dt);
     // Nachwuchs: ab zwei Tieren vermehrt sich das Rudel, sonst wandert selten eines aus den Bergen zu
     const live = alive();

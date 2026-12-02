@@ -228,8 +228,17 @@ const Sim = (() => {
   // Eigenschaft eines Gebäudes unter Berücksichtigung seiner Ausbaustufe (b.lvl)
   function prop(b, key) {
     const d = BUILDINGS[b.type];
-    for (let l = Math.min(b.lvl || 0, (d.levels || []).length); l > 0; l--) if (d.levels[l - 1][key] !== undefined) return d.levels[l - 1][key];
-    return d[key];
+    let v = d[key];
+    // Einbauten sind etwas kleiner als das eigene Gebäude (BUILDINGS.x.annex = { kennwert: wert }) – erst im voll ausgebauten Haus haben sie die volle Größe
+    if (b.host && d.annex && d.annex[key] !== undefined) { const h = getB(b.host); if (!h || (h.lvl || 0) < (BUILDINGS[h.type].levels || []).length) return d.annex[key]; }
+    for (let l = Math.min(b.lvl || 0, (d.levels || []).length); l > 0; l--) if (d.levels[l - 1][key] !== undefined) { v = d.levels[l - 1][key]; break; }
+    return typeof v === 'function' ? v(b) : v;   // ein Kennwert darf vom Standort abhängen (z. B. Wasserrad nur am Bach)
+  }
+  // Wohnlichkeit eines Hauses: Betriebe im Wohnhaus (Einbauten) stören ein wenig – je Einbau annexNoise Punkte (× BUILDINGS.einbau.noise)
+  function comfortOf(h) {
+    let c = prop(h, 'comfort'); const n = prop(h, 'annexNoise');
+    if (n) for (const q of S.buildings) if (q.host === h.id && q.prog >= 1) { const k = BUILDINGS[q.type].noise; c -= n * (k === undefined ? 1 : k); }
+    return Math.max(20, c);
   }
   const getA = id => S.agents.find(a => a.id === id);
   const done = b => b && b.prog >= 1;
@@ -340,32 +349,54 @@ const Sim = (() => {
     return b;
   }
   // ---- Ausbau: Stufen (mehr Betten statt mehr Häuser) und Einbauten (Betrieb im Haus statt eigenes Gebäude) ----
-  const nextLevel = b => (BUILDINGS[b.type].levels || [])[b.lvl || 0] || null;
+  // Einbauten (b.host) lassen sich nicht ausbauen: Wer den größeren Kessel will, braucht ein eigenes Gebäude
+  const nextLevel = b => (!b.host && (BUILDINGS[b.type].levels || [])[b.lvl || 0]) || null;
   const affordable = c => Object.keys(c || {}).every(k => (S.res[k] || 0) >= c[k]);
   function upgrade(id) {
     const b = getB(id), n = b && nextLevel(b);
     if (!n || b.prog < 1 || b.up || !affordable(n.cost)) return false;
     for (const k in n.cost) S.res[k] -= n.cost[k];
-    b.up = n.time || 10;   // während des Umbaus bleibt das Haus bewohnbar
+    b.up = n.time || 10;   // während des Umbaus bleibt das Haus bewohnbar und der Betrieb läuft weiter
     Bus.emit('building:upgrading', b);
     return true;
   }
   const annexesOf = b => S.buildings.filter(q => q.host === b.id);
-  // Welche Betriebe sich in b einbauen lassen: [{ type, ok, why }]
+  // Ein Einbau kostet etwas mehr als das eigene Gebäude (Umbau im Bestand): Faktor BUILDINGS.x.annexCost, sonst ANNEX_COST
+  const ANNEX_COST = 1.25;
+  function annexCost(type) {
+    const d = BUILDINGS[type], k = d.annexCost === undefined ? ANNEX_COST : d.annexCost, out = {};
+    for (const r in d.cost || {}) out[r] = Math.ceil(d.cost[r] * k);
+    return out;
+  }
+  // Warum sich ein Betrieb gerade nicht in ein Haus einbauen lässt ('' = geht)
+  function annexBlock(hostId, type) {
+    const b = getB(hostId), d = BUILDINGS[type];
+    if (!b || !d || d.future) return 'Das gibt es nicht.';
+    if (b.host) return 'Ein Einbau nimmt selbst keine Einbauten auf.';
+    if (!d.annexOf || !d.annexOf.includes(b.type)) return `${d.name} lässt sich hier nicht einbauen.`;
+    if (b.prog < 1) return 'Das Haus ist noch nicht fertig.';
+    const slots = prop(b, 'annexSlots') || 0;
+    if (!slots) return nextLevel(b) ? 'Hier ist noch kein Platz – erst ausbauen.' : 'Hier ist kein Platz für Einbauten.';
+    if (!S.unlocked.includes(type)) return `${d.name} ist noch nicht freigeschaltet.`;
+    if (slots - annexesOf(b).length <= 0) return nextLevel(b) ? 'Kein Platz mehr im Haus – erst ausbauen' : 'Kein Platz mehr im Haus';
+    if (!affordable(annexCost(type))) return 'Zu wenig Baumaterial';
+    return '';
+  }
+  // Welche Betriebe sich in b einbauen lassen: [{ type, ok, why, cost }] – nur Freigeschaltetes
   function annexOptions(b) {
-    const free = (prop(b, 'annexSlots') || 0) - annexesOf(b).length, out = [];
-    if (b.prog < 1 || !prop(b, 'annexSlots')) return out;
+    const out = [];
+    if (b.prog < 1 || b.host || !prop(b, 'annexSlots')) return out;
     for (const t of BUILD_ORDER) {
       const d = BUILDINGS[t]; if (!d || !d.annexOf || !d.annexOf.includes(b.type) || !S.unlocked.includes(t)) continue;
-      out.push({ type: t, ok: free > 0 && canAfford(t), why: free <= 0 ? 'Kein Platz mehr im Haus – erst ausbauen' : canAfford(t) ? '' : 'Zu wenig Baumaterial' });
+      const why = annexBlock(b.id, t); out.push({ type: t, ok: !why, why, cost: annexCost(t) });
     }
     return out;
   }
   function addAnnex(hostId, type) {
-    const h = getB(hostId), o = h && annexOptions(h).find(q => q.type === type);
-    if (!o || !o.ok) return null;
-    const def = BUILDINGS[type];
-    for (const k in def.cost) S.res[k] -= def.cost[k];
+    const h = getB(hostId);
+    if (!h || annexBlock(hostId, type)) return null;
+    const def = BUILDINGS[type], cost = annexCost(type);
+    for (const k in cost) S.res[k] -= cost[k];
     const b = { id: S.nextId++, type, x: h.x, z: h.z, rot: h.rot, prog: 0, worker: null, host: h.id };
     if (def.slots) b.slots = [];
     S.buildings.push(b); Bus.emit('building:add', b);
@@ -377,6 +408,8 @@ const Sim = (() => {
   const usable = b => !!b && b.prog >= 1 && hpOf(b) >= 0.5 && (!b.host || usable(getB(b.host)));
   function damage(id, amount, cause) {
     const b = getB(id); if (!b || amount <= 0) return false;
+    const tough = prop(b, 'tough'); if (tough !== undefined) amount *= tough;   // gemauerte Ausbaustufen nehmen weniger Schaden
+    if (amount <= 0) return false;
     b.hp = Math.max(0, hpOf(b) - amount);
     Bus.emit('building:damaged', b, cause);
     if (b.hp > 0) { if (b.hp < 0.5) for (const q of [b].concat(annexesOf(b))) for (const a of crewOf(q)) freeAgent(a); return true; }   // auch die Leute in den Einbauten
@@ -385,8 +418,14 @@ const Sim = (() => {
     demolish(id, true);
     return true;
   }
+  // Was in einem Gebäude steckt: Baukosten samt aller erreichten Ausbaustufen (danach richtet sich die Reparatur)
+  function worth(b) {
+    const d = BUILDINGS[b.type], out = Object.assign({}, d.cost || { bretter: 8 });
+    for (let l = 0; l < Math.min(b.lvl || 0, (d.levels || []).length); l++) for (const k in d.levels[l].cost || {}) out[k] = (out[k] || 0) + d.levels[l].cost[k];
+    return out;
+  }
   function repairCost(b) {
-    const c = BUILDINGS[b.type].cost || { bretter: 8 }, out = {};
+    const c = worth(b), out = {};
     for (const k in c) out[k] = Math.max(1, Math.ceil(c[k] * (1 - hpOf(b)) * 0.6));
     return out;
   }
@@ -456,8 +495,9 @@ const Sim = (() => {
   }
   // ---- Personal: Ein Betrieb hat einen ersten Arbeiter (b.worker) und, wenn der Spieler mehr zuteilt, Kollegen (b.crew).
   // b.staff = gewünschte Kopfzahl (fehlt = 1, 0 = Betrieb ruht), höchstens BUILDINGS[typ].maxWorkers.
-  const maxStaff = b => BUILDINGS[b.type].worker ? (BUILDINGS[b.type].maxWorkers || 1) : 0;
-  const staffOf = b => clamp(b.staff === undefined ? 1 : b.staff, 0, maxStaff(b));
+  // Ausbaustufen können mehr Stellen bieten (maxWorkers) und von sich aus mehr Leute beschäftigen (staff = Kopfzahl ohne eigene Zuteilung).
+  const maxStaff = b => BUILDINGS[b.type].worker ? (prop(b, 'maxWorkers') || 1) : 0;
+  const staffOf = b => clamp(b.staff === undefined ? (prop(b, 'staff') || 1) : b.staff, 0, maxStaff(b));
   function crewOf(b) {
     const out = []; const w = b.worker && getA(b.worker); if (w) out.push(w);
     for (const id of b.crew || []) { const a = getA(id); if (a && a.job === b.id && !out.includes(a)) out.push(a); }
@@ -516,7 +556,7 @@ const Sim = (() => {
       return [go(t.x + Math.sin(ang) * 1.3, t.z + Math.cos(ang) * 1.3, 'Geht zum Baum'),
         anim('chop', 5, 'Fällt einen Baum', { fx: t.x, fz: t.z, snd: 'chop' }), act('fell', { tree: best }),
         go(d[0], d[1], 'Trägt den Stamm zur Hütte'), anim('saw', 3.5, 'Sägt Bretter', { snd: 'saw', busy: b.id, fx: b.x, fz: b.z }),
-        act('deliver', { res: 'bretter', n: BALANCE.boardsPerTree })];
+        act('deliver', { res: 'bretter', n: prop(b, 'boards') || BALANCE.boardsPerTree })];
     },
     stall(a, b) {
       const d = doorOf(b);
@@ -547,12 +587,14 @@ const Sim = (() => {
         if (m > bm || (m === bm && dd < bd)) { bm = m; bd = dd; src = q; }
       }
       if (!src) src = depot(b.x, b.z) || nearestB('stall', b.x, b.z);
+      // großer Kessel (Ausbaustufe, batch): mehrere Laibe je Arbeitsgang, solange die Milch dafür reicht
+      const nb = clamp(Math.floor(S.res.milch / BALANCE.milkPerCheese), 1, prop(b, 'batch') || 1);
       const sd = src ? doorOf(src) : d;
       const kel = nearestB('kaesekeller', b.x, b.z);
-      const plan = [go(sd[0], sd[1], 'Holt Milch'), act('take', { res: 'milch', n: BALANCE.milkPerCheese, from: src && src.id }),
+      const plan = [go(sd[0], sd[1], 'Holt Milch'), act('take', { res: 'milch', n: BALANCE.milkPerCheese * nb, from: src && src.id }),
         go(d[0], d[1], 'Trägt Milch zur Sennerei'), anim('work', BALANCE.cheeseTime, 'Rührt den Käse im Kessel', { busy: b.id, fx: b.x, fz: b.z, snd: 'stir' }), act('carry', { what: 'kaese' })];
       if (kel) { const kd = doorOf(kel); plan.push(go(kd[0], kd[1], 'Bringt den Laib in den Käsekeller')); }
-      plan.push(act('deliver', { res: 'kaese', n: 1 }));
+      plan.push(act('deliver', { res: 'kaese', n: nb }));
       return plan;
     },
     sudhuette(a, b) {
@@ -564,9 +606,10 @@ const Sim = (() => {
       });
       if (best < 0) return dist2(a.x, a.z, d[0], d[1]) > 2.5 ? [go(d[0], d[1], 'Geht zur Sudhütte')] : [wait(3, 'Wartet, bis der Holunder nachreift')];
       S.bushes[best].hold = a.id;
+      const nb = clamp(Math.floor(S.bushes[best].n / BALANCE.berriesPerTrip), 1, prop(b, 'batch') || 1);   // zweiter Kessel (Ausbaustufe): doppelte Ernte, doppelter Sud
       const w = World.bushes[best], ang = Math.atan2(d[0] - w.x, d[1] - w.z);
-      return [go(w.x + Math.sin(ang) * 1.8, w.z + Math.cos(ang) * 1.8, 'Geht zum Holunder'), anim('gather', 4, 'Pflückt Holunderdolden', { fx: w.x, fz: w.z, snd: 'rustle' }), act('pick', { bush: best }),
-        go(d[0], d[1], 'Trägt Holunder zur Sudhütte'), anim('work', 6, 'Kocht Holundersirup', { busy: b.id, fx: b.x, fz: b.z, snd: 'stir' }), act('cook'), act('deliver', { res: 'sirup', n: 1 })];
+      return [go(w.x + Math.sin(ang) * 1.8, w.z + Math.cos(ang) * 1.8, 'Geht zum Holunder'), anim('gather', 4, 'Pflückt Holunderdolden', { fx: w.x, fz: w.z, snd: 'rustle' }), act('pick', { bush: best, n: nb }),
+        go(d[0], d[1], 'Trägt Holunder zur Sudhütte'), anim('work', 6, 'Kocht Holundersirup', { busy: b.id, fx: b.x, fz: b.z, snd: 'stir' }), act('cook', { n: nb }), act('deliver', { res: 'sirup', n: nb })];
     },
   };
   const freeCellQuick = (x, z) => { const c = freeCell(x, z); return c < 0 ? 0 : c; };
@@ -594,11 +637,11 @@ const Sim = (() => {
       a.carry = 'milch';
     },
     pick(a, st) {
-      const b = S.bushes[st.bush]; b.n = Math.max(0, b.n - BALANCE.berriesPerTrip); b.hold = null;
-      S.res.holunder += BALANCE.berriesPerTrip; addStat('harvested.holunder', BALANCE.berriesPerTrip); a.carry = 'korb';
-      Bus.emit('produced', 'holunder', BALANCE.berriesPerTrip, a);
+      const b = S.bushes[st.bush], n = BALANCE.berriesPerTrip * (st.n || 1); b.n = Math.max(0, b.n - n); b.hold = null;
+      S.res.holunder += n; addStat('harvested.holunder', n); a.carry = 'korb';
+      Bus.emit('produced', 'holunder', n, a);
     },
-    cook(a) { S.res.holunder = Math.max(0, S.res.holunder - BALANCE.berriesPerTrip); a.carry = null; },
+    cook(a, st) { S.res.holunder = Math.max(0, S.res.holunder - BALANCE.berriesPerTrip * (st.n || 1)); a.carry = null; },
     arrive(a) { a.arriving = false; a.status = 'Ist eingezogen'; addStat('arrived', 1); Bus.emit('agent:arrived', a); },
   };
 
@@ -637,9 +680,10 @@ const Sim = (() => {
       case 'anim':
         a.anim = st.a;
         if (st.fx !== undefined) a.hd = angLerp(a.hd, Math.atan2(st.fx - a.x, st.fz - a.z), Math.min(1, dt * 8));
-        if (st.busy) { const b = getB(st.busy); if (b) b.busyT = 0.6; }
+        let rate = 1;   // Ausbaustufen mit „speed“: alles, was im Betrieb selbst geschieht (Sägen, Rühren, Kochen), geht schneller
+        if (st.busy) { const b = getB(st.busy); if (b) { b.busyT = 0.6; if (b.lvl) rate = prop(b, 'speed') || 1; } }
         if (st.snd) { st.sn = (st.sn || 0) - dt; if (st.sn <= 0) { st.sn = st.snd === 'chop' ? 0.95 : st.snd === 'saw' ? 0.7 : 1.6; Bus.emit('worksound', st.snd, a); } }
-        st.t -= dt * S.workSpeed; if (st.t <= 0) a.plan.shift();
+        st.t -= dt * S.workSpeed * rate; if (st.t <= 0) a.plan.shift();
         break;
       case 'wait': a.anim = S.celebrate ? 'cheer' : 'idle'; st.t -= dt; if (st.t <= 0) a.plan.shift(); break;
       case 'do': a.plan.shift(); ACTIONS[st.f](a, st); break;
@@ -665,19 +709,21 @@ const Sim = (() => {
   function pastureOf(c) { const st = c.stall && getB(c.stall); return nearestB('weide', st ? st.x : c.x, st ? st.z : c.z); }
   function pasturePoint(c) {
     const p = pastureOf(c);
+    // Weide mit Unterstand und Tränke (Ausbaustufe): c.pk = Milchfaktor, c.calm = bleibt bei Gewitter ruhig
+    c.pk = (p && p.lvl && prop(p, 'milk')) || 1; c.calm = !!(p && p.lvl && prop(p, 'calm'));
     if (!p) { const a = Math.random() * TAU; return [c.x + Math.sin(a) * 5, c.z + Math.cos(a) * 5]; }
     const r = rectOf(p.type, p.x, p.z, p.rot), m = 2;
     return [lerp(r.x0 + m, r.x1 - m, Math.random()), lerp(r.z0 + m, r.z1 - m, Math.random())];
   }
   // Kühe, die im Tal überwintern (Almabtrieb, 2a_jahr.js), behalten ihren Platz im Stall
   const awayCows = b => ((S.jahr && S.jahr.tal) || []).filter(o => o.stall === b.id).length;
-  const stallRoom = b => BUILDINGS.stall.cows - S.cows.filter(c => c.stall === b.id).length - awayCows(b);
+  const stallRoom = b => prop(b, 'cows') - S.cows.filter(c => c.stall === b.id).length - awayCows(b);
   // Warum in diesem Stall gerade keine Kuh gekauft werden kann ('' = Kauf möglich)
   function cowBlock(stallId) {
     const b = getB(stallId);
     if (!done(b)) return 'Der Stall ist noch nicht fertig.';
     if (!builtOf('weide').length) return 'Erst eine Weide anlegen!';
-    if (stallRoom(b) <= 0) return awayCows(b) ? `Der Stall ist voll (${BUILDINGS.stall.cows} Plätze, ${awayCows(b)} davon hält die Herde im Tal besetzt) – baue einen weiteren Kuhstall.` : `Der Stall ist voll (${BUILDINGS.stall.cows} Kühe) – baue einen weiteren Kuhstall.`;
+    if (stallRoom(b) <= 0) return awayCows(b) ? `Der Stall ist voll (${prop(b, 'cows')} Plätze, ${awayCows(b)} davon hält die Herde im Tal besetzt) – ${nextLevel(b) ? 'baue ihn aus oder ' : ''}baue einen weiteren Kuhstall.` : `Der Stall ist voll (${prop(b, 'cows')} Kühe) – ${nextLevel(b) ? 'baue ihn aus oder ' : ''}baue einen weiteren Kuhstall.`;
     if (S.res.taler < BALANCE.cowPrice) return `Zu wenig Taler (${Math.floor(S.res.taler)} von ${BALANCE.cowPrice}).`;
     return '';
   }
@@ -767,7 +813,7 @@ const Sim = (() => {
       }
       case 'graze': {
         if (isNight() && !c.moving) { c.anim = 'idle'; break; }   // nachts ruhen die Kühe und geben keine Milch
-        c.milk = Math.min(BALANCE.milkMax, c.milk + dt / BALANCE.milkTime * SEASONS[S.season].milk);
+        c.milk = Math.min(BALANCE.milkMax, c.milk + dt / BALANCE.milkTime * SEASONS[S.season].milk * (c.pk || 1));
         c.t -= dt;
         if (c.moving) {
           c.anim = 'walk';
@@ -816,7 +862,7 @@ const Sim = (() => {
         const a = Math.random() * TAU, r = 40 + Math.random() * 160;
         Bus.emit('lightning', Math.sin(a) * r, Math.cos(a) * r);
         let scared = false;
-        for (const c of S.cows) if (c.state === 'graze' || c.state === 'wait' || c.state === 'panic') { c.state = 'panic'; c.t = 7; c.path = [[c.x, c.z]]; c.pi = 0; c.milk = 0; c.hold = null; scared = true; }
+        for (const c of S.cows) if ((c.state === 'graze' || c.state === 'wait' || c.state === 'panic') && !(c.calm && c.state !== 'panic')) { c.state = 'panic'; c.t = 7; c.path = [[c.x, c.z]]; c.pi = 0; c.milk = 0; c.hold = null; scared = true; }
         if (scared && !S.flags.cowsPanicked) { S.flags.cowsPanicked = true; Bus.emit('toast', 'Die Kühe sind in Panik und geben keine Milch! Bring sie in den Stall.', 'warn'); }
       }
     }
@@ -944,8 +990,8 @@ const Sim = (() => {
     }
     const foodT = S.fed < 0.5 ? 12 : BALANCE.rationFood[S.ration] * S.fed;
     let hs = 0, cnt = 0;
-    for (const a of S.agents) { if (a.arriving) continue; const h = a.home && getB(a.home); hs += h ? prop(h, 'comfort') : 20; cnt++; }
-    let faith = 20; for (const b of S.buildings) if (b.prog >= 1 && BUILDINGS[b.type].faith) faith = Math.max(faith, BUILDINGS[b.type].faith);
+    for (const a of S.agents) { if (a.arriving) continue; const h = a.home && getB(a.home); hs += h ? comfortOf(h) : 20; cnt++; }
+    let faith = 20; for (const b of S.buildings) if (b.prog >= 1 && BUILDINGS[b.type].faith) faith = Math.max(faith, prop(b, 'faith'));
     const k = Math.min(1, dt * 0.35);
     n.food = lerp(n.food, foodT, k); n.housing = lerp(n.housing, (cnt ? hs / cnt : 50) * (0.35 + 0.65 * S.warm), k); n.faith = lerp(n.faith, faith, k); n.fest = lerp(n.fest, 40 + S.festBoost, k);
     S.festBoost = Math.max(0, S.festBoost - dt * 0.05);
@@ -1070,13 +1116,14 @@ const Sim = (() => {
         b.prog += dt / BUILDINGS[b.type].buildTime;
         if (b.prog >= 1) { b.prog = 1; Bus.emit('building:done', b); S.jobT = 0; }
       }
-      if (b.up) { b.up -= dt; if (b.up <= 0) { delete b.up; b.lvl = (b.lvl || 0) + 1; Bus.emit('building:upgraded', b); Bus.emit('toast', `${prop(b, 'name')} ist fertig ausgebaut.`, 'good'); } }
+      if (b.up) { b.up -= dt; if (b.up <= 0) { delete b.up; b.lvl = (b.lvl || 0) + 1; S.jobT = 0; Bus.emit('building:upgraded', b); Bus.emit('toast', `${prop(b, 'name')} ist fertig ausgebaut.`, 'good'); } }
       if (b.busyT > 0) b.busyT -= dt;
       if (b.slots && b.prog >= 1) {
         // S.keepKaese: so viele Laibe Jungkäse bleiben für Küche, Gasthaus und Handel im Vorrat, statt in den Keller zu wandern
-        while (b.slots.length < BUILDINGS[b.type].slots && S.res.kaese >= 1 + (S.keepKaese || 0)) { S.res.kaese -= 1; b.slots.push(0); }
+        const cap = prop(b, 'slots'), ripen = (b.lvl && prop(b, 'ripen')) || 1;   // tiefer Keller (Ausbaustufe): mehr Plätze, reift schneller
+        while (b.slots.length < cap && S.res.kaese >= 1 + (S.keepKaese || 0)) { S.res.kaese -= 1; b.slots.push(0); }
         for (let i = b.slots.length - 1; i >= 0; i--) {
-          b.slots[i] += dt / BALANCE.ripenTime;
+          b.slots[i] += dt / BALANCE.ripenTime * ripen;
           if (b.slots[i] >= 1) { b.slots.splice(i, 1); S.res.bergkaese += 1; addStat('produced.bergkaese', 1); Bus.emit('produced', 'bergkaese', 1, { x: b.x, z: b.z }); }
         }
       }
@@ -1108,7 +1155,7 @@ const Sim = (() => {
     damage, repair, repairCost, hpOf, usable, SAVE_VERSION,
     setStaff, staffOf, maxStaff, crewOf,
     setKeepKaese(n) { S.keepKaese = clamp(Math.round(n), 0, 20); },
-    prop, upgrade, nextLevel, annexesOf, annexOptions, addAnnex,
+    prop, comfortOf, worth, upgrade, nextLevel, annexesOf, annexOptions, addAnnex, annexBlock, annexCost,
     hooks: HOOKS,
     // Innenleben für Erweiterungsmodule (nicht für Oberfläche/Grafik gedacht)
     X: { PLANNERS, ACTIONS, DUTIES, DUTY_END, endDuty, NIGHT, depot, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley,
