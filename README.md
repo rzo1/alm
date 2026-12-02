@@ -31,6 +31,7 @@ auf derselben Alm im Endlosspiel weiterspielen. Die Kampagnen „Speck und Gaudi
 - **Gefahren:** Gewitter, Hochwasser, Mure und Lawine, Steinschlag, Feuer mit Löschtrupp, Krankheit und Viehseuche, Hunger, ausbleibender Händler (ein Knecht kann den Weg freiräumen), Adler.
 - **Wehr:** Knechte aufbieten (mit Gewehr oder mit Axt, Mistgabel, Knüppel), auswählen und befehligen; Wölfe, Viehdiebe, Söldner; Wachturm, Palisade und Tor, Sturmläuten.
 - **Tote** bleiben liegen, bis sie auf dem Friedhof bei der Kapelle bestattet oder verscharrt sind.
+- **Grenzgebiet (Schmuggel)** – nur wenn eingeschaltet (Schalter im Startdialog des Endlosspiels, später Xavers Vorschlag, in Missionen `mission.schmuggel`): Grenzlinie mit Schwärzerpfaden und Grenzposten, Träger mit Kraxe holen Salz, Kaffee, Tabak und Saccharin von drüben; Zöllner auf Streife mit Sichtkegel, Kundschafter und Ausguck, Lockvogel; Verdacht in vier Stufen, Hausdurchsuchungen, Verstecke (doppelter Boden, Hohlraum im Keller, Almkreuz, Felsnische am Steig), Hehler, Bestechung, doppeltes Spiel, Helfer und Konkurrenz. Zöllner lassen sich auch bekämpfen (Bedeckung, Hinterhalt, Sturm auf den Posten) – das ruft Soldaten bis zur Strafexpedition. Bedienung im **Schwärzerbuch** (Kraxenkammer, Taste `K`).
 - Im Spiel erklärt der **Almanach** (`F1`) alle Regeln mit den aktuellen Zahlen.
 
 ## Steuerung
@@ -80,6 +81,8 @@ node tools/play-mission.mjs sommer /tmp/shots   # eine Mission im Browser durchs
 node tools/probe-gfx.mjs /tmp/gfx   # Grafik: feste Kamerapositionen, Tageszeiten, Wetter, Jahreszeiten, alle Stufen + Messung
 node tools/probe-karte.mjs /tmp/karte high [perf]   # Kartengrößen: Übersicht, Ränder, Almen auf „Groß“, Kartenwechsel, Laden (+ Bildrate)
 node tools/probe-wald.mjs /tmp/wald high           # Wald: Arbeitsgebiet per Klick/Touch, Bauplatz im Wald, Markierungen, Ring
+node tools/probe-schmuggel.mjs /tmp/schmuggel high # Schmuggel: Grenze, Schwärzerbuch per Klick/Touch, Gang, Streife, Gefecht, Soldaten, Razzia
+node tools/schmuggel-bilanz.mjs                    # Schmuggel in Zahlen: vorsichtig · gierig · mit Gewalt gegenüber dem Käsehandel
 ```
 
 Eine neue Mission ist ein weiterer Eintrag in `MISSIONS` (Startaufstellung, Schritte mit Dialogen, Zielen, Freischaltungen, Aktionen und Zeitgebern, dazu Stichtag und Niederlage-Bedingungen) plus ein Verweis in `CAMPAIGNS` – und ein Drehbuch in `tools/missionbot.mjs`, mit dem Tests und Browser-Skript sie bis zum Sieg durchspielen.
