@@ -94,7 +94,7 @@ await shot(scen + '-06-grab');
 await ev(() => ALM.UI.select({ kind: 'building', ref: ALM.Sim.S.buildings.find(b => b.type === 'kapelle') })); await page.waitForTimeout(300);
 check('Kapelle zeigt den Friedhof', await ev(() => document.getElementById('info').textContent.includes('7 Gräber')));
 // Handel: Fell hat ein Symbol und einen Preis
-check('Symbol „fell“', await ev(() => !!document.querySelector('#resbar [data-res="fell"] img')));
+check('Symbol „fell“', await ev(() => /data:image/.test(ALM.UI.ic('fell')))   /* die obere Leiste zeigt nur noch Kernwaren; das Fell steht im Vorratsfenster */);
 
 console.log(errors ? `${errors} Konsolenfehler` : 'keine Konsolenfehler', bad ? `· ${bad} Prüfungen fehlgeschlagen` : '· alle Prüfungen bestanden');
 await browser.close();
