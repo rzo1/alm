@@ -56,4 +56,10 @@ await step('Hochgebirge: Gipfelkreuz bis zur Weihe, Blitz, Reparatur', E('Sim.be
 await step('Hochgebirge: Lawinenverbau, Steinschlag, Lawine', E('const q = ALM.Terrain.slides[1]; const b = Sim.place("lawinenverbau", Math.round(q.x - q.dx * 12), Math.round(q.z - q.dz * 12), 0, { free: true, instant: true }); await run(2); Sim.berg.hazard("rockfall"); await run(60); Sim.berg.hazard("avalanche", q.id); await run(80); if (b) Sim.demolish(b.id); await run(2);'));
 for (let i = 0; i < 3; i++) { await step('Hochgebirge → Alm mittel #' + i, to, { size: 'mittel' }); await step('Alm mittel → Hochgebirge #' + i, to, HG); }
 await step('Hochgebirge → Endlos klein', to, { size: 'klein' });
+// Bergalm: Erschließung (Schneise, Stufen, Alm am Hochleger) und Wechsel
+const BA = { size: 'gross', land: 'bergalm' };
+await step('Endlos klein → Bergalm', to, BA);
+await step('Bergalm: Schneise, Stufen, Hochleger, Wettersturz', E('S.frozenClock = true; S.clock = 10; Sim.wald.clearing(-12, -70, 14); Sim.wald.clearing(-12, -92, 14); Sim.wald.clearing(-12, -108, 12); Sim.berg.secure("stufe", "stufen"); for (let t = 0; t < 1500 && !Sim.berg.offen("hochleger"); t += 30) await run(30); const sp = ALM.Terrain.spots.hoch[0]; Sim.place("almhuette", sp[0], sp[1], 0, { free: true, instant: true }); await run(5); Sim.berg.wettersturz({ warn: 0, dur: 60 }); await run(90); Sim.berg.setSnow(0);'));
+for (let i = 0; i < 2; i++) { await step('Bergalm → Alm mittel #' + i, to, { size: 'mittel' }); await step('Alm mittel → Bergalm #' + i, to, BA); }
+await step('Bergalm → Endlos klein', to, { size: 'klein' });
 await browser.close();
