@@ -1920,7 +1920,7 @@ const Sim = (() => {
     }
     const foodT = S.fed < 0.5 ? 12 : BALANCE.rationFood[S.ration] * S.fed;
     let hs = 0, cnt = 0;
-    for (const a of S.agents) { if (a.arriving) continue; const h = a.home && getB(a.home); hs += h ? prop(h, 'comfort') : 20; cnt++; }
+    for (const a of S.agents) { if (a.arriving) continue; const h = a.home && getB(a.home); hs += h ? prop(h, 'comfort') - (h.stink || 0) : 20; cnt++; }   // h.stink: Geruch eines nahen Saustalls (2e_sau.js)
     let faith = 20; for (const b of S.buildings) if (b.prog >= 1 && BUILDINGS[b.type].faith) faith = Math.max(faith, BUILDINGS[b.type].faith);
     const k = Math.min(1, dt * 0.35);
     n.food = lerp(n.food, foodT, k); n.housing = lerp(n.housing, (cnt ? hs / cnt : 50) * (0.35 + 0.65 * S.warm), k); n.faith = lerp(n.faith, faith, k); n.fest = lerp(n.fest, 40 + S.festBoost, k);
@@ -4752,7 +4752,7 @@ __MOD = '25_kadaver';
 //   Hühner (hen:lost) hinterlassen nichts.
 //
 // Öffentliche API  Sim.kadaver
-//   list()                 alle Liegenden (S.corpses): { id, kind: 'mensch'|'feind'|'kuh'|'wolf', sub, name, title, x, z, hd, age, day,
+//   list()                 alle Liegenden (S.corpses): { id, kind: 'mensch'|'feind'|'kuh'|'wolf'|'sau', sub, name, title, x, z, hd, age, day,
 //                          cause, rot, tainted, by, carried, prio, … } – age in Spielstunden, rot = verwest, by = Id des Bewohners, der ihn holt
 //   graves()               alle Gräber (S.graves): { id, name, title, day, x, z, rot, text }
 //   add(kind, x, z, opt)   legt einen Leichnam/Kadaver hin. opt: { name, title, sub: 'dieb'|'soeldner', cause, look, hue, seed,
@@ -4803,8 +4803,8 @@ Sim.kadaver = (() => {
   const get = id => list().find(c => c.id === id) || null;
   const rnd = r => r[0] + Math.floor(Math.random() * (r[1] - r[0] + 1));
   const FOE = { dieb: 'Viehdieb', soeldner: 'Söldner' };
-  const label = c => c.kind === 'mensch' ? `Leichnam von ${c.name}` : c.kind === 'kuh' ? `Kadaver von ${c.name}` : c.kind === 'wolf' ? 'Wolfskadaver' : `Toter ${FOE[c.sub] || 'Fremder'}`;
-  const der = c => c.kind === 'mensch' ? `Der Leichnam von ${c.name}` : c.kind === 'kuh' ? `Der Kadaver von ${c.name}` : c.kind === 'wolf' ? 'Ein Wolfskadaver' : `Ein toter ${FOE[c.sub] || 'Fremder'}`;
+  const label = c => c.kind === 'mensch' ? `Leichnam von ${c.name}` : c.kind === 'kuh' || c.kind === 'sau' ? `Kadaver von ${c.name}` : c.kind === 'wolf' ? 'Wolfskadaver' : `Toter ${FOE[c.sub] || 'Fremder'}`;
+  const der = c => c.kind === 'mensch' ? `Der Leichnam von ${c.name}` : c.kind === 'kuh' || c.kind === 'sau' ? `Der Kadaver von ${c.name}` : c.kind === 'wolf' ? 'Ein Wolfskadaver' : `Ein toter ${FOE[c.sub] || 'Fremder'}`;
   // Wo liegt er? (für Meldungen)
   function where(c) {
     let best = null, bd = 16;
@@ -4822,12 +4822,13 @@ Sim.kadaver = (() => {
   // ------------------------------- Anlegen ---------------------------------
   function add(kind, x, z, opt) {
     const S = Sim.S; opt = opt || {};
-    if (!S || !S.corpses || S.mode === 'menu' || !['mensch', 'feind', 'kuh', 'wolf'].includes(kind)) return null;
-    const c = { id: S.nextId++, kind, sub: opt.sub || null, name: opt.name || (kind === 'wolf' ? 'Wolf' : kind === 'feind' ? FOE[opt.sub] || 'Fremder' : kind === 'kuh' ? 'Kuh' : 'Unbekannt'),
+    if (!S || !S.corpses || S.mode === 'menu' || !['mensch', 'feind', 'kuh', 'wolf', 'sau'].includes(kind)) return null;
+    const c = { id: S.nextId++, kind, sub: opt.sub || null, name: opt.name || (kind === 'wolf' ? 'Wolf' : kind === 'feind' ? FOE[opt.sub] || 'Fremder' : kind === 'kuh' ? 'Kuh' : kind === 'sau' ? 'Schwein' : 'Unbekannt'),
       title: opt.title || (kind === 'mensch' ? 'Knecht' : ''), x, z, hd: opt.hd === undefined ? (S.nextId * 2.4) % TAU : opt.hd, age: opt.age || 0, day: S.day, cause: opt.cause || null,
       look: opt.look || null, hue: opt.hue || 0, seed: opt.seed || S.nextId, tainted: !!opt.tainted, rot: false, warned: false, by: null, carried: false, prio: false };
     if (opt.loot) c.loot = opt.loot.map(l => ({ res: l.res, n: l.n }));
     if (opt.gun) c.gun = true;
+    if (opt.kg) c.kg = opt.kg;   // Schwein: Gewicht (für die Größe des Kadavers)
     if (c.age >= K.rotAfter) { c.rot = true; c.warned = true; } else if (c.age >= K.warnAt) c.warned = true;
     S.corpses.push(c); slowT = 0;
     Bus.emit('corpse:add', c);
@@ -4927,7 +4928,7 @@ Sim.kadaver = (() => {
         Sim.addStat('kadaver.verscharrt', 1);
         const txt = got.map(l => `${l.n} ${RES[l.res].name}`).join(', ');
         if (got.length) Bus.emit('loot', c, got, a || null);
-        toast(c.kind === 'kuh' ? `${who === 'Man' ? 'Der Kadaver von ' + c.name + ' ist verscharrt' : who + ' hat ' + c.name + ' verscharrt'}${txt ? ` – vom frischen Riss ließ sich noch Fleisch retten (+${txt})` : ''}.`
+        toast(c.kind === 'kuh' || c.kind === 'sau' ? `${who === 'Man' ? 'Der Kadaver von ' + c.name + ' ist verscharrt' : who + ' hat ' + c.name + ' verscharrt'}${txt ? ` – vom frischen Riss ließ sich noch Fleisch retten (+${txt})` : ''}.`
           : c.kind === 'wolf' ? `Der Wolfskadaver ist verscharrt${txt ? ` (+${txt})` : c.rot ? ' – das Fell war nicht mehr zu gebrauchen' : ''}.`
           : `Der tote ${FOE[c.sub] || 'Fremde'} ist am Waldrand verscharrt${txt ? `. Beute: ${txt}` : ''}.`, got.length ? 'good' : undefined);
       }
@@ -5514,6 +5515,8 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
   }
   const isDish = k => !!RES[k] && !!RES[k].dish;
   const price = k => G.prices[k] || Math.max(2, Math.round((BALANCE.prices[k] || 5) * (isDish(k) ? G.dishMarkup : G.markup)));
+  // RES.x.when(S): die Ware gibt es auf dieser Alm (noch) nicht – dann steht sie nicht auf der Karte und niemand fragt danach
+  const avail = k => !RES[k] || !RES[k].when || !!RES[k].when(st());
   const serves = k => st().inn.serve[k] !== false;
   const offered = k => !!RES[k] && serves(k) && st().res[k] >= 1;
   const isInn = b => !!b && b.type === 'wirtshaus';
@@ -5529,7 +5532,7 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     if (!DISHES.length || !S.buildings.some(open)) return [];
     const hungry = S.guests.filter(g => !g.cos && g.goal !== 'durch' && g.inn && !g.meals && (g.state === 'walk' || g.state === 'eat')).length;
     if (!hungry) return [];
-    return DISHES.filter(k => serves(k) && (S.res[k] || 0) < Math.max(1, Math.ceil(hungry / DISHES.length)))
+    return DISHES.filter(k => serves(k) && avail(k) && (S.res[k] || 0) < Math.max(1, Math.ceil(hungry / DISHES.length)))
       .sort((p, q) => (S.res[p] || 0) - (S.res[q] || 0));
   }
 
@@ -5892,7 +5895,7 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     enable(on) { st().inn.on = on === null || on === undefined ? null : !!on; },
     enabled: () => active(st()),
     rate: () => factor() * (G.to - G.from) / 24 * BALANCE.dayLength / G.interval,
-    menu: () => syncMenu().filter(k => RES[k]).map(k => ({ res: k, price: price(k), on: serves(k), stock: Math.floor(st().res[k] || 0), dish: isDish(k) })),
+    menu: () => syncMenu().filter(k => RES[k] && avail(k)).map(k => ({ res: k, price: price(k), on: serves(k), stock: Math.floor(st().res[k] || 0), dish: isDish(k) })),
     dishes: () => { syncMenu(); return DISHES.slice(); }, demand,
     price, serves,
     setServe(res, on) { st().inn.serve[res] = !!on; },
@@ -6209,7 +6212,9 @@ const RECIPES = [
   }
 
   // ------------------------------- Almküche --------------------------------
-  const recipeOn = (b, id) => !b.rec || b.rec[id] !== false;
+  // Rezepte, deren Gericht es auf dieser Alm noch nicht gibt (RES.x.when – z. B. Speckknödel ohne Räucherkammer), gelten als unbekannt
+  const known = id => !RES[id] || !RES[id].when || !!RES[id].when(S());
+  const recipeOn = (b, id) => (!b.rec || b.rec[id] !== false) && known(id);
   const missing = r => Object.keys(r.in).filter(k => (S().res[k] || 0) < r.in[k]);
   function setRecipe(buildingId, id, on) {
     const b = Sim.getB(buildingId); if (!b || b.type !== 'kueche' || !RECIPES.some(r => r.id === id)) return false;
@@ -6327,7 +6332,7 @@ const RECIPES = [
   // Wölfe: frei laufende Hennen sind Ausweichbeute, wenn kein Vieh zu holen ist (Öffnung Sim.kampf.lures)
   if (Sim.kampf && Sim.kampf.lures) Sim.kampf.lures.push(s => (s.hens || []).filter(h => h.st === 'out' && !guardOf(h)).map(h => ({ x: h.x, z: h.z, kind: 'huhn',
     take: f => { if (!s.hens.includes(h) || h.st === 'in') return false; removeHen(h, 'wolf'); Sim.addStat('hof.wolfHens', 1); Bus.emit('hen:wolf', h, f); return true; } })));
-  Sim.hof = { hens: () => S().hens, buyHen, henBlock, addHen, setShut, eagle, eagleState, hurtEagle, scareEagle, recipes: () => RECIPES, setRecipe, recipeOn, missing, wanted: nextRecipe, RECIPES };
+  Sim.hof = { hens: () => S().hens, buyHen, henBlock, addHen, setShut, eagle, eagleState, hurtEagle, scareEagle, recipes: () => RECIPES.filter(r => known(r.id)), setRecipe, recipeOn, missing, wanted: nextRecipe, RECIPES };
 })();
 
 
@@ -7238,6 +7243,7 @@ __MOD = '2c_schwierigkeit';
 //   spoil       Tempo des Verderbs · hay  Heubedarf je Kuh im Winter                            2a_jahr.js
 //   heat        Brennholzbedarf im Winter (Abstand der Heizrunden = BALANCE.heatInterval / heat)  20_sim.js
 //   eagle       Häufigkeit des Adlers über dem Hühnerhof                                        28_hof.js
+//   sauFeed     Futterbedarf der Schweine (Rotlauf folgt „plague“, Funkenflug der Räucherkammer „events“)   2e_sau.js
 // Der Zombie-Modus (2b_zombie.js) bremst Überfälle und Katastrophen, indem er deren laufende Zähler streckt – das verträgt sich
 // mit den Faktoren hier, weil diese nur beim Auswürfeln (Chance) bzw. beim Neusetzen eines Zählers (Abstand) wirken.
 //
@@ -7252,13 +7258,13 @@ BALANCE.diffOrder = ['friedlich', 'normal', 'hart'];
 BALANCE.diff = {
   friedlich: { name: 'Friedlich', desc: 'Aufbauen ohne Druck: keine Überfälle, keine Katastrophen und Seuchen von selbst, nichts verdirbt. Winter, Brennholz und Heu bleiben – aber mild.',
     grace: 1, raids: 0, raidSize: 1, thieves: 0, soldiers: 0, wolfKills: 1, wolfDusk: 0, wolves: 0.5, thiefCows: 1,
-    events: 0, plague: 0, corpse: 0, spoil: 0, hay: 0.5, heat: 0.5, eagle: 0 },
+    events: 0, plague: 0, corpse: 0, spoil: 0, hay: 0.5, heat: 0.5, eagle: 0, sauFeed: 0.75 },
   normal: { name: 'Normal', desc: 'Fordernd, aber gerecht: Wölfe, Diebe und Unwetter kommen – wer abends eintreibt, ein Feuer schürt und ein paar Wehrleute stellt, kommt gut durch.',
     grace: 1.5, raids: 0.7, raidSize: 0.8, thieves: 0.6, soldiers: 0.7, wolfKills: 1, wolfDusk: 0.5, wolves: 0.5, thiefCows: 1,
-    events: 0.7, plague: 0.35, corpse: 1, spoil: 1, hay: 1, heat: 1, eagle: 1 },
+    events: 0.7, plague: 0.35, corpse: 1, spoil: 1, hay: 1, heat: 1, eagle: 1, sauFeed: 1 },
   hart: { name: 'Hart', desc: 'Für Hartgesottene: Rudel jagen schon in der Dämmerung und reißen, bis sie satt sind, Diebe kommen zu mehreren, Seuchen und Unwetter häufen sich.',
     grace: 1, raids: 1.1, raidSize: 1, thieves: 1, soldiers: 1, wolfKills: 99, wolfDusk: 1, wolves: 1, thiefCows: 99,
-    events: 1.2, plague: 1.2, corpse: 1.3, spoil: 1.2, hay: 1.15, heat: 1.25, eagle: 1.3 },
+    events: 1.2, plague: 1.2, corpse: 1.3, spoil: 1.2, hay: 1.15, heat: 1.25, eagle: 1.3, sauFeed: 1.2 },
 };
 // Tutorial und Titelbild: dort passiert ohnehin nichts von selbst; mild wie „Friedlich“
 BALANCE.diff.sanft = Object.assign({}, BALANCE.diff.friedlich, { name: 'Sanft', desc: 'Lernspiel: Es passiert nur, was die Aufgabe verlangt.', hidden: true });
@@ -7563,6 +7569,624 @@ BALANCE.wald = {
     // Lichtung anlegen (Missionsaufbau): stehende, nicht markierte Bäume im Umkreis verschwinden und wachsen nicht nach → Anzahl
     clearing(x, z, r) { const S = Sim.S; let n = 0; for (const i of X.treesNear(x, z, r)) { if (markMap.has(i)) continue; delete S.holds[i]; S.trees[i] = -2; Bus.emit('tree:clear', i); n++; } return n; },
   };
+})();
+
+
+/* ===================== 2e_sau.js ===================== */
+__MOD = '2e_sau';
+// ---------------------------------------------------------------------------
+// SAU (Logik): Schweinehaltung, Schlachten, Räucherkammer und Speck – das zweite große Handelsgut der Alm.
+// Kein DOM, kein three.js – die Darstellung liegt in 6f_sau_view.js.
+//
+// Kette:  Sennerei → Molke (fällt bei jedem Laib an) → Saustall (Ferkel mästen) → Schlachten → Fleisch + Schmalz
+//         → Räucherkammer (Fleisch + Holz + Zeit) → Speck (haltbar, Brettljause im Gasthaus, Speckknödel in der Almküche).
+//
+// Entscheidung „Ferkel kaufen": Ferkel sind – wie die Hennen – sofort da (ein Korb Ferkel kommt in der Kraxe herauf). Das geht auch im
+//   Winter und ohne Händler, und kein Dutzend Wolfshappen muss einzeln den Saumpfad heraufwandern.
+//
+// Öffentliche API  Sim.sau:
+//   pigs()                           alle Schweine (S.pigs)
+//   buyPig(stallId) → bool           Ferkel kaufen (BALANCE.sau.price Taler) · pigBlock(stallId) → '' | Grund
+//   addPig(stallId, opt) → Schwein   ohne Kosten einsetzen (Missionen, Tests; null, wenn der Stall voll ist); opt: { kg, sow, st: 'in' | 'out', name }
+//   setWeight(id, kg)                Gewicht setzen (Tests, Missionen) · ripe(p) → schlachtreif?
+//   slaughter(id | 'ripe', opt) → n  zum Schlachten vormerken (der Sauhirt erledigt es); 'ripe' = alle schlachtreifen außer Muttersauen.
+//                                    opt.now = sofort und ohne Sauhirt (Missionen, Tests); unmark(id) nimmt die Vormerkung zurück
+//   setAuto(stallId, opt)            Automatik: { on, kg (ab diesem Gewicht), keep (so viele Muttersauen bleiben), cold (nur Herbst/Winter – „Sautanz") }
+//   auto(stallId) → { on, kg, keep, cold }
+//   setSow(id, an)                   Schwein als Muttersau zurückhalten (wird nicht selbsttätig geschlachtet, wirft Ferkel)
+//   setShut(stallId, an)             Schweine einsperren / wieder in den Auslauf lassen
+//   feed() → { molke, trog, cap, pigs, perDay, days, mast, stage, stalls: [{ id, trog, cap, pigs, perDay, mast }] }   Futterlage
+//   smokehouse(id) → { slots, hams: [0…1], raw, ready, fuel, smoking, paused: '' | 'holz' | 'wind' | 'leer', glut, safe }
+//   setSafe(id, an)                  Räucherkammer: bei starkem Wind die Glut abdecken (kein Funkenflug, dafür ruht das Räuchern)
+//   spark(id, warn = P.spark.warn)   Funkenflug an einer Räucherkammer auslösen (Missionen): nach der Vorwarnzeit brennt es, wenn niemand drosselt
+//   smell(x, z) → 0…1                Geruchsbelastung durch Saustallungen an dieser Stelle
+//   sicken(id?) → Schwein | null     Rotlauf ausbrechen lassen · treat(id) → bool (kostet 1 Medizin)
+//   litter(sowId) → [Ferkel]         Wurf sofort auslösen (Missionen, Tests; nur soweit Platz ist)
+//
+// Bus-Ereignisse:
+//   'pig:add' (schwein) · 'pig:grown' (schwein – schlachtreif geworden) · 'pig:lost' (schwein, ursache: 'wolf' | 'hunger' | 'krank' | 'abriss' | 'schlachtung')
+//   'pig:litter' (sau, ferkel[]) · 'pig:grunt' (schwein) · 'pig:squeal' (schwein) · 'pig:sick' (schwein) · 'pig:cured' (schwein)
+//   'slaughter' (schwein, { fleisch, schmalz }, bewohner | null) · 'smoked' (anzahl, gebäude, bewohner) · 'sau:feed' (stufe 0…3)
+//   'sau:glut' (gebäude, an) · 'produced' ('molke' | 'fleisch' | 'schmalz' | 'speck', n, …) wie im Kern
+//
+// Zustand (alles JSON):
+//   S.pigs = [{ id, name, stall, x, z, hd, st: 'in' | 'out' | 'home', t, mv, o (außerhalb des Auslaufs), wal (suhlt sich), path?, pi?,
+//               kg, h (Hunger 0…1), sow, lit (Tage bis zum nächsten Wurf), mark (zum Schlachten vorgemerkt), sick (Resttage), big (Reife gemeldet), hue }]
+//   S.sau  = { clock, stage (Hungerstufe 0…3), told: {}, sickT }
+//   Saustall:       b.trog (Futter im Trog), b.mist (0…2), b.shut, b.auto ({ on, kg, keep, cold })
+//   Räucherkammer:  b.hams ([Fortschritt 0…1]), b.fuel (Bretter in der Glut), b.safe, b.glut (Sekunden bis zum Brand, 0 = keiner droht)
+//   Wohnhäuser:     b.stink (Abzug bei der Unterkunft durch einen nahen Saustall; der Kern zieht ihn in stepNeeds ab)
+//   Statistik (Sim.stat): sau.gekauft, sau.ferkel (geboren), sau.max (meiste Schweine zugleich), sau.reif (schlachtreif geworden), sau.geschlachtet, sau.wolf, sau.verendet,
+//     fed.molke (verfütterte Molke), sau.reste (verfütterte Abfälle), molke.weg (weggeschüttet), produced.molke/fleisch/schmalz/speck,
+//     sold.speck (Kern), sau.holz (verräucherte Bretter), sau.funken (Brände durch Funkenflug)
+//
+// Kennzeichnungen in den Daten: BUILDINGS.saustall.pigs (Plätze), BUILDINGS.raeucherkammer.smoke (Haken – bewusst nicht „slots": das wäre der Käsekeller
+//   des Kerns), SEASONS[k].sauFeed (Futterbedarf je Jahreszeit), Schwierigkeit: Sim.diff('sauFeed').
+// ---------------------------------------------------------------------------
+RES.molke = { name: 'Molke', perish: 720, group: 'rohstoff', use: 'Hauptfutter der Schweine.', from: 'Fällt in der Sennerei bei jedem Laib Käse an (nur mit Saustall aufgehoben).',
+  when: S => (S.res.molke || 0) >= 1 || S.buildings.some(b => b.type === 'saustall') };
+// when(S): „gibt es auf dieser Alm“ – vorher fehlt die Ware im Vorratsfenster, auf der Karte des Gasthauses und unter den Rezepten der Küche
+const sauHas = (S, k, ...types) => (S.res[k] || 0) >= 1 || S.buildings.some(b => types.includes(b.type));
+RES.fleisch = { name: 'Frischfleisch', perish: 540, group: 'nahrung', use: 'Wird zu Speck geräuchert, gebraten oder frisch gegessen – verdirbt rasch.', from: 'Schlachtung im Saustall.', when: S => sauHas(S, 'fleisch', 'saustall', 'raeucherkammer') };
+RES.schmalz = { name: 'Schmalz', group: 'nahrung', use: 'Haltbares Fett: zum Essen und für den Schweinsbraten.', from: 'Schlachtung im Saustall.', when: S => sauHas(S, 'schmalz', 'saustall') };
+RES.speck = { name: 'Speck', dish: true, group: 'nahrung', when: S => sauHas(S, 'speck', 'raeucherkammer'), use: 'Haltbar, nahrhaft, teuer – Brettljause im Gasthaus, Zutat für Speckknödel.', from: 'Räucherkammer (Fleisch, Holz und Zeit).' };
+RES.knoedel = { name: 'Speckknödel', perish: 1080, dish: true, group: 'nahrung', when: S => sauHas(S, 'knoedel', 'raeucherkammer') || S.res.speck >= 1, use: 'Sehr nahrhaft, hebt die Stimmung, gut für Gäste.', from: 'Almküche (Speck, Mehl, Ei).' };
+RES.braten = { name: 'Schweinsbraten', perish: 720, dish: true, group: 'nahrung', when: S => sauHas(S, 'braten', 'saustall') || S.res.fleisch >= 1, use: 'Das Festessen der Alm – macht aus Frischfleisch etwas, das einen Tag länger hält.', from: 'Almküche (Frischfleisch, Schmalz).' };
+RES_ORDER.push('molke', 'fleisch', 'schmalz', 'speck', 'knoedel', 'braten');
+FOOD.push(['fleisch', 3], ['schmalz', 2], ['speck', 5], ['knoedel', 8], ['braten', 11]);
+Object.assign(BALANCE.prices, { fleisch: 5, schmalz: 4, speck: 18, knoedel: 13, braten: 14 });
+// Almküche: Rezepte (28_hof.js – RECIPES steht dort; die Köchin kocht reihum, die Schalter liegen am Küchenfenster).
+// Ein Rezept gilt erst als bekannt, wenn es sein Gericht auf dieser Alm gibt (RES.x.when)
+if (typeof RECIPES !== 'undefined') RECIPES.push(
+  { id: 'knoedel', n: 2, in: { speck: 1, mehl: 1, ei: 1 }, time: 12, verb: 'Dreht Speckknödel' },
+  { id: 'braten', n: 1, in: { fleisch: 2, schmalz: 1 }, time: 16, verb: 'Brät einen Schweinsbraten' });
+if (BALANCE.gaeste) BALANCE.gaeste.prices.speck = 28;   // Brettljause im Berggasthaus
+// Preise je Jahreszeit: nach dem Winter ist Speck im Tal knapp, im Sommer will kaum einer Frischfleisch
+SEASONS.fruehling.sell = Object.assign(SEASONS.fruehling.sell || {}, { speck: 1.15 }); SEASONS.sommer.sell = Object.assign(SEASONS.sommer.sell || {}, { fleisch: 0.8 });
+SEASONS.fruehling.sauFeed = 1; SEASONS.sommer.sauFeed = 1; SEASONS.herbst.sauFeed = 1; SEASONS.winter.sauFeed = 1.35;   // im Winter brauchen sie mehr
+
+BALANCE.sau = {
+  price: 8,                                  // Taler je Ferkel
+  kgBorn: 10, kgStart: 20, kgRipe: 90, kgMax: 130,   // Gewicht: frisch geworfen, gekauftes Ferkel, schlachtreif, ausgewachsen
+  growPerDay: 24,                            // Zunahme in kg je Spieltag bei vollem Trog (Ferkel → schlachtreif in rund drei Tagen)
+  feedPerDay: 2.6, feedSmall: 0.4,           // Futtereinheiten je ausgewachsener Sau und Spieltag; ein Ferkel braucht davon 40 %
+  trog: 10, trip: 4,                         // Fassungsvermögen des Trogs; so viel Molke trägt der Sauhirt je Gang
+  molkePerCheese: 1, molkeCap: 14,           // Molke je Laib Käse; so viel hebt man je Saustall höchstens auf (der Rest wird weggeschüttet)
+  scraps: 0.5, spoiled: 0.5,                 // Futter je gekochtem Gericht (Küchenabfälle) und je verdorbenem Stück Vorrat
+  mast: { season: 'herbst', share: 0.6, radius: 30, trees: 12 },   // Waldmast: im Herbst deckt naher Wald diesen Anteil des Futters
+  starveDays: 5, recoverDays: 1.5, thinAt: 0.3, losePerDay: 7, kgMin: 8,   // Hunger: erst nach etwa fünf Tagen ohne Futter verendet ein Tier
+  mistPerDay: 0.2, mistSlow: 0.2, muckTime: 5,          // Mist je Schwein und Tag (ab 1 mistet der Sauhirt aus); voller Mist bremst die Mast
+  fleischPerKg: 1 / 12, schmalzPerKg: 1 / 50, slaughterTime: 9, sautanz: 14,   // Ausbeute, Dauer, Feststimmung beim Sautanz (Herbst/Winter)
+  auto: { on: false, kg: 100, keep: 1, cold: false }, autoMeat: 4,   // die Automatik wartet, solange so viel Frischfleisch unverarbeitet liegt
+  sowKg: 85, litterEvery: [1.2, 2], litter: [2, 4],     // Muttersau: alle ein bis zwei Tage ein Wurf von zwei bis vier Ferkeln (soweit Platz ist)
+  speed: 1.0, dusk: 19.5, dawn: 5.5, wolfScare: 6, wolfKg: 45,     // erst wenn der Wolf so nah ist, drängen die Schweine in den Koben; er reißt nur Ferkel und Läufer unter 45 kg
+  smokeTime: 300, fuelTime: 90, fuelMax: 4, hang: 8, woodKeep: 4,    // Räuchern: Sekunden je Seite, ein Brett glimmt 90 s, Nachlegen bis vier Bretter
+  spark: { wind: 1.4, chance: 0.05, warn: 45 },         // Funkenflug: ab dieser Windstärke, Chance je windiger Minute (Endlosspiel), Vorwarnzeit
+  stinkR: 22, stinkComfort: 22, stinkGuest: 12,         // Geruch: Reichweite, größter Abzug bei der Unterkunft, größter Abzug bei der Laune eines Gastes
+  sick: { perDay: 0.05, days: 2, spread: 0.5, die: 0.3, lose: 4, immune: 6 },   // Rotlauf: Chance je Tag (ab drei Tieren), Dauer, Ansteckung je Tag, Sterberisiko
+};
+NAMES.sau = ['Berta', 'Wutzi', 'Rosa', 'Borstl', 'Schnuffi', 'Zenta', 'Mirzl', 'Specki', 'Fanni', 'Grunzl', 'Ringl', 'Susi', 'Hansi', 'Nandl', 'Rüssl', 'Kathi', 'Bärbl', 'Schorschl', 'Dicke', 'Lotti',
+  'Wamperl', 'Trüffl', 'Evi', 'Poldi', 'Quirl', 'Moidl', 'Sefferl', 'Burgi', 'Hexl', 'Flori'];
+
+BUILDINGS.saustall = { name: 'Saustall', size: [10, 8], h: 4.6, cost: { bretter: 12 }, buildTime: 10, worker: 'Sauhirt', look: 'knecht', pigs: 6, cat: 'vieh',
+  desc: 'Koben mit Auslauf und Suhle. Schweine fressen, was auf der Alm abfällt – vor allem Molke aus der Sennerei. Der Sauhirt füttert, mistet aus und schlachtet. Riecht: besser mit Abstand zu Wohnhäusern und Gasthaus bauen.' };
+BUILDINGS.raeucherkammer = { name: 'Räucherkammer', size: [5, 5], h: 5.6, cost: { bretter: 10 }, buildTime: 9, worker: 'Selcher', look: 'knecht', smoke: 8, cat: 'nahrung', annexOf: ['almhaus', 'wirtshaus'],
+  desc: 'Der Selcher hängt Frischfleisch in den kalten Rauch. Nach geduldigem Räuchern wird daraus haltbarer Speck. Braucht laufend Holz – und Vorsicht bei Wind: Funken fliegen weit.' };
+if (BUILDINGS.almhuette) BUILDINGS.raeucherkammer.annexOf.push('almhuette');
+BUILD_ORDER.push('saustall', 'raeucherkammer');
+
+(() => {
+  const X = Sim.X, P = BALANCE.sau, DEF = BUILDINGS.saustall, HX = DEF.size[0] / 2, HZ = DEF.size[1] / 2;
+  const S = () => Sim.S;
+  const warn = (text, kind) => { if (S().mode !== 'menu') Bus.emit('toast', text, kind); };
+  const isSty = b => !!b && b.type === 'saustall';
+  const isSmoke = b => !!b && b.type === 'raeucherkammer';
+  const stallOf = p => Sim.getB(p.stall);
+  const pigsOf = b => S().pigs.filter(p => p.stall === b.id);
+  const room = b => DEF.pigs - pigsOf(b).length;
+  const stys = () => S().buildings.filter(b => isSty(b) && b.prog >= 1);
+  const rnd = r => r[0] + Math.random() * (r[1] - r[0]);
+  const ripe = p => p.kg >= P.kgRipe;
+  const winter = s => !!s.seasons && s.season === 'winter';
+  const dusk = () => !S().frozenClock && (S().clock >= P.dusk || S().clock < P.dawn);
+  // Orte am Stall (Gebäudekoordinaten: Koben hinten, Auslauf vorn)
+  const PEN = { x0: -4.1, x1: 4.1, z0: 0.6, z1: 3.3 }, DOOR = [-2.4, 0.5], GATE_IN = [0, 3.4], GATE_OUT = [0, HZ + 1.3], MUD = [2.5, 2.0], TROUGH = [-3.1, 2.9];
+  const W = (b, p) => Sim.localToWorld(b, p[0], p[1]);
+  const penSpot = b => Sim.localToWorld(b, lerp(PEN.x0, PEN.x1, Math.random()), lerp(PEN.z0, PEN.z1, Math.random()));
+  const mudSpot = b => Sim.localToWorld(b, MUD[0] + Math.random() * 1.2 - 0.6, MUD[1] + Math.random() * 0.9 - 0.45);
+
+  // ------------------------------ Schweine ---------------------------------
+  function addPig(stallId, opt = {}) {
+    const b = Sim.getB(stallId), s = S(); if (!isSty(b) || room(b) <= 0) return null;
+    const inside = opt.st === 'in', at = inside ? W(b, DOOR) : penSpot(b);
+    const p = { id: s.nextId++, name: opt.name || X.freshName(NAMES.sau, s.pigs.map(q => q.name)), stall: b.id, x: at[0], z: at[1], hd: Math.random() * TAU, st: inside ? 'in' : 'out',
+      t: Math.random() * 4, mv: false, o: false, wal: false, kg: opt.kg === undefined ? P.kgStart : opt.kg, h: 0, sow: false, mark: false, hue: Math.floor(Math.random() * 3) };
+    if (ripe(p)) p.big = true;
+    s.pigs.push(p);
+    if (opt.sow) setSow(p.id, true);
+    if (s.pigs.length > Sim.stat('sau.max')) Sim.addStat('sau.max', s.pigs.length - Sim.stat('sau.max'));
+    Bus.emit('pig:add', p); return p;
+  }
+  function pigBlock(stallId) {
+    const b = Sim.getB(stallId);
+    if (!isSty(b) || !X.done(b)) return 'Der Saustall ist noch nicht fertig.';
+    if (room(b) <= 0) return `Der Stall ist voll (${DEF.pigs} Schweine) – schlachte oder baue einen weiteren Saustall.`;
+    if (S().res.taler < P.price) return `Zu wenig Taler (${Math.floor(S().res.taler)} von ${P.price}).`;
+    return '';
+  }
+  function buyPig(stallId) {
+    if (pigBlock(stallId)) return false;
+    S().res.taler -= P.price; Sim.addStat('sau.gekauft', 1);
+    return !!addPig(stallId);
+  }
+  const getPig = id => S().pigs.find(p => p.id === id) || null;
+  function removePig(p, cause) {
+    const s = S(), i = s.pigs.indexOf(p); if (i < 0) return false;
+    s.pigs.splice(i, 1);
+    for (const a of s.agents) if (a.plan.some(st => st.pig === p.id)) a.plan = [];
+    Bus.emit('pig:lost', p, cause); return true;
+  }
+  function setWeight(id, kg) {
+    const p = getPig(id); if (!p) return false;
+    p.kg = clamp(kg, P.kgMin, P.kgMax); grownCheck(p); return true;
+  }
+  function grownCheck(p) {
+    if (ripe(p) && !p.big) { p.big = true; Sim.addStat('sau.reif', 1); Bus.emit('pig:grown', p); }
+    else if (!ripe(p) && p.big && p.kg < P.kgRipe - 8) p.big = false;
+  }
+  function setSow(id, on) {
+    const p = getPig(id); if (!p) return false;
+    p.sow = !!on; if (p.sow) { p.mark = false; if (p.lit === undefined) p.lit = rnd(P.litterEvery); }
+    return true;
+  }
+  function setShut(stallId, on) { const b = Sim.getB(stallId); if (isSty(b)) b.shut = !!on; }
+
+  // Bewegung: tagsüber im Auslauf (wühlen, suhlen, dösen), im Herbst bei Waldmast auch draußen vor dem Gatter
+  function sendHome(p, b) {
+    p.path = (p.o ? [W(b, GATE_OUT), W(b, GATE_IN)] : []).concat([W(b, DOOR)]);
+    p.pi = 0; p.st = 'home'; p.mv = true; p.wal = false;
+  }
+  function wander(p, b, s) {
+    const mast = mastOn(s, b) && !b.shut;
+    if (p.o) {
+      const q = mast && Math.random() < 0.7 ? outSpot(b) : null;
+      if (q) { p.path = [q]; } else { p.path = [W(b, GATE_OUT), W(b, GATE_IN), penSpot(b)]; p.back = true; }
+    } else {
+      const q = mast && Math.random() < 0.4 ? outSpot(b) : null;
+      if (q) { p.path = [W(b, GATE_IN), W(b, GATE_OUT), q]; p.o = true; }
+      else if (s.season !== 'winter' && Math.random() < 0.3) { p.path = [mudSpot(b)]; p.mud = true; }
+      else p.path = [penSpot(b)];
+    }
+    p.pi = 0; p.mv = true; p.wal = false;
+  }
+  function outSpot(b) {
+    const g = W(b, GATE_OUT);
+    for (let i = 0; i < 6; i++) {
+      const q = Sim.localToWorld(b, Math.random() * 16 - 8, HZ + 2.5 + Math.random() * 9);
+      if (Terrain.inPlay(q[0], q[1]) && !Terrain.isWater(q[0], q[1]) && !X.blocked(q[0], q[1]) && X.los(g[0], g[1], q[0], q[1])) return q;
+    }
+    return null;
+  }
+  function stepPig(p, dt, s, inAll) {
+    const b = stallOf(p); if (!b) return;
+    const fire = b.fire > 0, wantIn = !fire && (inAll || !!b.shut || !!wolfNear(p));
+    if (p.st === 'in') {
+      if (wantIn) return;
+      p.t -= dt; if (p.t > 0 && !fire) return;
+      const d = W(b, DOOR); p.x = d[0]; p.z = d[1]; p.st = 'out'; p.o = false; p.path = [penSpot(b)]; p.pi = 0; p.mv = true;
+      return;
+    }
+    if (p.st === 'home') {
+      if (!p.path || X.follow(p, p.path, P.speed * 1.8, dt)) { delete p.path; delete p.pi; p.st = 'in'; p.mv = false; p.o = false; p.back = false; p.t = 1 + Math.random() * 4; }
+      return;
+    }
+    if (wantIn) { sendHome(p, b); return; }
+    if (p.mv) {
+      if (!p.path || X.follow(p, p.path, P.speed * (p.kg < 45 ? 1.4 : 1), dt)) {
+        p.mv = false; delete p.path; delete p.pi; p.t = 4 + Math.random() * 10;
+        if (p.back) { p.back = false; p.o = false; }
+        if (p.mud) { p.mud = false; p.wal = true; p.t += 6; }
+      }
+      return;
+    }
+    p.t -= dt;
+    if (p.t <= 0) wander(p, b, s);
+    else if (Math.random() < dt * 0.035) Bus.emit('pig:grunt', p);
+  }
+
+  // --------------------------------- Wölfe ---------------------------------
+  // Wölfe holen Ferkel und Läufer aus dem Auslauf (Öffnung Sim.kampf.lures – kleine Beute, nur wenn kein Vieh auf der Weide steht).
+  // Große Sauen sind ihnen zu wehrhaft, und im Koben ist jedes Tier sicher. Kommt ein Wolf nahe, drängen die Schweine hinein.
+  let wolves = [];
+  const wolfNear = p => { for (const f of wolves) if (dist2(f.x, f.z, p.x, p.z) < P.wolfScare) return f; return null; };
+  const guardOf = p => S().agents.find(a => !a.asleep && !a.arriving && dist2(a.x, a.z, p.x, p.z) < 5);
+  // Der Auslauf liegt im (für Wege gesperrten) Grundriss: Der Wolf schnappt das Ferkel durch den Zaun – sein Ziel ist der Punkt außen am Gatter
+  function fencePoint(p, b) {
+    if (p.o) return [p.x, p.z];
+    const a = -b.rot * Math.PI / 2, c = Math.cos(a), sn = Math.sin(a), dx = p.x - b.x, dz = p.z - b.z, lx = dx * c + dz * sn;
+    return Sim.localToWorld(b, clamp(lx, -HX + 0.5, HX - 0.5), HZ + 1.1);
+  }
+  function wolfTake(p, f) {
+    const s = S(); if (!s.pigs.includes(p) || p.st === 'in') return false;
+    removePig(p, 'wolf'); Sim.addStat('sau.wolf', 1); Bus.emit('pig:squeal', p);
+    warn(`Ein Wolf hat ${p.kg < 45 ? 'ein Ferkel' : 'ein Schwein'} aus dem Auslauf gerissen! Sperr die Schweine ein, solange das Rudel ums Gehöft streicht.`, 'warn');
+    return true;
+  }
+  if (Sim.kampf && Sim.kampf.lures) Sim.kampf.lures.push(s => (s.pigs || []).filter(p => p.st !== 'in' && p.kg < P.wolfKg && !guardOf(p)).map(p => {
+    const b = stallOf(p), q = b ? fencePoint(p, b) : [p.x, p.z];
+    return { x: q[0], z: q[1], kind: 'ferkel', take: f => wolfTake(p, f) };
+  }));
+
+  // -------------------------------- Futter ---------------------------------
+  // Molke: fällt bei jedem Laib Käse an (der Kern meldet ihn über Bus 'produced'). Ohne Saustall wird sie einfach weggeschüttet –
+  // das Tutorial und jede Alm ohne Schweine merken davon nichts.
+  Bus.on('produced', (res, n) => {
+    const s = S(); if (res !== 'kaese' || !s || !s.pigs) return;
+    const m = n * P.molkePerCheese, cap = stys().length * P.molkeCap, add = Math.max(0, Math.min(m, cap - (s.res.molke || 0)));
+    if (add > 0) { s.res.molke = (s.res.molke || 0) + add; Sim.addStat('produced.molke', add); }
+    if (m - add > 0) Sim.addStat('molke.weg', m - add);
+  });
+  // Reste in den Trog des Stalls, der am wenigsten hat
+  function scraps(n) {
+    const list = stys().filter(b => pigsOf(b).length); if (!list.length || !(n > 0)) return 0;
+    const b = list.sort((p, q) => (p.trog || 0) - (q.trog || 0))[0], add = Math.min(n, P.trog - (b.trog || 0));
+    if (add <= 0) return 0;
+    b.trog = (b.trog || 0) + add; Sim.addStat('sau.reste', add); return add;
+  }
+  // Verdorbenes geht an die Schweine statt auf den Mist (saure Molke nicht – die war ohnehin für sie gedacht), Küchenabfälle ebenso
+  Bus.on('spoiled', (k, n) => { if (S() && S().pigs && k !== 'molke') scraps(n * P.spoiled); });
+  Bus.on('cooked', () => { if (S() && S().pigs) scraps(P.scraps); });
+
+  // Waldmast: im Herbst fressen die Schweine unter den Bäumen, wenn genug Wald beim Stall steht (je Stall alle paar Sekunden neu gezählt)
+  const mastCache = new Map();
+  function forestNear(b) {
+    let c = mastCache.get(b.id);
+    if (!c || S().t - c.t > 6 || S().t < c.t) { c = { t: S().t, n: X.treesNear(b.x, b.z, P.mast.radius).length }; mastCache.set(b.id, c); }
+    return c.n;
+  }
+  const mastOn = (s, b) => s.season === P.mast.season && !X.isNight() && s.weather.rain < 0.5 && forestNear(b) >= P.mast.trees;
+  const feedFactor = s => (SEASONS[s.season].sauFeed || 1) * Sim.diff('sauFeed');
+  const needOf = p => P.feedPerDay * (P.feedSmall + (1 - P.feedSmall) * clamp((p.kg - P.kgBorn) / (P.kgRipe - P.kgBorn), 0, 1));
+  function feed() {
+    const s = S(), f = feedFactor(s); let trog = 0, cap = 0, perDay = 0, mast = false;
+    const stalls = stys().map(b => {
+      const pigs = pigsOf(b), m = mastOn(s, b) && !b.shut, pd = pigs.reduce((n, p) => n + needOf(p), 0) * f * (m ? 1 - P.mast.share : 1);
+      trog += b.trog || 0; cap += P.trog; perDay += pd; mast = mast || m;
+      return { id: b.id, trog: b.trog || 0, cap: P.trog, pigs: pigs.length, perDay: pd, mast: m };
+    });
+    const molke = Math.floor(s.res.molke || 0);
+    return { molke, trog, cap, pigs: s.pigs.length, perDay, days: perDay ? (trog + molke) / perDay : Infinity, mast, stage: s.sau.stage, stalls };
+  }
+  function die(p, cause) {
+    const b = stallOf(p);
+    if (!p.o && b) { const d = Sim.localToWorld(b, GATE_OUT[0] + (p.id % 5 - 2) * 0.7, GATE_OUT[1] + 0.4); p.x = d[0]; p.z = d[1]; }   // vors Gatter gezogen: der Auslauf ist für Wege gesperrt
+    removePig(p, cause); Sim.addStat('sau.verendet', 1);
+    if (Sim.kadaver) Sim.kadaver.add('sau', p.x, p.z, { name: p.name, hue: p.hue, seed: p.id, hd: p.hd, cause: cause === 'krank' ? 'plague' : 'hunger', tainted: cause === 'krank', kg: p.kg });
+    warn(cause === 'krank' ? `${p.name} ist am Rotlauf verendet.` : `${p.name} ist im Saustall verhungert.`, 'warn');
+  }
+  // Mast, Hunger, Mist, Würfe – einmal je Sekunde, gerechnet in Spieltagen (dd)
+  function stepHerd(s, dd) {
+    if (!(dd > 0)) return;
+    const f = feedFactor(s); let worst = 0, unfed = false;
+    for (const b of s.buildings) {
+      if (!isSty(b) || b.prog < 1) continue;
+      const pigs = pigsOf(b); if (!pigs.length) { if (b.mist > 0) b.mist = Math.max(0, b.mist - dd * 0.5); continue; }
+      const mast = mastOn(s, b) && !b.shut ? P.mast.share : 0;
+      let need = 0; for (const p of pigs) need += needOf(p) * f * dd * (1 - mast);
+      const got = Math.min(need, b.trog || 0), share = need > 0 ? got / need : 1, fed = mast + (1 - mast) * share;   // fed = Anteil des Bedarfs, der gedeckt ist
+      b.trog = Math.max(0, (b.trog || 0) - got); if (b.trog < 1e-6) b.trog = 0;
+      b.mist = Math.min(2, (b.mist || 0) + pigs.length * P.mistPerDay * dd);
+      const slow = 1 - P.mistSlow * clamp(b.mist - 1, 0, 1);
+      for (const p of pigs) {
+        if (p.sick > 0) continue;   // Krankheit: stepSick
+        if (fed < 0.5) p.h = Math.min(1, (p.h || 0) + dd / P.starveDays * (1 - fed) * (0.85 + ((p.id * 7) % 5) * 0.075));
+        else if (p.h > 0) p.h = Math.max(0, p.h - dd / P.recoverDays * fed);
+        if (p.h >= 1) { die(p, 'hunger'); continue; }
+        if (p.h > P.thinAt) p.kg = Math.max(P.kgMin, p.kg - P.losePerDay * dd);
+        else if (p.kg < P.kgMax) p.kg = Math.min(P.kgMax, p.kg + P.growPerDay * dd * fed * slow * (p.kg > P.kgRipe ? 0.45 : 1));
+        grownCheck(p);
+        worst = Math.max(worst, p.h || 0);
+        if (p.sow && p.kg >= P.sowKg && p.h < P.thinAt) {
+          p.lit = (p.lit === undefined ? rnd(P.litterEvery) : p.lit) - dd;
+          if (p.lit <= 0) { if (room(b) > 0) litter(p.id); else { p.lit = 0; tell('wurf', `${p.name} würde werfen – aber im Saustall ist kein Platz für Ferkel.`); } }
+        }
+      }
+      if (fed < 0.5) unfed = true;
+    }
+    // Warnungen mit Vorlauf: leerer Trog → die Tiere magern ab → sie verenden bald
+    const Y = s.sau, stage = worst >= 0.75 ? 3 : worst > P.thinAt ? 2 : unfed && worst > 0.06 ? 1 : worst < 0.03 && !unfed ? 0 : Math.min(Y.stage, 1);
+    if (stage !== Y.stage) {
+      if (stage > Y.stage) warn(stage === 1 ? 'Der Sautrog ist leer! Die Schweine wachsen nicht mehr – sie brauchen Molke aus der Sennerei, Küchenabfälle oder im Herbst den Wald.'
+        : stage === 2 ? 'Die Schweine hungern und magern ab. Ohne Futter verenden sie in ein paar Tagen – füttern oder schlachten!'
+        : 'Die Schweine sind am Verhungern! Schlachte sie, bevor sie verenden.', 'warn');
+      Y.stage = stage; Bus.emit('sau:feed', stage);
+    }
+  }
+  // Hinweise höchstens einmal am Tag je Anlass (once: nur ein einziges Mal)
+  function tell(key, text, kind, once) { const Y = S().sau; if (Y.told[key] === S().day || Y.told[key] === -1) return; Y.told[key] = once ? -1 : S().day; warn(text, kind === undefined ? 'warn' : kind || undefined); }
+  function litter(sowId) {
+    const p = getPig(sowId), b = p && stallOf(p); if (!p || !b) return [];
+    const want = Math.round(rnd(P.litter)), n = Math.min(room(b), want), out = [];
+    p.lit = rnd(P.litterEvery) * Math.max(0.3, n / want);   // fiel der Wurf aus Platzmangel klein aus, kommt der nächste früher
+    for (let i = 0; i < n; i++) { const q = addPig(b.id, { kg: P.kgBorn, st: p.st === 'in' ? 'in' : 'out' }); if (q) { if (p.st !== 'in') { q.x = p.x + Math.random() - 0.5; q.z = p.z + Math.random() - 0.5; } out.push(q); } }
+    if (out.length) { Sim.addStat('sau.ferkel', out.length); Bus.emit('pig:litter', p, out); warn(`${p.name} hat ${out.length === 1 ? 'ein Ferkel' : out.length + ' Ferkel'} geworfen!`, 'good'); }
+    return out;
+  }
+
+  // ------------------------------- Rotlauf ---------------------------------
+  // Eine kleine eigene Krankheit (die Viehseuche des Ereignis-Moduls ist fest auf Kühe gebaut): Ein krankes Schwein frisst nicht, nimmt ab und
+  // lässt sich nicht schlachten; nach zwei Tagen ist es durch – oder verendet. Medizin heilt sofort. Von selbst nur im Endlosspiel.
+  function sicken(id) {
+    const s = S(), list = s.pigs.filter(p => !(p.sick > 0) && !(p.immune > 0)), p = id ? getPig(id) : list[Math.floor(Math.random() * list.length)];
+    if (!p || p.sick > 0 || p.immune > 0) return null;
+    p.sick = P.sick.days; p.mark = false; Bus.emit('pig:sick', p);
+    tell('rotlauf', `${p.name} hat den Rotlauf! Kranke Schweine stecken die anderen im Stall an – gib Medizin (Saustall anwählen) oder warte es ab.`);
+    return p;
+  }
+  function treat(id) {
+    const p = getPig(id), s = S(); if (!p || !(p.sick > 0) || !(s.res.medizin >= 1)) return false;
+    s.res.medizin -= 1; cure(p); return true;
+  }
+  function cure(p) { delete p.sick; p.immune = P.sick.immune; Bus.emit('pig:cured', p); }
+  function stepSick(s, dd) {
+    if (!(dd > 0)) return;
+    for (const p of s.pigs.slice()) {
+      if (p.immune > 0) { p.immune -= dd; if (p.immune <= 0) delete p.immune; }
+      if (!(p.sick > 0)) continue;
+      p.kg = Math.max(P.kgMin, p.kg - P.sick.lose * dd); p.sick -= dd;
+      if (Math.random() < P.sick.spread * dd) { const o = s.pigs.find(q => q.stall === p.stall && q !== p && !(q.sick > 0) && !(q.immune > 0)); if (o) { o.sick = P.sick.days; o.mark = false; Bus.emit('pig:sick', o); } }
+      if (p.sick <= 0) { if (Math.random() < P.sick.die * (p.kg < 40 ? 1.5 : 1)) die(p, 'krank'); else cure(p); }
+    }
+    if (s.mode !== 'endless' || s.pigs.length < 3) return;
+    if (Sim.events && Sim.events.busy && Sim.events.busy()) return;
+    const dirty = s.buildings.some(b => isSty(b) && b.mist >= 1.5) ? 2 : 1;
+    if (!s.pigs.some(p => p.sick > 0) && Math.random() < P.sick.perDay * dd * dirty * Sim.diff('plague')) sicken();
+  }
+
+  // ------------------------------ Schlachten -------------------------------
+  const autoOf = b => Object.assign({}, P.auto, b.auto || {});
+  function setAuto(stallId, opt) {
+    const b = Sim.getB(stallId); if (!isSty(b)) return false;
+    const a = autoOf(b), o = opt || {};
+    if (o.on !== undefined) a.on = !!o.on;
+    if (o.kg !== undefined) a.kg = clamp(Math.round(o.kg), 40, P.kgMax);
+    if (o.keep !== undefined) a.keep = clamp(Math.round(o.keep), 0, DEF.pigs);
+    if (o.cold !== undefined) a.cold = !!o.cold;
+    b.auto = a; return true;
+  }
+  const coldSeason = s => s.season === 'herbst' || s.season === 'winter';
+  const yieldOf = p => ({ fleisch: Math.max(1, Math.round(p.kg * P.fleischPerKg)), schmalz: Math.round(p.kg * P.schmalzPerKg) });
+  // Welches Schwein dieses Stalls als nächstes geschlachtet wird: Vorgemerkte zuerst, dann die Automatik (hält Muttersauen zurück)
+  function nextVictim(b) {
+    const s = S(), pigs = pigsOf(b).filter(p => !(p.sick > 0));
+    const m = pigs.filter(p => p.mark).sort((p, q) => q.kg - p.kg)[0]; if (m) return m;
+    const a = autoOf(b); if (!a.on || (a.cold && !coldSeason(s)) || (s.res.fleisch || 0) >= P.autoMeat) return null;
+    // fehlen Muttersauen, bleiben die schwersten reifen Tiere als solche zurück
+    let sows = pigsOf(b).filter(p => p.sow).length;
+    const cand = pigs.filter(p => !p.sow && p.kg >= Math.min(a.kg, P.kgMax - 1)).sort((p, q) => q.kg - p.kg);
+    while (sows < a.keep && cand.length) { setSow(cand.shift().id, true); sows++; }
+    return cand[0] || null;
+  }
+  function butcher(p, a) {
+    const s = S(), y = yieldOf(p);
+    if (!removePig(p, 'schlachtung')) return null;
+    s.res.fleisch = (s.res.fleisch || 0) + y.fleisch; s.res.schmalz = (s.res.schmalz || 0) + y.schmalz;
+    Sim.addStat('produced.fleisch', y.fleisch); if (y.schmalz) Sim.addStat('produced.schmalz', y.schmalz); Sim.addStat('sau.geschlachtet', 1);
+    Bus.emit('produced', 'fleisch', y.fleisch, a || p); if (y.schmalz) Bus.emit('produced', 'schmalz', y.schmalz, a || p);
+    if (coldSeason(s) && s.seasons) s.festBoost = Math.max(s.festBoost, P.sautanz);   // Sautanz: Schlachtfest in der kalten Zeit
+    Bus.emit('slaughter', p, y, a || null);
+    if (!coldSeason(s) && s.seasons) tell('sommerfleisch', 'Geschlachtet! In der warmen Jahreszeit verdirbt Frischfleisch schnell – gleich räuchern, braten oder verkaufen.', '', true);
+    return y;
+  }
+  function slaughter(ref, opt = {}) {
+    const s = S(); let list;
+    if (ref === 'ripe') list = s.pigs.filter(p => ripe(p) && !p.sow && !(p.sick > 0));
+    else { const p = getPig(ref); list = p && !(p.sick > 0) ? [p] : []; }
+    if (opt.now) { let n = 0; for (const p of list) if (butcher(p, null)) n++; return n; }
+    for (const p of list) p.mark = true;
+    return list.length;
+  }
+  const unmark = id => { const p = getPig(id); if (p) p.mark = false; return !!p; };
+
+  // ------------------------------- Sauhirt ---------------------------------
+  X.PLANNERS.saustall = (a, b) => {
+    if (a.base === 'knecht' && a.look !== 'sauhirt') { a.look = 'sauhirt'; Bus.emit('agent:look', a); }
+    const s = S(), d = Sim.doorOf(b), pigs = pigsOf(b), g = W(b, GATE_OUT);
+    const near = dist2(a.x, a.z, d[0], d[1]) < 3;
+    if (!pigs.length) return near ? [X.wait(4, 'Wartet auf Ferkel')] : [X.go(d[0], d[1], 'Geht zum Saustall')];
+    const v = nextVictim(b);
+    if (v) return [X.go(g[0], g[1], 'Holt ' + v.name + ' aus dem Koben'), X.anim('work', P.slaughterTime, 'Schlachtet ' + v.name, { busy: b.id, fx: b.x, fz: b.z, pig: v.id }), X.act('sauSlaughter', { pig: v.id, b: b.id })];
+    // Füttern: Molke holen, wo sie anfällt (nächste Sennerei), sonst an der Lagerstelle
+    if ((b.trog || 0) <= P.trog - 2 && (s.res.molke || 0) >= 1) {
+      const src = X.nearestB('sennerei', b.x, b.z) || X.depot(b.x, b.z), sd = src ? Sim.doorOf(src) : d, t = W(b, GATE_OUT);
+      return [X.go(sd[0], sd[1], 'Holt Molke'), X.act('carry', { what: 'milch' }), X.go(t[0], t[1], 'Trägt Molke zum Saustall'),
+        X.anim('gather', 2.5, 'Füllt den Trog', { busy: b.id, fx: b.x, fz: b.z }), X.act('sauFeed', { b: b.id })];
+    }
+    if ((b.mist || 0) >= 1) return [X.go(g[0], g[1], 'Geht zum Koben'), X.anim('work', P.muckTime, 'Mistet aus', { busy: b.id, fx: b.x, fz: b.z }), X.act('sauMuck', { b: b.id })];
+    const wantIn = dusk() || s.weather.rain > 0.5 || winter(s) || b.shut;
+    if (wantIn && pigs.some(p => p.st === 'out')) return [X.go(g[0], g[1], 'Treibt die Schweine in den Koben'), X.wait(2, 'Treibt die Schweine in den Koben')];
+    if (!near) return [X.go(d[0] + Math.random() * 2 - 1, d[1], 'Geht zum Saustall')];
+    return [X.wait(3 + Math.random() * 3, (b.trog || 0) < 1 ? (pigs.some(p => mastOn(s, b)) ? 'Hütet die Schweine bei der Waldmast' : 'Der Trog ist leer – wartet auf Molke') : 'Schaut nach den Schweinen')];
+  };
+  X.ACTIONS.sauFeed = (a, st) => {
+    const s = S(), b = Sim.getB(st.b); a.carry = null; if (!isSty(b)) return;
+    const n = Math.min(P.trip, Math.floor(s.res.molke || 0), Math.floor(P.trog - (b.trog || 0) + 0.999));
+    if (n <= 0) return;
+    s.res.molke -= n; b.trog = Math.min(P.trog, (b.trog || 0) + n); Sim.addStat('fed.molke', n);
+  };
+  X.ACTIONS.sauMuck = (a, st) => { const b = Sim.getB(st.b); if (isSty(b)) b.mist = 0; };
+  X.ACTIONS.sauSlaughter = (a, st) => {
+    const p = getPig(st.pig); if (!p || p.sick > 0) return;
+    Bus.emit('pig:squeal', p); butcher(p, a);
+  };
+
+  // ----------------------------- Räucherkammer -----------------------------
+  const SM = BUILDINGS.raeucherkammer;
+  const hamsOf = b => b.hams || (b.hams = []);
+  const windy = s => s.weather.wind >= P.spark.wind;
+  // Brennholz: Ohne besetzte Holzfällerhütte bleiben die Bretter für eine neue liegen (wie beim Heizen im Kern)
+  function woodFree(s) {
+    const cutter = s.buildings.some(b => b.type === 'holzfaeller' && Sim.usable(b) && b.worker);
+    return Math.floor(s.res.bretter || 0) - (cutter ? 0 : Math.max(P.woodKeep, (BUILDINGS.holzfaeller.cost || {}).bretter || 0));
+  }
+  function smokeState(b) {
+    const s = S(), hams = hamsOf(b), raw = hams.filter(h => h < 1).length;
+    const paused = !raw ? 'leer' : !(b.fuel > 0) ? 'holz' : b.safe && windy(s) ? 'wind' : '';
+    return { slots: SM.smoke, hams: hams.slice(), raw, ready: hams.length - raw, fuel: b.fuel || 0, smoking: Sim.usable(b) && !paused, paused, glut: b.glut || 0, safe: !!b.safe };
+  }
+  function smokehouse(id) { const b = Sim.getB(id); return isSmoke(b) ? smokeState(b) : null; }
+  function setSafe(id, on) { const b = Sim.getB(id); if (!isSmoke(b)) return false; b.safe = !!on; return true; }
+  function burn(b, s) {
+    b.glut = 0; Bus.emit('sau:glut', b, false);
+    const id = b.host || b.id;
+    if (Sim.events && Sim.events.ignite && Sim.events.ignite(id, 'selchen')) { Sim.addStat('sau.funken', 1); warn('Funken aus der Räucherkammer haben das Dach erwischt!', 'warn'); return true; }
+    return false;
+  }
+  function spark(id, lead) {
+    const b = Sim.getB(id), s = S(); if (!isSmoke(b) || b.prog < 1) return false;
+    const t = lead === undefined ? P.spark.warn : lead;
+    if (t <= 0) return burn(b, s);
+    b.glut = t; b.forced = true; Bus.emit('sau:glut', b, true);
+    warn('Der Wind fährt in die Räucherkammer – Funken stieben aus dem Rauchabzug! Deck die Glut ab (Räucherkammer anwählen), sonst brennt bald das Dach.', 'warn');
+    return true;
+  }
+  function stepSmoke(b, dt, s, tick) {
+    const hams = hamsOf(b), st = smokeState(b);
+    if (st.smoking) {
+      for (let i = 0; i < hams.length; i++) if (hams[i] < 1) hams[i] = Math.min(1, hams[i] + dt / P.smokeTime);
+      b.fuel = Math.max(0, (b.fuel || 0) - dt / P.fuelTime);
+      b.busyT = 0.6; const h = b.host && Sim.getB(b.host); if (h) h.busyT = 0.6;   // es raucht sichtbar (auch nachts)
+    }
+    // Funkenflug: droht nur, solange es bei starkem Wind raucht. Abdecken (b.safe), Regen oder nachlassender Wind wenden ihn ab.
+    if (b.glut > 0) {
+      const off = b.safe || !st.smoking && !b.forced || s.weather.rain > 0.5 || (!b.forced && !windy(s));
+      if (off) { b.glut = 0; b.forced = false; Bus.emit('sau:glut', b, false); warn(b.safe ? 'Die Glut in der Räucherkammer ist abgedeckt – kein Funke fliegt mehr.' : 'Der Funkenflug an der Räucherkammer hat sich gelegt.', 'good'); }
+      else { b.glut -= dt; if (b.glut <= 0) { b.forced = false; burn(b, s); } }
+    } else if (tick && st.smoking && windy(s) && s.mode === 'endless' && !(b.fire > 0) && Math.random() < P.spark.chance / 60 * Sim.diff('events')
+      && !(Sim.events && Sim.events.busy && Sim.events.busy())) { spark(b.id); b.forced = false; }
+  }
+  X.PLANNERS.raeucherkammer = (a, b) => {
+    if (a.base === 'knecht' && a.look !== 'selcher') { a.look = 'selcher'; Bus.emit('agent:look', a); }
+    const s = S(), d = Sim.doorOf(b), dep = X.depot(b.x, b.z), sd = dep ? Sim.doorOf(dep) : d, st = smokeState(b), far = dist2(sd[0], sd[1], d[0], d[1]) > 3;
+    const walk = (to, text) => far || dist2(a.x, a.z, to[0], to[1]) > 2.5 ? [X.go(to[0], to[1], text)] : [];
+    if (st.ready) return walk(d, 'Geht zur Räucherkammer').concat([X.anim('work', 3, 'Nimmt den fertigen Speck vom Haken', { busy: b.id, fx: b.x, fz: b.z }), X.act('smokeTake', { b: b.id })]);
+    const free = SM.smoke - st.hams.length, meat = Math.floor(s.res.fleisch || 0);
+    if ((st.raw || (free > 0 && meat >= 1)) && st.fuel < 0.5) {
+      if (woodFree(s) >= 1) return walk(sd, 'Holt Holz zum Räuchern').concat([X.act('carry', { what: 'stamm' })], walk(d, 'Trägt Holz zur Räucherkammer'), [X.anim('work', 2, 'Legt Buchenscheite nach', { busy: b.id, fx: b.x, fz: b.z }), X.act('smokeFuel', { b: b.id })]);
+      return walk(d, 'Geht zur Räucherkammer').concat([X.wait(3, 'Kein Holz zum Räuchern!')]);
+    }
+    if (free > 0 && meat >= 1) return walk(sd, 'Holt Frischfleisch').concat([X.act('carry', { what: 'korb' })], walk(d, 'Trägt Fleisch zur Räucherkammer'), [X.anim('work', 4, 'Hängt Fleisch in den Rauch', { busy: b.id, fx: b.x, fz: b.z }), X.act('smokeHang', { b: b.id })]);
+    return walk(d, 'Geht zur Räucherkammer').concat([X.wait(3, st.paused === 'wind' ? 'Glut abgedeckt – wartet, bis der Wind nachlässt' : st.raw ? 'Hütet die Glut' : 'Wartet auf Frischfleisch')]);
+  };
+  X.ACTIONS.smokeFuel = (a, st) => {
+    const s = S(), b = Sim.getB(st.b); a.carry = null; if (!isSmoke(b)) return;
+    const n = Math.min(woodFree(s), Math.max(1, P.fuelMax - Math.ceil(b.fuel || 0))); if (n < 1) return;
+    s.res.bretter -= n; b.fuel = (b.fuel || 0) + n; Sim.addStat('burned.bretter', n); Sim.addStat('sau.holz', n);
+  };
+  X.ACTIONS.smokeHang = (a, st) => {
+    const s = S(), b = Sim.getB(st.b); a.carry = null; if (!isSmoke(b)) return;
+    const hams = hamsOf(b), n = Math.min(SM.smoke - hams.length, Math.floor(s.res.fleisch || 0), P.hang);
+    for (let i = 0; i < n; i++) hams.push(0);
+    if (n > 0) s.res.fleisch -= n;
+  };
+  X.ACTIONS.smokeTake = (a, st) => {
+    const s = S(), b = Sim.getB(st.b); if (!isSmoke(b)) return;
+    const hams = hamsOf(b); let n = 0;
+    for (let i = hams.length - 1; i >= 0; i--) if (hams[i] >= 1) { hams.splice(i, 1); n++; }
+    if (!n) return;
+    s.res.speck = (s.res.speck || 0) + n; Sim.addStat('produced.speck', n);
+    Bus.emit('produced', 'speck', n, a); Bus.emit('smoked', n, b, a);
+  };
+
+  // -------------------------------- Geruch ---------------------------------
+  // Ein belegter Saustall riecht: Wohnhäuser in der Nähe verlieren an Unterkunftswert (b.stink, der Kern zieht es ab), Gäste eines nahen
+  // Gasthauses kommen schlechter gelaunt an. Der Abstand zählt (linear bis P.stinkR), ein voller und ungemisteter Stall riecht stärker.
+  function smell(x, z, skip) {
+    let v = 0;
+    for (const b of S().buildings) {
+      if (!isSty(b) || b.prog < 1 || b === skip) continue;
+      const n = pigsOf(b).length; if (!n) continue;
+      const d = dist2(b.x, b.z, x, z); if (d >= P.stinkR) continue;
+      v = Math.max(v, (1 - d / P.stinkR) * (0.5 + 0.5 * n / DEF.pigs) * (0.8 + 0.2 * Math.min(2, b.mist || 0) / 2));
+    }
+    return clamp(v, 0, 1);
+  }
+  function stepSmell(s) {
+    const any = s.pigs.length > 0;
+    for (const b of s.buildings) {
+      if (!Sim.prop(b, 'housing')) { continue; }
+      const v = any && b.prog >= 1 ? Math.round(smell(b.x, b.z) * P.stinkComfort) : 0;
+      if (v > 0) { if (!b.stink && s.agents.some(a => a.home === b.id)) tell('stink' + b.id, `Der Saustall stinkt bis in die Stube: „${Sim.prop(b, 'name')}“ leidet unter dem Geruch (Unterkunft −${v}). Abstand halten oder ausmisten lassen.`, 'warn', true); b.stink = v; }
+      else if (b.stink) delete b.stink;
+    }
+  }
+  Bus.on('guest:arrived', (g, b) => {
+    const s = S(); if (!s || !s.pigs || !s.pigs.length || !g || !b) return;
+    const v = smell(b.x, b.z); if (v <= 0.05) return;
+    g.mood = clamp((g.mood || 0) - v * P.stinkGuest, 0, 100); Sim.addStat('sau.nase', 1);
+    tell('gast', 'Die Gäste rümpfen die Nase: Der Saustall steht zu nah am Berggasthaus – das drückt die Laune und den Ruf.');
+  });
+
+  // ------------------------------ Einhängen --------------------------------
+  const init = s => {
+    if (!Array.isArray(s.pigs)) s.pigs = [];
+    if (!s.sau || typeof s.sau !== 'object') s.sau = { clock: s.clock, stage: 0, told: {} };
+    if (!s.sau.told) s.sau.told = {};
+    if (s.sau.stage === undefined) s.sau.stage = 0;
+    for (const k of ['molke', 'fleisch', 'schmalz', 'speck', 'knoedel', 'braten']) if (s.res[k] === undefined) s.res[k] = 0;
+    if (s.trader) for (const k of ['fleisch', 'schmalz', 'speck', 'knoedel', 'braten']) if (s.trader.prices[k] === undefined) s.trader.prices[k] = BALANCE.prices[k];
+    for (const p of s.pigs) if (!Sim.getB(p.stall)) p.stall = (s.buildings.find(b => isSty(b)) || {}).id;
+    s.pigs = s.pigs.filter(p => p.stall);
+    mastCache.clear(); tick = 0; accDt = 0; accDd = 0; wolves = [];
+  };
+  Sim.hooks.newGame.push(init);
+  Sim.hooks.migrate.push(init);
+  let tick = 0, accDt = 0, accDd = 0, smellT = 0;
+  Sim.hooks.update.push((dt, s) => {
+    const Y = s.sau;
+    let dh = s.frozenClock ? 0 : s.clock - Y.clock; if (dh < 0) dh += 24; if (dh > 0.5) dh = 0; Y.clock = s.clock;
+    accDt += dt; accDd += dh / 24; tick -= dt;
+    const slow = tick <= 0; if (slow) tick = 1;
+    for (const b of s.buildings) if (b.type === 'raeucherkammer' && b.prog >= 1) stepSmoke(b, dt, s, slow);
+    if (s.pigs.length) {
+      if (slow) wolves = Sim.kampf && s.foes && s.foes.length ? s.foes.filter(f => f.kind === 'wolf' && !f.dead && !f.gone && f.state !== 'flee' && f.state !== 'eat') : [];
+      const inAll = dusk() || s.weather.rain > 0.5 || winter(s);
+      for (let i = s.pigs.length - 1; i >= 0; i--) stepPig(s.pigs[i], dt, s, inAll);
+    }
+    if (!slow) return;
+    if (s.pigs.length && s.mode !== 'menu') { stepHerd(s, accDd); stepSick(s, accDd); }
+    else if (Y.stage) { Y.stage = 0; Bus.emit('sau:feed', 0); }
+    accDt = 0; accDd = 0;
+    // Molke hält sich nur, solange es einen Saustall gibt
+    if (s.res.molke > 0 && !stys().length) { Sim.addStat('molke.weg', s.res.molke); s.res.molke = 0; }
+    smellT -= 1; if (smellT <= 0) { smellT = 4; stepSmell(s); }
+  });
+  Sim.hooks.demolish.push((b, destroyed) => {
+    const s = S();
+    if (isSmoke(b)) {
+      // was am Haken hängt, kommt beim geordneten Abriss zurück in den Vorrat (fertiger Speck als Speck, der Rest als Fleisch)
+      if (!destroyed) for (const h of hamsOf(b)) { const k = h >= 1 ? 'speck' : 'fleisch'; s.res[k] = (s.res[k] || 0) + 1; }
+      b.hams = []; b.glut = 0;
+      return;
+    }
+    if (Sim.prop(b, 'housing')) delete b.stink;
+    if (!isSty(b)) return;
+    mastCache.delete(b.id);
+    // die Schweine ziehen in einen anderen Stall mit freiem Platz; für den Rest ist kein Koben mehr da
+    let lost = 0;
+    for (const p of pigsOf(b)) {
+      let best = null, bd = 1e9;
+      for (const o of s.buildings) if (o !== b && isSty(o) && o.prog >= 1 && room(o) > 0) { const d = dist2(o.x, o.z, p.x, p.z); if (d < bd) { bd = d; best = o; } }
+      if (!best) { removePig(p, 'abriss'); lost++; continue; }
+      p.stall = best.id; p.mark = false;
+      const d = W(best, DOOR); p.x = d[0]; p.z = d[1]; p.st = 'in'; p.mv = false; p.o = false; p.wal = false; delete p.path; delete p.pi; p.t = 2;
+    }
+    if (lost) warn(`${lost} ${lost === 1 ? 'Schwein ist' : 'Schweine sind'} ohne Stall davongelaufen.`, 'warn');
+  });
+
+  Sim.sau = { pigs: () => S().pigs, pigsOf: id => { const b = Sim.getB(id); return b ? pigsOf(b) : []; }, buyPig, pigBlock, addPig, setWeight, ripe, slaughter, unmark, setAuto, auto: id => { const b = Sim.getB(id); return isSty(b) ? autoOf(b) : null; },
+    setSow, setShut, feed, smokehouse, setSafe, spark, smell, sicken, treat, litter, yieldOf, room: id => { const b = Sim.getB(id); return isSty(b) ? room(b) : 0; },
+    SPOTS: { PEN, DOOR, GATE_IN, GATE_OUT, MUD, TROUGH } };
 })();
 
 
@@ -10753,7 +11377,7 @@ const UI = (() => {
     return `<button class="close" title="Schließen">✕</button><h3>Vorrat</h3>
       <div class="row"><span>Das Essen reicht für</span><b class="${meals < 8 ? 'bad' : ''}">${meals} Mahlzeiten</b></div>
       <div class="hint">${heads} ${heads === 1 ? 'Esser' : 'Esser'}, Rationen „${BALANCE.rationNames[S.ration]}“ – gegessen wird ${Math.round(BALANCE.dayLength / BALANCE.eatInterval)}-mal am Tag, das Billigste zuerst.</div>` +
-      Oberflaeche.resGroups().map(g => `<h4>${g.group.name}</h4>` + g.list.map(row).join('')).join('');
+      Oberflaeche.resGroups().map(g => `<h4>${g.group.name}</h4>` + g.list.filter(k => !RES[k].when || RES[k].when(S)).map(row).join('')).join('');   // RES.x.when(S): Ware erscheint erst, wenn es sie gibt (z. B. Molke)
   }
   function togglePop(which) {
     pop = pop === which ? '' : which; popHTML = '';
@@ -10796,7 +11420,7 @@ const UI = (() => {
     const brow = k => `<div class="trow">${ic(k, 'lg')}<div class="tn"><b>${RES[k].name}</b></div><div class="ts">Vorrat <b>${Math.floor(S.res[k])}</b></div><div class="tp">${ic('taler')} ${Sim.buyPrice(k)}</div>
       <div class="tb">${[1, 5, 20].map(n => `<button class="btn" data-buy="${k}:${n}" ${S.res.taler >= Sim.buyPrice(k) ? '' : 'disabled'}>${n}</button>`).join('')}</div></div>`;
     return `<button class="close">✕</button><div class="t-head"><img src="${Portraits('xaver')}"><div><h2>Händler Xaver</h2><p>„Griaß di! Was host heit Guats für mi?“</p></div><div class="t-gold">${ic('taler', 'lg')}<b>${Math.floor(S.res.taler)}</b></div></div>
-      <h4>Verkaufen</h4>${row('bergkaese', goal('bergkaese'))}${row('sirup', goal('sirup'))}${RES_ORDER.filter(k => t.prices[k] > 0 && k !== 'bergkaese' && k !== 'sirup').map(k => row(k, goal(k))).join('')}
+      <h4>Verkaufen</h4>${row('bergkaese', goal('bergkaese'))}${row('sirup', goal('sirup'))}${RES_ORDER.filter(k => t.prices[k] > 0 && k !== 'bergkaese' && k !== 'sirup' && (!RES[k].when || RES[k].when(S))).map(k => row(k, goal(k))).join('')}
       <h4>Kaufen</h4>${RES_ORDER.filter(k => BALANCE.buy[k] > 0).map(brow).join('')}`;
   }
   function openTrade() {
@@ -12639,6 +13263,7 @@ const KadaverView = (() => {
   function addCorpse(c, delay) {
     let o, off, lift;
     if (c.kind === 'kuh') { o = Models.quadruped('cow', c.hue || 0); off = 1.05; lift = 0.38; }
+    else if (c.kind === 'sau') { o = SauView.pig(c.hue || 0); o.root.scale.setScalar(SauView.scaleOf(c.kg || 60)); off = 0.5; lift = 0.3; }   // 6f_sau_view.js (zur Laufzeit vorhanden)
     else if (c.kind === 'wolf') { o = typeof KampfView !== 'undefined' && KampfView.wolf ? KampfView.wolf(c.seed || 0) : Models.quadruped('cow', 0); if (!o.quad) o.root.scale.setScalar(0.6); off = 0.8; lift = 0.24; }
     else { const look = Models.LOOKS[c.look] ? c.look : c.kind === 'feind' ? 'knecht' : 'knecht'; o = Models.human(look, c.seed || 0); off = 1.05; lift = 0.2; o.armL.rotation.z = -0.5; o.armR.rotation.x = -0.4; o.legL.rotation.x = 0.25; o.legR.rotation.x = -0.2; if (o.props.staff) o.props.staff.visible = false; }
     o.off = off; o.lift = lift; o.delay = delay || 0; o.c = c;
@@ -12752,13 +13377,14 @@ const KadaverView = (() => {
   UI.ext.sel.kadaver = (sel, S) => {
     const c = sel.ref; if (!S.corpses || !S.corpses.includes(c)) return null;
     const a = c.by && Sim.getA(c.by), why = kd.block();
-    const sub = c.kind === 'mensch' ? `${c.title} · † Tag ${c.day}` : c.kind === 'kuh' ? 'Milchkuh' : c.kind === 'wolf' ? 'Erlegter Räuber aus dem Bergwald' : 'Liegt erschlagen auf der Alm';
+    const sub = c.kind === 'mensch' ? `${c.title} · † Tag ${c.day}` : c.kind === 'kuh' ? 'Milchkuh' : c.kind === 'sau' ? 'Schwein' : c.kind === 'wolf' ? 'Erlegter Räuber aus dem Bergwald' : 'Liegt erschlagen auf der Alm';
     const cause = c.kind === 'mensch' && c.cause === 'plague' ? 'am Fieber gestorben' : c.kind === 'mensch' && c.cause === 'wolf' ? 'von Wölfen getötet' : c.kind === 'kuh' && c.cause === 'plague' ? 'an der Seuche verendet' : CAUSE[c.cause] || '';
     const state = c.rot ? 'Verwest – Seuchengefahr!' : c.age >= K.warnAt ? 'Beginnt bald zu verwesen' : 'Frisch';
     const who = a ? `${esc(a.name)}${c.carried ? ' (trägt ihn)' : a.plan.some(st => st.kad === c.id) ? ' (unterwegs)' : ' (nach seinem Arbeitsgang)'}` : why === 'nacht' ? 'niemand – Nachtruhe' : why === 'gefahr' ? 'niemand – erst wenn die Gefahr vorbei ist' : 'noch niemand frei';
     let hint;
     if (c.kind === 'mensch') hint = `Ein Bewohner trägt den Leichnam zur Kapelle und begräbt ihn dort. Bis dahin trauern die Leute (Zufriedenheit −${K.sat.mensch} %).`;
     else if (c.kind === 'kuh') hint = c.cause === 'cull' ? 'Das Fleisch ist schon verwertet – der Rest wird am Waldrand verscharrt.' : c.tainted ? 'Verseucht – zu retten ist da nichts mehr. Verscharren, bevor sich andere anstecken.' : !c.rot && c.age <= K.meatHours ? `Rasch geborgen, lässt sich noch Fleisch retten (noch etwa ${Math.max(1, Math.ceil(K.meatHours - c.age))} Std.).` : 'Für Fleisch ist es zu spät – er wird am Waldrand verscharrt.';
+    else if (c.kind === 'sau') hint = c.tainted ? 'Am Rotlauf verendet – zu verwerten ist da nichts. Verscharren, bevor sich andere anstecken.' : 'Verhungert – an dem Tier ist nichts mehr dran. Es wird am Waldrand verscharrt.';
     else if (c.kind === 'wolf') hint = c.rot ? 'Das Fell ist verdorben. Verscharren, bevor er Seuchen bringt.' : 'Beim Wegräumen wird ihm das Fell abgezogen – der Händler zahlt gut dafür.';
     else hint = 'Wird am Waldrand verscharrt. Was er bei sich trägt, sammelt der Totengräber ein.';
     if (!c.rot && kd.active()) hint += ` Bleibt er länger als einen Tag liegen, verwest er: Seuchen drohen, und nachts lockt der Geruch Wölfe an.`;
@@ -13397,7 +14023,7 @@ __MOD = '69_hof_view';
     }
     return h + `<div class="hint">Die Köchin kocht reihum, wofür alle Zutaten da sind – sind Gäste im Berggasthaus, zuerst das, wonach dort gefragt wird. Auf Halde kocht sie nicht (höchstens ${BALANCE.hof.dishStock} je Gericht) – Gekochtes verdirbt. ${ic('mehl')} Mehl bringt der Händler mit. Gerichte sättigen viel besser als ihre Zutaten und heben die Stimmung.</div>`;
   };
-  for (const r of Sim.hof.recipes()) UI.ext.act['rec_' + r.id] = sel => Sim.hof.setRecipe(sel.ref.id, r.id, !Sim.hof.recipeOn(sel.ref, r.id));
+  for (const r of Sim.hof.RECIPES) UI.ext.act['rec_' + r.id] = sel => Sim.hof.setRecipe(sel.ref.id, r.id, !Sim.hof.recipeOn(sel.ref, r.id));
 })();
 
 
@@ -14782,6 +15408,444 @@ const WaldView = (() => {
   } });
 
   return { begin, cancel, get assigning() { return assign; } };
+})();
+
+
+/* ===================== 6f_sau_view.js ===================== */
+__MOD = '6f_sau_view';
+// ---------------------------------------------------------------------------
+// SAU – DARSTELLUNG: Modelle für Saustall (Koben, Auslauf, Suhle) und Räucherkammer (frei stehend und als Einbau),
+// Schweine (eine gemeinsame Geometrie, ein Zeichenaufruf für alle – die Größe folgt dem Gewicht), Speckseiten am Haken,
+// Symbole, Klänge, Infofenster und die Almanach-Seite „Schweine und Speck". Die Logik steht in 2e_sau.js.
+//
+//   SauView.pig(farbe)      einzelnes Schwein als Gruppe ({ root }) – für Kadaver (66_kadaver_view.js)
+//   SauView.scaleOf(kg)     Größe eines Schweins nach Gewicht
+// ---------------------------------------------------------------------------
+const SauView = (() => {
+  const P = BALANCE.sau, DEF = BUILDINGS.saustall, SM = BUILDINGS.raeucherkammer, SP = Sim.sau.SPOTS;
+
+  // -------------------------------- Gebäude --------------------------------
+  // Saustall: niedriger Koben hinten, davor der eingezäunte Auslauf mit Trog und Suhle (der Auslauf folgt dem Gelände)
+  Models.B.saustall = (b, hAt) => {
+    b.at(0, 0, -2.2, 0, () => {
+      b.base(8.9, 3.5, 0.3);
+      b.box('stone', 8.7, 0.7, 3.3, 0, 0.3, 0, { c: 0xa29c92 });
+      const r = b.house({ w: 8.7, d: 3.3, h: 1.0, y: 1.0, pitch: 1.15, ov: 0.6, wc: 0x6b4a30, rc: 0x5f554b, gc: 0x6b4a30 });
+      for (let i = 0; i < 3; i++) b.box('plain', 8.74, 0.05, 3.34, 0, 1.18 + i * 0.3, 0, { c: 0x1d1610 });
+      // zwei Schlupftüren zum Auslauf, eine halb offen
+      for (const x of [SP.DOOR[0], 1.6]) { b.box('wood', 1.1, 1.25, 0.1, x, 0.3, 1.66, { c: 0x2c2018 }); b.box('plain', 0.9, 1.05, 0.06, x, 0.3, 1.7, { c: 0x130e0a }); }
+      b.box('wood', 0.9, 1.05, 0.06, SP.DOOR[0] + 0.75, 0.3, 2.0, { c: 0x7a5536, ry: 1.2 });
+      b.box('wood', 0.9, 0.5, 0.06, 1.6, 0.3, 1.74, { c: 0x7a5536 });
+      b.window(-0.4, 1.35, 1.67, 0, { w: 0.6, h: 0.45, frame: 0x4a3524 }); b.window(3.4, 1.35, 1.67, 0, { w: 0.6, h: 0.45, frame: 0x4a3524 });
+      b.window(4.36, 1.3, 0, Math.PI / 2, { w: 0.6, h: 0.45, frame: 0x4a3524 }); b.window(-4.36, 1.3, 0, -Math.PI / 2, { w: 0.6, h: 0.45, frame: 0x4a3524 });
+      b.cyl('stone', 0.2, 0.24, 0.8, 3.2, r.roofAt(3.2) - 0.25, -0.5, { c: 0x8a857c, seg: 8 });   // Dunstabzug
+      b.stones(6, 8, 3, r.roofAt, 31);
+      b.beam('wood', [-4.2, 0.3, 1.9], [-4.05, 1.9, 1.7], 0.05, { c: 0x7d6044 });   // Mistgabel
+    });
+    // Zaun um den Auslauf, vorn in der Mitte das offene Gatter
+    const X0 = -4.7, X1 = 4.7, Z0 = -0.4, Z1 = 3.85;
+    const run = pts => {
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i], y = hAt(p[0], p[1]);
+        b.cyl('wood', 0.07, 0.08, 1.35, p[0], y - 0.3, p[1], { c: 0x5f4630, seg: 6 });
+        const q = pts[i + 1]; if (!q) continue;
+        const y2 = hAt(q[0], q[1]);
+        for (const hh of [0.22, 0.52, 0.86]) b.beam('wood', [p[0], y + hh, p[1]], [q[0], y2 + hh, q[1]], 0.07, { c: hh > 0.6 ? 0x8a6c4c : 0x74583c, t2: 0.035 });
+      }
+    };
+    run([[-0.85, Z1], [-2.8, Z1], [X0, Z1], [X0, 1.7], [X0, Z0]]);
+    run([[0.85, Z1], [2.8, Z1], [X1, Z1], [X1, 1.7], [X1, Z0]]);
+    b.at(0.85, hAt(0.85, Z1), Z1, 2.0, () => { for (const hh of [0.22, 0.52, 0.86]) b.box('wood', 1.6, 0.07, 0.035, 0.8, hh, 0, { c: 0x8a6c4c }); b.beam('wood', [0.05, 0.22, 0], [1.55, 0.86, 0], 0.06, { c: 0x74583c, t2: 0.03 }); });
+    // Trog mit Molke
+    const ty = hAt(SP.TROUGH[0], SP.TROUGH[1]);
+    b.at(SP.TROUGH[0], ty, SP.TROUGH[1] + 0.35, 0, () => {
+      b.box('wood', 2.2, 0.34, 0.6, 0, 0.02, 0, { c: 0x5a4330 }); b.box('plain', 2.0, 0.04, 0.42, 0, 0.3, 0, { c: 0xe6e2c8 });
+      for (const x of [-0.95, 0.95]) b.box('wood', 0.14, 0.3, 0.72, x, -0.2, 0, { c: 0x4a3524 });
+    });
+    // Suhle: dunkler Schlamm mit Pfütze
+    const my = hAt(SP.MUD[0], SP.MUD[1]);
+    b.cyl('plain', 1.5, 1.6, 0.1, SP.MUD[0], my - 0.045, SP.MUD[1], { c: 0x4a3626, seg: 14, sz: 0.78 });
+    b.cyl('plain', 0.95, 1.0, 0.1, SP.MUD[0] + 0.1, my - 0.03, SP.MUD[1], { c: 0x3a2a1e, seg: 12, sz: 0.7 });
+    b.cyl('plain', 0.5, 0.5, 0.1, SP.MUD[0] + 0.2, my - 0.022, SP.MUD[1] + 0.05, { c: 0x5d5a52, seg: 10, sz: 0.6 });
+    // Stroh, Misthaufen, Eimer
+    b.ball('plain', 0.55, -1.0, hAt(-1.0, 0.5) + 0.01, 0.5, { sy: 0.16, c: 0xa8935a, detail: 1 });
+    b.ball('plain', 0.75, 4.0, hAt(4.0, 0.3) + 0.05, 0.3, { sy: 0.5, sx: 0.8, c: 0x4a3a22, detail: 1 });
+    b.cyl('metal', 0.17, 0.14, 0.3, -4.2, hAt(-4.2, 3.3), 3.3, { c: 0x8a8d92, seg: 9 });
+  };
+  // Räucherkammer: gemauerter Sockel, hölzerner Aufbau mit Lüftungsschlitzen, steiles Dach mit Rauchabzug am First; daneben das
+  // Trockengestell unterm Vordach – dort hängen die Speckseiten (b.ud.speck = Hakenplätze, die Engine hängt sie je nach Fortschritt ein)
+  function speckRack(b, x, z, n, len) {
+    b.ud.speck = b.ud.speck || [];
+    for (const zz of [z - len / 2, z + len / 2]) b.box('wood', 0.12, 2.25, 0.12, x, -0.3, zz, { c: 0x4a3524 });
+    b.box('wood', 0.1, 0.1, len + 0.3, x, 1.95, z, { c: 0x5a4330 });
+    for (const dx of [-0.2, 0.2]) b.box('wood', 0.05, 0.05, len, x + dx, 1.82, z, { c: 0x3b2a1c });
+    const per = Math.ceil(n / 2);
+    for (let i = 0; i < n; i++) { const row = i % 2, k = Math.floor(i / 2); b.ud.speck.push(b.point(x + (row ? 0.2 : -0.2), 1.8, z - len / 2 + (k + 0.5) * len / per).toArray()); }
+  }
+  Models.B.raeucherkammer = b => {
+    b.at(-0.75, 0, -0.3, 0, () => {
+      b.base(3.3, 3.5, 0.4);
+      b.box('stone', 3.1, 2.1, 3.3, 0, 0.4, 0, { c: 0x9a948a });
+      const r = b.house({ w: 3.1, d: 3.3, h: 1.3, y: 2.5, pitch: 1.7, ov: 0.45, wc: 0x4f3a28, rc: 0x4d453e, gc: 0x4f3a28 });
+      for (let i = 0; i < 3; i++) b.box('plain', 3.14, 0.06, 3.34, 0, 2.75 + i * 0.32, 0, { c: 0x120d09 });   // Lüftungsschlitze
+      b.door(0, 0.4, 1.66, 0, { w: 0.95, h: 1.75, c: 0x3f2c1c });
+      for (const y of [0.85, 1.75]) b.box('metal', 0.95, 0.07, 0.03, 0, y, 1.78, { c: 0x26262a });
+      b.box('stone', 0.5, 0.36, 0.1, -1.0, 0.45, 1.66, { c: 0x6f6a62 }); b.box('fire', 0.34, 0.2, 0.05, -1.0, 0.5, 1.7);   // Feuerloch
+      // Rauchabzug: offener Firstreiter, darunter rußige Sparren
+      b.box('plain', 0.6, 0.35, 1.5, 0, r.ridge - 0.05, 0, { c: 0x17110c });
+      b.add('roof', new THREE.BoxGeometry(1.0, 0.1, 1.9), { y: r.ridge + 0.42, c: 0x443c35 });
+      for (const z of [-0.8, 0.8]) b.box('wood', 0.1, 0.5, 0.1, 0, r.ridge, z, { c: 0x2c2018 });
+      b.ud.smoke.push(b.point(0, r.ridge + 0.3, 0.4).toArray().concat(1.6), b.point(0, r.ridge + 0.3, -0.4).toArray().concat(1.2));
+      b.ud.vent = b.point(0, r.ridge + 0.4, 0).toArray();
+      b.box('plain', 3.16, 0.5, 0.06, 0, 2.3, 1.64, { c: 0x2a211a });   // Rußfahne über der Tür
+      b.stones(3, 2.8, 3, r.roofAt, 9);
+    });
+    // Vordach mit Trockengestell an der Seite, davor der Buchenholzstoß
+    b.add('roof', new THREE.BoxGeometry(1.7, 0.12, 3.2), { x: 1.55, y: 2.45, z: -0.2, rz: -0.22, c: 0x4d453e });
+    for (const z of [-1.6, 1.2]) b.box('wood', 0.12, 2.6, 0.12, 2.25, -0.3, z, { c: 0x4a3524 });
+    speckRack(b, 1.5, -0.2, SM.smoke, 2.3);
+    b.woodpile(1.4, 0, 1.95, 0, 5, 0.6);
+    b.box('wood', 0.5, 0.45, 0.5, -1.9, 0, 1.9, { c: 0x5a4330 }); b.box('metal', 0.04, 0.3, 0.26, -1.9, 0.45, 1.9, { c: 0x8a8d92, rz: 0.4 });   // Hackstock mit Beil
+  };
+  // Einbau „Selchkammer": gemauerter Rauchkasten an der Hauswand mit eigenem Kamin, daneben vier Speckseiten unterm Wetterbrett
+  Models.ANNEX.raeucherkammer = b => {
+    b.box('stone', 1.35, 5.0, 1.05, -0.65, -2.6, 0.53, { c: 0x9a948a });
+    b.box('wood', 0.8, 1.5, 0.08, -0.65, 0.1, 1.08, { c: 0x2c2018 }); b.box('wood', 0.68, 1.4, 0.06, -0.65, 0.12, 1.12, { c: 0x4a3323 });
+    for (const y of [0.45, 1.15]) b.box('metal', 0.68, 0.06, 0.03, -0.65, y, 1.16, { c: 0x26262a });
+    b.box('plain', 0.8, 0.3, 0.05, -0.65, 1.7, 1.08, { c: 0x241b14 });
+    b.box('stone', 0.42, 3.4, 0.4, -0.65, 2.3, 0.21, { c: 0xa49e94 }); b.box('stone', 0.58, 0.14, 0.56, -0.65, 5.6, 0.21, { c: 0x7d776f });
+    b.ud.smoke.push(b.point(-0.65, 5.9, 0.21).toArray().concat(1.4));
+    b.ud.vent = b.point(-0.65, 5.9, 0.21).toArray();
+    b.add('roof', new THREE.BoxGeometry(1.5, 0.08, 0.8), { x: 0.85, y: 2.15, z: 0.36, rx: 0.3, c: 0x4d453e });
+    b.box('wood', 1.35, 0.07, 0.07, 0.85, 1.9, 0.4, { c: 0x3b2a1c });
+    for (const x of [0.22, 1.48]) b.beam('wood', [x, 1.9, 0.4], [x, 1.9, 0.02], 0.06, { c: 0x3b2a1c });
+    b.ud.speck = [];
+    for (let i = 0; i < 4; i++) b.ud.speck.push(b.point(0.4 + i * 0.3, 1.86, 0.4).toArray());
+    b.woodpile(0.85, 0, 0.3, 0, 4, 0.5);
+  };
+  Models.LOOKS.sauhirt = () => ({ shirt: 0x8a8f7a, vest: 0x5a4632, pants: 0x4a4038, hair: 0x5a3e28, sock: 0x6b5a48, hat: 0x6b5a3c });
+  Models.LOOKS.selcher = () => ({ shirt: 0xe9e2d2, vest: 0x2e2a28, pants: 0x38302c, hair: 0x2c2018, sock: 0xd8d0c0, hat: 0x2e2a28, beard: 0x2c2018 });
+
+  // -------------------------------- Schweine --------------------------------
+  // Ein InstancedMesh für alle Schweine: eine Geometrie (Schnauze nach +z), ein Material, ein Zeichenaufruf. Die Größe kommt aus dem Gewicht.
+  const PIG_COL = [0xffffff, 0xf3d9c4, 0xd9b9a6].map(c => new THREE.Color(c)), MUD = new THREE.Color(0x8a6a50), ILL = new THREE.Color(0xb8c2a8);
+  const scaleOf = kg => lerp(0.42, 1, Math.pow(clamp((kg - P.kgMin) / (P.kgMax - P.kgMin), 0, 1), 0.6));
+  let pigMesh = null, pigGeo = null, pigCap = 0;
+  const pigView = new Map(), dummy = new THREE.Object3D(), tmpCol = new THREE.Color(); dummy.rotation.order = 'YXZ';
+  function pigGeometry() {
+    const b = new Models.MB(), skin = 0xeeb6a8, dark = 0xd99a8c;
+    b.ball('plain', 0.36, 0, 0.5, -0.05, { sx: 0.92, sy: 0.9, sz: 1.75, c: skin, detail: 1 });                 // Rumpf
+    b.ball('plain', 0.26, 0, 0.5, 0.6, { sx: 0.95, sy: 0.95, sz: 1.1, c: skin, detail: 1 });                   // Kopf
+    b.cyl('plain', 0.1, 0.12, 0.16, 0, 0.36, 0.88, { rx: Math.PI / 2, y: 0.44, c: dark, seg: 8 });             // Rüssel
+    b.box('plain', 0.03, 0.03, 0.02, -0.04, 0.44, 0.965, { c: 0x6b3a34 }); b.box('plain', 0.03, 0.03, 0.02, 0.04, 0.44, 0.965, { c: 0x6b3a34 });
+    for (const s of [-1, 1]) {
+      b.box('plain', 0.14, 0.16, 0.05, s * 0.17, 0.66, 0.62, { c: dark, rz: -s * 0.5, rx: 0.5 });              // Schlappohren
+      b.box('plain', 0.03, 0.03, 0.02, s * 0.13, 0.58, 0.8, { c: 0x1a1210 });                                  // Augen
+      b.box('plain', 0.11, 0.28, 0.12, s * 0.19, 0, 0.36, { c: skin }); b.box('plain', 0.11, 0.28, 0.12, s * 0.19, 0, -0.42, { c: skin });   // Beine
+      b.box('plain', 0.11, 0.06, 0.12, s * 0.19, 0, 0.36, { c: 0x5a4238 }); b.box('plain', 0.11, 0.06, 0.12, s * 0.19, 0, -0.42, { c: 0x5a4238 });   // Klauen
+    }
+    b.box('plain', 0.04, 0.04, 0.16, 0, 0.62, -0.7, { c: dark, rx: -0.7 }); b.box('plain', 0.04, 0.1, 0.04, 0.03, 0.66, -0.78, { c: dark, rz: 0.5 });   // Ringelschwanz
+    return Gfx.share(b.build().children[0].geometry);
+  }
+  function makePigs(cap) {
+    if (pigMesh) { Gfx.scene.remove(pigMesh); pigMesh.dispose(); }
+    pigGeo = pigGeo || pigGeometry(); pigCap = cap;
+    pigMesh = new THREE.InstancedMesh(pigGeo, Models.M.plain, cap);
+    pigMesh.castShadow = true; pigMesh.receiveShadow = true; pigMesh.frustumCulled = false; pigMesh.count = 0;
+    for (let i = 0; i < cap; i++) pigMesh.setColorAt(i, PIG_COL[0]);
+    Gfx.scene.add(pigMesh);
+  }
+  function updatePigs(S, dt) {
+    const T = GfxCore.U.uTime.value, k = Math.min(1, dt * 7);
+    if (S.pigs.length > pigCap) makePigs(Math.max(24, S.pigs.length * 2));
+    let n = 0;
+    for (const p of S.pigs) {
+      if (p.st === 'in') continue;
+      let v = pigView.get(p.id); if (!v) { v = { ry: p.hd, ph: (p.id * 0.37) % 1, roll: 0, mud: 0, tr: 0, sc: scaleOf(p.kg) }; pigView.set(p.id, v); }
+      v.ry = angLerp(v.ry, p.hd, k); v.sc = lerp(v.sc, scaleOf(p.kg), Math.min(1, dt * 2));
+      v.mud = clamp(v.mud + (p.wal ? dt * 0.25 : -dt * 0.012), 0, 1);
+      let pitch = 0, y = Terrain.h(p.x, p.z), roll = 0;
+      if (p.mv) {
+        const s = T * (p.st === 'home' ? 13 : 8) + p.id; y += Math.abs(Math.sin(s)) * 0.03 * v.sc; pitch = Math.sin(s * 2) * 0.04;
+        v.tr -= dt; if (v.tr <= 0) { v.tr = 0.9; GfxWorld.trample(p.x, p.z); }
+      } else if (p.wal) {
+        roll = 1.25 + Math.sin(T * 2.2 + p.id) * 0.25; y -= 0.05;   // wälzt sich im Schlamm
+        if (Math.random() < dt * 1.2) Gfx.emit(p.x + (Math.random() - 0.5) * 0.6, y + 0.25, p.z + (Math.random() - 0.5) * 0.6, { life: 0.5 + Math.random() * 0.3, vx: (Math.random() - 0.5) * 1.5, vy: 0.8 + Math.random(), vz: (Math.random() - 0.5) * 1.5, s0: 0.1, s1: 0.06, a: 0.9, r: 0.3, g: 0.22, b: 0.15, grav: 1.2 });
+      } else { const q = (T * 0.3 + v.ph) % 1; if (q < 0.55) pitch = 0.22 + Math.abs(Math.sin(q / 0.55 * Math.PI * 4)) * 0.12; }   // wühlt mit dem Rüssel im Boden
+      v.roll = lerp(v.roll, roll, Math.min(1, dt * 3));
+      dummy.position.set(p.x, y + Math.sin(Math.min(1.4, Math.abs(v.roll))) * 0.3 * v.sc, p.z); dummy.rotation.set(pitch, v.ry, v.roll); dummy.scale.setScalar(v.sc * 1.12); dummy.updateMatrix();
+      pigMesh.setMatrixAt(n, dummy.matrix);
+      tmpCol.copy(PIG_COL[p.hue % 3]); if (v.mud > 0) tmpCol.lerp(MUD, v.mud * 0.6); if (p.sick > 0) tmpCol.lerp(ILL, 0.55);
+      pigMesh.setColorAt(n, tmpCol); n++;
+    }
+    if (pigMesh.count || n) { pigMesh.count = n; pigMesh.instanceMatrix.needsUpdate = true; pigMesh.instanceColor.needsUpdate = true; }
+  }
+  // einzelnes Schwein (Kadaver, Vorschau)
+  const pig = hue => { const root = new THREE.Group(), m = new THREE.Mesh(pigGeo || (pigGeo = pigGeometry()), Models.M.plain); m.castShadow = true; root.add(m); return { root, hue }; };
+
+  // ------------------------------ Speckseiten --------------------------------
+  // Je Hakenplatz (ud.speck des Modells bzw. des Anbauteils) eine Speckseite; die Farbe wandert von frischem Rosa zu rauchigem Goldbraun.
+  const RAW = new THREE.Color(0xd98a84), DONE = new THREE.Color(0x5c2f16);
+  let hamGeo = null;
+  const hamSets = new Map();   // Gebäude-Id → { parent, list: [Mesh] }
+  function hamGeometry() {
+    const b = new Models.MB();
+    b.box('plain', 0.2, 0.5, 0.07, 0, -0.56, 0, { c: 0xffffff }); b.box('plain', 0.2, 0.06, 0.075, 0, -0.12, 0, { c: 0xf2e6d2 });   // Seite mit Schwarte
+    b.box('plain', 0.02, 0.1, 0.02, 0, -0.08, 0, { c: 0x8a7a5a });                                                                   // Schnur
+    return Gfx.share(b.build().children[0].geometry);
+  }
+  function hamParent(q) {
+    if (!q.host) { const o = Gfx.buildingObj(q.id); return o ? o.g : null; }
+    const o = Gfx.buildingObj(q.host); if (!o || !o.annex) return null;
+    const i = Sim.S.buildings.filter(x => x.host === q.host).indexOf(q);
+    return o.annex[i] || null;
+  }
+  function updateHams(S) {
+    for (const q of S.buildings) {
+      if (q.type !== 'raeucherkammer') continue;
+      const parent = q.prog >= 1 ? hamParent(q) : null, pts = parent && parent.userData.speck;
+      let set = hamSets.get(q.id);
+      if (set && set.parent !== parent) { hamSets.delete(q.id); set = null; }   // Modell getauscht: die alten Teile sind mit ihm freigegeben
+      if (!pts) continue;
+      if (!set) {
+        set = { parent, list: [] }; hamGeo = hamGeo || hamGeometry();
+        for (const pt of pts) { const m = new THREE.Mesh(hamGeo, new THREE.MeshStandardMaterial({ color: 0xd98a84, roughness: 0.7 })); m.position.fromArray(pt); m.rotation.y = (set.list.length * 1.3) % 0.5 - 0.25; m.castShadow = true; m.visible = false; parent.add(m); set.list.push(m); }
+        hamSets.set(q.id, set);
+      }
+      const hams = q.hams || [], n = set.list.length;
+      for (let i = 0; i < n; i++) {
+        // mehr Seiten als sichtbare Haken (Einbau): die Plätze zeigen einen Querschnitt
+        const h = hams.length <= n ? hams[i] : hams[Math.floor(i * hams.length / n)], m = set.list[i];
+        m.visible = h !== undefined; if (m.visible) m.material.color.copy(RAW).lerp(DONE, Math.pow(Math.min(1, h), 0.7));
+      }
+    }
+    for (const id of hamSets.keys()) if (!S.buildings.some(q => q.id === id)) hamSets.delete(id);
+  }
+  // Funkenflug: glühende Funken am Rauchabzug, solange der Brand droht
+  function updateSparks(S, dt) {
+    for (const q of S.buildings) {
+      if (q.type !== 'raeucherkammer' || !(q.glut > 0)) continue;
+      const parent = hamParent(q), v = parent && parent.userData.vent; if (!v) continue;
+      if (Math.random() > dt * 22) continue;
+      const w = new THREE.Vector3(v[0], v[1], v[2]); parent.localToWorld(w);
+      Gfx.emit(w.x, w.y, w.z, { life: 0.9 + Math.random() * 0.9, vx: 1.5 + Math.random() * 2.5, vy: 0.6 + Math.random() * 1.6, vz: 0.5 + Math.random() * 1.2, s0: 0.24, s1: 0.08, a: 1, r: 2.4, g: 1.1 + Math.random() * 0.6, b: 0.25, grav: 0.5, wind: 1 });
+    }
+  }
+
+  Gfx.hooks.reset.push(S => { if (!pigMesh) makePigs(24); pigView.clear(); pigMesh.count = 0; hamSets.clear(); });
+  let hamT = 0;
+  Gfx.hooks.update.push((S, dt) => {
+    if (!pigMesh || !S.pigs) return;
+    if (S.pigs.length || pigMesh.count) updatePigs(S, dt);
+    hamT -= dt; if (hamT <= 0) { hamT = 0.5; updateHams(S); }
+    updateSparks(S, dt);
+  });
+  Gfx.hooks.pick.push((ray, test, sphereT, big) => { for (const p of Sim.S.pigs || []) if (p.st !== 'in') test(sphereT(ray, p.x, Terrain.h(p.x, p.z) + 0.45, p.z, 0.75 * big) - 3, 'sau', p); });
+  Bus.on('pig:lost', (p, cause) => {
+    pigView.delete(p.id);
+    const sel = UI.selection; if (sel && sel.kind === 'sau' && sel.ref === p) UI.select(null);
+    if (cause === 'wolf') Gfx.dust(p.x, Terrain.h(p.x, p.z) + 0.3, p.z, 8, 1.2);
+  });
+
+  // --------------------------------- Klänge ---------------------------------
+  // Grunzen: tiefe, schnarrende Stöße; Quieken: hoher, gezogener Schrei
+  Sound.FX.grunt = (k = 1) => {
+    const { tone, noise, now, sfx } = Sound.kit, t = now(), n = 1 + Math.floor(Math.random() * 3), base = 85 + Math.random() * 35;
+    for (let i = 0; i < n; i++) { const tt = t + i * (0.17 + Math.random() * 0.05); tone('sawtooth', base, tt, 0.01, 0.12, 0.09 * k, sfx, { to: base * 0.72 }); tone('square', base * 2.02, tt, 0.01, 0.1, 0.025 * k, sfx, { to: base * 1.5 }); noise(tt, 0.11, 'bandpass', 420, 1.5, 0.05 * k, sfx); }
+  };
+  Sound.FX.squeal = (k = 1) => {
+    const { tone, noise, now, sfx } = Sound.kit, t = now();
+    for (let i = 0; i < 2; i++) { const tt = t + i * 0.34, f = 1500 + Math.random() * 300; tone('sawtooth', f, tt, 0.02, 0.3, 0.06 * k, sfx, { to: f * 1.5, glide: 0.12, rev: true }); tone('square', f * 1.01, tt, 0.02, 0.28, 0.025 * k, sfx, { to: f * 1.35, glide: 0.2 }); noise(tt, 0.25, 'bandpass', 2600, 3, 0.04 * k, sfx); }
+  };
+  Bus.on('pig:grunt', p => Sound.playAt('grunt', p.x, p.z, 70));
+  Bus.on('pig:squeal', p => Sound.playAt('squeal', p.x, p.z, 170));
+  Bus.on('pig:litter', p => Sound.playAt('squeal', p.x, p.z, 90, 0.5));
+  Bus.on('smoked', (n, b) => Sound.playAt('produce', b.x, b.z, 120));
+
+  // -------------------------------- Symbole --------------------------------
+  const slab = (g, x, y, w, h, rot, meat, fat) => {
+    g.save(); g.translate(x, y); g.rotate(rot);
+    g.fillStyle = meat; g.beginPath(); g.roundRect(-w / 2, -h / 2, w, h, 6); g.fill(); g.strokeStyle = 'rgba(70,25,15,.8)'; g.lineWidth = 2; g.stroke();
+    g.fillStyle = fat; for (const k of [-0.22, 0.12]) { g.beginPath(); g.roundRect(-w / 2 + 3, h * k - 2.5, w - 6, 5, 2.5); g.fill(); }
+    g.restore();
+  };
+  Object.assign(Icons.D, {
+    molke(g) {
+      // Holzeimer mit dünner, grünlich-weißer Molke
+      g.fillStyle = '#9a6f42'; g.beginPath(); g.moveTo(13, 22); g.lineTo(51, 22); g.lineTo(46, 57); g.lineTo(18, 57); g.closePath(); g.fill(); g.strokeStyle = '#5a3a1a'; g.lineWidth = 2; g.stroke();
+      g.strokeStyle = '#3a3a3c'; g.lineWidth = 3; g.beginPath(); g.moveTo(15, 32); g.lineTo(49, 32); g.moveTo(17, 48); g.lineTo(47, 48); g.stroke();
+      g.fillStyle = '#e9efd2'; g.beginPath(); g.ellipse(32, 22, 19, 6, 0, 0, TAU); g.fill(); g.strokeStyle = '#5a3a1a'; g.lineWidth = 2; g.stroke();
+      g.fillStyle = '#f8fbe9'; g.beginPath(); g.ellipse(27, 21, 6, 2, 0, 0, TAU); g.fill();
+      g.strokeStyle = '#5a3a1a'; g.lineWidth = 2.5; g.beginPath(); g.arc(32, 22, 20, Math.PI * 1.08, Math.PI * 1.92); g.stroke();
+    },
+    fleisch(g) {
+      g.fillStyle = '#c9463e'; g.beginPath(); g.moveTo(12, 30); g.quadraticCurveTo(10, 12, 30, 12); g.quadraticCurveTo(54, 12, 54, 32); g.quadraticCurveTo(54, 54, 32, 54); g.quadraticCurveTo(14, 54, 12, 30); g.fill(); g.strokeStyle = '#6b1c16'; g.lineWidth = 2.5; g.stroke();
+      g.strokeStyle = '#f4d9cc'; g.lineWidth = 4; g.beginPath(); g.moveTo(15, 30); g.quadraticCurveTo(13, 16, 30, 15); g.quadraticCurveTo(50, 15, 51, 32); g.stroke();
+      g.strokeStyle = 'rgba(244,217,204,.75)'; g.lineWidth = 2; g.beginPath(); g.moveTo(22, 40); g.quadraticCurveTo(30, 30, 44, 38); g.moveTo(24, 47); g.quadraticCurveTo(33, 41, 43, 46); g.stroke();
+      g.fillStyle = '#f6efe2'; g.beginPath(); g.arc(30, 28, 5, 0, TAU); g.fill(); g.fillStyle = '#b9a58c'; g.beginPath(); g.arc(30, 28, 2, 0, TAU); g.fill();
+    },
+    schmalz(g) {
+      g.fillStyle = '#8a5a34'; g.beginPath(); g.moveTo(14, 26); g.lineTo(50, 26); g.quadraticCurveTo(52, 58, 32, 58); g.quadraticCurveTo(12, 58, 14, 26); g.fill(); g.strokeStyle = '#4a2c14'; g.lineWidth = 2.5; g.stroke();
+      g.fillStyle = '#fbf6e6'; g.beginPath(); g.ellipse(32, 26, 18, 7, 0, 0, TAU); g.fill(); g.stroke();
+      g.fillStyle = '#efe6cc'; g.beginPath(); g.ellipse(35, 27, 9, 3, 0, 0, TAU); g.fill();
+      g.strokeStyle = '#c9a23a'; g.lineWidth = 2; g.beginPath(); g.moveTo(16, 40); g.quadraticCurveTo(32, 46, 48, 40); g.stroke();
+      g.strokeStyle = '#6b4a22'; g.lineWidth = 3; g.beginPath(); g.moveTo(38, 22); g.lineTo(52, 6); g.stroke();
+    },
+    speck(g) {
+      // Speckseite am Haken: Schwarte, Fett- und Fleischstreifen
+      g.strokeStyle = '#3a3a3c'; g.lineWidth = 2.5; g.beginPath(); g.arc(32, 9, 4, Math.PI * 0.9, Math.PI * 2.2); g.moveTo(32, 13); g.lineTo(32, 18); g.stroke();
+      g.fillStyle = '#7a3a24'; g.beginPath(); g.roundRect(12, 17, 40, 41, 7); g.fill(); g.strokeStyle = '#3d1a0e'; g.lineWidth = 2.5; g.stroke();
+      const rows = [['#f1e2c6', 22, 7], ['#b0452f', 29, 7], ['#f1e2c6', 36, 5], ['#b0452f', 41, 8], ['#f1e2c6', 49, 4]];
+      for (const [c, y, h] of rows) { g.fillStyle = c; g.beginPath(); g.roundRect(15, y, 34, h, 2.5); g.fill(); }
+      g.fillStyle = 'rgba(40,15,5,.28)'; g.fillRect(15, 21, 6, 34);
+    },
+    knoedel(g) {
+      g.fillStyle = '#e9e2d2'; g.beginPath(); g.ellipse(32, 44, 27, 12, 0, 0, TAU); g.fill(); g.strokeStyle = '#8a8272'; g.lineWidth = 2; g.stroke();
+      for (const [x, y, s] of [[22, 34, 12], [41, 35, 12], [31, 23, 12]]) {
+        const gr = g.createRadialGradient(x - 3, y - 4, 2, x, y, s); gr.addColorStop(0, '#fbf0c8'); gr.addColorStop(1, '#d6b470'); g.fillStyle = gr; g.beginPath(); g.arc(x, y, s, 0, TAU); g.fill(); g.strokeStyle = 'rgba(110,75,25,.7)'; g.lineWidth = 1.5; g.stroke();
+        g.fillStyle = '#a8432e'; for (const [dx, dy] of [[-4, -2], [3, 3], [5, -5], [-2, 5]]) g.fillRect(x + dx, y + dy, 3, 2.4);
+        g.fillStyle = '#4f8a2c'; g.fillRect(x - 6, y + 1, 2.5, 1.6); g.fillRect(x + 1, y - 6, 2.5, 1.6);
+      }
+    },
+    braten(g) {
+      g.fillStyle = '#d9d2c2'; g.beginPath(); g.ellipse(32, 46, 28, 11, 0, 0, TAU); g.fill(); g.strokeStyle = '#8a8272'; g.lineWidth = 2; g.stroke();
+      const gr = g.createLinearGradient(0, 16, 0, 48); gr.addColorStop(0, '#b5682c'); gr.addColorStop(1, '#6b3312'); g.fillStyle = gr;
+      g.beginPath(); g.moveTo(10, 42); g.quadraticCurveTo(8, 18, 32, 16); g.quadraticCurveTo(56, 18, 54, 42); g.quadraticCurveTo(32, 50, 10, 42); g.fill(); g.strokeStyle = '#3d1a08'; g.lineWidth = 2.5; g.stroke();
+      g.strokeStyle = 'rgba(255,214,140,.8)'; g.lineWidth = 2; for (let i = 0; i < 4; i++) { g.beginPath(); g.moveTo(17 + i * 9, 24); g.lineTo(21 + i * 9, 40); g.stroke(); }
+      for (let i = 0; i < 4; i++) { g.beginPath(); g.moveTo(15, 28 + i * 4); g.quadraticCurveTo(32, 22 + i * 4, 49, 28 + i * 4); g.stroke(); }
+    },
+    sau(g) {
+      g.fillStyle = '#eeb6a8'; g.strokeStyle = '#8a4a40'; g.lineWidth = 2;
+      g.beginPath(); g.ellipse(29, 36, 21, 14, 0, 0, TAU); g.fill(); g.stroke();
+      for (const x of [16, 24, 34, 42]) { g.fillRect(x, 46, 5, 10); g.strokeRect(x, 46, 5, 10); }
+      g.beginPath(); g.arc(47, 30, 10, 0, TAU); g.fill(); g.stroke();
+      g.beginPath(); g.moveTo(40, 22); g.lineTo(43, 13); g.lineTo(48, 21); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = '#d98a7c'; g.beginPath(); g.ellipse(56, 32, 4.5, 5.5, 0, 0, TAU); g.fill(); g.stroke();
+      g.fillStyle = '#5a2a24'; g.beginPath(); g.arc(55, 31, 1, 0, TAU); g.arc(57.5, 33, 1, 0, TAU); g.arc(48, 27, 1.6, 0, TAU); g.fill();
+      g.strokeStyle = '#8a4a40'; g.lineWidth = 2.5; g.beginPath(); g.arc(6, 30, 4, 0, Math.PI * 1.6); g.stroke();
+    },
+  });
+
+  // ------------------------------- Infofenster -----------------------------
+  const ic = UI.ic, bar = UI.bar, num = v => Oberflaeche.num(v), kgT = kg => `${Math.round(kg)} kg`;
+  const tags = p => [p.sow ? 'Muttersau' : '', p.sick > 0 ? '<span class="bad">Rotlauf</span>' : '', p.h > P.thinAt ? '<span class="bad">hungert</span>' : '', p.mark ? 'wird geschlachtet' : '', !p.sow && Sim.sau.ripe(p) && !p.mark ? 'schlachtreif' : ''].filter(Boolean).join(' · ');
+  const stage = p => p.kg < 45 ? 'Ferkel' : p.kg < P.kgRipe ? 'Läufer' : p.sow ? 'Muttersau' : 'Mastsau';
+  const feedText = f => !f.pigs ? '' : f.days === Infinity ? 'die Waldmast deckt den Bedarf' : f.days >= 2 ? `reicht für etwa ${num(f.days)} Tage` : f.days >= 0.4 ? `reicht für knapp ${f.days >= 1 ? num(f.days) + ' Tage' : 'einen Tag'}` : 'reicht nicht einmal einen halben Tag';
+  UI.ext.info.saustall = (b, S) => {
+    const pigs = Sim.sau.pigsOf(b.id), block = Sim.sau.pigBlock(b.id), au = Sim.sau.auto(b.id), f = Sim.sau.feed(), my = f.stalls.find(q => q.id === b.id) || { perDay: 0, mast: false };
+    let h = `<div class="row"><span>${ic('sau')} Schweine</span><b>${pigs.length} / ${DEF.pigs}</b></div>`;
+    if (pigs.length) h += `<div class="status">${pigs.every(p => p.st === 'in') ? (b.shut ? 'Eingesperrt im Koben.' : 'Alle im Koben.') : `${pigs.filter(p => p.st !== 'in').length} im Auslauf${pigs.some(p => p.wal) ? ' – eine suhlt sich' : ''}`}</div>`;
+    h += `<div class="row"><span>Trog</span>${bar((b.trog || 0) / P.trog * 100, (b.trog || 0) < 1 && pigs.length && !my.mast ? 'low' : '')}</div>`;
+    h += `<div class="row sm"><span>${ic('molke')} Molke im Vorrat</span><b>${f.molke}</b></div>`;
+    if (pigs.length) h += `<div class="row sm"><span>Bedarf</span><b>${num(my.perDay)} am Tag${my.mast ? ' (Waldmast)' : ''}</b></div><div class="status${f.stage ? ' bad' : ''}">${f.stage >= 2 ? 'Die Schweine hungern und magern ab!' : f.stage === 1 ? 'Der Trog ist leer – die Schweine wachsen nicht.' : 'Futter ' + feedText(f) + '.'}</div>`;
+    if ((b.mist || 0) >= 1) h += `<div class="status">Der Koben gehört ausgemistet${b.worker ? '' : ' – es fehlt der Sauhirt'}.</div>`;
+    h += `<button class="btn gold wide" data-act="buypig" ${block ? 'disabled' : ''}>Ferkel kaufen (${ic('taler')} ${P.price})</button>`;
+    if (block) h += `<div class="status bad">${block}</div>`;
+    if (pigs.length) {
+      const n = pigs.filter(p => Sim.sau.ripe(p) && !p.sow && !(p.sick > 0) && !p.mark).length;
+      h += `<button class="btn wide" data-act="sauripe" ${n ? '' : 'disabled'}>Alle schlachtreifen schlachten (${n})</button>`;
+      h += `<button class="btn wide" data-act="saushut">${b.shut ? 'In den Auslauf lassen' : 'Schweine einsperren'}</button>`;
+      if (pigs.some(p => p.sick > 0)) h += `<button class="btn wide" data-act="sautreat" ${S.res.medizin >= 1 ? '' : 'disabled'}>Medizin geben (${ic('medizin')} 1, Vorrat ${Math.floor(S.res.medizin || 0)})</button>`;
+    }
+    h += `<div class="row"><span>Schlacht-Automatik</span><div class="seg"><button class="${au.on ? '' : 'on'}" data-act="sauAuto0">Aus</button><button class="${au.on ? 'on' : ''}" data-act="sauAuto1">An</button></div></div>`;
+    if (au.on) h += `<div class="row sm"><span>ab Gewicht</span><div class="seg">${[80, 100, 120].map(k => `<button class="${au.kg === k ? 'on' : ''}" data-act="sauKg${k}">${k} kg</button>`).join('')}</div></div>
+      <div class="row sm"><span>Muttersauen behalten</span><div class="seg">${[0, 1, 2].map(k => `<button class="${au.keep === k ? 'on' : ''}" data-act="sauKeep${k}">${k}</button>`).join('')}</div></div>
+      <div class="row sm"><span>nur zum Sautanz (Herbst, Winter)</span><div class="seg"><button class="${au.cold ? '' : 'on'}" data-act="sauCold0">Nein</button><button class="${au.cold ? 'on' : ''}" data-act="sauCold1">Ja</button></div></div>`;
+    let list = '';
+    pigs.forEach((p, i) => {
+      list += `<div class="row sm"><span>${esc(p.name)} <small>${kgT(p.kg)}${tags(p) ? ' · ' + tags(p) : ''}</small></span>${bar(clamp(p.kg / P.kgMax * 100, 0, 100), p.h > P.thinAt || p.sick > 0 ? 'low' : '')}</div>
+        <div class="row sm"><span></span><div class="seg"><button class="${p.mark ? 'on' : ''}" data-act="sauS${i}" ${p.sick > 0 ? 'disabled' : ''} title="Der Sauhirt schlachtet dieses Tier">${p.mark ? 'vorgemerkt' : 'Schlachten'}</button><button class="${p.sow ? 'on' : ''}" data-act="sauM${i}" title="Als Muttersau zurückhalten: wirft Ferkel, wird nie von selbst geschlachtet">Muttersau</button></div></div>`;
+    });
+    h += list;
+    const near = S.buildings.filter(q => q.stink > 0 && Math.hypot(q.x - b.x, q.z - b.z) < P.stinkR).map(q => `${Sim.prop(q, 'name')} (−${q.stink})`);
+    const inn = S.buildings.filter(q => q.type === 'wirtshaus' && Math.hypot(q.x - b.x, q.z - b.z) < P.stinkR && pigs.length);
+    if (near.length || inn.length) h += `<div class="status bad">Geruch stört: ${near.concat(inn.map(q => Sim.prop(q, 'name') + ' (Gäste)')).join(', ')}</div>`;
+    return h + `<div class="hint">Schweine fressen ${ic('molke')} Molke aus der Sennerei, Küchenabfälle und alles, was verdirbt; im Herbst mästet sie der nahe Wald. Schlachtreif ab ${P.kgRipe} kg. ${ic('fleisch')} Frischfleisch hält im Sommer nur kurz – die Räucherkammer macht ${ic('speck')} Speck daraus. Nachts, bei Regen und im Winter bleiben sie im Koben, dort sind die Ferkel auch vor dem Wolf sicher. Abstand zu Wohnhäusern und Gasthaus: ${P.stinkR} m.</div>`;
+  };
+  const pigAt = (sel, i) => Sim.sau.pigsOf(sel.ref.id)[i];
+  for (let i = 0; i < DEF.pigs + 2; i++) {
+    UI.ext.act['sauS' + i] = sel => { const p = pigAt(sel, i); if (!p) return; if (p.mark) Sim.sau.unmark(p.id); else { if (p.sow) Sim.sau.setSow(p.id, false); Sim.sau.slaughter(p.id); } };
+    UI.ext.act['sauM' + i] = sel => { const p = pigAt(sel, i); if (p) Sim.sau.setSow(p.id, !p.sow); };
+  }
+  UI.ext.act.buypig = sel => { if (Sim.sau.buyPig(sel.ref.id)) { Sound.play('squeal', 0.5); UI.toast('Ein Ferkel ist da – in der Kraxe heraufgetragen.'); } else Sound.play('error'); };
+  UI.ext.act.sauripe = sel => { const n = Sim.sau.pigsOf(sel.ref.id).filter(p => Sim.sau.ripe(p) && !p.sow && !(p.sick > 0)); for (const p of n) Sim.sau.slaughter(p.id); if (!n.length) Sound.play('error'); };
+  UI.ext.act.saushut = sel => { Sim.sau.setShut(sel.ref.id, !sel.ref.shut); Sound.play('grunt', 0.8); };
+  UI.ext.act.sautreat = sel => { const p = Sim.sau.pigsOf(sel.ref.id).find(q => q.sick > 0); if (!p || !Sim.sau.treat(p.id)) Sound.play('error'); };
+  for (const v of [0, 1]) { UI.ext.act['sauAuto' + v] = sel => Sim.sau.setAuto(sel.ref.id, { on: !!v }); UI.ext.act['sauCold' + v] = sel => Sim.sau.setAuto(sel.ref.id, { cold: !!v }); }
+  for (const k of [80, 100, 120]) UI.ext.act['sauKg' + k] = sel => Sim.sau.setAuto(sel.ref.id, { kg: k });
+  for (const k of [0, 1, 2]) UI.ext.act['sauKeep' + k] = sel => Sim.sau.setAuto(sel.ref.id, { keep: k });
+
+  // einzelnes Schwein (im Auslauf anklicken)
+  UI.ext.sel.sau = (sel, S) => {
+    const p = sel.ref; if (!S.pigs || !S.pigs.includes(p)) return null;
+    const b = Sim.getB(p.stall), y = Sim.sau.yieldOf(p);
+    const what = p.st === 'in' ? 'Im Koben' : p.wal ? 'Suhlt sich im Schlamm' : p.o ? 'Sucht unter den Bäumen nach Eicheln und Bucheckern' : p.mv ? 'Trottet durch den Auslauf' : 'Wühlt im Auslauf';
+    let h = `<h3>${esc(p.name)}</h3><div class="sub">${stage(p)}${b ? ` · <a data-act="goto:${b.id}">${Sim.prop(b, 'name')}</a>` : ''}</div><div class="status${p.sick > 0 || p.h > P.thinAt ? ' bad' : ''}">${p.sick > 0 ? 'Hat den Rotlauf – frisst nicht und nimmt ab' : p.h > P.thinAt ? 'Hungert und magert ab' : what}</div>
+      <div class="row"><span>Gewicht</span><b>${kgT(p.kg)}</b></div>${bar(clamp(p.kg / P.kgMax * 100, 0, 100))}
+      <div class="row sm"><span>Schlachtreif ab</span><b>${P.kgRipe} kg${Sim.sau.ripe(p) ? ' – erreicht' : ''}</b></div>
+      <div class="row sm"><span>Brächte</span><b>${y.fleisch} ${ic('fleisch')} ${y.schmalz ? y.schmalz + ' ' + ic('schmalz') : ''}</b></div>`;
+    if (p.h > 0.05) h += `<div class="row sm"><span>Hunger</span>${bar(p.h * 100, 'low')}</div>`;
+    if (p.sow) h += `<div class="row sm"><span>Muttersau</span><b>${p.kg < P.sowKg ? `wirft erst ab ${P.sowKg} kg` : p.lit > 0 ? `nächster Wurf in etwa ${num(Math.max(0.1, p.lit))} Tagen` : 'wartet auf Platz im Stall'}</b></div>`;
+    h += `<div class="seg wide"><button class="${p.mark ? 'on' : ''}" data-act="pigMark" ${p.sick > 0 ? 'disabled' : ''}>${p.mark ? 'Zum Schlachten vorgemerkt' : 'Schlachten'}</button><button class="${p.sow ? 'on' : ''}" data-act="pigSow">Muttersau</button></div>`;
+    if (p.sick > 0) h += `<button class="btn wide" data-act="pigTreat" ${S.res.medizin >= 1 ? '' : 'disabled'}>Medizin geben (${ic('medizin')} 1)</button>`;
+    return h + `<div class="hint">${p.kg < P.wolfKg ? 'So kleine Schweine holt sich der Wolf aus dem Auslauf – im Koben sind sie sicher.' : 'Eine ausgewachsene Sau ist dem Wolf zu wehrhaft.'} Geschlachtet wird vom Sauhirten.</div>`;
+  };
+  UI.ext.act.pigMark = sel => { const p = sel.ref; if (p.mark) Sim.sau.unmark(p.id); else { if (p.sow) Sim.sau.setSow(p.id, false); Sim.sau.slaughter(p.id); } };
+  UI.ext.act.pigSow = sel => Sim.sau.setSow(sel.ref.id, !sel.ref.sow);
+  UI.ext.act.pigTreat = sel => { if (!Sim.sau.treat(sel.ref.id)) Sound.play('error'); };
+
+  UI.ext.info.raeucherkammer = (b, S) => {
+    const s = Sim.sau.smokehouse(b.id), left = s.fuel * P.fuelTime, F = typeof Almanach !== 'undefined' ? Almanach.fmt : null;
+    let h = `<div class="row"><span>${ic('speck')} Am Haken</span><b>${s.hams.length} / ${s.slots}</b></div><div class="slots">${Array.from({ length: s.slots }, (_, i) => s.hams[i] === undefined ? '<div class="slot"></div>' : `<div class="slot full" style="--p:${(s.hams[i] * 100).toFixed(0)}%"><span>${(s.hams[i] * 100).toFixed(0)}%</span></div>`).join('')}</div>`;
+    h += `<div class="row"><span>${ic('bretter')} Glut</span>${bar(clamp(s.fuel / P.fuelMax * 100, 0, 100), s.raw && s.fuel <= 0 ? 'low' : '')}</div>`;
+    h += `<div class="status${s.glut > 0 || s.paused === 'holz' ? ' bad' : ''}">${s.glut > 0 ? `Funkenflug! In ${Math.ceil(s.glut)} s brennt das Dach – deck die Glut ab!` : s.paused === 'holz' ? 'Kein Holz in der Glut – das Räuchern ruht.' : s.paused === 'wind' ? 'Glut abgedeckt, solange der Wind so stark weht.' : s.paused === 'leer' ? (s.ready ? 'Der Speck ist fertig und wird abgenommen.' : `Die Haken sind leer – es fehlt ${ic('fleisch')} Frischfleisch (Vorrat ${Math.floor(S.res.fleisch || 0)}).`) : `Es raucht – die Glut reicht noch ${F ? F.sek(left) : Math.round(left) + ' s'}.`}</div>`;
+    h += `<div class="row"><span>Bei starkem Wind die Glut abdecken</span><div class="seg"><button class="${s.safe ? '' : 'on'}" data-act="smokeSafe0">Nein</button><button class="${s.safe ? 'on' : ''}" data-act="smokeSafe1">Ja</button></div></div>`;
+    h += `<div class="row sm"><span>${ic('speck')} Speck im Vorrat</span><b>${Math.floor(S.res.speck || 0)}</b></div>`;
+    return h + `<div class="hint">Eine Seite braucht ${F ? F.sek(P.smokeTime) : P.smokeTime + ' s'} im Rauch (auch nachts), ein ${ic('bretter')} Brett glimmt ${F ? F.sek(P.fuelTime) : P.fuelTime + ' s'}. Bei starkem Wind können Funken das Dach erwischen: Abgedeckt ist die Glut sicher, aber das Räuchern ruht so lange. Speck verdirbt nicht und steht im Berggasthaus als Brettljause auf der Karte.</div>`;
+  };
+  for (const v of [0, 1]) UI.ext.act['smokeSafe' + v] = sel => Sim.sau.setSafe(sel.ref.id, !!v);
+
+  // -------------------------------- Almanach --------------------------------
+  UI.ext.almanach.push({ id: 'sau', title: 'Schweine und Speck', html: () => {
+    const F = Almanach.fmt, R = RES, pr = BALANCE.prices, food = Object.fromEntries(FOOD), y = Sim.sau.yieldOf({ kg: 100 }), G = BALANCE.gaeste, rec = (Sim.hof && Sim.hof.RECIPES || []).filter(r => r.id === 'knoedel' || r.id === 'braten');
+    const days = n => `${num(n)} ${n === 1 ? 'Spieltag' : 'Spieltage'}`, grow = (P.kgRipe - P.kgStart) / P.growPerDay, w = k => `${ic(k)} ${R[k].name}`;
+    return `<h3>Schweine und Speck</h3>
+      <p>Das Schwein ist der Resteverwerter der Alm – und der Speck neben dem Bergkäse ihr zweites großes Handelsgut. Die Kette: ${w('molke')} aus der Sennerei → <b>${DEF.name}</b> → ${w('fleisch')} → <b>${SM.name}</b> → ${w('speck')}.</p>
+      ${F.zitat("A Sau, de nix frisst, und a Knecht, der nix isst – de zwoa taug'n nix.", 'Sepp')}
+      <h4>Der Saustall</h4>
+      <p>Kosten: ${F.kosten(DEF.cost)}. Platz für ${DEF.pigs} Schweine, dazu ein ${DEF.worker}, der füttert, ausmistet und schlachtet. Ein Ferkel kostet ${ic('taler')} ${P.price} Taler und wiegt ${P.kgStart} kg; es ist sofort da (in der Kraxe heraufgetragen – auch im Winter).
+      Bei vollem Trog legt es am Tag ${P.growPerDay} kg zu und ist nach etwa ${days(Math.round(grow * 10) / 10)} schlachtreif (${P.kgRipe} kg). Ausgewachsen wiegt eine Sau ${P.kgMax} kg.</p>
+      <p>Tagsüber wühlen und suhlen sich die Schweine im Auslauf; ab ${F.uhr(P.dusk)}, bei Regen und im Winter gehen sie in den Koben. Ein ungemisteter Koben bremst die Mast um bis zu ${F.pct(P.mistSlow)}.</p>
+      <h4>Futter</h4>
+      ${F.tabelle(['Futter', 'woher', 'bringt'], [
+        [w('molke'), 'bei jedem Laib Käse in der Sennerei', `${P.molkePerCheese} je Laib (höchstens ${P.molkeCap} je Saustall werden aufgehoben)`],
+        ['Küchenabfälle', 'Almküche', `${num(P.scraps)} je gekochtem Gericht`],
+        ['Verdorbenes', 'alles, was im Vorrat verdirbt', `${num(P.spoiled)} je Stück`],
+        ['Waldmast', `im Herbst, wenn mindestens ${P.mast.trees} Bäume im Umkreis von ${P.mast.radius} m stehen`, `deckt ${F.pct(P.mast.share)} des Bedarfs`],
+      ])}
+      <p>Eine ausgewachsene Sau frisst ${num(P.feedPerDay)} Einheiten am Tag, ein Ferkel ${F.pct(P.feedSmall)} davon, im Winter alle das ${num(SEASONS.winter.sauFeed)}-Fache. Der Trog fasst ${P.trog}. Ohne Schweine wird die Molke einfach weggeschüttet.</p>
+      <p><b>Hunger</b> kommt mit Vorlauf: Bei leerem Trog wachsen die Tiere nicht mehr, dann magern sie ab (${P.losePerDay} kg am Tag) – erst nach rund ${days(P.starveDays)} ohne Futter verenden sie. Rechtzeitig schlachten rettet das Fleisch.</p>
+      <h4>Schlachten</h4>
+      <p>Der Sauhirt schlachtet auf Anweisung – einzeln, „alle schlachtreifen" oder über die Automatik (ab Gewicht, so viele Muttersauen bleiben; auf Wunsch nur zum <b>Sautanz</b> in Herbst und Winter). Eine Sau von 100 kg gibt ${y.fleisch} ${w('fleisch')} und ${y.schmalz} ${w('schmalz')}.
+      Frischfleisch hält nur etwa ${Oberflaeche.tage(R.fleisch.perish)} (im Winter rund dreimal so lang) – darum wartet die Automatik, solange noch ${P.autoMeat} oder mehr Stück unverarbeitet liegen.</p>
+      <p><b>Muttersau:</b> Ein zurückgehaltenes Tier ab ${P.sowKg} kg wirft alle ${num(P.litterEvery[0])} bis ${num(P.litterEvery[1])} Tage ${P.litter[0]} bis ${P.litter[1]} Ferkel (je ${P.kgBorn} kg) – aber nur, soweit im Stall Platz ist.</p>
+      <h4>Die Räucherkammer</h4>
+      <p>Kosten: ${F.kosten(SM.cost)}; lässt sich auch einbauen (${SM.annexOf.filter(t => BUILDINGS[t] && !BUILDINGS[t].future).map(t => BUILDINGS[t].name).join(', ')}). Der ${SM.worker} hängt bis zu ${SM.smoke} Stück Fleisch in den Rauch; nach ${F.sek(P.smokeTime)} ist daraus Speck geworden – es räuchert auch nachts.
+      Solange etwas hängt, glimmt alle ${F.sek(P.fuelTime)} ein ${ic('bretter')} Brett weg. Ohne Holz ruht die Kammer.</p>
+      <p><b>Rauch überm Dach:</b> Weht der Wind stark (ab Stärke ${num(P.spark.wind)}, also bei Gewitter), können Funken aus dem Rauchabzug das Dach anstecken. Es gibt eine Vorwarnung von ${F.sek(P.spark.warn)}: Wer dann die Glut abdeckt (Schalter am Gebäude), wendet den Brand ab. Mit dem Schalter „bei starkem Wind abdecken" passiert nie etwas – dafür ruht das Räuchern bei Sturm.</p>
+      <h4>Was es einbringt</h4>
+      ${F.tabelle(['Ware', 'Nährwert', 'Händler', 'hält'], ['fleisch', 'schmalz', 'speck', 'knoedel', 'braten'].map(k => [w(k), food[k] || '–', pr[k] ? pr[k] + ' T' : '–', R[k].perish ? Oberflaeche.tage(R[k].perish) : 'unbegrenzt']))}
+      <p>Zum Vergleich: ${w('bergkaese')} bringt ${pr.bergkaese} T. Im Berggasthaus steht der Speck als <b>Brettljause</b> auf der Karte${G ? ` (${G.prices.speck} T)` : ''}. Die Almküche kocht daraus ${rec.map(r => `${w(r.id)} (${Object.keys(r.in).map(k => `${r.in[k]} ${R[k].name}`).join(', ')}${r.n > 1 ? ` → ${r.n} Portionen` : ''})`).join(' und ')}.</p>
+      <h4>Gefahren</h4>
+      ${F.liste([
+        `<b>Wölfe</b> reißen Ferkel und Läufer unter ${P.wolfKg} kg aus dem Auslauf, wenn kein Vieh auf der Weide steht. Im Koben (nachts, eingesperrt) sind sie sicher; große Sauen lässt der Wolf in Ruhe.`,
+        `<b>Rotlauf:</b> Ein krankes Schwein nimmt ab, lässt sich nicht schlachten und steckt Stallgenossen an. Nach ${days(P.sick.days)} ist es durch – oder verendet. ${R.medizin ? ic('medizin') + ' Medizin heilt sofort.' : ''} Ein sauberer Koben beugt vor.`,
+        `<b>Geruch:</b> Ein belegter Saustall drückt im Umkreis von ${P.stinkR} m die Unterkunft der Wohnhäuser (bis −${P.stinkComfort}) und die Laune der Gäste im Berggasthaus (bis −${P.stinkGuest}). Je näher und je voller, desto schlimmer.`,
+        `<b>Diebe</b> nehmen aus dem Lager, was am meisten wert ist – Speck steht weit oben auf ihrer Liste.`,
+      ])}`;
+  } });
+
+  return { pig, scaleOf };
 })();
 
 
