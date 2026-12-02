@@ -248,6 +248,10 @@ SEASONS.herbst.buy = { proviant: 1.5, mehl: 1.5 };
   function auftrieb() {
     const S = Sim.S, Y = S.jahr, list = Y.tal; if (!list.length || winter(S)) return 0;
     Y.tal = [];
+    // Der Kern hält den Tal-Kühen ihren Stallplatz frei (cowBlock). Wer seinen Stall noch hat, kommt zuerst dran –
+    // sonst nähme ihm eine Kuh, deren Stall inzwischen fehlt, den Platz weg.
+    const hasStall = o => { const b = o.stall && Sim.getB(o.stall); return b && b.type === 'stall' ? 0 : 1; };
+    list.sort((p, q) => hasStall(p) - hasStall(q));
     list.forEach((o, i) => comeUp(S, o, i));
     // Lohn fürs gute Überwintern: ein Kalb, wenn im Stall noch Platz ist
     let calf = null;

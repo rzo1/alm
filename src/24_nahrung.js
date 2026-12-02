@@ -23,11 +23,21 @@
 //   sections()           Bachabschnitte [{ x, z }]
 //   waterDist(x, z)      Entfernung zum Bachufer in Metern
 //   reach(b)             was eine Hütte erreicht: { sections, fish, max } bzw. { game }
-//   hunters(), fishers() Bewohner, die gerade als Jäger/Fischer arbeiten (für das Kampf-Modul: Jäger gegen Wölfe)
-//   flood()              true bei Hochwasser (Gewitter)
+//   hunters(), fishers() Bewohner, die gerade als Jäger/Fischer arbeiten
+//   flood()              true bei Hochwasser (Gewitter oder Ereignis „Hochwasser“)
+//   season()             { hunt, fish, ice, huntText, fishText } – Jagd- und Fangzeit der laufenden Jahreszeit (1 = volle Zeit; ohne Jahreslauf immer 1)
+//   wolfAlarm()          true, solange Wölfe auf der Alm sind oder ein Rudel angekündigt ist (dann jagen die Jäger Wölfe statt Wild)
+//
+// Jäger gegen Wölfe: Bei einem Wolfsüberfall (Sim.kampf.foes()/pending()) lassen die Jäger das Wild stehen und stellen den Wölfen nach –
+//   von selbst, auch nachts (Sim.X.NIGHT.jagdhuette), ohne aufgeboten zu sein und ohne ihre Stelle zu verlieren. Das Gewehr gehört zum
+//   Beruf (keine Munition aus dem Vorrat). Getroffen wird über Sim.kampf.hurtFoe; Diebe und Söldner gehen sie nichts an.
+// Jagd- und Schonzeiten (nur bei laufendem Jahr, S.seasons): SEASONS[k].hunt / .fish = Anteil der vollen Jagd- bzw. Fangzeit,
+//   SEASONS[k].ice = der Bach ist zugefroren (Eisfischen). Im Frühling ist Schonzeit: Der Jäger hegt (Hochsitz, Salzlecke, hält Raubzeug
+//   von Hühnern und Herde fern – das Wild erholt sich dabei schneller) und holt nur selten ein Stück; im Herbst ist Jagdzeit.
+//   An der Jagdhütte: b.hege (Sekunden Hegearbeit bis zur nächsten Pirsch), b.hegeS (Jahreszeit, für die das gilt).
 //
 // Bus-Ereignisse: 'game:add' (g), 'game:remove' (g), 'game:flee' (g), 'nahrung:catch' (agent, n, abschnitt),
-//                 'nahrung:shot' (agent, tier, getroffen)
+//                 'nahrung:shot' (agent, tier oder wolf, getroffen), 'nahrung:wolf' (agent, wolf) – ein Jäger hat einen Wolf erlegt
 // Schritt-Animationen der Bewohner: 'fish' (angeln), 'aim' (anlegen) – die Darstellung liegt in 65_nahrung_view.js.
 // ---------------------------------------------------------------------------
 RES.forelle = { name: 'Forelle' }; RES.wildbret = { name: 'Wildbret' };
@@ -39,7 +49,15 @@ BALANCE.nahrung = {
   gameStart: 5, gameMax: 8, gameHard: 24, gameKeep: 2, gameBreed: 150, huntRange: 250,   // Reichweite deckt die ganze Alm – weite Wege kosten den Jäger Zeit
   stalkDist: 13, shotRange: 20, alertDist: 7.5, miss: 0.15, meat: 2, carcass: 90,
   kost: 2,                 // Zufriedenheits-Bonus je vorrätiger Sorte (Forelle, Wildbret)
+  hegeTime: 60, hegeBreed: 10,   // Schonzeit: Hegearbeit zwischen zwei Abschüssen = hegeTime × (1 / hunt − 1) Sekunden; jeder Hegegang bringt den Nachwuchs um so viele Sekunden näher
+  iceTime: 6,              // Eisfischen: so lange hackt der Fischer am Eisloch
+  wolfRange: 22, wolfDmg: 30, wolfMiss: 0.25, wolfAim: 1.8, wolfRetreat: 0.35,   // Jäger gegen Wölfe: Schussweite, Schaden, Fehlschüsse, Anlegen (s); unter diesem Lebensanteil zieht er sich zurück
 };
+// Jagd- und Fangzeiten im Jahreslauf (gelten nur bei S.seasons): Anteil der vollen Zeit
+Object.assign(SEASONS.fruehling, { hunt: 0.2, fish: 1 });    // Schonzeit – das Wild setzt
+Object.assign(SEASONS.sommer, { hunt: 0.6, fish: 1 });
+Object.assign(SEASONS.herbst, { hunt: 1, fish: 0.7 });       // Jagdzeit; die Forellen laichen und beißen schlecht
+Object.assign(SEASONS.winter, { hunt: 0.5, fish: 0.3, ice: true });   // tiefer Schnee; der Bach ist zugefroren – nur Eisfischen
 BUILDINGS.fischer = { name: 'Fischerhütte', size: [6, 5], h: 4.2, cost: { bretter: 8 }, buildTime: 8, worker: 'Fischer', look: 'fischer',
   desc: 'Der Fischer angelt Forellen im Bergbach. Muss nah am Wasser stehen – der Bestand ist begrenzt und erholt sich nur langsam.' };
 BUILDINGS.jagdhuette = { name: 'Jagdhütte', size: [6, 5], h: 4.4, cost: { bretter: 10 }, buildTime: 9, worker: 'Jäger', look: 'jaeger',
@@ -61,7 +79,14 @@ Sim.nahrung = (() => {
     for (let dz = -16; dz <= 16; dz += 1) { const d = Math.hypot(x - Terrain.streamX(z + dz), dz); if (d < best) best = d; }
     return Math.max(0, best - 2.4);
   }
-  const flood = () => S().weather.type === 'storm';
+  // Hochwasser: bei Gewitter – und solange der Bach über die Ufer getreten ist (Ereignis „flood“, 23_ereignisse.js)
+  const flood = () => S().weather.type === 'storm' || !!(Sim.events && Sim.events.floodLevel && Sim.events.floodLevel() > 0);
+  // Jahreslauf: Anteil der vollen Jagd- bzw. Fangzeit (ohne laufendes Jahr immer 1)
+  const seasonK = key => { const v = S().seasons ? SEASONS[S().season][key] : 1; return v === undefined ? 1 : v; };
+  const iced = () => !!(S().seasons && SEASONS[S().season].ice);
+  const HUNT_TEXT = k => k >= 1 ? 'Jagdzeit' : k >= 0.55 ? 'mäßige Jagd' : k >= 0.35 ? 'tiefer Schnee – die Pirsch ist mühsam' : k > 0 ? 'Schonzeit – der Jäger hegt und holt nur selten ein Stück' : 'Schonzeit – es wird nicht gejagt';
+  const FISH_TEXT = k => iced() ? (k > 0 ? 'der Bach ist zugefroren – Eisfischen bringt wenig' : 'der Bach ist zugefroren') : k >= 1 ? 'die Forellen beißen' : k > 0 ? 'Laichzeit – die Forellen beißen schlecht' : 'Schonzeit – es wird nicht gefischt';
+  const season = () => { const hunt = seasonK('hunt'), fish = seasonK('fish'); return { hunt, fish, ice: iced(), huntText: HUNT_TEXT(hunt), fishText: FISH_TEXT(fish) }; };
   const rainy = () => S().weather.type === 'rain' || S().weather.rain > 0.3;
   const dusk = () => { const c = S().clock; return (c >= 5 && c < 8) || (c >= 18 && c < 21); };
   // Wie lange es dauert, bis einer anbeißt: dünner Bestand → langes Warten
@@ -186,6 +211,8 @@ Sim.nahrung = (() => {
   X.PLANNERS.fischer = (a, b) => {
     const d = Sim.doorOf(b), st = S();
     if (flood()) return atHome(a, d, 3, 'Hochwasser – der Bach ist zu wild zum Angeln');
+    const fk = seasonK('fish'), ice = iced();
+    if (fk <= 0) return atHome(a, d, 4, ice ? 'Der Bach ist zugefroren – flickt die Netze' : 'Schonzeit – flickt die Netze');
     let best = -1, bn = 0, bd = 1e9, any = false;
     SECTIONS.forEach((s, i) => {
       const dd = dist2(s.x, s.z, b.x, b.z); if (dd > N.fishRange) return;
@@ -197,13 +224,16 @@ Sim.nahrung = (() => {
     if (best < 0) return atHome(a, d, 4, 'Wartet, bis sich der Fischbestand erholt');
     const p = bankSpot(SECTIONS[best], b.x, b.z);
     if (!p) return atHome(a, d, 4, 'Kommt nicht ans Ufer');
-    return [X.go(p[0], p[1], 'Geht zum Bach'), X.anim('fish', biteTime(best), 'Angelt Forellen', { fx: p[2], fz: p[3], sec: best }), X.act('catch', { sec: best }),
-      X.go(d[0], d[1], 'Trägt den Fang zur Fischerhütte'), X.act('deliver', { res: 'forelle', n: 1 })];
+    const plan = [X.go(p[0], p[1], ice ? 'Geht zum zugefrorenen Bach' : 'Geht zum Bach')];
+    if (ice) plan.push(X.anim('chop', N.iceTime, 'Hackt ein Loch ins Eis', { fx: p[2], fz: p[3], snd: 'chop' }));
+    plan.push(X.anim('fish', biteTime(best) / fk, ice ? 'Fischt am Eisloch' : fk < 1 ? 'Angelt Forellen (Laichzeit – sie beißen schlecht)' : 'Angelt Forellen', { fx: p[2], fz: p[3], sec: best }), X.act('catch', { sec: best }),
+      X.go(d[0], d[1], 'Trägt den Fang zur Fischerhütte'), X.act('deliver', { res: 'forelle', n: 1 }));
+    return plan;
   };
   X.ACTIONS.catch = (a, st) => {
     const f = S().fish[st.sec];
     if (!f || f.n <= N.fishKeep || flood()) { a.plan = [X.wait(1.5, 'Nichts gefangen')]; return; }
-    const n = rainy() && f.n >= N.fishKeep + 2 && Math.random() < 0.35 ? 2 : 1;
+    const n = rainy() && !iced() && f.n >= N.fishKeep + 2 && Math.random() < 0.35 ? 2 : 1;
     f.n -= n; a.carry = 'forelle';
     const del = a.plan.find(s => s.k === 'do' && s.f === 'deliver'); if (del) del.n = n;
     Sim.addStat('caught.forelle', n); Bus.emit('nahrung:catch', a, n, st.sec);
@@ -220,8 +250,76 @@ Sim.nahrung = (() => {
       X.anim('gather', 3.5, 'Bricht das Wild auf', { fx: g.x, fz: g.z, game: g.id }), X.act('dress', { game: g.id }),
       X.go(d[0], d[1], 'Trägt Wildbret zur Jagdhütte'), X.act('deliver', { res: 'wildbret', n: N.meat })];
   }
+  // ---- Jäger gegen Wölfe (öffentliche Kampf-API: foes(), pending(), hurtFoe()) ----
+  const wolvesNow = () => Sim.kampf && S().foes && S().foes.length ? Sim.kampf.foes().filter(f => f.kind === 'wolf' && !f.dead && !f.gone) : [];
+  const wolfPending = () => { const p = Sim.kampf && Sim.kampf.pending && Sim.kampf.pending(); return !!p && p.kind === 'wolf'; };
+  const wolfAlarm = () => wolvesNow().length > 0 || wolfPending();
+  const getWolf = id => wolvesNow().find(f => f.id === id) || null;
+  function wolfPlan(a, b, d) {
+    const ws = wolvesNow();
+    if (!ws.length) {
+      if (!wolfPending()) return null;
+      // Wolfsgeheul im Wald: zur Herde eilen und dort lauern (ohne Herde: an der Hütte)
+      let cow = null, bd = 1e9;
+      for (const c of S().cows) if (c.state !== 'inStall' && c.state !== 'gone' && c.state !== 'tal') { const dd = dist2(c.x, c.z, a.x, a.z); if (dd < bd) { bd = dd; cow = c; } }
+      const ang = cow ? Math.atan2(a.x - cow.x, a.z - cow.z) : 0, p = cow ? [cow.x + Math.sin(ang) * 5, cow.z + Math.cos(ang) * 5] : d;
+      const spot = cow && !X.blocked(p[0], p[1]) && !Terrain.isWater(p[0], p[1]) ? p : d;
+      return dist2(a.x, a.z, spot[0], spot[1]) > 3 ? [X.go(spot[0], spot[1], cow ? 'Eilt zur Herde – Wolfsgeheul im Wald' : 'Eilt zur Jagdhütte – Wolfsgeheul im Wald'), X.wait(1.5, 'Lauert den Wölfen auf')] : [X.wait(1.5, 'Lauert den Wölfen auf')];
+    }
+    for (const g of S().game) if (g.hold === a.id) g.hold = null;   // das Wild kann warten
+    if (a.carry === 'wildbret') a.carry = null;
+    if (a.hp !== undefined && a.hp < N.wolfRetreat) return atHome(a, d, 2, 'Zieht sich verwundet zur Jagdhütte zurück');
+    let f = null, bd = 1e9;
+    for (const q of ws) { const dd = dist2(q.x, q.z, a.x, a.z) + (q.state === 'flee' ? 30 : 0); if (dd < bd) { bd = dd; f = q; } }
+    const dist = dist2(f.x, f.z, a.x, a.z);
+    if (dist <= N.wolfRange) return [X.anim('aim', N.wolfAim, 'Legt auf einen Wolf an', { fx: f.x, fz: f.z, wolf: f.id }), X.act('wolfShot', { wolf: f.id })];
+    if (f.state === 'flee') return [X.wait(2, 'Sieht den flüchtenden Wölfen nach')];
+    const k = N.wolfRange * 0.75 / dist;
+    return [Object.assign(X.go(f.x + (a.x - f.x) * k, f.z + (a.z - f.z) * k, 'Stellt den Wölfen nach'), { wolf: f.id, wx: f.x, wz: f.z })];
+  }
+  X.ACTIONS.wolfShot = (a, st) => {
+    const f = getWolf(st.wolf); if (!f) return;
+    const hit = dist2(a.x, a.z, f.x, f.z) <= N.wolfRange * 1.3 && Math.random() >= N.wolfMiss;
+    a.hd = Math.atan2(f.x - a.x, f.z - a.z);
+    for (const o of S().game) if (o.state !== 'dead' && dist2(o.x, o.z, a.x, a.z) < 38) flee(o, a.x, a.z);
+    Bus.emit('nahrung:shot', a, f, hit);
+    if (!hit) return;
+    Sim.kampf.hurtFoe(f, N.wolfDmg, a);
+    if (f.dead) { Sim.addStat('hunted.wolf', 1); a.status = 'Hat einen Wolf erlegt'; Bus.emit('nahrung:wolf', a, f); }
+  };
+  // Bei Wolfsalarm bleibt der Jäger auch nachts auf den Beinen
+  X.NIGHT.jagdhuette = () => wolfAlarm();
+
+  // ---- Schonzeit: Hege statt Jagd ----
+  function hegePlan(a, b, d) {
+    const st = S(), note = seasonK('hunt') < 0.35 ? 'Schonzeit: ' : '', done = X.act('hege', { b: b.id, t: 20 });
+    const near = (x, z) => dist2(x, z, b.x, b.z) < 90;
+    const r = Math.random();
+    // Raubzeug von den Hühnern fernhalten (wer bei den Hennen steht, schützt sie auch vor dem Adler)
+    const hen = r < 0.4 && st.hens ? st.hens.find(h => h.st === 'out' && near(h.x, h.z)) : null;
+    if (hen && !X.blocked(hen.x + 1.5, hen.z + 1.5)) return [X.go(hen.x + 1.5, hen.z + 1.5, note + 'Geht zu den Hühnern'), X.wait(12, note + 'Hält Fuchs und Marder von den Hühnern fern'), done];
+    const cow = r < 0.7 ? st.cows.find(c => c.state === 'graze' && near(c.x, c.z)) : null;
+    if (cow) {
+      const ang = Math.atan2(a.x - cow.x, a.z - cow.z), x = cow.x + Math.sin(ang) * 6, z = cow.z + Math.cos(ang) * 6;
+      if (!X.blocked(x, z) && !Terrain.isWater(x, z)) return [X.go(x, z, note + 'Sieht bei der Herde nach dem Rechten'), X.wait(10, note + 'Hält Raubzeug von der Herde fern'), done];
+    }
+    // Reviergang: Hochsitz ausbessern, Salzlecke anlegen, im Winter das Wild füttern
+    let tree = null;
+    for (let i = 0; i < 12 && !tree; i++) {
+      const k = Math.floor(Math.random() * World.playTreeCount), t = World.trees[k];
+      if (st.trees[k] === undefined && dist2(t.x, t.z, b.x, b.z) < 45 && !X.blocked(t.x + 1.4, t.z + 1.4) && !Terrain.isWater(t.x + 1.4, t.z + 1.4)) tree = t;
+    }
+    if (!tree) return dist2(a.x, a.z, d[0], d[1]) > 2.5 ? [X.go(d[0], d[1], note + 'Geht zur Jagdhütte')] : [X.anim('work', 8, note + 'Pflegt Gewehr und Gerät', { busy: b.id, fx: b.x, fz: b.z }), done];
+    const what = iced() ? 'Füttert das Wild an der Raufe' : pick(['Bessert den Hochsitz aus', 'Legt eine Salzlecke an', 'Sieht im Revier nach dem Rechten']);
+    return [X.go(tree.x + 1.4, tree.z + 1.4, note + 'Geht ins Revier'), X.anim('work', 9, note + what, { fx: tree.x, fz: tree.z }), done];
+  }
+  X.ACTIONS.hege = (a, st) => {
+    const b = Sim.getB(st.b); if (b) b.hege = Math.max(0, (b.hege || 0) - st.t);
+    S().nahrung.breedT -= N.hegeBreed;   // gehegtes Wild vermehrt sich besser
+  };
   X.PLANNERS.jagdhuette = (a, b) => {
     const d = Sim.doorOf(b);
+    const wp = wolfPlan(a, b, d); if (wp) return wp;
     let best = null, bd = 1e9, dead = null;
     const live = alive().length;
     for (const g of S().game) {
@@ -231,6 +329,13 @@ Sim.nahrung = (() => {
       const da = dist2(g.x, g.z, a.x, a.z); if (da < bd) { bd = da; best = g; }
     }
     if (dead) { dead.hold = a.id; return fetchPlan(a, dead); }
+    // Jagd- und Schonzeit: zwischen zwei Abschüssen liegt Hegearbeit – im Frühling viel, im Herbst keine
+    const hk = seasonK('hunt');
+    if (hk >= 1) { b.hege = 0; b.hegeS = S().season; }
+    else {
+      if (b.hegeS !== S().season) { b.hegeS = S().season; b.hege = Math.max(b.hege || 0, hk > 0 ? N.hegeTime * (1 / hk - 1) * (0.3 + 0.5 * Math.random()) : 0); }
+      if (hk <= 0 || b.hege > 0) return hegePlan(a, b, d);
+    }
     if (live > 0 && live <= N.gameKeep) return atHome(a, d, 4, 'Schont den Bestand – zu wenig Wild auf der Alm');
     if (!best) return atHome(a, d, 4, 'Wartet auf Wild');
     best.hold = a.id;
@@ -251,6 +356,7 @@ Sim.nahrung = (() => {
     Bus.emit('nahrung:shot', a, g, hit);
     if (!hit) { g.hold = null; a.plan = [X.wait(2, 'Daneben! Das Wild ist auf und davon')]; return; }
     g.state = 'dead'; g.anim = 'dead'; g.t = N.carcass; Sim.addStat('hunted', 1);
+    { const b = a.job && Sim.getB(a.job), hk = seasonK('hunt'); if (b && hk < 1) { b.hegeS = S().season; b.hege = hk > 0 ? N.hegeTime * (1 / hk - 1) : 0; } }
     a.plan = fetchPlan(a, g);
   };
   X.ACTIONS.dress = (a, st) => {
@@ -303,10 +409,24 @@ Sim.nahrung = (() => {
       n.chk = 1;
       for (const g of st.game) if (g.hold) { const a = Sim.getA(g.hold); if (!a || !a.plan.some(s => s.game === g.id)) g.hold = null; }
     }
+    // Wolfsalarm: Jäger brechen ab, was sie gerade tun (Pirsch, Hege, Schlaf); Wölfe laufen – der Anmarsch wird laufend neu ausgerichtet
+    n.wolfT = (n.wolfT || 0) - dt;
+    if (n.wolfT <= 0) {
+      n.wolfT = 0.5;
+      const alarm = wolfAlarm();
+      if (alarm || n.alarm) for (const a of workersOf('jagdhuette')) {
+        if (a.duty || !a.plan.length) continue;
+        const p = a.plan[0];
+        if (alarm && !n.alarm) { if (!a.plan.some(q => q.wolf)) { if (a.carry !== 'wildbret') a.plan = []; } }   // wer Wildbret trägt, liefert noch ab
+        else if (p.wolf !== undefined && p.k === 'go') { const f = getWolf(p.wolf); if (!f || dist2(f.x, f.z, a.x, a.z) <= N.wolfRange * 0.9 || dist2(f.x, f.z, p.wx, p.wz) > 8) a.plan = []; }
+      }
+      n.alarm = alarm;
+    }
     // Abwechslungsreiche Kost hebt die Stimmung ein wenig
     const want = st.fed >= 0.5 ? N.kost * ((st.res.forelle >= 1 ? 1 : 0) + (st.res.wildbret >= 1 ? 1 : 0)) : 0;
     n.kost = lerp(n.kost, want, Math.min(1, dt * 0.2));
-    if (n.kost > 0.01) { st.sat = Math.min(100, st.sat + n.kost); st.workSpeed = 0.7 + 0.5 * st.sat / 100; }
+    // (das Arbeitstempo anteilig anheben – Winter- und Kältebremse des Kerns bleiben erhalten)
+    if (n.kost > 0.01) { const was = st.sat; st.sat = Math.min(100, st.sat + n.kost); st.workSpeed *= (0.7 + 0.5 * st.sat / 100) / (0.7 + 0.5 * was / 100); }
   });
 
   function reach(b) {
@@ -317,6 +437,6 @@ Sim.nahrung = (() => {
     }
     return { game: alive().filter(g => dist2(g.x, g.z, b.x, b.z) <= N.huntRange).length };
   }
-  return { game: alive, spawnGame, clearGame, fishStock, setFish, sections: () => SECTIONS, waterDist, reach, flood,
+  return { game: alive, spawnGame, clearGame, fishStock, setFish, sections: () => SECTIONS, waterDist, reach, flood, season, wolfAlarm,
     hunters: () => workersOf('jagdhuette'), fishers: () => workersOf('fischer') };
 })();

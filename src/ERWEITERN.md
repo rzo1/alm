@@ -41,6 +41,16 @@ BUILD_ORDER.push('fischer');                                        // erscheint
 - Gebäudeschaden: `Sim.damage(id, anteil, ursache)` (0…1; unter 0.5 steht der Betrieb still, bei 0 zerstört → `building:destroyed`),
   `Sim.repair(id)`, `Sim.hpOf(b)`, `Sim.usable(b)`. Die Oberfläche zeigt Zustand und „Reparieren“ schon an.
 - Wege: `Sim.findPath(ax, az, bx, bz)`, `X.follow(e, path, speed, dt)` (braucht `e.pi`), `X.blocked(x, z)`, `X.trailFromValley(tx, tz)`; Tal-Eingang `X.VALLEY`.
+- Nachtarbeit: `Sim.X.NIGHT[typ] = (a, b) => true|false` – liefert der Haken `true`, plant der Arbeiter dieses Gebäudes auch nachts wie am Tag (Jäger bei Wolfsalarm).
+- Lagerstelle: `Sim.depot(x, z)` (auch `X.depot`) liefert den nächstgelegenen fertigen Almmittelpunkt (`BUILDINGS.x.almCenter`, das eigene Bachufer geht vor). Wer Ware „aus dem Lager“ holt
+  oder Leute irgendwo unterbringt, nimmt diese Stelle statt fest das Almhaus – die Waren selbst bleiben ein gemeinsamer Vorrat.
+- Mahlzeiten: `Bus.on('eaten', (gegessen, bedarf) => …)` – der Kern meldet jede Mahlzeit der Bewohner als `{ ware: menge }` (Bedarf in Nährwert). Nur was hier steht, wurde gegessen
+  (nicht verkauft, ausgeschenkt oder verdorben).
+- Markttag-Anzeige: `Sim.hooks.marketSkip.push(S => anzahl)` – so viele kommende Markttage fallen sicher aus (z. B. Wegsperre); `Sim.marketIn()` rechnet sie ein.
+- Einbauten (`b.host`): `Sim.usable(b)` ist für einen Einbau nur wahr, solange auch sein Wirtsgebäude benutzbar ist.
+- Gasthaus-Karte: Waren mit `RES.x.dish = true` (und einem Händlerpreis) stehen von selbst als Gericht auf der Karte des Berggasthauses (`Sim.gaeste.menu()`, Preis × `BALANCE.gaeste.dishMarkup`);
+  `Sim.gaeste.demand()` nennt, wonach gerade gefragt wird.
+- Jagd- und Fangzeiten: `SEASONS[k].hunt` / `.fish` (Anteil der vollen Zeit, nur bei laufendem Jahr), `SEASONS[k].ice` (Bach zugefroren); Abfrage `Sim.nahrung.season()`.
 - Sonst: `X.isNight()`, `X.nearestB(typ, x, z)`, `Sim.builtOf(typ)`, `X.addAgent`, `X.freshName`, `Sim.addStat/stat`.
 - Jahreslauf (`2a_jahr.js`, greift nur bei `S.seasons`): Arbeitszeit je Jahreszeit `Sim.nightFrom()/nightTo()` (`SEASONS[k].nightFrom/nightTo`);
   verderbliche Ware kennzeichnen mit `RES.x.perish = Sekunden` (720 = ein Spieltag); Heulager `BUILDINGS.x.hay = Menge`; Hilfskraft, die ein Modul

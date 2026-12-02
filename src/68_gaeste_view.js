@@ -159,7 +159,7 @@
       <div class="row big"><span>Ausschank</span><small>Vorrat · Preis</small></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px">${G.menu().map(m => `<div class="seg"><button style="flex:1;padding:5px 6px;white-space:nowrap${m.on ? '' : ';opacity:.6'}" class="${m.on ? 'on' : ''}" data-act="ausschank_${m.res}" title="${short(m.res)}: ${m.on ? 'wird ausgeschenkt – zum Sperren klicken' : 'gesperrt – zum Freigeben klicken'}">${m.on ? '✔' : '✕'} ${UI.ic(m.res)} ${m.stock} · ${m.price} T</button></div>`).join('')}</div>
       <div class="row sm"><span>${G.menu().filter(m => !m.on).map(m => short(m.res)).join(', ') || 'Alles'} ${G.menu().some(m => !m.on) ? 'gesperrt' : 'freigegeben'}</span></div>
-      <div class="hint">Jeder Gast bestellt eine Speise und ein Getränk aus dem Vorrat der Alm – zu besseren Preisen als beim Händler (Bergkäse ${G.price('bergkaese')} statt ${BALANCE.prices.bergkaese}). Ein Bett kostet ${BALANCE.gaeste.bedPrice} Taler. Zufriedene Gäste mehren den Ruf, und der lockt mehr Wanderer herauf.</div>`;
+      <div class="hint">Jeder Gast bestellt eine Speise und ein Getränk aus dem Vorrat der Alm – zu besseren Preisen als beim Händler (Bergkäse ${G.price('bergkaese')} statt ${BALANCE.prices.bergkaese}). Ein Bett kostet ${BALANCE.gaeste.bedPrice} Taler. Am liebsten ist ihnen frisch Gekochtes aus der Almküche – es bringt am meisten ein, und die Köchin kocht vor, wonach gefragt wird. Zufriedene Gäste mehren den Ruf, und der lockt mehr Wanderer herauf.</div>`;
   };
   UI.ext.info.lager_gaeste = (b, S) => {
     if (!S.inn) return '';
