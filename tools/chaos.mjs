@@ -63,6 +63,16 @@ for (const seed of SEEDS) {
     [2, () => { const G = Sim.gaudi, art = pick(['tanz', 'kirchweih', 'sautanz', 'abend']), opt = { in: Math.floor(R() * 3), tafel: Math.floor(R() * 3), schnaps: R() < 0.5, musi: Math.floor(R() * 4) }; S.res.schnaps += 2; S.res.taler += 30;
       const r = R(); return 'gaudi ' + (r < 0.35 ? 'plan ' + art + ' ' + !!G.plan(art, opt) : r < 0.6 ? 'start ' + art + ' ' + !!G.start(art, opt) : r < 0.75 ? 'cancel ' + G.cancel() : r < 0.85 ? 'finish ' + !!G.finish() : 'hire ' + G.hire(1 + Math.floor(R() * 3))); }],
     [1, () => { const G = Sim.gaudi, tb = pick(S.buildings.filter(b => b.type === 'tanzboden')), a = pick(S.agents); G.setKater(R(), R() < 0.5 && a ? a.id : undefined); if (R() < 0.3) G.setGewohnt(R() * 5); return 'gaudi kater/abend ' + (tb ? G.setEvening(tb.id, R() < 0.6) : '-') + ' frischler ' + Sim.gaeste.spawn(1, { stay: 1 + Math.floor(R() * 3), rich: 2 }).length; }],
+    // Schafe (2h_schafe.js): Herde, Hund, Bergführer, Trieb samt Abbruch und Entscheidung, Unwetter, Verstiegene
+    [3, () => { const sf = Sim.schafe; if (!sf) return 'x'; const b = pick(S.buildings.filter(q => q.type === 'schaeferei')), r = R(); S.res.taler += 30;
+      if (r < 0.1) return 'sturz ' + sf.wettersturz(R() * 80) + sf.accident();
+      if (r < 0.2) { const a = pick(S.agents); return 'guide ' + (a && R() < 0.8 ? sf.setGuide(a.id) : sf.setGuide(null)); }
+      if (r < 0.3) return 'trieb ' + [sf.trieb.abort(), sf.trieb.decide(pick(['umkehr', 'warten', 'weiter']))] + sf.shear();
+      if (!b) return 'x';
+      if (r < 0.5) return 'schaf ' + [sf.buy(b.id, 1 + Math.floor(R() * 6)), sf.add(Math.floor(R() * 5), { f: b.id }).length, sf.lose(Math.floor(R() * 3), 'test'), sf.lambs(b.id), sf.keep(b.id, R() < 0.3)];
+      if (r < 0.65) { const d = sf.dog(b.id); return 'hund ' + (d ? sf.dogMode(d.id, R() < 0.5 ? 'hof' : 'herde') : !!sf.buyDog(b.id)); }
+      if (r < 0.75) return 'streu ' + sf.scatter(b.id, 1 + Math.floor(R() * 4), R() < 0.5) + sf.sell(b.id, 1) + sf.slaughter(b.id, R() < 0.3 ? 1 : 0);
+      return 'trieb ' + !!sf.trieb.start({ von: b.id, zweck: pick(['verkauf', 'verkauf', 'weide', 'winter', 'holen']), ziel: R() < 0.2 ? 'pass' : undefined, helfer: Math.floor(R() * 3), n: R() < 0.5 ? 3 : undefined }); }],
     [0.7, () => { const d = pick(['friedlich', 'normal', 'hart']); return 'diff ' + Sim.schwierigkeit.set(d); }],
     [2, () => { if (NOLOAD) return 'x'; const j = JSON.stringify(S); const b = bad(S); if (b.length) note('json:' + b[0].replace(/\d+/g, '#'), 'nicht serialisierbar: ' + b.slice(0, 4)); Sim.load(JSON.parse(j)); S = Sim.S; return 'saveload'; }],
   ];
@@ -89,8 +99,11 @@ for (const seed of SEEDS) {
         if (a.onTower && !(a.duty && a.duty.k === 'turm')) note('a.onTower', `${a.name} onTower ohne Turmdienst, duty=${JSON.stringify(a.duty)}`);
         const dk = a.duty ? a.duty.k : (a.asleep && !Sim.isNight() ? 'asleepDay' : '');
         const e = dutySince.get(a.id);
-        if (!e || e.k !== dk) dutySince.set(a.id, { k: dk, t: S.t }); else if (dk && S.t - e.t > (dk === 'wehr' || dk === 'turm' || dk === 'bruchholz' ? 1e9 : dk === 'fest' || dk === 'kater' ? 700 : 1500)) { note('duty.long.' + dk, `${a.name} seit ${(S.t - e.t).toFixed(0)} s in ${dk}: ${JSON.stringify(a.duty)} status=${a.status} sick=${a.sick} plan=${JSON.stringify(a.plan[0] || null).slice(0, 150)} x=${a.x.toFixed(0)} z=${a.z.toFixed(0)}`); e.t = S.t; }
+        if (!e || e.k !== dk) dutySince.set(a.id, { k: dk, t: S.t }); else if (dk && S.t - e.t > (dk === 'wehr' || dk === 'turm' || dk === 'bruchholz' || dk === 'fuehrer' ? 1e9 : dk === 'fest' || dk === 'kater' ? 700 : 1500)) { note('duty.long.' + dk, `${a.name} seit ${(S.t - e.t).toFixed(0)} s in ${dk}: ${JSON.stringify(a.duty)} status=${a.status} sick=${a.sick} plan=${JSON.stringify(a.plan[0] || null).slice(0, 150)} x=${a.x.toFixed(0)} z=${a.z.toFixed(0)}`); e.t = S.t; }
       }
+      for (const q of S.sheep || []) { if (!Number.isFinite(q.x) || !Number.isFinite(q.z) || !Number.isFinite(q.w)) note('schaf.pos', `Schaf ${q.id} ${q.x},${q.z} w=${q.w} st=${q.st}`); if (q.c && !(S.schafe.trieb && S.schafe.trieb.id === q.c) && !S.schafe.cars.some(c => c.id === q.c)) note('schaf.trupp', `Schaf ${q.id} folgt Trupp ${q.c}, den es nicht gibt`); }
+      for (const d of S.dogs || []) if (!Number.isFinite(d.x) || !Number.isFinite(d.z) || !(d.hp > 0)) note('hund.pos', `${d.name} ${d.x},${d.z} hp=${d.hp}`);
+      if (S.schafe && S.schafe.trieb && !Number.isFinite(S.schafe.trieb.d)) note('trieb.nan', JSON.stringify(S.schafe.trieb).slice(0, 200));
       for (const c of S.cows) {
         if (!Number.isFinite(c.x) || !Number.isFinite(c.z)) note('c.pos', `${c.name} ${c.x},${c.z} state=${c.state}`);
         if (!['graze', 'path', 'inStall', 'wait', 'panic', 'gone'].includes(c.state)) note('c.state.' + c.state, `${c.name} state=${c.state}`);

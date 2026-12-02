@@ -87,14 +87,14 @@ test('Waren: wenige Kernwaren in der oberen Leiste, der Rest steht im Vorratsfen
 
 test('Waren: unbekannte Ware fällt in eine Gruppe, Kennzahlen kommen aus den Daten', () => {
   const g = boot(), O = g.Oberflaeche;
-  g.RES.wolle = { name: 'Wolle', perish: g.BALANCE.dayLength * 2 }; g.RES_ORDER.push('wolle');
-  assert.equal(O.resInfo('wolle').group, 'sonstiges');
-  g.FOOD.push(['wolle', 4]); g.BALANCE.prices.wolle = 7;
-  assert.equal(O.resInfo('wolle').group, 'nahrung');
-  assert.deepEqual(O.resFacts('wolle'), ['Nährwert 4', 'Händler zahlt 7 T', 'hält etwa 2 Tage']);
-  assert.ok(O.resGroups().some(x => x.list.includes('wolle')));
-  g.RES.wolle.group = 'handel'; g.RES.wolle.use = 'Zum Tauschen.';
-  assert.equal(O.resInfo('wolle').group, 'handel'); assert.equal(O.resInfo('wolle').use, 'Zum Tauschen.');
+  g.RES.testware = { name: 'Testware', perish: g.BALANCE.dayLength * 2 }; g.RES_ORDER.push('testware');
+  assert.equal(O.resInfo('testware').group, 'sonstiges');
+  g.FOOD.push(['testware', 4]); g.BALANCE.prices.testware = 7;
+  assert.equal(O.resInfo('testware').group, 'nahrung');
+  assert.deepEqual(O.resFacts('testware'), ['Nährwert 4', 'Händler zahlt 7 T', 'hält etwa 2 Tage']);
+  assert.ok(O.resGroups().some(x => x.list.includes('testware')));
+  g.RES.testware.group = 'handel'; g.RES.testware.use = 'Zum Tauschen.';
+  assert.equal(O.resInfo('testware').group, 'handel'); assert.equal(O.resInfo('testware').use, 'Zum Tauschen.');
   // verderbliche Waren nennen ihre Haltbarkeit
   for (const k of g.RES_ORDER) if (g.RES[k].perish) assert.ok(O.resFacts(k).some(f => f.startsWith('hält etwa')), k);
 });
