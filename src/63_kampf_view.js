@@ -300,7 +300,7 @@ const KampfView = (() => {
   Bus.on('kampf:shot', (from, to, hit) => {
     if (!ready) return;
     const stones = from.duty && from.duty.k === 'turm' && Sim.S.res.munition < 1 && !from.kind;
-    const y0 = (from.onTower ? towerY(from) : Terrain.h(from.x, from.z)) + 1.7, ty = Terrain.h(to.x, to.z) + heightOf(to);
+    const y0 = (from.onTower ? towerY(from) : Terrain.h(from.x, from.z)) + 1.7, ty = to.eagle ? to.y : Terrain.h(to.x, to.z) + heightOf(to);
     let dx = to.x - from.x, dy = ty - y0, dz = to.z - from.z; const d = Math.hypot(dx, dy, dz) || 1; dx /= d; dy /= d; dz /= d;
     const mx = from.x + dx * 1.1, my = y0 + dy * 1.1, mz = from.z + dz * 1.1;
     const ex = hit ? to.x : to.x + dx * 6 + (Math.random() - 0.5) * 3, ey = hit ? ty : ty + dy * 6 + Math.random(), ez = hit ? to.z : to.z + dz * 6 + (Math.random() - 0.5) * 3;
@@ -371,6 +371,15 @@ const KampfView = (() => {
     return `<h3>${def.name}</h3><div class="sub">${def.sub || ''}</div><div class="status bad">${(def.states && def.states[f.state]) || ''}</div><div class="row"><span>Lebenskraft</span>${UI.bar(Math.ceil(f.hp / f.max * 20) * 5, 'low')}</div>` +
       (n ? `<button class="btn gold wide" data-act="kAttack">Alle Wehrleute: angreifen!</button>` : `<div class="hint">Biete Knechte auf (Bewohner anwählen → „Aufbieten“), um dich zu wehren.</div>`);
   };
+  // Der Adler (Hof-Modul) ist anklickbar: Schützen holen ihn herunter
+  UI.ext.sel.eagle = (sel, S) => {
+    if (!S.eagle || S.eagle !== sel.ref || S.eagle.st === 'leave') return null;
+    const guns = kf.wehr().filter(a => a.duty.arm === 'gewehr').length;
+    return `<h3>Adler</h3><div class="sub">Hühnerdieb aus den Felswänden</div><div class="status bad">${S.eagle.st === 'dive' ? 'Stößt auf die Hühner herab' : 'Kreist über dem Hühnerhof'}</div>` +
+      (guns && S.res.munition >= 1 ? `<button class="btn gold wide" data-act="kEagle">Alle Schützen: auf den Adler!</button>` : '') +
+      `<div class="hint">Wer ein Gewehr führt – aufgebotene Schützen mit Munition, der Turmwächter, der Jäger –, schießt von selbst auf ihn, wenn er in Reichweite kreist. Schwer zu treffen; im Sturzflug stehen die Chancen besser. Schon der Knall verscheucht ihn.</div>`;
+  };
+  UI.ext.act.kEagle = () => { kf.order(kf.wehr().map(a => a.id), { eagle: true }); };
   UI.ext.info.waffenkammer = (b, S) => {
     const w = kf.wehr(), out = w.filter(a => a.duty.arm === 'gewehr').length, free = S.agents.filter(a => kf.eligible(a) && !a.duty).length;
     return `<div class="row"><span>${UI.ic('gewehr')} Gewehre im Lager</span><b>${Math.floor(S.res.gewehr)}</b></div><div class="row sm"><span>ausgegeben</span><b>${out}</b></div>
@@ -573,6 +582,7 @@ const KampfView = (() => {
   function orderAt(sx, sy, hit) {
     const ids = selIds(); if (!ids.length) return false;
     if (hit && hit.kind === 'foe') { kf.order(ids, { attack: hit.ref.id }); return true; }
+    if (hit && hit.kind === 'eagle') { if (!kf.order(ids, { eagle: true })) UI.toast('Auf den Adler kann nur schießen, wer ein Gewehr und Munition hat.'); return true; }
     const g = Gfx.groundAt(sx, sy); if (!g) return false;
     kf.order(ids, { move: [g.x, g.z] }); return true;
   }
@@ -590,7 +600,7 @@ const KampfView = (() => {
         return true;
       }
       // Touch: erst Wehrmann antippen, dann das Ziel
-      if (touch && cur.length && (!hit || hit.kind === 'foe')) return orderAt(sx, sy, hit);
+      if (touch && cur.length && (!hit || hit.kind === 'foe' || hit.kind === 'eagle')) return orderAt(sx, sy, hit);
       return false;
     });
     // Palisade: mit gedrückter linker Taste eine Linie ziehen (Kosten je Stück); ein Klick ohne Ziehen setzt wie gewohnt ein Stück

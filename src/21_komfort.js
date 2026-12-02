@@ -204,6 +204,7 @@ BALANCE.fireFestRate = 0.6;        // … je Sekunde
   };
   function gather(S) {
     if (!gatherTime(S)) return;
+    if (Sim.kampf && (Sim.kampf.threat() || Sim.kampf.pending())) return;   // während eines Überfalls setzt sich niemand ans Feuer
     const lit = S.buildings.filter(b => b.type === 'feuerstelle' && b.lit === true); if (!lit.length) return;
     for (const a of S.agents) {
       if (a.duty || a.asleep || a.arriving || a.sick > 0 || a.hp < 0.5) continue;

@@ -168,6 +168,24 @@
   Bus.on('hen:lost', h => henView.delete(h.id));
   Bus.on('eagle:strike', (e, h) => { feathers(h.x, h.z, 14); Sound.playAt('cluck', h.x, h.z, 160, 1); });
   Bus.on('hen:wolf', h => { feathers(h.x, h.z, 14); Sound.playAt('cluck', h.x, h.z, 160, 1); });
+  // Abgeschossen: der Adler trudelt herab, Federn stieben
+  let fall = null;
+  Bus.on('eagle:down', e => {
+    if (!eagleObj) return;
+    fall = { x: e.x, y: e.y, z: e.z, vy: 0, sp: 0 };
+    for (let i = 0; i < 16; i++) Gfx.emit(e.x, e.y, e.z, { life: 2.5 + Math.random() * 2, vx: (Math.random() - 0.5) * 4, vy: Math.random() * 2, vz: (Math.random() - 0.5) * 4, s0: 0.25, s1: 0.16, a: 0.95, r: 0.42, g: 0.3, b: 0.2, drag: 1.5, grav: 0.25 });
+    Sound.playAt('eagle', e.x, e.z, 420);
+  });
+  Bus.on('eagle:hurt', e => { for (let i = 0; i < 6; i++) Gfx.emit(e.x, e.y, e.z, { life: 2 + Math.random() * 2, vx: (Math.random() - 0.5) * 3, vy: Math.random(), vz: (Math.random() - 0.5) * 3, s0: 0.22, s1: 0.14, a: 0.95, r: 0.42, g: 0.3, b: 0.2, drag: 1.5, grav: 0.25 }); });
+  Gfx.hooks.update.push((S, dt) => {
+    if (!fall || !eagleObj || S.eagle) { fall = null; return; }
+    const o = eagleObj, g = Terrain.h(fall.x, fall.z) + 0.3;
+    fall.vy += 14 * dt; fall.y = Math.max(g, fall.y - fall.vy * dt); fall.sp += dt;
+    o.root.visible = true; o.root.position.set(fall.x, fall.y, fall.z);
+    if (fall.y > g) { o.root.rotation.x += dt * 5; o.root.rotation.z += dt * 7; o.wl.rotation.z = -1.1; o.wr.rotation.z = 0.4; }
+    else { if (!fall.hit) { fall.hit = fall.sp; feathers(fall.x, fall.z, 18); Gfx.dust(fall.x, g, fall.z, 6, 1.2); } if (fall.sp - fall.hit > 12) { o.root.visible = false; fall = null; } }
+  });
+  Gfx.hooks.pick.push((ray, test, sphereT, big) => { const e = Sim.S.eagle; if (e && e.st !== 'leave') test(sphereT(ray, e.x, e.y, e.z, 2.6 * big) - 3, 'eagle', e); });
   Bus.on('eagle:scared', (e, a) => { Sound.playAt('cluck', a.x, a.z, 140, 1); });
 
   // --------------------------------- Klänge --------------------------------

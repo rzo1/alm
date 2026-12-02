@@ -704,3 +704,181 @@ test('Söldner brechen durch: sie hacken Wand oder Tor ein und plündern dahinte
   assert.ok(g.S().res.taler < 200, 'durch die Bresche erreichen sie das Almhaus und plündern');
   assert.ok(foes.some(f => f.loot) || g.Sim.stat('kampf.geraubt') > 0);
 });
+
+// ====================== Befunde aus dem Dauerlauf, Lockziele der Wölfe, Adler ======================
+test('Entlassen, während Sepp verwundet am Boden liegt: er steht als Zivilist wieder auf', () => {
+  const g = boot(start({ clock: 10, res: { gewehr: 1, munition: 5, bretter: 60, proviant: 500 } })), kf = g.Sim.kampf;
+  g.put('waffenkammer', -24, 6); g.run(2);
+  const sepp = g.S().agents.find(a => a.base === 'sepp');
+  assert.equal(kf.muster(sepp.id), 1); assert.equal(sepp.duty.arm, 'gewehr'); assert.equal(g.S().res.gewehr, 0);
+  kf.hurtAgent(sepp, 1000, 'wolf'); assert.equal(sepp.duty.k, 'down');
+  assert.equal(kf.dismiss('all'), 1, 'auch der Verwundete zählt als entlassen');
+  assert.equal(g.S().res.gewehr, 1, 'sein Gewehr geht zurück in die Kammer');
+  g.run(65);
+  assert.ok(!kf.isWehr(sepp), 'er hält danach nicht Wache'); assert.notEqual(sepp.duty && sepp.duty.k, 'down');
+  assert.equal(kf.wehr().length, 0);
+  assert.ok(!sepp.duty || sepp.duty.k !== 'wehr', 'kein Sonderauftrag der Wehr mehr: ' + JSON.stringify(sepp.duty));
+  assert.ok(sepp.plan.every(st => st.k !== 'wehr'), 'er bewegt sich wieder frei');
+});
+
+test('Söldner: Einbauten sind nie ein eigenes Abrissziel', () => {
+  const g = boot(start({ clock: 10, knechte: 0 })), kf = g.Sim.kampf, S = g.S();
+  const alm = S.buildings.find(b => b.type === 'almhaus');
+  for (const t of ['sennerei', 'kaesekeller']) if (!S.unlocked.includes(t)) S.unlocked.push(t);
+  const annex = g.Sim.addAnnex(alm.id, 'kaesekeller'); assert.ok(annex && annex.host === alm.id, 'Einbau im Almhaus');
+  g.run(15);
+  S.agents.forEach(a => { a.asleep = true; a.plan = [g.Sim.X.wait(1e6, 'Schläft')]; });
+  kf.spawn('soeldner', 4, { x: alm.x + 2, z: alm.z + 18 });
+  let bad = 0;
+  g.run(70, () => { for (const f of S.foes) { const b = f.b && g.Sim.getB(f.b); if (b && b.host) bad++; } return false; });
+  assert.equal(bad, 0, 'kein Söldner hat einen Einbau ins Visier genommen');
+  assert.equal(annex.hp, undefined, 'der Einbau trägt keinen eigenen Schaden');
+  assert.ok(g.Sim.hpOf(alm) < 1, 'das Haus selbst wurde beschädigt');
+});
+
+test('Wölfe: Lockziele – am Aas frisst sich das Rudel satt und zieht ab; Hühner nur, wenn kein Vieh zu holen ist', () => {
+  // Aas näher als die Herde
+  let g = boot(start({ clock: 11, knechte: 0 })), kf = g.Sim.kampf, taken = 0;
+  kf.lures.push(() => [{ x: -30, z: 44, kind: 'aas', take: () => { taken++; return true; } }]);
+  kf.spawn('wolf', 3, { x: -44, z: 50 });
+  let ate = false;
+  assert.ok(g.run(300, () => { if (g.S().foes.some(f => f.state === 'eat')) ate = true; return !kf.threat(); }) >= 0, 'das Rudel zieht ab');
+  assert.ok(ate && taken >= 1, 'es hat am Aas gefressen'); assert.equal(g.Sim.stat('kampf.kuhGerissen'), 0, 'die Herde blieb verschont'); assert.equal(g.S().cows.length, 5);
+  // Hühner: solange Vieh draußen ist, bleiben sie unbeachtet
+  g = boot(start({ clock: 11, knechte: 0, cows: 6 })); kf = g.Sim.kampf; g.S().diff = 'hart'; let hens = 0;
+  kf.lures.push(() => [{ x: 40, z: -30, kind: 'huhn', take: () => { hens++; return true; } }]);
+  kf.spawn('wolf', 2, { x: 46, z: -34 });
+  g.run(300, () => !kf.threat());
+  assert.ok(g.Sim.stat('kampf.kuhGerissen') >= 1); assert.equal(hens, 0, 'Vieh geht vor');
+  // … sind die Kühe im Stall, holen sie sich die Hühner
+  g = boot(start({ clock: 11, knechte: 0 })); kf = g.Sim.kampf; hens = 0;
+  shelterAll(g);
+  kf.lures.push(() => [{ x: 40, z: -30, kind: 'huhn', take: () => { hens++; return true; } }]);
+  kf.spawn('wolf', 2, { x: 52, z: -38 });
+  assert.ok(g.run(300, () => !kf.threat()) >= 0);
+  assert.equal(hens, 2, 'jeder Wolf ein Huhn, dann ist das Rudel satt');
+});
+
+test('Wölfe und Kadaver/Hühnerhof: verwesendes Aas wird abgenagt, frei laufende Hennen werden geholt', () => {
+  const g = boot(start({ clock: 11, knechte: 0 })), kf = g.Sim.kampf;
+  if (g.Sim.kadaver) {
+    shelterAll(g);
+    const c = g.Sim.kadaver.add('kuh', -30, 44, { name: 'Alte Liesl', age: g.BALANCE.kadaver.rotAfter + 2 });
+    assert.ok(c.rot);
+    g.S().agents.forEach(a => { a.asleep = true; a.plan = [g.Sim.X.wait(1e6, 'Schläft')]; });
+    kf.spawn('wolf', 2, { x: -44, z: 50 });
+    assert.ok(g.run(120, () => c.gnawed) >= 0, 'die Wölfe fressen am Kadaver');
+    assert.ok(g.run(200, () => !kf.threat()) >= 0, 'und ziehen satt ab');
+  }
+  if (g.Sim.hof) {
+    const h = boot(start({ clock: 11, knechte: 0 })), hk = h.Sim.kampf;
+    shelterAll(h);
+    const st = h.put('huehnerstall', 0, 40);
+    for (let i = 0; i < 4; i++) h.Sim.hof.addHen(st.id);
+    h.S().agents.forEach(a => { a.asleep = true; a.plan = [h.Sim.X.wait(1e6, 'Schläft')]; });
+    h.run(20); const n0 = h.S().hens.length; assert.ok(n0 >= 3 && h.S().hens.some(q => q.st === 'out'));
+    const hen = h.S().hens.find(q => q.st === 'out');
+    let went = false;
+    hk.spawn('wolf', 2, { x: hen.x + 30, z: hen.z + 8 });
+    h.run(60, () => { if (h.S().foes.some(f => dist(f, st) < 14)) went = true; return !hk.threat(); });
+    assert.ok(went, 'die Wölfe kommen zum Hühnerhof (früher liefen sie daran vorbei)');
+  }
+});
+
+test('Diebe und Söldner räumen das nächste Lager aus – auch die Almhütte der zweiten Alm', () => {
+  const g = boot(start({ clock: 10, knechte: 0 })), kf = g.Sim.kampf, S = g.S();
+  if (!g.BUILDINGS.almhuette) return;
+  const p = g.findSpot('almhuette', 70, -20), hut = g.Sim.place('almhuette', p[0], p[1], 0, { free: true, instant: true });
+  S.res.bergkaese = 10; S.agents.forEach(a => { a.asleep = true; a.plan = [g.Sim.X.wait(1e6, 'Schläft')]; });
+  const d = g.Sim.doorOf(hut);
+  const [f] = kf.spawn('dieb', 1, { x: d[0] + 6, z: d[1] + 14, goal: 'loot', from: 'wald' });
+  assert.ok(g.run(60, () => f.state === 'loot') >= 0, 'der Dieb macht sich an einem Lager zu schaffen');
+  assert.ok(dist(f, { x: d[0], z: d[1] }) < 4, 'und zwar an der Almhütte nebenan, nicht am fernen Almhaus');
+  assert.ok(g.run(20, () => !!f.loot) >= 0); assert.ok(g.toasts.some(t => /Almhütte/.test(t)), g.toasts.slice(-1)[0]);
+});
+
+test('Jäger im Wolfsalarm fliehen nicht; am Feuer sammelt sich während eines Überfalls niemand', () => {
+  const g = boot(start({ clock: 10 })), kf = g.Sim.kampf;
+  if (g.Sim.nahrung && g.BUILDINGS.jagdhuette) {
+    g.put('jagdhuette', -30, 40);
+    assert.ok(g.run(60, () => g.Sim.nahrung.hunters().length > 0) >= 0, 'ein Jäger tritt an');
+    const j = g.Sim.nahrung.hunters()[0], other = g.S().agents.find(a => a !== j && a.base === 'knecht' && !a.duty);
+    other.x = j.x + 1; other.z = j.z + 1; other.plan = [g.Sim.X.wait(30, 'Steht herum')];
+    kf.spawn('wolf', 2, { x: j.x + 9, z: j.z });
+    let hid = false, jHid = false;
+    g.run(6, () => { if (kf.isHiding(other)) hid = true; if (kf.isHiding(j)) jHid = true; return false; });
+    assert.ok(hid, 'der Knecht daneben flieht'); assert.equal(jHid, false, 'der Jäger stellt sich den Wölfen');
+  }
+  if (!g.Sim.komfort) return;
+  const fire = raid => {
+    const h = boot(start({ clock: 20.9, season: 'sommer' }));
+    const b = fireplace(h, 0, 14, true); h.Sim.komfort.setFire(b.id, true);
+    if (raid) h.Sim.kampf.spawn('soeldner', 2, { warn: 500 });
+    let n = 0; h.run(60, () => { n = Math.max(n, h.Sim.komfort.gathering()); return false; });
+    return n;
+  };
+  assert.ok(fire(false) > 0, 'ohne Gefahr sitzt man abends am Feuer'); assert.equal(fire(true), 0, 'bei angekündigtem Überfall nicht');
+});
+
+test('Adler: wer ein Gewehr führt, kann ihn verscheuchen oder herunterholen', () => {
+  if (!boot(ALM).Sim.hof) return;
+  const real = Math.random, seq = v => { let i = 0; Math.random = () => v[Math.min(i++, v.length - 1)]; };
+  const setup = () => {
+    const g = boot(start({ clock: 10, res: { gewehr: 2, munition: 10, bretter: 60, proviant: 500 } }));
+    g.put('waffenkammer', -24, 6); const st = g.put('huehnerstall', 0, 40); for (let i = 0; i < 3; i++) g.Sim.hof.addHen(st.id);
+    g.run(3);
+    const a = knechte(g)[0]; a.x = st.x + 3; a.z = st.z + 8; a.plan = [];
+    g.Sim.kampf.muster(a.id); assert.equal(a.duty.arm, 'gewehr');
+    g.Sim.hof.eagle({ x: st.x, z: st.z + 4, warn: 1e6 });
+    const far = g.Sim.hof.eagleState(); assert.ok(far && far.st === 'circle' && far.h > 10);
+    assert.equal(g.Sim.kampf.shootEagle(a), null, 'noch zu weit weg');
+    a.duty.cd = 1e6; g.run(8); a.duty.cd = 0;   // er kreist jetzt über dem Hof
+    return { g, a, kf: g.Sim.kampf };
+  };
+  try {
+    // Fehlschuss: kostet Munition und verscheucht ihn für dieses Mal
+    let { g, a, kf } = setup();
+    const shots = []; g.Bus.on('kampf:shot', (from, to, hit) => shots.push([to.eagle, hit]));
+    seq([0.99]); assert.equal(kf.shootEagle(a), 'miss'); Math.random = real;
+    assert.equal(g.S().res.munition, 9); assert.deepEqual(shots, [[true, false]]);
+    assert.equal(g.Sim.hof.eagleState(), null, 'er dreht ab'); assert.equal(kf.shootEagle(a), null);
+    // Streifschuss: vertreibt ihn für lange Zeit
+    ({ g, a, kf } = setup());
+    seq([0, 0]); assert.equal(kf.shootEagle(a), 'fled'); Math.random = real;
+    assert.ok(g.S().eagleT >= g.BALANCE.hof.eagleEvery[1] * 2, 'so schnell kommt keiner wieder: ' + g.S().eagleT);
+    assert.ok(g.toasts.some(t => /gestreift/.test(t)));
+    // Volltreffer: er fällt
+    ({ g, a, kf } = setup());
+    const ev = []; g.Bus.on('eagle:down', (e, by) => ev.push(by.name));
+    seq([0, 0.95]); assert.equal(kf.shootEagle(a), 'down'); Math.random = real;
+    assert.equal(g.S().eagle, null); assert.deepEqual(ev, [a.name]); assert.equal(g.Sim.stat('hof.adler'), 1);
+    assert.ok(g.toasts.some(t => /vom Himmel geholt/.test(t)));
+    // von selbst: der Wachposten schießt, sobald kein Feind am Boden ist – ohne Munition nicht
+    ({ g, a, kf } = setup());
+    const n0 = g.S().res.munition;
+    assert.ok(g.run(40, () => g.S().res.munition < n0) >= 0, 'er schießt von selbst'); assert.ok(/Adler/.test(a.status), a.status);
+    ({ g, a, kf } = setup()); g.S().res.munition = 0;
+    g.run(15); assert.ok(!/Adler/.test(a.status)); assert.ok(g.Sim.hof.eagleState(), 'ohne Munition bleibt er unbehelligt');
+    // auf Befehl
+    ({ g, a, kf } = setup()); a.x += 60; a.duty.x = a.x; a.duty.z = a.z; a.duty.path = null;
+    assert.equal(kf.order([a.id], { eagle: true }), 1); assert.equal(a.duty.mode, 'attack');
+    assert.ok(g.run(40, () => g.S().res.munition < 10) >= 0, 'er läuft hin und schießt');
+    g.Sim.hof.scareEagle(); g.run(12); assert.equal(a.duty.mode, 'guard', 'ist der Adler fort, hält er wieder Wache');
+    assert.equal(kf.order([a.id], { eagle: true }), 0, 'ohne Adler kein Befehl');
+    // der Jäger schießt mit dem eigenen Gewehr (keine Munition aus dem Vorrat)
+    if (g.Sim.nahrung && g.BUILDINGS.jagdhuette) {
+      const h = boot(start({ clock: 10 })); const st = h.put('huehnerstall', 0, 40); h.Sim.hof.addHen(st.id); h.put('jagdhuette', 6, 50);
+      assert.ok(h.run(60, () => h.Sim.nahrung.hunters().length > 0) >= 0);
+      const j = h.Sim.nahrung.hunters()[0]; j.x = st.x + 2; j.z = st.z + 8; j.plan = []; j.carry = null;
+      h.Sim.hof.eagle({ x: st.x, z: st.z + 4, warn: 1e6 });
+      let aimed = false; const shot = []; h.Bus.on('kampf:shot', (from, to) => { if (to.eagle) shot.push(from.name); });
+      assert.ok(h.run(60, () => { if (j.status === 'Legt auf den Adler an') aimed = true; return shot.length > 0; }) >= 0, 'der Jäger schießt auf den Adler');
+      assert.ok(aimed); assert.deepEqual(shot, [j.name]); assert.equal(h.S().res.munition, 0, 'ohne Munition aus dem Vorrat');
+    }
+    // der Turmwächter
+    const t = boot(start({ clock: 10, res: { munition: 20, bretter: 60, proviant: 500 } })); const st = t.put('huehnerstall', 0, 40); t.Sim.hof.addHen(st.id); t.put('wachturm', 8, 46);
+    assert.ok(t.run(200, () => t.Sim.kampf.towerManned()) >= 0);
+    t.Sim.hof.eagle({ x: st.x, z: st.z + 4, warn: 1e6 });
+    assert.ok(t.run(60, () => t.S().res.munition < 20) >= 0, 'der Turmwächter schießt auf den Adler');
+  } finally { Math.random = real; }
+});

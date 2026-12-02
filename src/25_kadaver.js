@@ -330,6 +330,10 @@ Sim.kadaver = (() => {
     Sim.kampf.spawn('wolf', rnd(K.wolves), Object.assign({ warn: (BALANCE.kampf && BALANCE.kampf.warn.wolf) || 12 }, p ? { x: p[0], z: p[1] } : {}));
   }
 
+  // Wölfe gehen ans Aas (Öffnung Sim.kampf.lures): verwesende Tierkadaver locken das Rudel zum Fressen – danach zieht es satt ab, der Kadaver ist abgenagt
+  if (Sim.kampf && Sim.kampf.lures) Sim.kampf.lures.push(S => (S.corpses || []).filter(c => c.rot && !c.carried && c.kind !== 'mensch').map(c => ({ x: c.x, z: c.z, kind: 'aas',
+    take: () => { if (!S.corpses.includes(c)) return false; c.gnawed = true; c.age = Math.max(c.age, K.boneAfter - 12); Sim.addStat('kadaver.gefressen', 1); return true; } })));
+
   // --------------------------------- Takt ----------------------------------
   const fresh = () => ({ trauer: 0, night: 0, folgen: false });
   Sim.hooks.newGame.push(S => { S.corpses = []; S.graves = []; S.kadaver = fresh(); });

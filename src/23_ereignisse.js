@@ -286,7 +286,7 @@ BALANCE.events = {
   }
   X.DUTIES.krank = a => {
     if (!(a.sick > 0)) { a.duty = null; return null; }
-    const home = (a.home && Sim.getB(a.home)) || X.nearestB('almhaus', a.x, a.z), d = home ? Sim.doorOf(home) : [a.x, a.z];
+    const home = (a.home && Sim.getB(a.home)) || Sim.depot(a.x, a.z), d = home ? Sim.doorOf(home) : [a.x, a.z];
     if (dist2(a.x, a.z, d[0], d[1]) > 1.5) return [X.go(d[0], d[1], 'Schleppt sich krank nach Hause')];
     return [X.act('evBed'), X.wait(3, a.sev && a.crisis >= E.plague.crisisWarn ? 'Liegt schwer krank im Bett' : 'Liegt krank im Bett')];
   };
@@ -458,7 +458,7 @@ BALANCE.events = {
     const d = a.duty;
     if (d.st === 'down') return [X.go(Terrain.pathX(20), 20, 'Zieht mit Werkzeug ins Tal'), X.act('evDown')];
     if (d.st === 'work') { const e = find('blockade'); return [X.act('evBed'), X.wait(2, e ? REASONS[e.r].job : 'Arbeitet im Tal')]; }
-    const home = (a.home && Sim.getB(a.home)) || X.nearestB('almhaus', 0, 0), p = home ? Sim.doorOf(home) : [Terrain.pathX(20), 20];
+    const home = (a.home && Sim.getB(a.home)) || Sim.depot(0, 0), p = home ? Sim.doorOf(home) : [Terrain.pathX(20), 20];
     return [Object.assign(X.go(p[0], p[1], 'Kommt aus dem Tal zurück'), { trail: true }), X.act('evBack')];
   };
   X.ACTIONS.evDown = a => { const pts = trailDown(), l = pts[pts.length - 1]; a.plan = [Object.assign(X.go(l[0], l[1], 'Steigt ins Tal hinab'), { path: pts }), X.act('evValley')]; a.pi = 0; };

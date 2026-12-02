@@ -9,6 +9,9 @@
 //   henBlock(stallId) → text        warum gerade kein Huhn gekauft werden kann ('' = Kauf möglich)
 //   addHen(stallId) → Huhn          Huhn ohne Kosten und Prüfung einsetzen (Missionen, Tests)
 //   setShut(stallId, on)            Hühner einsperren / wieder herauslassen (im Stall sind sie vor dem Adler sicher)
+//   eagleState() → null | { x, y, z, h (Höhe über Grund), st: 'circle' | 'dive' }   der Adler als Ziel (im Abflug nicht mehr)
+//   hurtEagle(punkte, von) → 'down' | 'fled' | null   Treffer: holt ihn herunter (ab H.eagleHp Punkten) oder vertreibt ihn für lange Zeit
+//   scareEagle(von) → bool          Fehlschuss/Lärm: er dreht für dieses Mal ab
 //   eagle(opt) → Adler              Adler sofort auslösen; opt: { x, z, warn (Sek. Kreisen vor dem Sturzflug), target (Huhn-Id) }
 //   recipes()                       Rezeptliste (RECIPES)
 //   setRecipe(buildingId, recipe, on)   Rezeptschalter einer Almküche
@@ -51,6 +54,7 @@ BALANCE.hof = {
   henPrice: 3, eggTime: 75, eggCap: 12, shutLay: 0.25,   // ein frei laufendes Huhn legt alle 75 s ein Ei, eingesperrt nur ein Viertel davon
   henSpeed: 1.1, dusk: 19.5, dawn: 5.5,                  // ab der Dämmerung gehen die Hühner von selbst hinein
   fetchIdle: 2, fetchBusy: 6,                            // ab so vielen Eiern holt sie ein freier Bewohner bzw. notfalls jemand mit Arbeit
+  eagleHp: 34, eagleShy: 4,                              // Adler: ab so vielen Schadenspunkten fällt er; nach einem Treffer bleibt er die vierfache Zeit weg
   eagleEvery: [300, 700], eagleWarn: 14, eagleGuard: 6,  // Adler: Abstand in Sekunden, Vorwarnzeit, Schutzradius eines Bewohners
   dishFest: 6, dishFestMax: 12,                          // Schmankerl auf dem Tisch heben die Stimmung ein wenig
   dishStock: 6,                                          // liegt von einem Gericht so viel im Vorrat, kocht die Köchin es nicht weiter (es verdürbe nur) – außer das Gasthaus fragt danach
@@ -238,6 +242,22 @@ const RECIPES = [
     return e;
   }
   function leave(e) { e.st = 'leave'; e.t = 10; e.hen = null; }
+  // Der Adler als Ziel für Schützen (Kampfmodul): kreisend hoch und schnell, im Sturzflug näher
+  const eagleState = () => { const e = S().eagle; return e && e.st !== 'leave' ? { x: e.x, y: e.y, z: e.z, h: e.y - Terrain.h(e.x, e.z), st: e.st } : null; };
+  function hurtEagle(pts, by) {
+    const s = S(), e = s.eagle; if (!e || e.st === 'leave' || !(pts > 0)) return null;
+    s.eagleT = Math.max(s.eagleT || 0, H.eagleEvery[1] * H.eagleShy);   // so schnell kommt keiner wieder
+    if (pts < H.eagleHp) {
+      Bus.emit('eagle:hurt', e, by); leave(e);
+      if (s.mode !== 'menu') Bus.emit('toast', `${by && by.name ? by.name + ' hat' : 'Ein Schuss hat'} den Adler gestreift – er dreht ab und lässt sich lange nicht mehr blicken.`, 'good');
+      return 'fled';
+    }
+    s.eagle = null; Sim.addStat('hof.adler', 1);
+    Bus.emit('eagle:down', e, by);
+    if (s.mode !== 'menu') Bus.emit('toast', `${by && by.name ? by.name + ' hat' : 'Ein Schuss hat'} den Adler vom Himmel geholt!`, 'good');
+    return 'down';
+  }
+  function scareEagle(by) { const e = S().eagle; if (!e || e.st === 'leave') return false; Bus.emit('eagle:scared', e, by || e); leave(e); return true; }
   function stepEagle(e, dt) {
     e.age += dt;
     if (e.st === 'circle') {
@@ -381,5 +401,8 @@ const RECIPES = [
     if (s.eagle && s.eagle.hen && !s.hens.some(h => h.id === s.eagle.hen)) leave(s.eagle);
   });
 
-  Sim.hof = { hens: () => S().hens, buyHen, henBlock, addHen, setShut, eagle, recipes: () => RECIPES, setRecipe, recipeOn, missing, wanted: nextRecipe, RECIPES };
+  // Wölfe: frei laufende Hennen sind Ausweichbeute, wenn kein Vieh zu holen ist (Öffnung Sim.kampf.lures)
+  if (Sim.kampf && Sim.kampf.lures) Sim.kampf.lures.push(s => (s.hens || []).filter(h => h.st === 'out' && !guardOf(h)).map(h => ({ x: h.x, z: h.z, kind: 'huhn',
+    take: f => { if (!s.hens.includes(h) || h.st === 'in') return false; removeHen(h, 'wolf'); Sim.addStat('hof.wolfHens', 1); Bus.emit('hen:wolf', h, f); return true; } })));
+  Sim.hof = { hens: () => S().hens, buyHen, henBlock, addHen, setShut, eagle, eagleState, hurtEagle, scareEagle, recipes: () => RECIPES, setRecipe, recipeOn, missing, wanted: nextRecipe, RECIPES };
 })();

@@ -86,7 +86,7 @@ Sim.zombie = (() => {
   const nearFire = (x, z) => { for (const b of fireList) if (dist2(b.x, b.z, x, z) < Z.fireRadius) return b; return null; };
   // Wer wach und draußen ist, kann gejagt werden – am Feuer, auf dem Turm und im Bett nicht
   const canTarget = (a, def) => !!a && !a.arriving && !a.asleep && !a.onTower && !isDown(a) && ((def && def.fearless) || !nearFire(a.x, a.z));
-  const shelterOf = a => (a.home && Sim.getB(a.home)) || X.nearestB('almhaus', a.x, a.z);
+  const shelterOf = a => (a.home && Sim.getB(a.home)) || Sim.depot(a.x, a.z);
   function refreshSleepers(S) {
     sleepers = {};
     for (const a of S.agents) if (a.asleep && !isDown(a)) { const b = shelterOf(a); if (b) (sleepers[b.id] || (sleepers[b.id] = [])).push(a); }

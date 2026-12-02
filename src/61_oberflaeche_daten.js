@@ -31,7 +31,7 @@ const Oberflaeche = (() => {
     fischer: 'nahrung', jagdhuette: 'nahrung', huehnerstall: 'nahrung', kueche: 'nahrung', raeucherkammer: 'nahrung',
     holzfaeller: 'handwerk', sudhuette: 'handwerk', saegewerk: 'handwerk', brennerei: 'handwerk',
     wirtshaus: 'gaeste', lager_gaeste: 'gaeste', markt: 'gaeste', lager: 'gaeste',
-    waffenkammer: 'wehr', wachturm: 'wehr', wetterhahn: 'wehr',
+    waffenkammer: 'wehr', wachturm: 'wehr', wetterhahn: 'wehr', palisade: 'wehr', tor: 'wehr',
   };
   const isCat = id => CATS.some(c => c.id === id);
   for (const t in BUILDINGS) if (!isCat(BUILDINGS[t].cat)) BUILDINGS[t].cat = CAT_OF[t] || 'sonstiges';

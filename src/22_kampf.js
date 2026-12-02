@@ -12,7 +12,10 @@
 //                         Liefert die neuen Feinde (Einträge aus S.foes).
 //   muster(id | 'all')    Bewohner aufbieten (Vroni nie, Neuankömmlinge nicht). Liefert die Anzahl.
 //   dismiss(id | 'all')   „Zurück an die Arbeit“. Liefert die Anzahl.
-//   order(ids, befehl)    befehl: { move: [x, z] } | { attack: foeId } | { hold: true }. Liefert die Anzahl der Empfänger.
+//   order(ids, befehl)    befehl: { move: [x, z] } | { attack: foeId } | { hold: true } | { eagle: true } (auf den Adler schießen). Liefert die Anzahl der Empfänger.
+//   lures                 Lockziele für Wölfe: lures.push(S => [{ x, z, kind: 'aas' | 'huhn', take(wolf) → bool }]). Aas zieht ein Rudel an – es frisst
+//                         und zieht satt ab; kleine Beute ('huhn') nehmen Wölfe, wenn kein Vieh zu holen ist. take() meldet der Gegenseite den Zugriff.
+//   shootEagle(a)         ein Schütze (Gewehr mit Munition, Turmwächter, Jäger) feuert auf den Adler des Hof-Moduls → 'down' | 'fled' | 'miss' | null
 //   foes()                S.foes
 //   threat()              true, solange Feinde auf der Alm sind
 //   pending()             angekündigter, noch nicht eingetroffener Überfall ({ kind, n, t }) oder null
@@ -93,6 +96,8 @@ BALANCE.kampf = {
   // Zivilisten: fliehen vor Feinden in diesem Umkreis ins Haus und bleiben, bis so lange Ruhe war; in die Enge getrieben wehren sie sich schwach
   civil: { radius: 13, calm: 6, dmg: 3, cd: 1.5, range: 1.9, stand: 5 },
   treeCover: 0.8, coverMin: 0.4, treeNear: 0.9, wallCover: 0.6, towerEye: 6.5,   // Deckung: Faktor je Baum in der Schussbahn; Schüsse der Feinde über die Palisade
+  eagle: { range: 38, circle: 0.14, dive: 0.4, cd: 4, hunterCd: 6 },   // Adler: Schussweite, Trefferchance kreisend / im Sturzflug, Pause der Schützen
+  lureRange: 70, henEat: 5,      // so weit wittert ein Rudel Aas und Hühner; so lange frisst ein Wolf an einem Huhn
   lineMax: 60,                   // längste Wandlinie in einem Zug
   weapons: {
     knueppel: { name: 'Knüppel', dmg: 9, range: 1.8, cd: 1.1 },
@@ -156,6 +161,8 @@ Sim.kampf = (() => {
   const defOf = kind => K.foes[kind] || K.unknown;
   const kindOf = kind => KINDS[kind] || KINDS[defOf(kind).ai] || KINDS.soeldner;
   const akk = def => def.akk || 'einen ' + def.name;
+  const depotOf = e => (Sim.depot && Sim.depot(e.x, e.z)) || X.nearestB('almhaus', e.x, e.z);   // Lager, das Diebe und Söldner ausräumen: Almhaus oder Almhütte
+  const LURES = []; let lureList = [];
   const jobOf = a => { const b = a && a.job && Sim.getB(a.job); return b ? { type: b.type, name: BUILDINGS[b.type].worker || '' } : (a && a.duty && (a.duty.was || (a.duty.back && a.duty.back.was))) || null; };
 
   // ------------------------------- Bewegung --------------------------------
@@ -314,8 +321,13 @@ Sim.kampf = (() => {
   }
   function dismiss(who) {
     const S = Sim.S; let n = 0;
-    const list = who === 'all' ? S.agents.filter(isWehr) : [Sim.getA(who)].filter(isWehr);
+    const mine = a => isWehr(a) || (!!a && isDown(a) && !!a.duty.back);
+    const list = who === 'all' ? S.agents.filter(mine) : [Sim.getA(who)].filter(mine);
     for (const a of list) {
+      if (isDown(a)) {   // liegt verwundet am Boden: steht später als Zivilist wieder auf, nicht als Wehrmann
+        if (a.duty.back.arm === 'gewehr') S.res.gewehr += 1;
+        a.duty.back = null; n++; Bus.emit('kampf:dismiss', a); continue;
+      }
       if (a.duty.arm === 'gewehr') S.res.gewehr += 1;
       a.duty = null; a.plan = []; a.anim = 'idle'; a.status = 'Ohne Arbeit';
       n++; Bus.emit('kampf:dismiss', a);
@@ -328,12 +340,15 @@ Sim.kampf = (() => {
     if (!list.length || !o) return 0;
     if (o.attack !== undefined) {
       const f = getFoe(o.attack); if (!f) return 0;
-      for (const a of list) { const d = a.duty; d.mode = 'attack'; d.foe = f.id; d.path = null; d.cd = Math.max(d.cd || 0, 0.4); }
+      for (const a of list) { const d = a.duty; d.mode = 'attack'; d.foe = f.id; d.eagle = false; d.path = null; d.cd = Math.max(d.cd || 0, 0.4); }
     } else if (o.move) {
       const cols = Math.ceil(Math.sqrt(list.length)), rows = Math.ceil(list.length / cols), s = 1.9;
-      list.forEach((a, i) => { const d = a.duty; d.mode = 'move'; d.foe = null; d.path = null; d.x = o.move[0] + (i % cols - (cols - 1) / 2) * s; d.z = o.move[1] + (Math.floor(i / cols) - (rows - 1) / 2) * s; });
+      list.forEach((a, i) => { const d = a.duty; d.mode = 'move'; d.foe = null; d.eagle = false; d.path = null; d.x = o.move[0] + (i % cols - (cols - 1) / 2) * s; d.z = o.move[1] + (Math.floor(i / cols) - (rows - 1) / 2) * s; });
+    } else if (o.eagle) {
+      if (!eagleNow()) return 0;
+      for (const a of list) { const d = a.duty; d.mode = 'attack'; d.foe = null; d.eagle = true; d.path = null; }
     } else if (o.hold) {
-      for (const a of list) { const d = a.duty; d.mode = 'guard'; d.foe = null; d.path = null; d.x = a.x; d.z = a.z; }
+      for (const a of list) { const d = a.duty; d.mode = 'guard'; d.foe = null; d.eagle = false; d.path = null; d.x = a.x; d.z = a.z; }
     } else return 0;
     Bus.emit('kampf:order', list, o);
     return list.length;
@@ -367,6 +382,31 @@ Sim.kampf = (() => {
     Bus.emit('kampf:shot', a, f, hit);
     if (hit) hurtFoe(f, w.dmg, a);
   }
+  // ---- Adler (Hof-Modul): wer ein Gewehr führt, kann ihn herunterholen – hoch und schnell, im Sturzflug leichter zu treffen ----
+  const eagleNow = () => (Sim.hof && Sim.hof.eagleState && Sim.hof.eagleState()) || null;
+  const eagleNear = (a, e, r) => !!e && Math.hypot(e.x - a.x, e.z - a.z, e.h) <= (r || K.eagle.range);
+  // free: der Schuss kostet keine Munition aus dem Vorrat (Jäger). Liefert 'down' | 'fled' | 'miss' | null (kein Adler in Reichweite)
+  function shootEagle(a, free) {
+    const S = Sim.S, e = eagleNow(); if (!e || !eagleNear(a, e, K.eagle.range * 1.2)) return null;
+    if (!free) { if (S.res.munition < 1) return null; S.res.munition -= 1; }
+    face(a, e.x, e.z);
+    const hit = Math.random() < (e.st === 'dive' ? K.eagle.dive : K.eagle.circle);
+    Bus.emit('kampf:shot', a, { x: e.x, z: e.z, y: e.y, eagle: true }, hit);
+    if (!hit) { Sim.hof.scareEagle(a); Sim.addStat('kampf.adlerVerscheucht', 1); return 'miss'; }   // der Knall verscheucht ihn zumindest für dieses Mal
+    return Sim.hof.hurtEagle(W.gewehr.dmg * (0.55 + Math.random() * 0.9), a);
+  }
+  // Jäger: schießt von sich aus, wenn der Adler in Reichweite kreist (eigenes Gewehr, keine Munition aus dem Vorrat)
+  X.ACTIONS.adlerSchuss = a => { shootEagle(a, true); };
+  function huntersVsEagle(S) {
+    const e = eagleNow(); if (!e || !Sim.nahrung || !Sim.nahrung.hunters) return;
+    for (const a of Sim.nahrung.hunters()) {
+      if (a.duty || a.asleep || a.arriving || a.carry || S.t < (a.adlerT || 0) || !eagleNear(a, e)) continue;
+      const st = a.plan[0]; if (st && st.k !== 'go' && st.k !== 'wait') continue;   // nicht mitten im Aufbrechen oder Anlegen
+      if (S.game) for (const g of S.game) if (g.hold === a.id) g.hold = null;
+      X.releaseHolds(a); a.adlerT = S.t + K.eagle.hunterCd;
+      a.plan = [X.anim('aim', 1.4, 'Legt auf den Adler an', { fx: e.x, fz: e.z }), X.act('adlerSchuss')];
+    }
+  }
   function stepWehr(a, dt, S) {
     const d = a.duty; d.cd = Math.max(0, (d.cd || 0) - dt);
     const gun = d.arm === 'gewehr' && S.res.munition >= 1, mw = W[d.melee] || W.knueppel;
@@ -376,6 +416,12 @@ Sim.kampf = (() => {
       return;
     }
     let f = null;
+    if (d.mode === 'attack' && d.eagle) {   // Befehl: auf den Adler
+      const e = gun && eagleNow();
+      if (!e) { d.mode = 'guard'; d.eagle = false; d.x = a.x; d.z = a.z; d.path = null; }
+      else if (!eagleNear(a, e)) { moveTo(a, d, e.x, e.z, K.runSpeed, dt); a.anim = 'walk'; a.status = 'Läuft dem Adler nach'; return; }
+      else { face(a, e.x, e.z); a.anim = 'aim'; a.status = 'Schießt auf den Adler'; if (d.cd <= 0) { d.cd = K.eagle.cd; shootEagle(a); } return; }
+    }
     if (d.mode === 'attack') { f = getFoe(d.foe); if (!f) { d.mode = 'guard'; d.foe = null; d.x = a.x; d.z = a.z; d.path = null; } }
     if (!f) {
       // Wachmodus: selbst verteidigen und Feinde in der Nähe angreifen (Nahkämpfer laufen Fliehenden nicht nach)
@@ -401,6 +447,7 @@ Sim.kampf = (() => {
       else { face(a, f.x, f.z); a.anim = 'aim'; a.status = clear ? 'Legt an' : 'Hat kein freies Schussfeld'; }
       return;
     }
+    if (gun) { const e = eagleNow(); if (eagleNear(a, e)) { face(a, e.x, e.z); a.anim = 'aim'; a.status = 'Schießt auf den Adler'; if (d.cd <= 0) { d.cd = K.eagle.cd; shootEagle(a); } return; } }   // kein Feind am Boden: der Adler
     if (dist2(a.x, a.z, d.x, d.z) > 1.2) { moveTo(a, d, d.x, d.z, BALANCE.walkSpeed, dt); a.anim = 'walk'; a.status = 'Kehrt auf den Posten zurück'; }
     else { a.anim = 'idle'; a.status = d.arm === 'gewehr' && !gun ? 'Hält Wache (keine Munition!)' : 'Hält Wache'; d.path = null; }
   }
@@ -410,7 +457,12 @@ Sim.kampf = (() => {
     d.cd = Math.max(0, (d.cd || 0) - dt);
     const w = S.res.munition >= 1 ? W.turm : W.steine;
     const f = S.foes.length ? nearestFoe(a.x, a.z, w.range, q => sight(a.x, a.z, q.x, q.z, K.towerEye, b.id)) : null;   // von oben über niedrige Dächer hinweg
-    if (!f) { a.status = 'Hält Ausschau'; return; }
+    if (!f) {
+      const e = !w.free && eagleNow();
+      if (eagleNear(a, e, K.eagle.range * 1.15)) { face(a, e.x, e.z); a.anim = 'aim'; a.status = 'Schießt vom Turm auf den Adler'; if (d.cd <= 0) { d.cd = K.eagle.cd; shootEagle(a); } }
+      else a.status = 'Hält Ausschau';
+      return;
+    }
     face(a, f.x, f.z); a.anim = 'aim'; a.status = w.free ? 'Wirft Steine vom Turm' : 'Schießt vom Turm';
     if (d.cd <= 0) shoot(a, d, f, w, dist2(a.x, a.z, f.x, f.z) * 0.8);
   }
@@ -537,7 +589,7 @@ Sim.kampf = (() => {
     if (f.cd <= 0) { f.cd = K.buildCd; Bus.emit('kampf:hit', f, w); Sim.damage(w.id, K.wallDmg, f.kind); if (!Sim.getB(w.id)) { f.wall = null; f.path = null; } }
     return true;
   }
-  function takeLoot(f, S, plunder) {
+  function takeLoot(f, S, plunder, at) {
     const loot = [];
     if (plunder) { const n = Math.floor(S.res.taler * K.plunder); if (n > 0) { S.res.taler -= n; loot.push({ res: 'taler', n }); } }
     const goods = Object.keys(BALANCE.prices).filter(k => k !== 'milch' && S.res[k] >= 1).sort((a, b) => BALANCE.prices[b] - BALANCE.prices[a]);
@@ -546,12 +598,23 @@ Sim.kampf = (() => {
     if (!loot.length) return;
     f.loot = (f.loot || []).concat(loot);
     Bus.emit('kampf:loot', f, loot);
-    toast(`${plunder ? 'Die Söldner plündern das Almhaus' : 'Ein Dieb hat das Almhaus bestohlen'}: ${loot.map(l => `${l.n} ${RES[l.res].name}`).join(', ')} – stell ihn, bevor er entkommt!`, 'warn');
+    const where = at ? Sim.prop(at, 'name') : 'Almhaus';
+    toast(`${plunder ? 'Die Söldner plündern: ' + where : 'Ein Dieb hat das Lager bestohlen (' + where + ')'} – ${loot.map(l => `${l.n} ${RES[l.res].name}`).join(', ')}. Stell ihn, bevor er entkommt!`, 'warn');
   }
   const cowOk = c => c.state !== 'inStall' && c.state !== 'gone' && !nearFire(c.x, c.z);
 
+  // Lockziel eines Wolfs: Aas, wenn es näher liegt als das nächste Vieh; kleine Beute (Hühner) nur, wenn kein Vieh zu holen ist
+  function lureFor(f, cowDist) {
+    let best = null, bd = K.lureRange;
+    for (const l of lureList) {
+      if (l.kind !== 'aas' && cowDist < 1e8) continue;
+      const d = dist2(l.x, l.z, f.x, f.z); if (d >= bd || (l.kind === 'aas' && d >= cowDist) || nearFire(l.x, l.z)) continue;
+      bd = d; best = l;
+    }
+    return best;
+  }
   function stepWolf(f, dt, S, def, pack) {
-    const sated = (pack.kills || 0) >= killCap(pack);
+    const sated = (pack.kills || 0) >= killCap(pack) || !!pack.fed;
     if (f.state === 'eat') { f.anim = 'bite'; f.t -= dt; if (f.t <= 0 || attacker(f, 9)) { f.state = 'main'; if (f.t <= 0 && sated) pack.flee = true; } return; }
     if (f.blockT > 0) f.blockT -= dt;   // hinter der Palisade ist nichts zu holen: eine Weile ums Gehöft streichen
     let a = attacker(f, 9);
@@ -561,6 +624,17 @@ Sim.kampf = (() => {
       if (c && !cowOk(c)) c = null;
       if (!c && !sated) { let bd = 1e9; for (const q of S.cows) if (cowOk(q)) { const d = dist2(q.x, q.z, f.x, f.z); if (d < bd) { bd = d; c = q; } } }
       f.cow = c ? c.id : null;
+      const l = lureList.length && (!sated || pack.fed) ? lureFor(f, c ? dist2(c.x, c.z, f.x, f.z) : 1e9) : null;
+      if (l && (l.kind === 'aas' || !pack.fed)) {
+        f.cow = null;
+        if (dist2(l.x, l.z, f.x, f.z) > def.range) { foeTo(f, l.x, l.z, def.speed, dt); f.anim = 'run'; if (f.stuck) { f.blockT = 8; f.anim = 'idle'; } }
+        else {
+          face(f, l.x, l.z); f.anim = 'bite';
+          if (l.kind === 'aas') { if (l.take) l.take(f); f.state = 'eat'; f.t = K.eatTime * (0.8 + Math.random() * 0.4); pack.fed = true; }   // am Aas frisst sich das Rudel satt
+          else if (f.cd <= 0) { f.cd = def.cd; if (!l.take || l.take(f)) { Bus.emit('kampf:hit', f, l); f.state = 'eat'; f.t = K.henEat; pack.small = (pack.small || 0) + 1; if (pack.small >= pack.n) pack.fed = true; } }
+        }
+        return;
+      }
       if (c) {
         if (dist2(c.x, c.z, f.x, f.z) > def.range) { foeTo(f, c.x, c.z, def.speed, dt); f.anim = 'run'; if (f.stuck) { f.cow = null; f.blockT = 8; f.anim = 'idle'; } }
         else { face(f, c.x, c.z); f.anim = 'bite'; if (f.cd <= 0) { f.cd = def.cd; Bus.emit('kampf:hit', f, c); hurtCow(c, K.cowBite * Sim.diff('wolves'), f); } }
@@ -591,12 +665,12 @@ Sim.kampf = (() => {
       if (dist2(f.x, f.z, bx, bz) > 0.7) { foeTo(f, bx, bz, def.speed, dt); f.anim = 'walk'; } else { f.anim = 'idle'; face(f, c.x, c.z); }
       return;
     }
-    if (f.state === 'loot') { f.anim = 'gather'; f.t -= dt; if (f.t <= 0) { takeLoot(f, S, false); f.state = 'flee'; f.out = null; } return; }
+    if (f.state === 'loot') { f.anim = 'gather'; f.t -= dt; if (f.t <= 0) { takeLoot(f, S, false, depotOf(f)); f.state = 'flee'; f.out = null; } return; }
     if (!f.goal) {
       let c = null, bd = 1e9;
       if (f.want !== 'loot') for (const q of S.cows) if (q.state !== 'inStall' && q.state !== 'gone' && !q.thief) { const d = dist2(q.x, q.z, f.x, f.z); if (d < bd) { bd = d; c = q; } }
       if (c) { f.goal = 'cow'; f.cow = c.id; }
-      else if (X.nearestB('almhaus', f.x, f.z) && !f.loot && !f.noLoot) { f.goal = 'loot'; f.want = 'loot'; }
+      else if (depotOf(f) && !f.loot && !f.noLoot) { f.goal = 'loot'; f.want = 'loot'; }
       else { f.state = 'flee'; f.out = null; return; }
     }
     if (f.goal === 'cow') {
@@ -613,7 +687,7 @@ Sim.kampf = (() => {
       toast(`Ein Viehdieb treibt ${c.name} davon!`, 'warn');
       return;
     }
-    const alm = X.nearestB('almhaus', f.x, f.z);
+    const alm = depotOf(f);
     if (!alm) { f.state = 'flee'; f.out = null; return; }
     const d = Sim.doorOf(alm);
     if (dist2(f.x, f.z, d[0] + f.ox, d[1]) > 1.6) { foeTo(f, d[0] + f.ox, d[1], def.speed, dt); f.anim = 'walk'; if (f.stuck) { f.noLoot = true; f.goal = null; f.state = 'flee'; f.out = null; } }
@@ -630,9 +704,9 @@ Sim.kampf = (() => {
     pack.on = true;
     const a = attacker(f, 32) || nearestAgent(f.x, f.z, def.aggro || 8);
     if (a) { fight(f, a, dt, def, 'walk'); return; }
-    if (f.state === 'loot') { f.anim = 'gather'; f.t -= dt; if (f.t <= 0) { takeLoot(f, S, true); f.state = 'main'; f.role = null; } return; }
+    if (f.state === 'loot') { f.anim = 'gather'; f.t -= dt; if (f.t <= 0) { takeLoot(f, S, true, depotOf(f)); f.state = 'main'; f.role = null; } return; }
     if (f.role === 'plunder') {
-      const alm = X.nearestB('almhaus', f.x, f.z);
+      const alm = depotOf(f);
       if (alm) {
         const d = Sim.doorOf(alm), r = approach(f, d[0], d[1], 1.6, dt, def);
         if (r === 'da') { f.state = 'loot'; f.t = K.lootTime; face(f, alm.x, alm.z); }
@@ -641,10 +715,10 @@ Sim.kampf = (() => {
       f.role = null;
     }
     let b = f.b && Sim.getB(f.b);
-    if (b && Sim.hpOf(b) <= K.razeTo) b = null;
+    if (b && (b.host || Sim.hpOf(b) <= K.razeTo)) b = null;   // Einbauten sind kein eigenes Ziel – der Schaden am Haus trifft sie mit
     if (!b) {
       let bd = 1e9;
-      for (const q of S.buildings) { const qd = BUILDINGS[q.type]; if (q.prog < 1 || qd.open || qd.wall || qd.gate || q.id === f.noB || Sim.hpOf(q) <= K.razeTo) continue; const dd = dist2(q.x, q.z, f.x, f.z); if (dd < bd) { bd = dd; b = q; } }
+      for (const q of S.buildings) { const qd = BUILDINGS[q.type]; if (q.prog < 1 || q.host || qd.open || qd.wall || qd.gate || q.id === f.noB || Sim.hpOf(q) <= K.razeTo) continue; const dd = dist2(q.x, q.z, f.x, f.z); if (dd < bd) { bd = dd; b = q; } }
       f.b = b ? b.id : null; f.fire = !!b && Math.random() < K.igniteChance;
     }
     if (!b) { const q = nearestAgent(f.x, f.z, 400); if (q) fight(f, q, dt, def, 'walk'); else pack.flee = true; return; }
@@ -662,7 +736,7 @@ Sim.kampf = (() => {
     pack(p, dt, night) {
       if (night) p.night = true; else if (p.night || p.t > K.wolfStay) p.flee = true;
       if (p.lost >= Math.ceil(p.n / 2)) p.flee = true;
-      if ((p.kills || 0) >= killCap(p)) { p.sat = (p.sat || 0) + dt; if (p.sat > K.eatTime * 1.5) p.flee = true; }   // satt: spätestens jetzt zieht das Rudel ab
+      if ((p.kills || 0) >= killCap(p) || p.fed) { p.sat = (p.sat || 0) + dt; if (p.sat > K.eatTime * 1.5) p.flee = true; }   // satt: spätestens jetzt zieht das Rudel ab
     },
   };
   KINDS.dieb = {
@@ -895,8 +969,10 @@ Sim.kampf = (() => {
         if (isWehr(a) && a.duty.arm !== 'gewehr') { S.res.gewehr -= 1; a.duty.arm = 'gewehr'; Bus.emit('kampf:arm', a); }
       }
       // Zivilisten: vor nahen Feinden ins Haus
+      const wolfHunters = S.foes.length && Sim.nahrung && Sim.nahrung.wolfAlarm && Sim.nahrung.wolfAlarm() ? Sim.nahrung.hunters() : null;
+      huntersVsEagle(S);
       if (S.foes.length && S.foes.some(scary)) for (const a of S.agents) {
-        if (a.duty || a.arriving || a.asleep || a.onTower) continue;
+        if (a.duty || a.arriving || a.asleep || a.onTower || (wolfHunters && wolfHunters.includes(a))) continue;   // Jäger im Wolfsalarm stellen sich
         const f = nearestFoe(a.x, a.z, K.civil.radius, scary);
         if (f) startFlight(a, f);
       }
@@ -924,6 +1000,7 @@ Sim.kampf = (() => {
     if (!S.foes.length) return;
 
     refreshFires();
+    if (slow) { lureList = []; if (LURES.length && S.foes.some(f => kindOf(f.kind) === KINDS.wolf && f.state !== 'flee')) for (const fn of LURES) { const r = fn(S); if (r && r.length) lureList = lureList.concat(r); } }
     for (const id in k.packs) {
       const p = k.packs[id], kd = kindOf(p.kind); p.t += dt;
       if (kd.pack) kd.pack(p, dt, night); else if (p.t > 300) p.flee = true;
@@ -976,6 +1053,6 @@ Sim.kampf = (() => {
     wehr: () => Sim.S.agents.filter(isWehr), isWehr, hpOf: hpA, weaponOf, meleeFor, eligible, hurtAgent, hurtFoe, hasArmory, towerManned,
     nearFire: (x, z) => { refreshFires(); return nearFire(x, z); },
     sight, cover, hiding: () => Sim.S.agents.filter(isHiding), isHiding, jobOf, wallLine, buildLine, enclosed,
-    alarm, allClear, alarmed, setSturm, roster,
+    alarm, allClear, alarmed, setSturm, roster, lures: LURES, shootEagle,
     kinds: KINDS, defOf, ai: { moveTo, foeTo, fight, attacker, nearestAgent, nearestFoe, exitPath, face, breach, approach, canTarget, alive } };
 })();
