@@ -51,12 +51,12 @@ const BALANCE = {
   nightSpeed: 2.6,         // Nächte vergehen schneller
   walkSpeed: 3.6, cowSpeed: 1.5,
   boardsPerTree: 3, treeRegrow: 240,
-  milkTime: 20, milkMax: 2, cowPrice: 10,
-  milkPerCheese: 2, ripenTime: 60,
+  milkTime: 34, milkMax: 2, cowPrice: 10,
+  milkPerCheese: 2, cheeseTime: 18, ripenTime: 200,   // Käsen dauert, Reifen erst recht (läuft auch nachts weiter)
   berriesPerTrip: 2, bushMax: 4, bushRegrow: 28,
   eatInterval: 45, eatPerHead: 0.4, rations: [0.5, 1, 2], rationNames: ['Karg', 'Normal', 'Üppig'], rationFood: [55, 85, 100],
   immigration: 14,
-  prices: { bergkaese: 12, sirup: 8, kaese: 4, milch: 1, bretter: 1 },
+  prices: { bergkaese: 18, sirup: 8, kaese: 6, milch: 1, bretter: 1 },
   buy: { proviant: 2, bretter: 3 },
 };
 

@@ -339,7 +339,7 @@ const Sim = (() => {
       const sd = src ? doorOf(src) : d;
       const kel = nearestB('kaesekeller', b.x, b.z);
       const plan = [go(sd[0], sd[1], 'Holt Milch'), act('take', { res: 'milch', n: BALANCE.milkPerCheese, from: src && src.id }),
-        go(d[0], d[1], 'Trägt Milch zur Sennerei'), anim('work', 8, 'Rührt den Käse im Kessel', { busy: b.id, fx: b.x, fz: b.z, snd: 'stir' }), act('carry', { what: 'kaese' })];
+        go(d[0], d[1], 'Trägt Milch zur Sennerei'), anim('work', BALANCE.cheeseTime, 'Rührt den Käse im Kessel', { busy: b.id, fx: b.x, fz: b.z, snd: 'stir' }), act('carry', { what: 'kaese' })];
       if (kel) { const kd = doorOf(kel); plan.push(go(kd[0], kd[1], 'Bringt den Laib in den Käsekeller')); }
       plan.push(act('deliver', { res: 'kaese', n: 1 }));
       return plan;

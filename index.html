@@ -408,12 +408,12 @@ const BALANCE = {
   nightSpeed: 2.6,         // Nächte vergehen schneller
   walkSpeed: 3.6, cowSpeed: 1.5,
   boardsPerTree: 3, treeRegrow: 240,
-  milkTime: 20, milkMax: 2, cowPrice: 10,
-  milkPerCheese: 2, ripenTime: 60,
+  milkTime: 34, milkMax: 2, cowPrice: 10,
+  milkPerCheese: 2, cheeseTime: 18, ripenTime: 200,   // Käsen dauert, Reifen erst recht (läuft auch nachts weiter)
   berriesPerTrip: 2, bushMax: 4, bushRegrow: 28,
   eatInterval: 45, eatPerHead: 0.4, rations: [0.5, 1, 2], rationNames: ['Karg', 'Normal', 'Üppig'], rationFood: [55, 85, 100],
   immigration: 14,
-  prices: { bergkaese: 12, sirup: 8, kaese: 4, milch: 1, bretter: 1 },
+  prices: { bergkaese: 18, sirup: 8, kaese: 6, milch: 1, bretter: 1 },
   buy: { proviant: 2, bretter: 3 },
 };
 
@@ -626,7 +626,7 @@ const CAMPAIGNS = [
 const Sim = (() => {
   let S = null;
   // Erweiterungspunkte für Module in eigenen Dateien (siehe src/ERWEITERN.md)
-  const HOOKS = { newGame: [], migrate: [], update: [], demolish: [] };
+  const HOOKS = { newGame: [], migrate: [], update: [], demolish: [], canPlace: [] };
   const DUTIES = {};   // Sonderaufträge: a.duty = { k, … } → DUTIES[k](a) liefert den Plan, geht Arbeit und Nachtruhe vor
   const CELL = 2, NH = 112, NN = NH;           // Wegegitter: 112×112 Zellen à 2 m
   const navStatic = new Uint8Array(NN * NN), navWater = new Uint8Array(NN * NN);
@@ -774,6 +774,8 @@ const Sim = (() => {
   }
   function canPlace(type, x, z, rot) {
     const def = BUILDINGS[type], r = rectOf(type, x, z, rot);
+    // Module können die Platzierung entscheiden: { ok, why } = endgültig (auch Erlaubnis, z. B. Brücke im Bach), nichts = Standardprüfung
+    for (const h of HOOKS.canPlace) { const v = h(type, x, z, rot, r); if (v) return v; }
     let hmin = 1e9, hmax = -1e9;
     for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) {
       const px = lerp(r.x0, r.x1, i / 4), pz = lerp(r.z0, r.z1, j / 4);
@@ -958,7 +960,7 @@ const Sim = (() => {
       const sd = src ? doorOf(src) : d;
       const kel = nearestB('kaesekeller', b.x, b.z);
       const plan = [go(sd[0], sd[1], 'Holt Milch'), act('take', { res: 'milch', n: BALANCE.milkPerCheese, from: src && src.id }),
-        go(d[0], d[1], 'Trägt Milch zur Sennerei'), anim('work', 8, 'Rührt den Käse im Kessel', { busy: b.id, fx: b.x, fz: b.z, snd: 'stir' }), act('carry', { what: 'kaese' })];
+        go(d[0], d[1], 'Trägt Milch zur Sennerei'), anim('work', BALANCE.cheeseTime, 'Rührt den Käse im Kessel', { busy: b.id, fx: b.x, fz: b.z, snd: 'stir' }), act('carry', { what: 'kaese' })];
       if (kel) { const kd = doorOf(kel); plan.push(go(kd[0], kd[1], 'Bringt den Laib in den Käsekeller')); }
       plan.push(act('deliver', { res: 'kaese', n: 1 }));
       return plan;
@@ -1388,7 +1390,7 @@ const Sim = (() => {
     hooks: HOOKS,
     // Innenleben für Erweiterungsmodule (nicht für Oberfläche/Grafik gedacht)
     X: { PLANNERS, ACTIONS, DUTIES, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley,
-      done, isNight, driveToStall, pasturePoint, freshName, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
+      done, isNight, driveToStall, navWater, cellX, cellZ, pasturePoint, freshName, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
       blocked: (x, z) => { const c = cellOf(x, z); return c < 0 || !!nav[c]; } },
   };
 })();
