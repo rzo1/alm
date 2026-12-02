@@ -242,7 +242,7 @@ const Sim = (() => {
     const b = getB(id); if (!b || amount <= 0) return false;
     b.hp = Math.max(0, hpOf(b) - amount);
     Bus.emit('building:damaged', b, cause);
-    if (b.hp > 0) { if (b.hp < 0.5 && b.worker) { const a = getA(b.worker); if (a) freeAgent(a); } return true; }
+    if (b.hp > 0) { if (b.hp < 0.5) for (const a of crewOf(b)) freeAgent(a); return true; }
     if (BUILDINGS[b.type].fixed) { b.hp = 0.05; return true; }   // Almhaus, Kapelle und Stadel bleiben als Ruine stehen
     Bus.emit('building:destroyed', b, cause);
     demolish(id, true);
@@ -268,7 +268,7 @@ const Sim = (() => {
     for (const q of annexesOf(b)) demolish(q.id, destroyed);   // Einbauten gehen mit dem Haus
     for (const h of HOOKS.demolish) h(b, !!destroyed);
     if (!destroyed) for (const k in def.cost) S.res[k] += Math.floor(def.cost[k] / 2);
-    if (b.worker) { const a = getA(b.worker); if (a) freeAgent(a); }
+    for (const a of crewOf(b)) freeAgent(a);
     for (const a of S.agents) if (a.home === b.id) a.home = null;
     if (b.type === 'stall') for (const c of S.cows) if (c.stall === b.id) { c.stall = null; if (c.state === 'inStall' || c.next === 'inStall') { const d = doorOf(b); if (c.state === 'inStall') { c.x = d[0]; c.z = d[1]; } c.state = 'graze'; c.t = 1; } }
     S.buildings.splice(S.buildings.indexOf(b), 1);
@@ -309,14 +309,41 @@ const Sim = (() => {
   }
   function freeAgent(a) {
     releaseHolds(a);
-    const b = a.job && getB(a.job); if (b) b.worker = null;
+    const b = a.job && getB(a.job);
+    if (b) {   // rückt ein Kollege nach, bleibt der Betrieb besetzt
+      if (b.crew) b.crew = b.crew.filter(id => id !== a.id);
+      if (b.worker === a.id || !getA(b.worker)) b.worker = (b.crew && b.crew.length) ? b.crew.shift() : null;
+    }
     a.job = null; a.plan = []; a.carry = null; a.status = 'Ohne Arbeit';
     if (a.look !== a.base) { a.look = a.base; Bus.emit('agent:look', a); }
   }
+  // ---- Personal: Ein Betrieb hat einen ersten Arbeiter (b.worker) und, wenn der Spieler mehr zuteilt, Kollegen (b.crew).
+  // b.staff = gewünschte Kopfzahl (fehlt = 1, 0 = Betrieb ruht), höchstens BUILDINGS[typ].maxWorkers.
+  const maxStaff = b => BUILDINGS[b.type].worker ? (BUILDINGS[b.type].maxWorkers || 1) : 0;
+  const staffOf = b => clamp(b.staff === undefined ? 1 : b.staff, 0, maxStaff(b));
+  function crewOf(b) {
+    const out = []; const w = b.worker && getA(b.worker); if (w) out.push(w);
+    for (const id of b.crew || []) { const a = getA(id); if (a && a.job === b.id && !out.includes(a)) out.push(a); }
+    return out;
+  }
+  function setStaff(id, n) {
+    const b = getB(id); if (!b || !maxStaff(b)) return false;
+    b.staff = clamp(Math.round(n), 0, maxStaff(b));
+    const crew = crewOf(b);
+    while (crew.length > b.staff) freeAgent(crew.pop());   // zuletzt Gekommene gehen zuerst
+    S.jobT = 0;
+    Bus.emit('building:staff', b);
+    return true;
+  }
   function assignJobs() {
-    for (const b of S.buildings) {
+    // erst bekommt jeder Betrieb seinen ersten Arbeiter, dann werden zusätzliche Stellen besetzt
+    for (let pass = 0; pass < 2; pass++) for (const b of S.buildings) {
       const def = BUILDINGS[b.type];
-      if (!def.worker || !usable(b) || (b.worker && getA(b.worker))) continue;
+      if (!def.worker || !usable(b)) continue;
+      if (b.crew) { b.crew = b.crew.filter(id => { const a = getA(id); return a && a.job === b.id; }); if (!b.crew.length) delete b.crew; }
+      if (b.worker && !getA(b.worker)) b.worker = b.crew && b.crew.length ? b.crew.shift() : null;
+      const have = (b.worker ? 1 : 0) + (b.crew ? b.crew.length : 0), want = pass ? staffOf(b) : Math.min(1, staffOf(b));
+      if (have >= want) continue;
       let best = null, bd = 1e9;
       for (const a of S.agents) {
         if (a.job || a.arriving || a.duty) continue;
@@ -325,7 +352,8 @@ const Sim = (() => {
         const d = dist2(a.x, a.z, b.x, b.z); if (d < bd) { bd = d; best = a; }
       }
       if (!best) continue;
-      best.job = b.id; b.worker = best.id; best.plan = []; releaseHolds(best);
+      best.job = b.id; best.plan = []; releaseHolds(best);
+      if (!b.worker) b.worker = best.id; else (b.crew || (b.crew = [])).push(best.id);
       if (def.look === 'hirte' && best.base === 'knecht') { best.look = 'hirte'; Bus.emit('agent:look', best); }
       Bus.emit('agent:job', best, b);
     }
@@ -568,7 +596,7 @@ const Sim = (() => {
         const p = pasturePoint(c); c.path = findPath(c.x, c.z, p[0], p[1]); c.pi = 0; c.state = 'path'; c.next = 'graze'; c.hurry = false;
       }
     }
-    const w = b.worker && getA(b.worker); if (w) { releaseHolds(w); w.plan = []; w.carry = null; }
+    for (const w of crewOf(b)) { releaseHolds(w); w.plan = []; w.carry = null; }
     Bus.emit('cow:bellring', b);
   }
   // Herrenlose Kühe haben keinen Stall und zählen hier nicht mit
@@ -894,6 +922,7 @@ const Sim = (() => {
     unlockAll,
     goEndless() { S.mode = 'endless'; unlockAll(); S.seasons = true; S.nextMarket = Math.max(S.nextMarket || 0, S.day + 1); },
     damage, repair, repairCost, hpOf, usable, SAVE_VERSION,
+    setStaff, staffOf, maxStaff, crewOf,
     prop, upgrade, nextLevel, annexesOf, annexOptions, addAnnex,
     hooks: HOOKS,
     // Innenleben für Erweiterungsmodule (nicht für Oberfläche/Grafik gedacht)

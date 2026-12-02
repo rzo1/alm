@@ -382,21 +382,22 @@ const BUILDINGS = {
                  desc: 'Die kleine Kapelle auf dem Hügel. Ihr Glöcklein gibt den Bewohnern Zuversicht.' },
   heustadel:   { name: 'Heustadel', size: [6, 5], h: 4.5, fixed: true,
                  desc: 'Ein alter Stadel voll duftendem Bergheu.' },
-  holzfaeller: { name: 'Holzfällerhütte', size: [6, 5], h: 4, cost: { bretter: 4 }, buildTime: 7, worker: 'Holzknecht', look: 'knecht',
+  holzfaeller: { name: 'Holzfällerhütte', size: [6, 5], h: 4, cost: { bretter: 4 }, buildTime: 7, worker: 'Holzknecht', look: 'knecht', maxWorkers: 3,   // maxWorkers: so viele Leute lassen sich dem Betrieb zuteilen
+                
                  desc: 'Der Holzknecht fällt Bäume in der Umgebung und sägt sie zu Brettern. Am besten nah am Wald bauen.' },
   wohnhuette:  { name: 'Wohnhütte', size: [7, 6], h: 5.5, cost: { bretter: 8 }, buildTime: 9, housing: 2, comfort: 100,
                  levels: [{ name: 'Wohnhaus', cost: { bretter: 12 }, time: 10, housing: 4 }, { name: 'Großes Wohnhaus', cost: { bretter: 20, taler: 25 }, time: 14, housing: 6 }],
                  desc: 'Bietet Platz für zwei Knechte. Neue Bewohner steigen aus dem Tal herauf.' },
   weide:       { name: 'Weide', size: [18, 14], h: 1.5, cost: { bretter: 6 }, buildTime: 5, open: true,
                  desc: 'Eingezäunte Almwiese. Hier grasen die Kühe und geben Milch.' },
-  stall:       { name: 'Kuhstall', size: [10, 7], h: 6, cost: { bretter: 10 }, buildTime: 10, worker: 'Hirte', look: 'hirte', cows: 6,
+  stall:       { name: 'Kuhstall', size: [10, 7], h: 6, cost: { bretter: 10 }, buildTime: 10, worker: 'Hirte', look: 'hirte', cows: 6, maxWorkers: 2,
                  desc: 'Heimat der Kühe. Der Hirte melkt die Tiere und bringt die Milch in den Stall.' },
   // annexOf: lässt sich statt als eigenes Gebäude auch in diese Gebäude einbauen (zählt dann nicht als Gebäude der Alm)
-  sennerei:    { name: 'Sennerei', size: [7, 6], h: 5.5, cost: { bretter: 12 }, buildTime: 10, worker: 'Sennerin', look: 'knecht', annexOf: ['almhaus'],
+  sennerei:    { name: 'Sennerei', size: [7, 6], h: 5.5, cost: { bretter: 12 }, buildTime: 10, worker: 'Sennerin', look: 'knecht', maxWorkers: 2, annexOf: ['almhaus'],
                  desc: 'Im Kupferkessel wird aus zwei Kannen Milch ein Laib Käse. Kurze Wege zum Stall sparen Zeit.' },
   kaesekeller: { name: 'Käsekeller', size: [7, 7], h: 4, cost: { bretter: 10 }, buildTime: 9, slots: 8, annexOf: ['almhaus'],
                  desc: 'Im kühlen Keller reift Jungkäse zu würzigem Bergkäse heran. Fasst acht Laibe.' },
-  sudhuette:   { name: 'Sudhütte', size: [6, 5], h: 4.5, cost: { bretter: 8 }, buildTime: 8, worker: 'Sirupkocher', look: 'knecht',
+  sudhuette:   { name: 'Sudhütte', size: [6, 5], h: 4.5, cost: { bretter: 8 }, buildTime: 8, worker: 'Sirupkocher', look: 'knecht', maxWorkers: 2,
                  desc: 'Der Knecht erntet Holunder von den Sträuchern und kocht daraus Sirup.' },
   // Gesamtvision – in späteren Kampagnen freigeschaltet
   raeucherkammer: { name: 'Räucherkammer', future: true }, saegewerk: { name: 'Sägewerk', future: true },
@@ -943,7 +944,7 @@ const Sim = (() => {
     const b = getB(id); if (!b || amount <= 0) return false;
     b.hp = Math.max(0, hpOf(b) - amount);
     Bus.emit('building:damaged', b, cause);
-    if (b.hp > 0) { if (b.hp < 0.5 && b.worker) { const a = getA(b.worker); if (a) freeAgent(a); } return true; }
+    if (b.hp > 0) { if (b.hp < 0.5) for (const a of crewOf(b)) freeAgent(a); return true; }
     if (BUILDINGS[b.type].fixed) { b.hp = 0.05; return true; }   // Almhaus, Kapelle und Stadel bleiben als Ruine stehen
     Bus.emit('building:destroyed', b, cause);
     demolish(id, true);
@@ -969,7 +970,7 @@ const Sim = (() => {
     for (const q of annexesOf(b)) demolish(q.id, destroyed);   // Einbauten gehen mit dem Haus
     for (const h of HOOKS.demolish) h(b, !!destroyed);
     if (!destroyed) for (const k in def.cost) S.res[k] += Math.floor(def.cost[k] / 2);
-    if (b.worker) { const a = getA(b.worker); if (a) freeAgent(a); }
+    for (const a of crewOf(b)) freeAgent(a);
     for (const a of S.agents) if (a.home === b.id) a.home = null;
     if (b.type === 'stall') for (const c of S.cows) if (c.stall === b.id) { c.stall = null; if (c.state === 'inStall' || c.next === 'inStall') { const d = doorOf(b); if (c.state === 'inStall') { c.x = d[0]; c.z = d[1]; } c.state = 'graze'; c.t = 1; } }
     S.buildings.splice(S.buildings.indexOf(b), 1);
@@ -1010,14 +1011,41 @@ const Sim = (() => {
   }
   function freeAgent(a) {
     releaseHolds(a);
-    const b = a.job && getB(a.job); if (b) b.worker = null;
+    const b = a.job && getB(a.job);
+    if (b) {   // rückt ein Kollege nach, bleibt der Betrieb besetzt
+      if (b.crew) b.crew = b.crew.filter(id => id !== a.id);
+      if (b.worker === a.id || !getA(b.worker)) b.worker = (b.crew && b.crew.length) ? b.crew.shift() : null;
+    }
     a.job = null; a.plan = []; a.carry = null; a.status = 'Ohne Arbeit';
     if (a.look !== a.base) { a.look = a.base; Bus.emit('agent:look', a); }
   }
+  // ---- Personal: Ein Betrieb hat einen ersten Arbeiter (b.worker) und, wenn der Spieler mehr zuteilt, Kollegen (b.crew).
+  // b.staff = gewünschte Kopfzahl (fehlt = 1, 0 = Betrieb ruht), höchstens BUILDINGS[typ].maxWorkers.
+  const maxStaff = b => BUILDINGS[b.type].worker ? (BUILDINGS[b.type].maxWorkers || 1) : 0;
+  const staffOf = b => clamp(b.staff === undefined ? 1 : b.staff, 0, maxStaff(b));
+  function crewOf(b) {
+    const out = []; const w = b.worker && getA(b.worker); if (w) out.push(w);
+    for (const id of b.crew || []) { const a = getA(id); if (a && a.job === b.id && !out.includes(a)) out.push(a); }
+    return out;
+  }
+  function setStaff(id, n) {
+    const b = getB(id); if (!b || !maxStaff(b)) return false;
+    b.staff = clamp(Math.round(n), 0, maxStaff(b));
+    const crew = crewOf(b);
+    while (crew.length > b.staff) freeAgent(crew.pop());   // zuletzt Gekommene gehen zuerst
+    S.jobT = 0;
+    Bus.emit('building:staff', b);
+    return true;
+  }
   function assignJobs() {
-    for (const b of S.buildings) {
+    // erst bekommt jeder Betrieb seinen ersten Arbeiter, dann werden zusätzliche Stellen besetzt
+    for (let pass = 0; pass < 2; pass++) for (const b of S.buildings) {
       const def = BUILDINGS[b.type];
-      if (!def.worker || !usable(b) || (b.worker && getA(b.worker))) continue;
+      if (!def.worker || !usable(b)) continue;
+      if (b.crew) { b.crew = b.crew.filter(id => { const a = getA(id); return a && a.job === b.id; }); if (!b.crew.length) delete b.crew; }
+      if (b.worker && !getA(b.worker)) b.worker = b.crew && b.crew.length ? b.crew.shift() : null;
+      const have = (b.worker ? 1 : 0) + (b.crew ? b.crew.length : 0), want = pass ? staffOf(b) : Math.min(1, staffOf(b));
+      if (have >= want) continue;
       let best = null, bd = 1e9;
       for (const a of S.agents) {
         if (a.job || a.arriving || a.duty) continue;
@@ -1026,7 +1054,8 @@ const Sim = (() => {
         const d = dist2(a.x, a.z, b.x, b.z); if (d < bd) { bd = d; best = a; }
       }
       if (!best) continue;
-      best.job = b.id; b.worker = best.id; best.plan = []; releaseHolds(best);
+      best.job = b.id; best.plan = []; releaseHolds(best);
+      if (!b.worker) b.worker = best.id; else (b.crew || (b.crew = [])).push(best.id);
       if (def.look === 'hirte' && best.base === 'knecht') { best.look = 'hirte'; Bus.emit('agent:look', best); }
       Bus.emit('agent:job', best, b);
     }
@@ -1269,7 +1298,7 @@ const Sim = (() => {
         const p = pasturePoint(c); c.path = findPath(c.x, c.z, p[0], p[1]); c.pi = 0; c.state = 'path'; c.next = 'graze'; c.hurry = false;
       }
     }
-    const w = b.worker && getA(b.worker); if (w) { releaseHolds(w); w.plan = []; w.carry = null; }
+    for (const w of crewOf(b)) { releaseHolds(w); w.plan = []; w.carry = null; }
     Bus.emit('cow:bellring', b);
   }
   // Herrenlose Kühe haben keinen Stall und zählen hier nicht mit
@@ -1595,6 +1624,7 @@ const Sim = (() => {
     unlockAll,
     goEndless() { S.mode = 'endless'; unlockAll(); S.seasons = true; S.nextMarket = Math.max(S.nextMarket || 0, S.day + 1); },
     damage, repair, repairCost, hpOf, usable, SAVE_VERSION,
+    setStaff, staffOf, maxStaff, crewOf,
     prop, upgrade, nextLevel, annexesOf, annexOptions, addAnnex,
     hooks: HOOKS,
     // Innenleben für Erweiterungsmodule (nicht für Oberfläche/Grafik gedacht)
@@ -8123,7 +8153,13 @@ const UI = (() => {
       h += `<div class="row"><span>Zustand</span>${bar(Sim.hpOf(b) * 100, Sim.hpOf(b) < 0.5 ? 'low' : '')}</div>${Sim.usable(b) ? '' : '<div class="status bad">Schwer beschädigt – der Betrieb steht still.</div>'}
         <button class="btn gold wide" data-act="repair" ${can ? '' : 'disabled'}>Reparieren (${Object.keys(rc).map(k => `${ic(k)} ${rc[k]}`).join(' ')})</button>`;
     }
-    if (d.worker) { const w = b.worker && Sim.getA(b.worker); h += w ? `<div class="row"><span>${d.worker}</span><b>${w.name}</b></div><div class="status">${w.status}</div>` : `<div class="status bad">Kein Arbeiter frei – baue eine Wohnhütte, dann zieht ein Knecht zu.</div>`; }
+    if (d.worker) {
+      const crew = Sim.crewOf(b), want = Sim.staffOf(b), max = Sim.maxStaff(b);
+      h += crew.map(w => `<div class="row"><span>${d.worker}</span><b>${w.name}</b></div><div class="status">${w.status}</div>`).join('');
+      if (max > 1 || want === 0) h += `<div class="row"><span>${ic('pop')} Personal</span><div class="seg"><button data-act="staff-" ${want > 0 ? '' : 'disabled'}>−</button><button class="on" disabled>${crew.length} / ${want}</button><button data-act="staff+" ${want < max ? '' : 'disabled'}>+</button></div></div>`;
+      if (want === 0) h += `<div class="status">Der Betrieb ruht – niemand ist zugeteilt.</div>`;
+      else if (crew.length < want) h += `<div class="status bad">${crew.length ? 'Es fehlen Leute' : 'Kein Arbeiter frei'} – baue oder erweitere eine Wohnhütte, dann zieht ein Knecht zu.</div>`;
+    }
     if (d.housing) { const res = S.agents.filter(a => a.home === b.id); h += `<div class="row"><span>${ic('pop')} Bewohner</span><b>${res.length} / ${Sim.prop(b, 'housing')}</b></div><div class="list">${res.map(a => a.name).join(', ') || '– noch niemand –'}</div>`; }
     if (b.type === 'almhaus') h += `<div class="row big"><span>${ic('sat')} Zufriedenheit</span><b>${S.sat.toFixed(0)} %</b></div>` + rationCtl(S) + `<div class="hint">Vorräte: ${ic('proviant')} ${Math.floor(S.res.proviant)} – reichen die nicht, essen deine Leute, was die Alm selbst hergibt: erst Milch und Jungkäse, zuletzt Bergkäse und Sirup.</div>`;
     if (b.type === 'almhaus' && SEASONS[S.season].heat) h += `<div class="row"><span>${ic('bretter')} Brennholz</span><b class="${S.warm < 1 ? 'bad' : ''}">${S.warm < 1 ? 'reicht nicht – die Leute frieren' : 'die Stuben sind warm'}</b></div>`;
@@ -8159,6 +8195,7 @@ const UI = (() => {
     const act = b.dataset.act, S = Sim.S; click();
     if (EXT.act[act]) EXT.act[act](infoSel, S);
     else if (act === 'milk') { if (Sim.milkCow(infoSel.ref.id)) Sound.play('milk', 0.8); else Sound.play('error'); }
+    else if (act === 'staff+' || act === 'staff-') Sim.setStaff(infoSel.ref.id, Sim.staffOf(infoSel.ref) + (act === 'staff+' ? 1 : -1));
     else if (act === 'upgrade') { if (Sim.upgrade(infoSel.ref.id)) Sound.play('place'); else Sound.play('error'); }
     else if (act.startsWith('annex:')) { if (Sim.addAnnex(infoSel.ref.id, act.slice(6))) Sound.play('place'); else Sound.play('error'); }
     else if (act.startsWith('goto:')) { const q = Sim.getB(+act.slice(5)); if (q) { select({ kind: 'building', ref: q }); return; } }
