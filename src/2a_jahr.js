@@ -50,6 +50,9 @@ if (RES.wildbret) RES.wildbret.perish = 2160;
 Object.assign(BUILDINGS.heustadel, { hay: 60, hand: 'Mahder' });
 BUILDINGS.heuschober = { name: 'Heuschober', size: [6, 5], h: 4.2, cost: { bretter: 8 }, buildTime: 8, hay: 60, hand: 'Mahder',
   desc: 'Ein zweiter Stadel fürs Bergheu samt eigenem Mahder. Jeder Schober fasst Heu für sechs Kühe über einen Winter.' };
+// Ausbaustufe: mehr Fassung auf demselben Platz und Platz für einen zweiten Einbau (z. B. Schlafboden = Kammer, Hühnersteige)
+BUILDINGS.heuschober.annexSlots = 1;
+BUILDINGS.heuschober.levels = [{ name: 'Großer Heuschober', cost: { bretter: 10, taler: 10 }, time: 8, hay: 100, annexSlots: 2 }];
 BUILD_ORDER.push('heuschober');
 
 BALANCE.jahr = {
@@ -74,8 +77,8 @@ SEASONS.herbst.buy = { proviant: 1.5, mehl: 1.5 };
   const X = Sim.X, J = BALANCE.jahr;
   const on = S => !!S.seasons;
   const winter = S => on(S) && S.season === 'winter';
-  const isHay = b => !!BUILDINGS[b.type].hay;
-  const hayCap = S => { let c = 0; for (const b of S.buildings) if (isHay(b) && b.prog >= 1) c += BUILDINGS[b.type].hay; return c; };
+  const isHay = b => !!Sim.prop(b, 'hay');
+  const hayCap = S => { let c = 0; for (const b of S.buildings) if (b.prog >= 1) c += Sim.prop(b, 'hay') || 0; return c; };
   const warn = (S, text, kind) => { if (S.mode !== 'menu') Bus.emit('toast', text, kind); };
   let tick = 0, accDt = 0, accDh = 0, openAge = 0;
   Bus.on('state:new', () => { tick = 0; accDt = 0; accDh = 0; openAge = 0; });
@@ -243,7 +246,7 @@ SEASONS.herbst.buy = { proviant: 1.5, mehl: 1.5 };
     }
     if (arrived && !moving) warn(S, 'Die Herde ist wohlbehalten im Tal angekommen und überwintert dort.');
   }
-  const stallRoom = (S, b) => BUILDINGS.stall.cows - S.cows.filter(c => c.stall === b.id).length;
+  const stallRoom = (S, b) => Sim.prop(b, 'cows') - S.cows.filter(c => c.stall === b.id).length;
   function comeUp(S, o, i) {
     const st = o.stall && Sim.getB(o.stall), home = st && st.type === 'stall' && stallRoom(S, st) > 0 ? st : S.buildings.find(b => b.type === 'stall' && b.prog >= 1 && stallRoom(S, b) > 0);
     const c = { id: o.id, name: o.name, x: Terrain.pathX(X.VALLEY.z) + Math.random() * 2, z: X.VALLEY.z + i * 2.5, hd: Math.PI, state: 'path', next: 'graze', anim: 'walk',

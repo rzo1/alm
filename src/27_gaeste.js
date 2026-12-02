@@ -108,17 +108,18 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
 
   // ------------------------------- Plätze ----------------------------------
   // Terrasse vor dem Haus (im Grundriss): zwei Tische mit je vier Sitzplätzen, dazu Stehplätze am Geländer
-  function seatLocal(i) {
-    const n = BUILDINGS.wirtshaus.seats;
-    if (i < n) { const tx = i >> 2 ? 3.1 : -3.1, sx = i & 1 ? 0.55 : -0.55, front = i & 2 ? 1 : -1; return [tx + sx, 2.1 + front * 0.8, front > 0 ? Math.PI : 0, 1]; }
+  // Ausbaustufen haben mehr Sitzplätze (Kennwert seats, je Tisch vier): TABLES = Lage der Tische je Tischzahl (dieselben Maße nutzt das Modell)
+  const TABLES = { 2: [-3.1, 3.1], 3: [-3.5, 0, 3.5], 4: [-3.9, -1.3, 1.3, 3.9] };
+  function seatLocal(i, n) {
+    if (i < n) { const T = TABLES[n >> 2] || TABLES[2], tx = T[(i >> 2) % T.length], sx = (i & 1 ? 0.55 : -0.55) * (T.length > 3 ? 0.8 : 1), front = i & 2 ? 1 : -1; return [tx + sx, 2.1 + front * 0.8, front > 0 ? Math.PI : 0, 1]; }
     return [[-4.4, 4.4, -2.0, 2.0, -3.2, 3.2][(i - n) % 6], 3.85, 0, 0];
   }
   function seatOf(b, i) {
-    const l = seatLocal(i), p = Sim.localToWorld(b, l[0], l[1]);
+    const l = seatLocal(i, Sim.prop(b, 'seats')), p = Sim.localToWorld(b, l[0], l[1]);
     return { x: p[0], z: p[1], hd: l[2] + b.rot * Math.PI / 2, sit: l[3] };
   }
   function freeSeat(b) {
-    const S = st(), n = BUILDINGS.wirtshaus.seats + G.standing;
+    const S = st(), n = Sim.prop(b, 'seats') + G.standing;
     for (let i = 0; i < n; i++) if (!S.guests.some(g => g.inn === b.id && g.seat === i)) return i;
     return null;
   }
@@ -140,13 +141,13 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
   }
   function beds() {
     const S = st(); let cap = 0;
-    for (const b of bedHouses()) cap += BUILDINGS[b.type].beds;
+    for (const b of bedHouses()) cap += Sim.prop(b, 'beds');
     const used = S.guests.filter(g => g.bed).length;
     return { cap, used, free: Math.max(0, cap - used) };
   }
   function freeBed(except) {
     const S = st();
-    return bedHouses(except).find(b => S.guests.filter(g => g.bed === b.id).length < BUILDINGS[b.type].beds) || null;
+    return bedHouses(except).find(b => S.guests.filter(g => g.bed === b.id).length < Sim.prop(b, 'beds')) || null;
   }
 
   // -------------------------------- Wege -----------------------------------
@@ -388,8 +389,8 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     const f = factor(); if (f <= 0) return;
     const I = S.inn; I.t -= dt * f; if (I.t > 0) return;
     I.t = G.interval * (0.6 + 0.8 * Math.random());
-    const inn = S.buildings.filter(b => isInn(b) && Sim.usable(b)).length;
-    if (S.guests.filter(g => g.state !== 'away' && g.state !== 'sleep').length >= (inn ? inn * (BUILDINGS.wirtshaus.seats + G.standing) : 4)) return;
+    let inn = 0; for (const b of S.buildings) if (isInn(b) && Sim.usable(b)) inn += Sim.prop(b, 'seats') + G.standing;   // Plätze aller Gasthäuser (Ausbaustufen fassen mehr)
+    if (S.guests.filter(g => g.state !== 'away' && g.state !== 'sleep').length >= (inn || 4)) return;
     spawn(groupSize());
   }
   // Titelbild: ein paar Wanderer als Belebung, ohne Wirkung auf Vorräte, Kasse oder Ruf

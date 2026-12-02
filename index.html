@@ -90,6 +90,9 @@ h1,h2,h3,h4{margin:0;font-weight:700;letter-spacing:.04em}
 .bbtn{flex:none;width:92px;font:inherit;color:var(--cream);background:linear-gradient(rgba(60,38,20,.6),rgba(20,12,5,.7));border:2px solid var(--iron);border-radius:8px;cursor:pointer;padding:3px 3px 5px;display:flex;flex-direction:column;align-items:center;gap:1px;box-shadow:inset 0 1px 0 rgba(255,225,170,.2);text-shadow:0 1px 0 #000;transition:transform .1s,filter .1s}
 .bbtn img:not(.ic){width:68px;height:68px}.bbtn span{font-size:12.5px;font-weight:700;line-height:1.1}.bbtn em{font-style:normal;font-size:12px;color:var(--gold)}.bbtn em .ic{width:15px;height:15px}
 .bbtn:hover{transform:translateY(-3px);filter:brightness(1.2)}.bbtn.active{border-color:var(--gold);box-shadow:0 0 12px var(--gold)}.bbtn.poor em{color:#ff9a7a}.bbtn.poor img:not(.ic){filter:grayscale(.7) brightness(.7)}
+.bbtn.up{position:relative}.bbtn.up::after{content:'▲';position:absolute;top:2px;right:5px;font-size:10px;line-height:1;color:var(--gold);text-shadow:0 1px 2px #000;pointer-events:none}
+.perks{margin:6px 0 0;padding-left:18px;font-size:12.5px;line-height:1.35}.perks li{margin:1px 0}
+.annexlist{max-height:38vh;overflow-y:auto;margin-top:2px;padding-right:2px}.anote{font-size:11.5px;line-height:1.3;opacity:.8;margin:1px 4px 5px}
 .bbtn.soon{cursor:default;opacity:.55;justify-content:center}.bbtn.soon .ic{width:30px;height:30px;margin:14px 0 6px}
 #placebar{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);display:flex;gap:8px;align-items:center;padding:8px 12px;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 16px)}
 #trade-btn{position:absolute;bottom:calc(var(--bot,120px) + 8px);left:50%;transform:translateX(-50%);font-size:17px;animation:pulse 1.6s infinite}
@@ -865,33 +868,45 @@ const RES_ORDER = ['taler', 'bretter', 'proviant', 'milch', 'kaese', 'bergkaese'
 
 const BUILDINGS = {
   // levels: Ausbaustufen (überschreiben Werte des Grundgebäudes); annexSlots: so viele Betriebe lassen sich einbauen (siehe annexOf)
+  // Jede Stufe: name, cost, time (Umbauzeit in Sekunden) und die Kennwerte, die sie ändert – gelesen wird immer über Sim.prop(b, 'wert').
+  // Was eine Stufe bringt, zeigt das Infofenster aus diesen Kennwerten (Sim.ausbau.perks, 29_einbauten.js); notes = zusätzliche Stichpunkte.
   almhaus:     { name: 'Altes Almhaus', size: [10, 8], h: 6.5, fixed: true, housing: 2, comfort: 60, annexSlots: 1,
                  levels: [{ name: 'Ausgebautes Almhaus', cost: { bretter: 18, taler: 30 }, time: 14, housing: 4, comfort: 80, annexSlots: 2 },
                           { name: 'Stattlicher Almhof', cost: { bretter: 30, taler: 80 }, time: 20, housing: 6, comfort: 100, annexSlots: 3 }],
                  desc: 'Großvaters Almhaus. Verwittert, aber standhaft – Lager, Vorratskammer und Handelsplatz der Alm.' },
   kapelle:     { name: 'Bergkapelle', size: [5, 7], h: 9, fixed: true, faith: 80,
+                 levels: [{ name: 'Bergkirche', cost: { bretter: 30, taler: 80 }, time: 24, faith: 95, annexSlots: 1, notes: ['Turm mit Uhr und zweiter Glocke'] }],
                  desc: 'Die kleine Kapelle auf dem Hügel. Ihr Glöcklein gibt den Bewohnern Zuversicht.' },
-  heustadel:   { name: 'Heustadel', size: [6, 5], h: 4.5, fixed: true,
+  heustadel:   { name: 'Heustadel', size: [6, 5], h: 4.5, fixed: true, annexSlots: 1,
                  desc: 'Ein alter Stadel voll duftendem Bergheu.' },
   holzfaeller: { name: 'Holzfällerhütte', size: [6, 5], h: 4, cost: { bretter: 4 }, buildTime: 7, worker: 'Holzknecht', look: 'knecht', maxWorkers: 3,   // maxWorkers: so viele Leute lassen sich dem Betrieb zuteilen
-                
+                 // Sägewerk: am Bach treibt ein Wasserrad das Gatter (speed darf wie jeder Kennwert eine Funktion des Gebäudes sein)
+                 levels: [{ name: 'Sägewerk', cost: { bretter: 24, taler: 30 }, time: 16, boards: 4, speed: b => Sim.ausbau.nearWater(b) ? 2 : 1.4, maxWorkers: 4, annexSlots: 1,
+                            notes: ['Sägegatter: sägt 40 % schneller – am Bach mit Wasserrad doppelt so schnell'] }],
                  desc: 'Der Holzknecht fällt Bäume in der Umgebung und sägt sie zu Brettern. Am besten nah am Wald bauen.' },
   wohnhuette:  { name: 'Wohnhütte', size: [7, 6], h: 5.5, cost: { bretter: 8 }, buildTime: 9, housing: 2, comfort: 100,
-                 levels: [{ name: 'Wohnhaus', cost: { bretter: 12 }, time: 10, housing: 4 }, { name: 'Großes Wohnhaus', cost: { bretter: 20, taler: 25 }, time: 14, housing: 6 }],
+                 // annexNoise: Ein Betrieb im Wohnhaus stört (Lärm, Rauch) – je Einbau sinkt die Wohnlichkeit um so viele Punkte (× BUILDINGS.einbau.noise)
+                 levels: [{ name: 'Wohnhaus', cost: { bretter: 12 }, time: 10, housing: 4, annexSlots: 1, annexNoise: 8 }, { name: 'Großes Wohnhaus', cost: { bretter: 20, taler: 25 }, time: 14, housing: 6, annexSlots: 2 }],
                  desc: 'Bietet Platz für zwei Knechte. Neue Bewohner steigen aus dem Tal herauf.' },
   weide:       { name: 'Weide', size: [18, 14], h: 1.5, cost: { bretter: 6 }, buildTime: 5, open: true,
+                 levels: [{ name: 'Weide mit Unterstand', cost: { bretter: 10 }, time: 8, milk: 1.15, calm: true }],
                  desc: 'Eingezäunte Almwiese. Hier grasen die Kühe und geben Milch.' },
   stall:       { name: 'Kuhstall', size: [10, 7], h: 6, cost: { bretter: 10 }, buildTime: 10, worker: 'Hirte', look: 'hirte', cows: 6, maxWorkers: 2,
+                 levels: [{ name: 'Großer Kuhstall', cost: { bretter: 16, taler: 20 }, time: 12, cows: 9, annexSlots: 1 },
+                          { name: 'Stallhof mit Heuboden', cost: { bretter: 26, taler: 50 }, time: 16, cows: 12, hay: 20, staff: 2, maxWorkers: 3, annexSlots: 2 }],
                  desc: 'Heimat der Kühe. Der Hirte melkt die Tiere und bringt die Milch in den Stall.' },
   // annexOf: lässt sich statt als eigenes Gebäude auch in diese Gebäude einbauen (zählt dann nicht als Gebäude der Alm)
-  sennerei:    { name: 'Sennerei', size: [7, 6], h: 5.5, cost: { bretter: 12 }, buildTime: 10, worker: 'Sennerin', look: 'knecht', maxWorkers: 2, annexOf: ['almhaus'],
+  sennerei:    { name: 'Sennerei', size: [7, 6], h: 5.5, cost: { bretter: 12 }, buildTime: 10, worker: 'Sennerin', look: 'knecht', maxWorkers: 2, annexOf: ['almhaus'], annexSlots: 1,
+                 levels: [{ name: 'Große Sennerei', cost: { bretter: 16, taler: 30 }, time: 12, batch: 2, maxWorkers: 3, notes: ['Großer Kessel: zwei Laibe je Arbeitsgang'] }],
                  desc: 'Im Kupferkessel wird aus zwei Kannen Milch ein Laib Käse. Kurze Wege zum Stall sparen Zeit.' },
-  kaesekeller: { name: 'Käsekeller', size: [7, 7], h: 4, cost: { bretter: 10 }, buildTime: 9, slots: 8, annexOf: ['almhaus'],
+  kaesekeller: { name: 'Käsekeller', size: [7, 7], h: 4, cost: { bretter: 10 }, buildTime: 9, slots: 8, annexOf: ['almhaus'], annexSlots: 1,
+                 levels: [{ name: 'Tiefer Käsekeller', cost: { bretter: 14, taler: 25 }, time: 12, slots: 14, ripen: 1.25, annexSlots: 2 }],
                  desc: 'Im kühlen Keller reift Jungkäse zu würzigem Bergkäse heran. Fasst acht Laibe.' },
   sudhuette:   { name: 'Sudhütte', size: [6, 5], h: 4.5, cost: { bretter: 8 }, buildTime: 8, worker: 'Sirupkocher', look: 'knecht', maxWorkers: 2,
+                 levels: [{ name: 'Sudhaus', cost: { bretter: 12, taler: 20 }, time: 10, batch: 2, maxWorkers: 3, notes: ['Zweiter Kessel: zwei Körbe Holunder und zwei Flaschen Sirup je Gang'] }],
                  desc: 'Der Knecht erntet Holunder von den Sträuchern und kocht daraus Sirup.' },
   // Gesamtvision – in späteren Kampagnen freigeschaltet
-  raeucherkammer: { name: 'Räucherkammer', future: true }, saegewerk: { name: 'Sägewerk', future: true },
+  raeucherkammer: { name: 'Räucherkammer', future: true },   // das Sägewerk ist die Ausbaustufe der Holzfällerhütte
   brennerei: { name: 'Brennerei', future: true }, wirtshaus: { name: 'Wirtshaus', future: true },
   markt: { name: 'Markt', future: true }, lager: { name: 'Lager', future: true }, wachturm: { name: 'Wachturm', future: true },
 };
@@ -1422,8 +1437,19 @@ const Sim = (() => {
   // Eigenschaft eines Gebäudes unter Berücksichtigung seiner Ausbaustufe (b.lvl)
   function prop(b, key) {
     const d = BUILDINGS[b.type];
-    for (let l = Math.min(b.lvl || 0, (d.levels || []).length); l > 0; l--) if (d.levels[l - 1][key] !== undefined) return d.levels[l - 1][key];
-    return d[key];
+    let v = d[key];
+    // Einbauten sind etwas kleiner als das eigene Gebäude (BUILDINGS.x.annex = { kennwert: wert }) – erst im voll ausgebauten Haus haben sie die volle Größe
+    if (b.host && d.annex && d.annex[key] !== undefined) { const h = getB(b.host); if (d.annexFixed || !h || (h.lvl || 0) < (BUILDINGS[h.type].levels || []).length) return d.annex[key]; }   // annexFixed: bleibt immer klein (Stallteil im Wohnhaus)
+    for (let l = Math.min(b.lvl || 0, (d.levels || []).length); l > 0; l--) if (d.levels[l - 1][key] !== undefined) { v = d.levels[l - 1][key]; break; }
+    return typeof v === 'function' ? v(b) : v;   // ein Kennwert darf vom Standort abhängen (z. B. Wasserrad nur am Bach)
+  }
+  // Wohnlichkeit eines Hauses: Betriebe im Wohnhaus (Einbauten) stören ein wenig – je Einbau annexNoise Punkte (× BUILDINGS.einbau.noise)
+  // Eine Kammer unter fremdem Dach (Einbau mit housing) ist so wohnlich, wie ihr Wirtsgebäude es zulässt (BUILDINGS.wirt.roomComfort: Stallgeruch, Gaststube …).
+  function comfortOf(h) {
+    let c = prop(h, 'comfort'); const n = prop(h, 'annexNoise');
+    if (h.host) { const w = getB(h.host); if (w) c += BUILDINGS[w.type].roomComfort || 0; }
+    if (n) for (const q of S.buildings) if (q.host === h.id && q.prog >= 1) { const k = BUILDINGS[q.type].noise; c -= n * (k === undefined ? 1 : k); }
+    return Math.max(20, c);
   }
   const getA = id => S.agents.find(a => a.id === id);
   const done = b => b && b.prog >= 1;
@@ -1510,6 +1536,7 @@ const Sim = (() => {
   }
   function place(type, x, z, rot, opt = {}) {
     const def = BUILDINGS[type];
+    if (def.annexOnly) return null;   // gibt es nur als Einbau (Sim.addAnnex)
     if (def.grid) { x = gridSnap(x); z = gridSnap(z); }
     if (!opt.free) {
       if (!canAfford(type) || !canPlace(type, x, z, rot).ok) return null;
@@ -1534,34 +1561,60 @@ const Sim = (() => {
     return b;
   }
   // ---- Ausbau: Stufen (mehr Betten statt mehr Häuser) und Einbauten (Betrieb im Haus statt eigenes Gebäude) ----
-  const nextLevel = b => (BUILDINGS[b.type].levels || [])[b.lvl || 0] || null;
+  // Einbauten (b.host) lassen sich nicht ausbauen: Wer den größeren Kessel will, braucht ein eigenes Gebäude
+  const nextLevel = b => (!b.host && (BUILDINGS[b.type].levels || [])[b.lvl || 0]) || null;
   const affordable = c => Object.keys(c || {}).every(k => (S.res[k] || 0) >= c[k]);
   function upgrade(id) {
     const b = getB(id), n = b && nextLevel(b);
     if (!n || b.prog < 1 || b.up || !affordable(n.cost)) return false;
     for (const k in n.cost) S.res[k] -= n.cost[k];
-    b.up = n.time || 10;   // während des Umbaus bleibt das Haus bewohnbar
+    b.up = n.time || 10;   // während des Umbaus bleibt das Haus bewohnbar und der Betrieb läuft weiter
     Bus.emit('building:upgrading', b);
     return true;
   }
   const annexesOf = b => S.buildings.filter(q => q.host === b.id);
-  // Welche Betriebe sich in b einbauen lassen: [{ type, ok, why }]
+  // Ein Einbau kostet etwas mehr als das eigene Gebäude (Umbau im Bestand): Faktor BUILDINGS.x.annexCost, sonst ANNEX_COST
+  const ANNEX_COST = 1.25;
+  function annexCost(type) {
+    const d = BUILDINGS[type], k = d.annexCost === undefined ? ANNEX_COST : d.annexCost, out = {};
+    for (const r in d.cost || {}) out[r] = Math.ceil(d.cost[r] * k);
+    return out;
+  }
+  // unlockWith: gilt als freigeschaltet, sobald es das genannte Gebäude ist (die Kammer kommt mit der Wohnhütte)
+  const isUnlocked = t => S.unlocked.includes(t) || (!!BUILDINGS[t].unlockWith && S.unlocked.includes(BUILDINGS[t].unlockWith));
+  // Warum sich ein Betrieb gerade nicht in ein Haus einbauen lässt ('' = geht)
+  function annexBlock(hostId, type) {
+    const b = getB(hostId), d = BUILDINGS[type];
+    if (!b || !d || d.future) return 'Das gibt es nicht.';
+    if (b.host) return 'Ein Einbau nimmt selbst keine Einbauten auf.';
+    if (!d.annexOf || !d.annexOf.includes(b.type)) return `${d.name} lässt sich hier nicht einbauen.`;
+    if (b.prog < 1) return 'Das Haus ist noch nicht fertig.';
+    const slots = prop(b, 'annexSlots') || 0;
+    if (!slots) return nextLevel(b) ? 'Hier ist noch kein Platz – erst ausbauen.' : 'Hier ist kein Platz für Einbauten.';
+    if (!isUnlocked(type)) return `${d.name} ist noch nicht freigeschaltet.`;
+    const from = d.annexFrom && d.annexFrom[b.type]; if (from && (b.lvl || 0) < from) return `Erst im ausgebauten Haus (${BUILDINGS[b.type].levels[from - 1].name}).`;
+    if (slots - annexesOf(b).length <= 0) return nextLevel(b) ? 'Kein Platz mehr im Haus – erst ausbauen' : 'Kein Platz mehr im Haus';
+    if (!affordable(annexCost(type))) return 'Zu wenig Baumaterial';
+    return '';
+  }
+  // Welche Betriebe sich in b einbauen lassen: [{ type, ok, why, cost }] – nur Freigeschaltetes
   function annexOptions(b) {
-    const free = (prop(b, 'annexSlots') || 0) - annexesOf(b).length, out = [];
-    if (b.prog < 1 || !prop(b, 'annexSlots')) return out;
+    const out = [];
+    if (b.prog < 1 || b.host || !prop(b, 'annexSlots')) return out;
     for (const t of BUILD_ORDER) {
-      const d = BUILDINGS[t]; if (!d || !d.annexOf || !d.annexOf.includes(b.type) || !S.unlocked.includes(t)) continue;
-      out.push({ type: t, ok: free > 0 && canAfford(t), why: free <= 0 ? 'Kein Platz mehr im Haus – erst ausbauen' : canAfford(t) ? '' : 'Zu wenig Baumaterial' });
+      const d = BUILDINGS[t]; if (!d || !d.annexOf || !d.annexOf.includes(b.type) || !isUnlocked(t)) continue;
+      const why = annexBlock(b.id, t); out.push({ type: t, ok: !why, why, cost: annexCost(t) });
     }
     return out;
   }
   function addAnnex(hostId, type) {
-    const h = getB(hostId), o = h && annexOptions(h).find(q => q.type === type);
-    if (!o || !o.ok) return null;
-    const def = BUILDINGS[type];
-    for (const k in def.cost) S.res[k] -= def.cost[k];
+    const h = getB(hostId);
+    if (!h || annexBlock(hostId, type)) return null;
+    const def = BUILDINGS[type], cost = annexCost(type);
+    for (const k in cost) S.res[k] -= cost[k];
     const b = { id: S.nextId++, type, x: h.x, z: h.z, rot: h.rot, prog: 0, worker: null, host: h.id };
     if (def.slots) b.slots = [];
+    if (type === 'stall') { b.shelter = false; b.milk = 0; }
     S.buildings.push(b); Bus.emit('building:add', b);
     return b;
   }
@@ -1571,6 +1624,8 @@ const Sim = (() => {
   const usable = b => !!b && b.prog >= 1 && hpOf(b) >= 0.5 && (!b.host || usable(getB(b.host)));
   function damage(id, amount, cause) {
     const b = getB(id); if (!b || amount <= 0) return false;
+    const tough = prop(b, 'tough'); if (tough !== undefined) amount *= tough;   // gemauerte Ausbaustufen nehmen weniger Schaden
+    if (amount <= 0) return false;
     b.hp = Math.max(0, hpOf(b) - amount);
     Bus.emit('building:damaged', b, cause);
     if (b.hp > 0) { if (b.hp < 0.5) for (const q of [b].concat(annexesOf(b))) for (const a of crewOf(q)) freeAgent(a); return true; }   // auch die Leute in den Einbauten
@@ -1579,8 +1634,14 @@ const Sim = (() => {
     demolish(id, true);
     return true;
   }
+  // Was in einem Gebäude steckt: Baukosten samt aller erreichten Ausbaustufen (danach richtet sich die Reparatur)
+  function worth(b) {
+    const d = BUILDINGS[b.type], out = Object.assign({}, d.cost || { bretter: 8 });
+    for (let l = 0; l < Math.min(b.lvl || 0, (d.levels || []).length); l++) for (const k in d.levels[l].cost || {}) out[k] = (out[k] || 0) + d.levels[l].cost[k];
+    return out;
+  }
   function repairCost(b) {
-    const c = BUILDINGS[b.type].cost || { bretter: 8 }, out = {};
+    const c = worth(b), out = {};
     for (const k in c) out[k] = Math.max(1, Math.ceil(c[k] * (1 - hpOf(b)) * 0.6));
     return out;
   }
@@ -1650,8 +1711,9 @@ const Sim = (() => {
   }
   // ---- Personal: Ein Betrieb hat einen ersten Arbeiter (b.worker) und, wenn der Spieler mehr zuteilt, Kollegen (b.crew).
   // b.staff = gewünschte Kopfzahl (fehlt = 1, 0 = Betrieb ruht), höchstens BUILDINGS[typ].maxWorkers.
-  const maxStaff = b => BUILDINGS[b.type].worker ? (BUILDINGS[b.type].maxWorkers || 1) : 0;
-  const staffOf = b => clamp(b.staff === undefined ? 1 : b.staff, 0, maxStaff(b));
+  // Ausbaustufen können mehr Stellen bieten (maxWorkers) und von sich aus mehr Leute beschäftigen (staff = Kopfzahl ohne eigene Zuteilung).
+  const maxStaff = b => BUILDINGS[b.type].worker ? (prop(b, 'maxWorkers') || 1) : 0;
+  const staffOf = b => clamp(b.staff === undefined ? (prop(b, 'staff') || 1) : b.staff, 0, maxStaff(b));
   function crewOf(b) {
     const out = []; const w = b.worker && getA(b.worker); if (w) out.push(w);
     for (const id of b.crew || []) { const a = getA(id); if (a && a.job === b.id && !out.includes(a)) out.push(a); }
@@ -1665,6 +1727,26 @@ const Sim = (() => {
     S.jobT = 0;
     Bus.emit('building:staff', b);
     return true;
+  }
+  // Wohnt, wo er arbeitet: Ist im Haus der Arbeitsstelle (Kammer im Stall, in der Sennerei …) ein Bett frei, zieht der Arbeiter dort ein.
+  // Geprüft wird nur, wenn er die Stelle antritt oder die Kammer fertig wird – niemand zieht ständig um.
+  function liveIn(a, b) {
+    const hid = b.host || b.id; if (a.arriving) return false;
+    const cur = a.home && getB(a.home); if (cur && (cur.host === hid || cur.id === hid)) return false;
+    for (const q of S.buildings) {
+      if (q.host !== hid || q.prog < 1) continue;
+      const n = prop(q, 'housing'); if (!n || S.agents.filter(o => o.home === q.id).length >= n) continue;
+      a.home = q.id; Bus.emit('agent:moved', a, q); return true;
+    }
+    return false;
+  }
+  // Wer sein Dach verloren hat (Abriss, Brand), sucht sich das nächste freie Bett
+  function rehome() {
+    for (const a of S.agents) {
+      if (a.arriving || (a.home && getB(a.home))) continue;
+      const f = housing().free[0]; if (!f) return;
+      a.home = f.id; Bus.emit('agent:moved', a, f);
+    }
   }
   function assignJobs() {
     // erst bekommt jeder Betrieb seinen ersten Arbeiter, dann werden zusätzliche Stellen besetzt
@@ -1685,6 +1767,7 @@ const Sim = (() => {
       if (!best) continue;
       best.job = b.id; best.plan = []; releaseHolds(best);
       if (!b.worker) b.worker = best.id; else (b.crew || (b.crew = [])).push(best.id);
+      liveIn(best, b);
       if (def.look === 'hirte' && best.base === 'knecht') { best.look = 'hirte'; Bus.emit('agent:look', best); }
       Bus.emit('agent:job', best, b);
     }
@@ -1710,7 +1793,7 @@ const Sim = (() => {
       return [go(t.x + Math.sin(ang) * 1.3, t.z + Math.cos(ang) * 1.3, 'Geht zum Baum'),
         anim('chop', 5, 'Fällt einen Baum', { fx: t.x, fz: t.z, snd: 'chop' }), act('fell', { tree: best }),
         go(d[0], d[1], 'Trägt den Stamm zur Hütte'), anim('saw', 3.5, 'Sägt Bretter', { snd: 'saw', busy: b.id, fx: b.x, fz: b.z }),
-        act('deliver', { res: 'bretter', n: BALANCE.boardsPerTree })];
+        act('deliver', { res: 'bretter', n: prop(b, 'boards') || BALANCE.boardsPerTree })];
     },
     stall(a, b) {
       const d = doorOf(b);
@@ -1741,12 +1824,14 @@ const Sim = (() => {
         if (m > bm || (m === bm && dd < bd)) { bm = m; bd = dd; src = q; }
       }
       if (!src) src = depot(b.x, b.z) || nearestB('stall', b.x, b.z);
+      // großer Kessel (Ausbaustufe, batch): mehrere Laibe je Arbeitsgang, solange die Milch dafür reicht
+      const nb = clamp(Math.floor(S.res.milch / BALANCE.milkPerCheese), 1, prop(b, 'batch') || 1);
       const sd = src ? doorOf(src) : d;
       const kel = nearestB('kaesekeller', b.x, b.z);
-      const plan = [go(sd[0], sd[1], 'Holt Milch'), act('take', { res: 'milch', n: BALANCE.milkPerCheese, from: src && src.id }),
+      const plan = [go(sd[0], sd[1], 'Holt Milch'), act('take', { res: 'milch', n: BALANCE.milkPerCheese * nb, from: src && src.id }),
         go(d[0], d[1], 'Trägt Milch zur Sennerei'), anim('work', BALANCE.cheeseTime, 'Rührt den Käse im Kessel', { busy: b.id, fx: b.x, fz: b.z, snd: 'stir' }), act('carry', { what: 'kaese' })];
       if (kel) { const kd = doorOf(kel); plan.push(go(kd[0], kd[1], 'Bringt den Laib in den Käsekeller')); }
-      plan.push(act('deliver', { res: 'kaese', n: 1 }));
+      plan.push(act('deliver', { res: 'kaese', n: nb }));
       return plan;
     },
     sudhuette(a, b) {
@@ -1758,9 +1843,10 @@ const Sim = (() => {
       });
       if (best < 0) return dist2(a.x, a.z, d[0], d[1]) > 2.5 ? [go(d[0], d[1], 'Geht zur Sudhütte')] : [wait(3, 'Wartet, bis der Holunder nachreift')];
       S.bushes[best].hold = a.id;
+      const nb = clamp(Math.floor(S.bushes[best].n / BALANCE.berriesPerTrip), 1, prop(b, 'batch') || 1);   // zweiter Kessel (Ausbaustufe): doppelte Ernte, doppelter Sud
       const w = World.bushes[best], ang = Math.atan2(d[0] - w.x, d[1] - w.z);
-      return [go(w.x + Math.sin(ang) * 1.8, w.z + Math.cos(ang) * 1.8, 'Geht zum Holunder'), anim('gather', 4, 'Pflückt Holunderdolden', { fx: w.x, fz: w.z, snd: 'rustle' }), act('pick', { bush: best }),
-        go(d[0], d[1], 'Trägt Holunder zur Sudhütte'), anim('work', 6, 'Kocht Holundersirup', { busy: b.id, fx: b.x, fz: b.z, snd: 'stir' }), act('cook'), act('deliver', { res: 'sirup', n: 1 })];
+      return [go(w.x + Math.sin(ang) * 1.8, w.z + Math.cos(ang) * 1.8, 'Geht zum Holunder'), anim('gather', 4, 'Pflückt Holunderdolden', { fx: w.x, fz: w.z, snd: 'rustle' }), act('pick', { bush: best, n: nb }),
+        go(d[0], d[1], 'Trägt Holunder zur Sudhütte'), anim('work', 6, 'Kocht Holundersirup', { busy: b.id, fx: b.x, fz: b.z, snd: 'stir' }), act('cook', { n: nb }), act('deliver', { res: 'sirup', n: nb })];
     },
   };
   const freeCellQuick = (x, z) => { const c = freeCell(x, z); return c < 0 ? 0 : c; };
@@ -1788,11 +1874,11 @@ const Sim = (() => {
       a.carry = 'milch';
     },
     pick(a, st) {
-      const b = S.bushes[st.bush]; b.n = Math.max(0, b.n - BALANCE.berriesPerTrip); b.hold = null;
-      S.res.holunder += BALANCE.berriesPerTrip; addStat('harvested.holunder', BALANCE.berriesPerTrip); a.carry = 'korb';
-      Bus.emit('produced', 'holunder', BALANCE.berriesPerTrip, a);
+      const b = S.bushes[st.bush], n = BALANCE.berriesPerTrip * (st.n || 1); b.n = Math.max(0, b.n - n); b.hold = null;
+      S.res.holunder += n; addStat('harvested.holunder', n); a.carry = 'korb';
+      Bus.emit('produced', 'holunder', n, a);
     },
-    cook(a) { S.res.holunder = Math.max(0, S.res.holunder - BALANCE.berriesPerTrip); a.carry = null; },
+    cook(a, st) { S.res.holunder = Math.max(0, S.res.holunder - BALANCE.berriesPerTrip * (st.n || 1)); a.carry = null; },
     arrive(a) { a.arriving = false; a.status = 'Ist eingezogen'; addStat('arrived', 1); Bus.emit('agent:arrived', a); },
   };
 
@@ -1831,9 +1917,10 @@ const Sim = (() => {
       case 'anim':
         a.anim = st.a;
         if (st.fx !== undefined) a.hd = angLerp(a.hd, Math.atan2(st.fx - a.x, st.fz - a.z), Math.min(1, dt * 8));
-        if (st.busy) { const b = getB(st.busy); if (b) b.busyT = 0.6; }
+        let rate = 1;   // Ausbaustufen mit „speed“: alles, was im Betrieb selbst geschieht (Sägen, Rühren, Kochen), geht schneller
+        if (st.busy) { const b = getB(st.busy); if (b) { b.busyT = 0.6; if (b.lvl) rate = prop(b, 'speed') || 1; } }
         if (st.snd) { st.sn = (st.sn || 0) - dt; if (st.sn <= 0) { st.sn = st.snd === 'chop' ? 0.95 : st.snd === 'saw' ? 0.7 : 1.6; Bus.emit('worksound', st.snd, a); } }
-        st.t -= dt * S.workSpeed; if (st.t <= 0) a.plan.shift();
+        st.t -= dt * S.workSpeed * rate; if (st.t <= 0) a.plan.shift();
         break;
       case 'wait': a.anim = S.celebrate ? 'cheer' : 'idle'; st.t -= dt; if (st.t <= 0) a.plan.shift(); break;
       case 'do': a.plan.shift(); ACTIONS[st.f](a, st); break;
@@ -1907,19 +1994,21 @@ const Sim = (() => {
   function pastureOf(c) { const st = c.stall && getB(c.stall); return st ? pastureOfStall(st) : nearestB('weide', c.x, c.z); }
   function pasturePoint(c) {
     const p = pastureOf(c);
+    // Weide mit Unterstand und Tränke (Ausbaustufe): c.pk = Milchfaktor, c.calm = bleibt bei Gewitter ruhig
+    c.pk = (p && p.lvl && prop(p, 'milk')) || 1; c.calm = !!(p && p.lvl && prop(p, 'calm'));
     if (!p) { const a = Math.random() * TAU; return [c.x + Math.sin(a) * 5, c.z + Math.cos(a) * 5]; }
     const r = rectOf(p.type, p.x, p.z, p.rot), m = 2;
     return [lerp(r.x0 + m, r.x1 - m, Math.random()), lerp(r.z0 + m, r.z1 - m, Math.random())];
   }
   // Kühe, die im Tal überwintern (Almabtrieb, 2a_jahr.js), behalten ihren Platz im Stall
   const awayCows = b => ((S.jahr && S.jahr.tal) || []).filter(o => o.stall === b.id).length;
-  const stallRoom = b => BUILDINGS.stall.cows - S.cows.filter(c => c.stall === b.id).length - awayCows(b);
+  const stallRoom = b => prop(b, 'cows') - S.cows.filter(c => c.stall === b.id).length - awayCows(b);
   // Warum in diesem Stall gerade keine Kuh gekauft werden kann ('' = Kauf möglich)
   function cowBlock(stallId) {
     const b = getB(stallId);
     if (!done(b)) return 'Der Stall ist noch nicht fertig.';
     if (!builtOf('weide').length) return 'Erst eine Weide anlegen!';
-    if (stallRoom(b) <= 0) return awayCows(b) ? `Der Stall ist voll (${BUILDINGS.stall.cows} Plätze, ${awayCows(b)} davon hält die Herde im Tal besetzt) – baue einen weiteren Kuhstall.` : `Der Stall ist voll (${BUILDINGS.stall.cows} Kühe) – baue einen weiteren Kuhstall.`;
+    if (stallRoom(b) <= 0) return awayCows(b) ? `Der Stall ist voll (${prop(b, 'cows')} Plätze, ${awayCows(b)} davon hält die Herde im Tal besetzt) – ${nextLevel(b) ? 'baue ihn aus oder ' : ''}baue einen weiteren Kuhstall.` : `Der Stall ist voll (${prop(b, 'cows')} Kühe) – ${nextLevel(b) ? 'baue ihn aus oder ' : ''}baue einen weiteren Kuhstall.`;
     if (S.res.taler < BALANCE.cowPrice) return `Zu wenig Taler (${Math.floor(S.res.taler)} von ${BALANCE.cowPrice}).`;
     return '';
   }
@@ -2009,7 +2098,7 @@ const Sim = (() => {
       }
       case 'graze': {
         if (isNight() && !c.moving) { c.anim = 'idle'; break; }   // nachts ruhen die Kühe und geben keine Milch
-        c.milk = Math.min(BALANCE.milkMax, c.milk + dt / BALANCE.milkTime * SEASONS[S.season].milk * (Sim.krise ? Sim.krise.faktor('milch') : 1));   // Jahrgang (2j_krise.js)
+        c.milk = Math.min(BALANCE.milkMax, c.milk + dt / BALANCE.milkTime * SEASONS[S.season].milk * (Sim.krise ? Sim.krise.faktor('milch') : 1) * (c.pk || 1));   // Jahrgang (2j_krise.js)
         c.t -= dt;
         if (c.moving) {
           c.anim = 'walk';
@@ -2058,7 +2147,7 @@ const Sim = (() => {
         const a = Math.random() * TAU, r = 40 + Math.random() * 160;
         Bus.emit('lightning', Math.sin(a) * r, Math.cos(a) * r);
         let scared = false;
-        for (const c of S.cows) if (c.state === 'graze' || c.state === 'wait' || c.state === 'panic') { c.state = 'panic'; c.t = 7; c.path = [[c.x, c.z]]; c.pi = 0; c.milk = 0; c.hold = null; scared = true; }
+        for (const c of S.cows) if ((c.state === 'graze' || c.state === 'wait' || c.state === 'panic') && !(c.calm && c.state !== 'panic')) { c.state = 'panic'; c.t = 7; c.path = [[c.x, c.z]]; c.pi = 0; c.milk = 0; c.hold = null; scared = true; }
         if (scared && !S.flags.cowsPanicked) { S.flags.cowsPanicked = true; Bus.emit('toast', 'Die Kühe sind in Panik und geben keine Milch! Bring sie in den Stall.', 'warn'); }
       }
     }
@@ -2176,10 +2265,12 @@ const Sim = (() => {
       S.heatT -= dt;
       if (S.heatT <= 0) {
         S.heatT = BALANCE.heatInterval / Math.max(0.1, diff('heat'));   // milder Winter: seltener nachlegen
-        const homes = S.buildings.filter(b => b.prog >= 1 && prop(b, 'housing') && S.agents.some(a => a.home === b.id && !a.arriving)).length;
+        // eine Kammer im Stall wärmt das Vieh mit: BUILDINGS.wirt.roomHeat = Anteil des Brennholzes für eine Kammer unter diesem Dach
+        let homes = 0; for (const b of S.buildings) if (b.prog >= 1 && prop(b, 'housing') && S.agents.some(a => a.home === b.id && !a.arriving)) { const w = b.host && getB(b.host), k = w && BUILDINGS[w.type].roomHeat; homes += k === undefined || !w ? 1 : k; }
         // Ohne besetzte Holzfällerhütte bleiben die Bretter für eine neue Hütte unangetastet – lieber frieren als nie wieder Holz haben
         const cutter = S.buildings.some(b => b.type === 'holzfaeller' && usable(b) && b.worker), keep = cutter ? 0 : ((BUILDINGS.holzfaeller.cost || {}).bretter || 0);
-        const want = Math.ceil(homes * heat), take = Math.min(want, Math.max(0, Math.floor(S.res.bretter) - keep));
+        const need = homes * heat + (S.heatR || 0), want = Math.ceil(need - 0.999); S.heatR = need - want;   // halbe Scheite (Kammer im Stall) werden zur nächsten Runde mitgezählt
+        const take = Math.min(want, Math.max(0, Math.floor(S.res.bretter) - keep));
         S.res.bretter -= take; if (take) addStat('burned.bretter', take);
         const was = S.warm; S.warm = want ? take / want : 1;
         if (S.warm < 1 && was >= 1) Bus.emit('toast', 'Das Brennholz ist aus – deine Leute frieren! Schlag Holz oder kauf Bretter.', 'warn');
@@ -2187,8 +2278,8 @@ const Sim = (() => {
     }
     const foodT = S.fed < 0.5 ? 12 : BALANCE.rationFood[S.ration] * S.fed;
     let hs = 0, cnt = 0;
-    for (const a of S.agents) { if (a.arriving) continue; const h = a.home && getB(a.home); hs += h ? prop(h, 'comfort') - (h.stink || 0) : 20; cnt++; }   // h.stink: Geruch eines nahen Saustalls (2e_sau.js)
-    let faith = 20; for (const b of S.buildings) if (b.prog >= 1 && BUILDINGS[b.type].faith) faith = Math.max(faith, BUILDINGS[b.type].faith);
+    for (const a of S.agents) { if (a.arriving) continue; const h = a.home && getB(a.home); hs += h ? comfortOf(h) - (h.stink || 0) : 20; cnt++; }   // h.stink: Geruch eines nahen Saustalls (2e_sau.js)
+    let faith = 20; for (const b of S.buildings) if (b.prog >= 1 && BUILDINGS[b.type].faith) faith = Math.max(faith, prop(b, 'faith'));
     for (const h of HOOKS.faith) faith = Math.max(faith, h(S) || 0);   // faith-Haken: Glaubensquellen, die keine Gebäude sind (Gipfelkreuz)
     const k = Math.min(1, dt * 0.35);
     n.food = lerp(n.food, foodT, k); n.housing = lerp(n.housing, (cnt ? hs / cnt : 50) * (0.35 + 0.65 * S.warm), k); n.faith = lerp(n.faith, faith, k); n.fest = lerp(n.fest, 40 + S.festBoost, k);
@@ -2314,18 +2405,19 @@ const Sim = (() => {
         b.prog += dt / BUILDINGS[b.type].buildTime;
         if (b.prog >= 1) { b.prog = 1; Bus.emit('building:done', b); S.jobT = 0; }
       }
-      if (b.up) { b.up -= dt; if (b.up <= 0) { delete b.up; b.lvl = (b.lvl || 0) + 1; Bus.emit('building:upgraded', b); Bus.emit('toast', `${prop(b, 'name')} ist fertig ausgebaut.`, 'good'); } }
+      if (b.up) { b.up -= dt; if (b.up <= 0) { delete b.up; b.lvl = (b.lvl || 0) + 1; S.jobT = 0; Bus.emit('building:upgraded', b); Bus.emit('toast', `${prop(b, 'name')} ist fertig ausgebaut.`, 'good'); } }
       if (b.busyT > 0) b.busyT -= dt;
       if (b.slots && b.prog >= 1) {
         // S.keepKaese: so viele Laibe Jungkäse bleiben für Küche, Gasthaus und Handel im Vorrat, statt in den Keller zu wandern
-        while (b.slots.length < BUILDINGS[b.type].slots && S.res.kaese >= 1 + (S.keepKaese || 0)) { S.res.kaese -= 1; b.slots.push(0); }
+        const cap = prop(b, 'slots'), ripen = (b.lvl && prop(b, 'ripen')) || 1;   // tiefer Keller (Ausbaustufe): mehr Plätze, reift schneller
+        while (b.slots.length < cap && S.res.kaese >= 1 + (S.keepKaese || 0)) { S.res.kaese -= 1; b.slots.push(0); }
         for (let i = b.slots.length - 1; i >= 0; i--) {
-          b.slots[i] += dt / BALANCE.ripenTime;
+          b.slots[i] += dt / BALANCE.ripenTime * ripen;
           if (b.slots[i] >= 1) { b.slots.splice(i, 1); S.res.bergkaese += 1; addStat('produced.bergkaese', 1); Bus.emit('produced', 'bergkaese', 1, { x: b.x, z: b.z }); }
         }
       }
     }
-    S.jobT -= dt; if (S.jobT <= 0) { S.jobT = 1; assignJobs(); adoptStrays(); assignPastures(); }
+    S.jobT -= dt; if (S.jobT <= 0) { S.jobT = 1; assignJobs(); adoptStrays(); assignPastures(); rehome(); }
     for (const a of S.agents) stepAgent(a, dt);
     for (const c of S.cows) stepCow(c, dt);
     stepTrader(dt);
@@ -2352,11 +2444,11 @@ const Sim = (() => {
     damage, repair, repairCost, hpOf, usable, SAVE_VERSION,
     setStaff, staffOf, maxStaff, crewOf, pastureOfStall, setPasture, moveCow, moveCowBlock, assignPastures,
     setKeepKaese(n) { S.keepKaese = clamp(Math.round(n), 0, 20); },
-    prop, upgrade, nextLevel, annexesOf, annexOptions, addAnnex,
+    prop, comfortOf, worth, upgrade, nextLevel, annexesOf, annexOptions, addAnnex, annexBlock, annexCost,
     hooks: HOOKS,
     // Innenleben für Erweiterungsmodule (nicht für Oberfläche/Grafik gedacht)
     X: { PLANNERS, ACTIONS, DUTIES, DUTY_END, endDuty, NIGHT, depot, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley,
-      done, isNight, driveToStall, trimMilk, get navWater() { return navWater; }, cellX, cellZ, pasturePoint, freshName, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
+      done, isNight, driveToStall, trimMilk, liveIn, rehome, isUnlocked, get navWater() { return navWater; }, cellX, cellZ, pasturePoint, freshName, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
       blocked: (x, z) => { const c = cellOf(x, z); return c < 0 || !!nav[c]; },
       // Palisaden: Wege der Feinde (null = nicht erreichbar), Weg ohne Wände (zum Durchbrechen), Wandstück an einer Stelle, Raster-Einrasten
       pathFoe: (ax, az, bx, bz) => pathOn(navFoe, ax, az, bx, bz), pathOpen: (ax, az, bx, bz) => pathOn(navOpen, ax, az, bx, bz),
@@ -2524,7 +2616,7 @@ BALANCE.fireFestRate = 0.6;        // … je Sekunde
   }
   const takeBoard = S => { if (S.res.bretter < 1) return false; S.res.bretter -= 1; Sim.addStat('burned.bretter', 1); return true; };
   function stepFires(dt, dh, S) {
-    const night = X.isNight(); let any = false;
+    const night = X.isNight(); let any = false, fest = BALANCE.fireFest;
     for (const b of S.buildings) {
       if (b.type !== 'feuerstelle' || b.prog < 1) continue;
       const want = night && b.on !== false && Sim.usable(b);
@@ -2545,20 +2637,21 @@ BALANCE.fireFestRate = 0.6;        // … je Sekunde
         if (takeBoard(S)) b.fuel += 1;
         else { b.fuel = 0; b.lit = false; b.dry = true; Bus.emit('fire:out', b, 'holz'); Bus.emit('toast', 'Das Feuer am Dorfplatz ist ausgegangen – die Bretter sind aufgebraucht.', 'warn'); break; }
       }
-      if (b.lit) any = true;
+      if (b.lit) { any = true; if (b.lvl) fest = Math.max(fest, Sim.prop(b, 'fest') || 0); }   // Dorfplatz mit Linde (Ausbaustufe): mehr Feierlaune
     }
     // ein brennendes Feuer hebt die Stimmung (mehrere Feuer zählen nicht doppelt, größere Feste anderer Module bleiben unberührt)
-    if (any && S.festBoost < BALANCE.fireFest) S.festBoost = Math.min(BALANCE.fireFest, S.festBoost + BALANCE.fireFestRate * dt);
+    if (any && S.festBoost < fest) S.festBoost = Math.min(fest, S.festBoost + BALANCE.fireFestRate * dt);
   }
   // Vor dem Schlafengehen ans Feuer: ein Sonderauftrag, der erst NACH Feierabend beginnt (der Arbeitstag wird nicht kürzer)
   // und von selbst endet – danach greift die normale Nachtruhe.
   const gatherTime = S => X.isNight() && S.clock >= Sim.nightFrom() && S.clock < Sim.nightFrom() + BALANCE.fireGatherUntil - BALANCE.nightFrom;   // Feierabend folgt der Jahreszeit
   // Sitzplätze: vier Bänke mit je drei Plätzen im Kreis ums Feuer (dieselben Maße nutzt das Modell); wer keinen Platz findet, steht dazwischen
-  const BENCH = { r: 2.7, gap: 0.62, seats: 12 };
+  const BENCH = { r: 2.7, gap: 0.62, seats: 12, r2: 3.05 };
   function seatOf(b, s) {
-    let ang, r = BENCH.r, off = 0;
+    let ang, r = BENCH.r, off = 0; const more = (Sim.prop(b, 'seats') || BENCH.seats) - BENCH.seats;
     if (s < BENCH.seats) { ang = Math.PI / 4 + Math.floor(s / 3) * Math.PI / 2; off = (s % 3 - 1) * BENCH.gap; }
-    else { const k = s - BENCH.seats; ang = (k % 4) * Math.PI / 2 + ((k >> 2) % 3 - 1) * 0.36; r = 3.1; }
+    else if (s < BENCH.seats + more) { const k = s - BENCH.seats; ang = (k >> 1) * Math.PI / 2 + Math.PI / 2; r = BENCH.r2; off = (k % 2 - 0.5) * BENCH.gap * 1.3; }   // Ausbaustufe: kurze Bänke zwischen den langen (hinten und an den Seiten)
+    else { const k = s - BENCH.seats - more; ang = (k % 4) * Math.PI / 2 + ((k >> 2) % 3 - 1) * 0.36; r = 3.1; }
     return Sim.localToWorld(b, Math.sin(ang) * r + Math.cos(ang) * off, Math.cos(ang) * r - Math.sin(ang) * off);
   }
   X.DUTIES.feuer = a => {
@@ -2575,7 +2668,7 @@ BALANCE.fireFestRate = 0.6;        // … je Sekunde
       plan.push(X.go(s[0], s[1], 'Geht zum Feuer am Dorfplatz'));
       return plan;
     }
-    return [X.anim('idle', 2.5, a.duty.s < BENCH.seats ? 'Sitzt am Feuer' : 'Steht am Feuer', { fx: b.x, fz: b.z })];
+    return [X.anim('idle', 2.5, a.duty.s < (Sim.prop(b, 'seats') || BENCH.seats) ? 'Sitzt am Feuer' : 'Steht am Feuer', { fx: b.x, fz: b.z })];
   };
   function gather(S) {
     if (!gatherTime(S)) return;
@@ -2773,7 +2866,11 @@ Sim.kampf = (() => {
   const getFoe = id => { const f = Sim.S.foes.find(f => f.id === id); return alive(f) ? f : null; };
   const hasArmory = () => Sim.S.buildings.some(b => b.type === 'waffenkammer' && Sim.usable(b));
   const towerManned = () => Sim.S.agents.some(a => a.onTower);
-  const refreshFires = () => { fireList = Sim.S.buildings.filter(b => b.type === 'feuerstelle' && b.prog >= 1 && b.lit === true); };
+  // Vorwarnzeit des besten besetzten Turms (Ausbaustufen sehen weiter: Kennwert warn)
+  const towerLead = () => { let t = 0; for (const a of Sim.S.agents) { const b = a.onTower && a.duty && Sim.getB(a.duty.b); if (b) t = Math.max(t, Sim.prop(b, 'warn') || K.towerWarn); } return t; };
+  // Signalfeuer (Ausbaustufe des Wachturms, Kennwert signal): brennt nachts, solange ein Wächter oben steht – Wölfe meiden es wie die Feuerstelle
+  const signalLit = b => !!b.lvl && b.type === 'wachturm' && !!Sim.prop(b, 'signal') && Sim.usable(b) && X.isNight() && Sim.crewOf(b).some(a => a.onTower);
+  const refreshFires = () => { fireList = Sim.S.buildings.filter(b => (b.type === 'feuerstelle' && b.prog >= 1 && b.lit === true) || signalLit(b)); };
   const nearFire = (x, z) => { for (const b of fireList) if (dist2(b.x, b.z, x, z) < K.fireRadius) return b; return null; };
   const face = (e, x, z) => { e.hd = Math.atan2(x - e.x, z - e.z); };
   const toast = (t, kind) => Bus.emit('toast', t, kind);
@@ -2995,7 +3092,7 @@ Sim.kampf = (() => {
     const d = Sim.doorOf(b);
     return [X.go(d[0], d[1], 'Steigt auf den Wachturm'), X.act('turmAuf', { b: b.id })];
   };
-  X.ACTIONS.turmAuf = (a, st) => { const b = Sim.getB(st.b); if (b && a.duty && a.duty.k === 'turm') { a.onTower = [a.x, a.z]; a.x = b.x; a.z = b.z; a.status = 'Hält Ausschau'; } };
+  X.ACTIONS.turmAuf = (a, st) => { const b = Sim.getB(st.b); if (b && a.duty && a.duty.k === 'turm') { a.onTower = [a.x, a.z]; const k = b.worker === a.id ? 0 : 0.7; a.x = b.x + k; a.z = b.z - k; a.status = 'Hält Ausschau'; } };
   X.PLANNERS.wachturm = (a, b) => { const d = Sim.doorOf(b); return dist2(a.x, a.z, d[0], d[1]) > 2 ? [X.go(d[0], d[1], 'Geht zum Wachturm')] : [X.wait(1, 'Hält Ausschau')]; };
 
   const hitChance = (d, range) => lerp(0.9, 0.55, clamp(d / range, 0, 1));
@@ -3081,12 +3178,14 @@ Sim.kampf = (() => {
     if (dist2(a.x, a.z, d.x, d.z) > 1.2) { moveTo(a, d, d.x, d.z, BALANCE.walkSpeed * (d.tired ? 1 - K.patrol.tiredSlow * d.tired : 1), dt); a.anim = 'walk'; a.status = 'Kehrt auf den Posten zurück'; }
     else { a.anim = 'idle'; a.status = d.arm === 'gewehr' && !gun ? 'Hält Wache (keine Munition!)' : 'Hält Wache'; d.path = null; }
   }
+  const REACH = {};   // Waffen des Turms mit der Reichweite einer Ausbaustufe (je Waffe und Faktor einmal angelegt)
   function stepTurm(a, dt, S) {
     const d = a.duty, b = Sim.getB(d.b);
     if (!b || a.job !== b.id || !Sim.usable(b)) { X.endDuty(a, 'turm'); a.plan = []; return; }
     d.cd = Math.max(0, (d.cd || 0) - dt);
-    const w = S.res.munition >= 1 ? W.turm : W.steine;
-    const f = S.foes.length ? nearestFoe(a.x, a.z, w.range, q => sight(a.x, a.z, q.x, q.z, K.towerEye, b.id)) : null;   // von oben über niedrige Dächer hinweg
+    const w0 = S.res.munition >= 1 ? W.turm : W.steine, reach = (b.lvl && Sim.prop(b, 'reach')) || 1, eye = (b.lvl && Sim.prop(b, 'eye')) || K.towerEye;   // höhere Türme schießen weiter
+    const w = reach === 1 ? w0 : (REACH[w0.name + reach] || (REACH[w0.name + reach] = Object.assign({}, w0, { range: w0.range * reach })));
+    const f = S.foes.length ? nearestFoe(a.x, a.z, w.range, q => sight(a.x, a.z, q.x, q.z, eye, b.id)) : null;   // von oben über niedrige Dächer hinweg
     if (!f) {
       const e = !w.free && eagleNow();
       if (eagleNear(a, e, K.eagle.range * 1.15)) { face(a, e.x, e.z); a.anim = 'aim'; a.status = 'Schießt vom Turm auf den Adler'; if (d.cd <= 0) { d.cd = K.eagle.cd; shootEagle(a); } }
@@ -3574,7 +3673,7 @@ Sim.kampf = (() => {
         }
         const night = X.isNight(), late = night && !(S.clock >= Sim.nightFrom() && S.clock < Sim.nightFrom() + 0.6);
         if (!defOf(k.kind).night || (k.dusk !== false ? night || S.clock >= 18.5 : late)) {
-          const kind = k.kind, lead = (K.warn[kind] || 0) + (towerManned() ? K.towerWarn : 0) + WARNERS.reduce((m, f) => Math.max(m, f(kind) || 0), 0);   // Streifen entdecken Feinde früher
+          const kind = k.kind, lead = (K.warn[kind] || 0) + towerLead() + (Sim.ausbau && Sim.ausbau.nightWarn ? Sim.ausbau.nightWarn() : 0) + WARNERS.reduce((m, f) => Math.max(m, f(kind) || 0), 0);   // Streifen entdecken Feinde früher
           k.kind = null; k.next = lerp(K.interval[0], K.interval[1], Math.random()) / rf;
           spawn(kind, raidSize(kind, S), { warn: lead });
         }
@@ -3591,8 +3690,8 @@ Sim.kampf = (() => {
       if (k.alerted && !S.foes.length && !k.pending) k.alerted = false;
       for (const b of S.buildings) {   // Turmwächter: Dienst rund um die Uhr
         if (b.type !== 'wachturm' || !b.worker || !Sim.usable(b)) continue;
-        const a = Sim.getA(b.worker);
-        if (a && (!a.duty || isHiding(a)) && !a.arriving) { X.endDuty(a, 'turm'); a.duty = { k: 'turm', b: b.id, cd: 0 }; a.plan = []; a.asleep = false; }
+        for (const a of Sim.crewOf(b))   // gemauerter Turm (Ausbaustufe): auch der zweite Schütze steht oben
+          if (a && (!a.duty || isHiding(a)) && !a.arriving) { X.endDuty(a, 'turm'); a.duty = { k: 'turm', b: b.id, cd: 0 }; a.plan = []; a.asleep = false; }
       }
       if (S.res.gewehr >= 1 && hasArmory()) for (const a of S.agents) {   // Gewehre nachträglich ausgeben
         if (S.res.gewehr < 1) break;
@@ -3683,7 +3782,7 @@ Sim.kampf = (() => {
     wehr: () => Sim.S.agents.filter(isWehr), isWehr, hpOf: hpA, weaponOf, meleeFor, eligible, hurtAgent, hurtFoe, hasArmory, towerManned,
     nearFire: (x, z) => { refreshFires(); return nearFire(x, z); },
     sight, cover, hiding: () => Sim.S.agents.filter(isHiding), isHiding, jobOf, wallLine, buildLine, enclosed,
-    alarm, allClear, alarmed, setSturm, roster, lures: LURES, shootEagle, warners: WARNERS,
+    alarm, allClear, alarmed, setSturm, roster, lures: LURES, shootEagle, warners: WARNERS, towerLead, signalLit,
     kinds: KINDS, defOf, ai: { moveTo, foeTo, fight, attacker, nearestAgent, nearestFoe, exitPath, face, breach, approach, canTarget, alive } };
 })();
 
@@ -5132,6 +5231,16 @@ Sim.nahrung = (() => {
       X.go(d[0], d[1], 'Trägt den Fang zur Fischerhütte'), X.act('deliver', { res: 'forelle', n: 1 }));
     return plan;
   };
+  function stepTraps(b, dt, st) {
+    const every = Sim.prop(b, 'traps'), fk = seasonK('fish'); if (!every || !Sim.usable(b) || fk <= 0 || iced() || flood()) return;
+    b.trapT = (b.trapT === undefined ? every : b.trapT) - dt * fk; if (b.trapT > 0) return;
+    b.trapT = every;
+    let best = -1, bn = N.fishKeep;
+    SECTIONS.forEach((s, i) => { if (dist2(s.x, s.z, b.x, b.z) <= N.fishRange && st.fish[i].n > bn) { bn = st.fish[i].n; best = i; } });
+    if (best < 0) return;
+    st.fish[best].n -= 1; st.res.forelle += 1; Sim.addStat('produced.forelle', 1); Sim.addStat('caught.forelle', 1); Sim.addStat('caught.reuse', 1);
+    Bus.emit('produced', 'forelle', 1, { x: b.x, z: b.z });
+  }
   X.ACTIONS.catch = (a, st) => {
     const f = S().fish[st.sec];
     if (!f || f.n <= N.fishKeep || flood()) { a.plan = [X.wait(1.5, 'Nichts gefangen')]; return; }
@@ -5150,7 +5259,7 @@ Sim.nahrung = (() => {
     const b = a.job && Sim.getB(a.job), d = b ? Sim.doorOf(b) : [a.x, a.z], ang = Math.atan2(a.x - g.x, a.z - g.z);
     return [Object.assign(X.go(g.x + Math.sin(ang) * 1.2, g.z + Math.cos(ang) * 1.2, 'Geht zum erlegten Wild'), { game: g.id }),
       X.anim('gather', 3.5, 'Bricht das Wild auf', { fx: g.x, fz: g.z, game: g.id }), X.act('dress', { game: g.id }),
-      X.go(d[0], d[1], 'Trägt Wildbret zur Jagdhütte'), X.act('deliver', { res: 'wildbret', n: N.meat })];
+      X.go(d[0], d[1], 'Trägt Wildbret zur Jagdhütte'), X.act('deliver', { res: 'wildbret', n: (b && Sim.prop(b, 'meat')) || N.meat })];   // Zerwirkraum (Ausbaustufe): mehr Wildbret je Stück
   }
   // ---- Jäger gegen Wölfe (öffentliche Kampf-API: foes(), pending(), hurtFoe()) ----
   const wolvesNow = () => Sim.kampf && S().foes && S().foes.length ? Sim.kampf.foes().filter(f => f.kind === 'wolf' && !f.dead && !f.gone) : [];
@@ -5294,6 +5403,8 @@ Sim.nahrung = (() => {
     if (n.seed > 0) { const k = n.seed; n.seed = 0; spawnGame(k); }
     // Forellen wachsen nach – in leergefischten Abschnitten deutlich langsamer
     for (const f of st.fish) if (f.n < N.fishMax) { f.t += dt * (f.n >= 1 ? 1 : 0.5) * (Sim.krise ? Sim.krise.faktor('fisch') : 1); if (f.t >= N.fishRegrow) { f.t = 0; f.n++; } }
+    // Reusen (Ausbaustufe der Fischerhütte, Kennwert traps = Sekunden je Fang): Grundertrag ohne Arbeit, auch nachts – nicht bei Eis, Hochwasser oder leerem Bach
+    for (const b of st.buildings) if (b.lvl && b.type === 'fischer') stepTraps(b, dt, st);
     for (let i = st.game.length - 1; i >= 0; i--) stepGame(st.game[i], dt);
     // Nachwuchs: ab zwei Tieren vermehrt sich das Rudel, sonst wandert selten eines aus den Bergen zu
     const live = alive();
@@ -6147,17 +6258,18 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
 
   // ------------------------------- Plätze ----------------------------------
   // Terrasse vor dem Haus (im Grundriss): zwei Tische mit je vier Sitzplätzen, dazu Stehplätze am Geländer
-  function seatLocal(i) {
-    const n = BUILDINGS.wirtshaus.seats;
-    if (i < n) { const tx = i >> 2 ? 3.1 : -3.1, sx = i & 1 ? 0.55 : -0.55, front = i & 2 ? 1 : -1; return [tx + sx, 2.1 + front * 0.8, front > 0 ? Math.PI : 0, 1]; }
+  // Ausbaustufen haben mehr Sitzplätze (Kennwert seats, je Tisch vier): TABLES = Lage der Tische je Tischzahl (dieselben Maße nutzt das Modell)
+  const TABLES = { 2: [-3.1, 3.1], 3: [-3.5, 0, 3.5], 4: [-3.9, -1.3, 1.3, 3.9] };
+  function seatLocal(i, n) {
+    if (i < n) { const T = TABLES[n >> 2] || TABLES[2], tx = T[(i >> 2) % T.length], sx = (i & 1 ? 0.55 : -0.55) * (T.length > 3 ? 0.8 : 1), front = i & 2 ? 1 : -1; return [tx + sx, 2.1 + front * 0.8, front > 0 ? Math.PI : 0, 1]; }
     return [[-4.4, 4.4, -2.0, 2.0, -3.2, 3.2][(i - n) % 6], 3.85, 0, 0];
   }
   function seatOf(b, i) {
-    const l = seatLocal(i), p = Sim.localToWorld(b, l[0], l[1]);
+    const l = seatLocal(i, Sim.prop(b, 'seats')), p = Sim.localToWorld(b, l[0], l[1]);
     return { x: p[0], z: p[1], hd: l[2] + b.rot * Math.PI / 2, sit: l[3] };
   }
   function freeSeat(b) {
-    const S = st(), n = BUILDINGS.wirtshaus.seats + G.standing;
+    const S = st(), n = Sim.prop(b, 'seats') + G.standing;
     for (let i = 0; i < n; i++) if (!S.guests.some(g => g.inn === b.id && g.seat === i)) return i;
     return null;
   }
@@ -6179,13 +6291,13 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
   }
   function beds() {
     const S = st(); let cap = 0;
-    for (const b of bedHouses()) cap += BUILDINGS[b.type].beds;
+    for (const b of bedHouses()) cap += Sim.prop(b, 'beds');
     const used = S.guests.filter(g => g.bed).length;
     return { cap, used, free: Math.max(0, cap - used) };
   }
   function freeBed(except) {
     const S = st();
-    return bedHouses(except).find(b => S.guests.filter(g => g.bed === b.id).length < BUILDINGS[b.type].beds) || null;
+    return bedHouses(except).find(b => S.guests.filter(g => g.bed === b.id).length < Sim.prop(b, 'beds')) || null;
   }
 
   // -------------------------------- Wege -----------------------------------
@@ -6427,8 +6539,8 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     const f = factor(); if (f <= 0) return;
     const I = S.inn; I.t -= dt * f; if (I.t > 0) return;
     I.t = G.interval * (0.6 + 0.8 * Math.random());
-    const inn = S.buildings.filter(b => isInn(b) && Sim.usable(b)).length;
-    if (S.guests.filter(g => g.state !== 'away' && g.state !== 'sleep').length >= (inn ? inn * (BUILDINGS.wirtshaus.seats + G.standing) : 4)) return;
+    let inn = 0; for (const b of S.buildings) if (isInn(b) && Sim.usable(b)) inn += Sim.prop(b, 'seats') + G.standing;   // Plätze aller Gasthäuser (Ausbaustufen fassen mehr)
+    if (S.guests.filter(g => g.state !== 'away' && g.state !== 'sleep').length >= (inn || 4)) return;
     spawn(groupSize());
   }
   // Titelbild: ein paar Wanderer als Belebung, ohne Wirkung auf Vorräte, Kasse oder Ruf
@@ -6612,11 +6724,13 @@ const RECIPES = [
   const X = Sim.X, H = BALANCE.hof, DEF = BUILDINGS.huehnerstall;
   const S = () => Sim.S;
   const stallOf = h => Sim.getB(h.stall);
-  const ladder = b => Sim.localToWorld(b, 0, 1.3);          // Fuß der Hühnerleiter (im Auslauf)
-  const gate = b => Sim.localToWorld(b, 0, DEF.size[1] / 2 + 1.3);   // vor dem Gatter
+  // Als Einbau (Hühnersteige an Stall oder Stadel) liegen Leiter und Auslauf an der Vorderwand des Wirtsgebäudes, seitlich neben dem Eingang
+  const depth = b => { const h = b.host && Sim.getB(b.host); return h ? BUILDINGS[h.type].size[1] : DEF.size[1]; };
+  const ladder = b => b.host ? Sim.localToWorld(b, 2.6, depth(b) / 2 + 0.3) : Sim.localToWorld(b, 0, 1.3);          // Fuß der Hühnerleiter (im Auslauf)
+  const gate = b => Sim.localToWorld(b, b.host ? 2.6 : 0, depth(b) / 2 + 1.3);   // vor dem Gatter
   const dusk = () => !S().frozenClock && (S().clock >= H.dusk || S().clock < H.dawn);
   const hensOf = b => S().hens.filter(h => h.stall === b.id);
-  const room = b => DEF.hens - hensOf(b).length;
+  const room = b => Sim.prop(b, 'hens') - hensOf(b).length;
 
   // ------------------------------- Hühner ----------------------------------
   function addHen(stallId) {
@@ -6628,7 +6742,7 @@ const RECIPES = [
   function henBlock(stallId) {
     const b = Sim.getB(stallId);
     if (!b || b.type !== 'huehnerstall' || !X.done(b)) return 'Der Hühnerstall ist noch nicht fertig.';
-    if (room(b) <= 0) return `Der Stall ist voll (${DEF.hens} Hühner) – baue einen weiteren Hühnerstall.`;
+    if (room(b) <= 0) return `Der Stall ist voll (${Sim.prop(b, 'hens')} Hühner) – ${Sim.nextLevel(b) ? 'baue ihn aus oder ' : ''}baue einen weiteren Hühnerstall.`;
     if (S().res.taler < H.henPrice) return `Zu wenig Taler (${Math.floor(S().res.taler)} von ${H.henPrice}).`;
     return '';
   }
@@ -6651,7 +6765,7 @@ const RECIPES = [
     const b = stallOf(h); if (!b) return;
     const wantIn = wantInAll || !!b.shut || wolfNear(h, H.wolfScare);
     // Legen: nur am Tag; draußen beim Scharren am besten, eingesperrt deutlich weniger, im Winter kaum
-    if (!night && Sim.usable(b) && (b.eggs || 0) < H.eggCap) {
+    if (!night && Sim.usable(b) && (b.eggs || 0) < (Sim.prop(b, 'nests') || H.eggCap)) {
       const lay = SEASONS[S().season].lay;
       h.e += dt / H.eggTime * (lay === undefined ? 1 : lay) * (h.st === 'in' ? H.shutLay : 1);
       if (h.e >= 1) { h.e = 0; b.eggs = (b.eggs || 0) + 1; Bus.emit('hen:cluck', h); }
@@ -6677,7 +6791,7 @@ const RECIPES = [
     h.t -= dt;
     if (h.t <= 0) {
       // neues Fleckchen im Auslauf vor dem Stall suchen (gerade Linie, kein Wegenetz nötig)
-      const p = Sim.localToWorld(b, Math.random() * 9 - 4.5, DEF.size[1] / 2 + 0.9 + Math.random() * 6);
+      const p = Sim.localToWorld(b, Math.random() * 9 - 4.5, depth(b) / 2 + 0.9 + Math.random() * 6);
       if (Terrain.inPlay(p[0], p[1]) && !Terrain.isWater(p[0], p[1]) && !X.blocked(p[0], p[1]) && X.los(h.x, h.z, p[0], p[1])) { h.tx = p[0]; h.tz = p[1]; h.mv = true; }
       else h.t = 1;
     } else if (Math.random() < dt * 0.03) Bus.emit('hen:cluck', h);
@@ -6819,6 +6933,13 @@ const RECIPES = [
       }
       const ty = Terrain.h(h.x, h.z) + 0.4, dx = h.x - e.x, dy = ty - e.y, dz = h.z - e.z, d = Math.hypot(dx, dy, dz), s = 14 * dt;
       if (d <= Math.max(s, 0.8)) {
+        // Hühnerhof (Ausbaustufe, Kennwert cover): die Henne rettet sich oft unters Schutzdach am Auslauf
+        const hs = stallOf(h), cov = hs && hs.lvl ? Sim.prop(hs, 'cover') || 0 : 0;
+        if (cov && Math.random() < cov) {
+          Sim.addStat('hof.gerettet', 1); Bus.emit('eagle:scared', e, h);
+          if (S().mode !== 'menu') Bus.emit('toast', 'Der Adler stößt herab – die Henne rettet sich unters Schutzdach.', 'good');
+          sendHome(h, hs); leave(e); return;
+        }
         e.x = h.x; e.y = ty; e.z = h.z; e.got = true;
         removeHen(h, 'adler'); Bus.emit('eagle:strike', e, h);
         if (S().mode !== 'menu') Bus.emit('toast', 'Der Adler hat ein Huhn geschlagen! Im Stall wären die Hennen sicher gewesen.', 'warn');
@@ -6848,7 +6969,7 @@ const RECIPES = [
     for (const k of ask) { const r = RECIPES.find(q => q.id === k); if (r && recipeOn(b, r.id) && !missing(r).length) return r; }
     for (let i = 0; i < RECIPES.length; i++) {
       const r = RECIPES[((b.ri || 0) + i) % RECIPES.length];
-      if (recipeOn(b, r.id) && !missing(r).length && (S().res[r.id] || 0) < H.dishStock) return r;   // nicht auf Halde kochen: Gerichte verderben
+      if (recipeOn(b, r.id) && !missing(r).length && (S().res[r.id] || 0) < (Sim.prop(b, 'stock') || H.dishStock)) return r;   // nicht auf Halde kochen: Gerichte verderben
     }
     return null;
   }
@@ -6960,17 +7081,200 @@ const RECIPES = [
 /* ===================== 29_einbauten.js ===================== */
 __MOD = '29_einbauten';
 // ---------------------------------------------------------------------------
-// EINBAUTEN: welche Betriebe der Module sich statt als eigenes Gebäude in ein Haus einbauen lassen
-// (Mehrzweckgebäude – spart Bauplätze der Alm). Steht hinter allen Modulen, weil es deren Gebäudetypen braucht.
+// AUSBAU UND EINBAUTEN: Ausbaustufen der Betriebe aus den Modulen 21–28 und die Zuordnung, welcher Betrieb sich statt als
+// eigenes Gebäude in welches Haus einbauen lässt (Mehrzweckgebäude – spart Bauplätze der Alm).
+//
+// So bekommt ein Gebäude eine Ausbaustufe (ein Datensatz plus ein Modell, siehe src/ERWEITERN.md „Ausbaustufen und Einbauten“):
+//   BUILDINGS.x.levels = [{ name, cost, time, <kennwert>: neuerWert, …, notes: ['Stichpunkt'] }]   – im eigenen Modul oder unten in LEVELS
+//   Models.LV.x = [(b, hAt, opt) => …]                                                              – Modell der Stufe im selben Grundriss
+//   und überall, wo das Modul den Kennwert liest: Sim.prop(gebäude, 'kennwert') statt BUILDINGS.x.kennwert.
+// Allgemeine Kennwerte, die der Kern schon versteht (jedes Gebäude, jede Stufe):
+//   speed (Faktor auf alle Arbeitsschritte im Betrieb), maxWorkers, staff (Kopfzahl ohne eigene Zuteilung), tough (Faktor auf jeden Schaden),
+//   annexSlots, annexNoise, housing, comfort, faith, hay (Heufassung, 2a_jahr.js). Ein Kennwert darf eine Funktion des Gebäudes sein.
+//
+// Öffentliche API  Sim.ausbau
+//   perks(typ, stufe)       Stichpunkte, was Stufe „stufe“ (0 = erste Ausbaustufe) gegenüber dem Stand davor bringt – aus den Daten erzeugt
+//   PERKS.kennwert = (neu, alt, typ) => 'Text' | ''   Wortlaut je Kennwert; Module tragen ihre eigenen ein (unbekannte Kennwerte bleiben stumm)
+//   upgradable(typ)         hat das Gebäude Ausbaustufen?
+//   hosts(typ)              Wirtsgebäude eines Einbaus als [{ type, lvl, name }] (lvl = ab dieser Stufe hat der Wirt Platz)
+//   guests(typ, stufe?)     Betriebe, die sich in dieses Gebäude einbauen lassen (ab der genannten Stufe; ohne Angabe: irgendwann)
+//   into(typ, wirte, opt)   Einbau anmelden (auch von Modulen, die nach dieser Datei laden); opt.noise = Störfaktor im Wohnhaus,
+//                           opt.size = { kennwert: wert } Größe als Einbau (BUILDINGS.x.annex) – gilt, bis das Wirtsgebäude voll ausgebaut ist
+//   annexNotes(typ, wirt)   Stichpunkte vor dem Einbau („6 statt 8 Reifeplätze“, „kostet etwas mehr“, „zählt nicht als Gebäude der Alm“)
+// Kosten eines Einbaus: Sim.annexCost(typ) (Baukosten × BUILDINGS.x.annexCost, sonst × 1,25); Ablehnungsgrund: Sim.annexBlock(wirtId, typ).
+//   nightWarn()             zusätzliche Vorwarnzeit bei Nacht, wenn jemand in einer Kammer im Stall schläft (22_kampf.js rechnet sie ein)
+//   nearWater(b)            steht das Gebäude nah genug an einem Bach für ein Wasserrad?
+//   wire()                  Zuordnung erneut anwenden (läuft von selbst bei Spielstart und beim Laden – für Module, die später laden)
 // ---------------------------------------------------------------------------
+// Wohnen und Wirtschaften unter einem Dach (Einhof): Die Kammer gibt es nur als Einbau (annexOnly) – in Stall, Stadel, Sennerei, Sägewerk, Gasthaus.
+// Wie wohnlich sie ist, bestimmt das Wirtsgebäude: BUILDINGS.wirt.roomComfort (Zuschlag/Abzug), roomHeat (Anteil Brennholz), roomWarn (s Vorwarnung bei Nacht).
+BUILDINGS.kammer = { name: 'Knechtkammer', size: [4, 3], h: 3, cost: { bretter: 6 }, buildTime: 6, housing: 2, comfort: 70, annexOnly: true, annexCost: 1, unlockWith: 'wohnhuette', noise: 0, cat: 'wohnen',
+  desc: 'Eine Schlafkammer für zwei unter fremdem Dach – im Stall, überm Heu, in der Sennerei oder im Gasthaus. Wer dort arbeitet, zieht ein und hat keinen Arbeitsweg. Nicht so wohnlich wie ein Wohnhaus.' };
+BUILD_ORDER.push('kammer');
 (() => {
-  const into = (type, hosts) => { const d = BUILDINGS[type]; if (!d || d.future) return; d.annexOf = (d.annexOf || []).concat(hosts.filter(h => BUILDINGS[h] && !(d.annexOf || []).includes(h))); };
-  into('kueche', ['almhaus', 'almhuette', 'wirtshaus']);       // Küche im Almhaus oder gleich im Gasthaus
-  into('waffenkammer', ['almhaus', 'almhuette']);              // Gewehrschrank in der Stube
-  into('kaesekeller', ['wirtshaus']);                          // Keller unterm Gasthaus
-  if (BUILDINGS.wirtshaus && !BUILDINGS.wirtshaus.future) BUILDINGS.wirtshaus.annexSlots = 1;
-  // Mehr Personal: diesen Betrieben lässt sich eine zweite Kraft zuteilen
-  for (const t of ['fischer', 'jagdhuette', 'kueche', 'wirtshaus']) if (BUILDINGS[t] && BUILDINGS[t].worker && !BUILDINGS[t].maxWorkers) BUILDINGS[t].maxWorkers = 2;
+  const ROOM = { stall: { roomComfort: -15, roomHeat: 0.5, roomWarn: 12 }, heustadel: { roomComfort: -10 }, heuschober: { roomComfort: -10 }, sennerei: { roomComfort: 0, roomHeat: 0.75 },
+    holzfaeller: { roomComfort: -5 }, wirtshaus: { roomComfort: 10 } };
+  // ---- Ausbaustufen der Modul-Gebäude (die des Kerns stehen in 10_data.js, die des Heuschobers in 2a_jahr.js) ----
+  const LEVELS = {
+    huehnerstall: [{ name: 'Hühnerhof', cost: { bretter: 8, taler: 10 }, time: 8, hens: 10, nests: 20, cover: 0.6 }],
+    kueche: [{ name: 'Große Almküche', cost: { bretter: 14, taler: 30 }, time: 12, speed: 1.5, stock: 10 }],
+    wachturm: [{ name: 'Hoher Wachturm', cost: { bretter: 14, taler: 15 }, time: 12, reach: 1.25, warn: 45, eye: 9, plat: 7.48, annexSlots: 1 },
+               { name: 'Gemauerter Wachturm', cost: { bretter: 18, taler: 60 }, time: 18, reach: 1.4, warn: 60, eye: 10, plat: 8.28, tough: 0.5, maxWorkers: 2, signal: true }],
+    fischer: [{ name: 'Fischerhütte mit Reusen', cost: { bretter: 10, taler: 15 }, time: 10, traps: 120 }],
+    jagdhuette: [{ name: 'Jagdhaus', cost: { bretter: 12, taler: 25 }, time: 10, meat: 3, notes: ['Hochsitz und Zerwirkraum'] }],
+    wirtshaus: [{ name: 'Großes Berggasthaus', cost: { bretter: 30, taler: 60 }, time: 16, beds: 7, seats: 12, annexSlots: 2 },
+                { name: 'Berghotel', cost: { bretter: 45, taler: 150 }, time: 24, beds: 12, seats: 16, maxWorkers: 3, annexSlots: 3, notes: ['Veranda und Bettenstock'] }],
+    feuerstelle: [{ name: 'Dorfplatz mit Linde', cost: { bretter: 10, taler: 30 }, time: 10, seats: 18, fest: 50 }],
+    bruecke: [{ name: 'Steinbrücke', cost: { bretter: 12, taler: 60 }, time: 18, tough: 0.2 }],
+  };
+  // ---- Einbauten: Was sich plausibel unter ein Dach bringen lässt, ist einbaubar. [Betrieb, Wirtsgebäude, Störfaktor im Wohnhaus
+  //      (1 = annexNoise des Wirts), Größe als Einbau { kennwert: wert } – gilt, bis das Wirtsgebäude voll ausgebaut ist].
+  //      Fehlende Typen werden übersprungen und greifen von selbst, sobald ihr Modul geladen ist.
+  //      Nicht einbaubar bleibt, was Fläche im Freien braucht oder stört: Weide, Saustall, Tanzboden, Feuerstelle, Palisade, Brücke, Wachturm, Pferch;
+  //      die Fischerhütte muss am Bach stehen.
+  const HOME = ['wohnhuette'];                     // Wohnhaus und Großes Wohnhaus (die einfache Wohnhütte hat keinen Platz: annexSlots erst ab Stufe 1)
+  const ALM = ['almhaus', 'almhuette'];            // Almmittelpunkte
+  const BARN = ['heustadel', 'heuschober'];        // Stadel: Geräte- und Vorratskammer, Versteck, Hühnersteige, Schlafboden
+  const ANNEX = [
+    ['sennerei', ALM.concat(['stall']), 1, { maxWorkers: 1 }],                                   // Stallsennerei; nicht im Wohnhaus (Molke, Dampf, Rauch)
+    ['kaesekeller', ALM.concat(['wirtshaus'], HOME), 0.25, { slots: 6 }],                        // Keller unterm Haus
+    ['kueche', ALM.concat(['wirtshaus'], HOME), 1, { maxWorkers: 1 }],                           // Küche im Almhaus, im Gasthaus oder als Stube mit Herd
+    ['waffenkammer', ALM.concat(['wachturm', 'holzfaeller'], HOME), 0.5],                        // Gewehrschrank in der Stube, Rüstkammer im Turm oder in der Werkstatt
+    ['sudhuette', ALM.concat(['wirtshaus', 'kaesekeller'], HOME), 1, { maxWorkers: 1 }],         // Sudkessel
+    ['huehnerstall', ['stall'].concat(ALM, BARN, HOME), 0.25, { hens: 4 }],                      // Hühnersteige an Stall, Stadel oder Haus
+    ['kammer', ['stall', 'sennerei', 'holzfaeller', 'wirtshaus'].concat(BARN), 0],               // Knechtkammer: Wohnen unter dem Dach des Betriebs (Käsekeller nicht: zu feucht)
+    // Stallteil im Großen Wohnhaus und im Stattlichen Almhof (Einhof): drei Kühe, bleibt immer klein
+    ['stall', ALM.slice(0, 1).concat(HOME), 1.5, { cows: 3, maxWorkers: 1 }, { annexFrom: { almhaus: 2, wohnhuette: 2 }, annexFixed: true }],
+    ['lager_gaeste', ['wirtshaus', 'almhuette'].concat(BARN, HOME), 0.75, { beds: 4 }],          // Matratzenlager unterm Dach
+    ['jagdhuette', ALM.concat(['wirtshaus'], HOME), 0.5, { maxWorkers: 1 }],                     // Jagdkammer
+    // Betriebe der Module, die später laden:
+    ['raeucherkammer', ALM.concat(['wirtshaus', 'kaesekeller'], HOME), 1.5],                     // Selch im Rauchfang
+    ['brennerei', ['almhaus', 'wirtshaus', 'kaesekeller'].concat(HOME), 1.5],                    // Brennkessel im Keller
+    ['webstube', ALM.concat(HOME), 0.75],                                                        // Spinn- und Webstube
+    ['speicher', ALM.concat(BARN, ['kaesekeller', 'holzfaeller', 'stall', 'kapelle'], HOME), 0.25],   // Vorratskammer
+    ['kraxenkammer', BARN.concat(['kaesekeller', 'holzfaeller', 'stall'], HOME), 0.5],           // Schmuggel
+    ['versteck', BARN.concat(['kaesekeller', 'holzfaeller', 'stall', 'kapelle'], HOME), 0.25],
+  ];
+  const real = t => BUILDINGS[t] && !BUILDINGS[t].future;
+  function into(type, hosts, opt) {
+    const d = BUILDINGS[type]; if (!real(type)) return false;
+    d.annexOf = (d.annexOf || []).concat(hosts.filter(h => real(h) && !(d.annexOf || []).includes(h)));
+    if (opt && opt.noise !== undefined && d.noise === undefined) d.noise = opt.noise;
+    if (opt && opt.size && !d.annex) d.annex = opt.size;
+    if (opt && opt.more) for (const k in opt.more) if (d[k] === undefined) d[k] = opt.more[k];
+    return true;
+  }
+  function wire() {
+    for (const t in LEVELS) if (real(t) && !BUILDINGS[t].levels) BUILDINGS[t].levels = LEVELS[t];
+    for (const [t, hosts, noise, size, more] of ANNEX) into(t, hosts, { noise, size, more });
+    for (const t in ROOM) if (real(t)) for (const k in ROOM[t]) if (BUILDINGS[t][k] === undefined) BUILDINGS[t][k] = ROOM[t][k];
+    if (real('wirtshaus') && !BUILDINGS.wirtshaus.annexSlots) BUILDINGS.wirtshaus.annexSlots = 1;
+    // Mehr Personal: diesen Betrieben lässt sich eine zweite Kraft zuteilen
+    for (const t of ['fischer', 'jagdhuette', 'kueche', 'wirtshaus']) if (BUILDINGS[t] && BUILDINGS[t].worker && !BUILDINGS[t].maxWorkers) BUILDINGS[t].maxWorkers = 2;
+  }
+  wire();
+  Sim.hooks.newGame.unshift(wire); Sim.hooks.migrate.unshift(wire);   // Module mit höherer Dateinummer sind erst jetzt geladen
+
+  // ---- Was eine Stufe bringt: Stichpunkte aus den Daten ----
+  const pct = v => Math.round(v * 100) + ' %', more = v => '+' + Math.round((v - 1) * 100) + ' %';
+  const cmp = (einheit, vorher) => (n, o) => o !== undefined && o !== n ? `${n} statt ${o} ${einheit}` : `${n} ${einheit}${vorher || ''}`;
+  const K = () => BALANCE.kampf || {}, W = () => (K().weapons || {}).turm || { range: 0 };
+  const PERKS = {
+    housing: cmp('Betten'),
+    comfort: (n, o) => o !== undefined && n !== o ? `Wohnlichkeit ${n} statt ${o}` : '',
+    annexSlots: (n, o) => o ? `${n} statt ${o} Einbauten` : n === 1 ? 'Platz für einen Einbau' : `Platz für ${n} Einbauten`,
+    annexNoise: n => `je Einbau ${n} Punkte weniger Wohnlichkeit`,
+    cows: cmp('Kühe'),
+    hay: (n, o) => o ? `${n} statt ${o} Heu` : `Heuboden für ${n} Heu`,
+    staff: n => n === 2 ? 'zweite Kraft ohne eigene Zuteilung' : `${n} Leute ohne eigene Zuteilung`,
+    maxWorkers: (n, o) => `bis zu ${n} Arbeitskräfte${o ? ` (statt ${o})` : ''}`,
+    speed: n => typeof n === 'number' ? `arbeitet ${more(n).slice(1)} schneller` : '',
+    tough: n => n < 1 ? `gemauert: nimmt nur ${pct(n)} des Schadens` : '',
+    faith: (n, o) => `Glaube ${n} statt ${o}`,
+    boards: (n, o) => `${n} statt ${o || BALANCE.boardsPerTree} Bretter je Baum`,
+    milk: n => `Tränke: ${more(n)} Milch`,
+    calm: n => n ? 'Unterstand: keine Panik bei Gewitter' : '',
+    slots: cmp('Reifeplätze'),
+    ripen: n => `reift ${more(n).slice(1)} schneller`,
+    hens: cmp('Hennen'),
+    nests: (n, o) => `${n} statt ${o || (BALANCE.hof || {}).eggCap || '?'} Nestplätze`,
+    cover: n => `Schutzdach: der Adler geht in ${pct(n)} der Fälle leer aus`,
+    stock: (n, o) => `kocht bis ${n} statt ${o || (BALANCE.hof || {}).dishStock || '?'} Portionen auf Vorrat`,
+    reach: n => `schießt ${Math.round(W().range * n)} statt ${W().range} m weit`,
+    warn: (n, o) => `${n} statt ${o || K().towerWarn || 0} s Vorwarnzeit`,
+    signal: n => n ? 'Signalfeuer hält nachts die Wölfe fern' : '',
+    traps: n => `Reusen: alle ${n} s eine Forelle ohne Arbeit`,
+    meat: (n, o) => `${n} statt ${o || (BALANCE.nahrung || {}).meat || '?'} Wildbret je Stück`,
+    beds: cmp('Gästebetten'),
+    seats: (n, o, t) => t === 'feuerstelle' ? `${n} statt ${o || 12} Sitzplätze am Feuer` : cmp('Sitzplätze')(n, o),
+    fest: (n, o) => `Feierlaune bis ${n} statt ${o || BALANCE.fireFest || '?'}`,
+  };
+  const SKIP = { name: 1, cost: 1, time: 1, notes: 1, desc: 1 };
+  // Wert eines Kennwerts vor der Stufe i (Grundgebäude oder die letzte Stufe davor, die ihn setzt)
+  function before(d, i, key) { for (let l = i - 1; l >= 0; l--) if (d.levels[l][key] !== undefined) return d.levels[l][key]; return d[key]; }
+  function perks(type, i) {
+    const d = BUILDINGS[type], lv = d && d.levels && d.levels[i], out = []; if (!lv) return out;
+    for (const key in lv) {
+      if (SKIP[key] || !PERKS[key]) continue;
+      if ((key === 'annexSlots' || key === 'annexNoise') && !guests(type, i + 1).length) continue;   // Platz, für den es (noch) keinen Betrieb gibt, wird nicht beworben
+      const o = before(d, i, key), t = PERKS[key](lv[key], typeof o === 'function' ? undefined : o, type);
+      if (t) out.push(t);
+    }
+    if (lv.annexSlots) { const g = guests(type, i + 1).filter(t => !guests(type, i).includes(t)); if (g.length) out.push('nimmt auf: ' + g.map(t => BUILDINGS[t].name).join(', ')); }
+    return out.concat(lv.notes || []);
+  }
+  // Stichpunkte vor dem Einbau: was der Betrieb als Einbau in diesem Haus kann und kostet (host = Wirtsgebäude oder nichts)
+  function annexNotes(type, host) {
+    const d = BUILDINGS[type], out = []; if (!d) return out;
+    const full = host && (host.lvl || 0) >= (BUILDINGS[host.type].levels || []).length;
+    if (d.annex && !full) for (const key in d.annex) {
+      const o = d[key], n = d.annex[key]; if (o === undefined || o === n) continue;
+      const t = key === 'maxWorkers' ? (n === 1 ? `ein Arbeitsplatz statt ${o}` : `${n} statt ${o} Arbeitsplätze`) : PERKS[key] ? PERKS[key](n, o, type) : '';
+      if (t) out.push(t);
+    }
+    if (d.annex && !full && out.length && host && BUILDINGS[host.type].levels) out.push('volle Größe im voll ausgebauten Haus');
+    if (d.housing) {   // Kammer: Wohnlichkeit und Eigenheiten hängen am Wirtsgebäude
+      const w = host ? BUILDINGS[host.type] : {};
+      out.push(`${d.housing} Betten, Wohnlichkeit ${d.comfort + (w.roomComfort || 0)}`, 'wer hier arbeitet, zieht ein – kein Arbeitsweg');
+      if (w.roomHeat !== undefined && w.roomHeat < 1) out.push(`das Vieh wärmt mit: ${pct(w.roomHeat)} Brennholz`.replace('das Vieh', host.type === 'stall' ? 'das Vieh' : 'der Kessel'));
+      if (w.roomWarn) out.push(`nachts ${w.roomWarn} s frühere Warnung vor Wolf und Dieb`);
+    }
+    const c = Sim.annexCost(type), dearer = Object.keys(c).some(k => c[k] > d.cost[k]);
+    if (dearer) out.push('kostet als Einbau etwas mehr');
+    const an = host ? Sim.prop(host, 'annexNoise') : 0, k = d.noise === undefined ? 1 : d.noise;
+    if (an && k) out.push(`−${+(an * k).toFixed(1)} Wohnlichkeit`);
+    out.push(d.small ? 'braucht keinen eigenen Bauplatz' : 'zählt nicht als Gebäude der Alm');
+    if (d.levels) out.push('kein eigener Ausbau');
+    return out;
+  }
+  const upgradable = type => !!(BUILDINGS[type] && BUILDINGS[type].levels && BUILDINGS[type].levels.length);
+  // Ab welcher Stufe hat ein Gebäude Platz für Einbauten (-1 = nie)?
+  function slotLevel(type) {
+    const d = BUILDINGS[type]; if (!d) return -1; if (d.annexSlots) return 0;
+    const i = (d.levels || []).findIndex(l => l.annexSlots); return i < 0 ? -1 : i + 1;
+  }
+  const lvName = (type, lvl) => lvl > 0 ? BUILDINGS[type].levels[lvl - 1].name : BUILDINGS[type].name;
+  const fromLvl = (t, h) => Math.max(slotLevel(h), ((BUILDINGS[t] || {}).annexFrom || {})[h] || 0);   // ab dieser Stufe des Wirts geht der Einbau
+  const hosts = type => ((BUILDINGS[type] || {}).annexOf || []).filter(real).filter(h => slotLevel(h) >= 0).map(h => ({ type: h, lvl: fromLvl(type, h) })).map(h => Object.assign(h, { name: lvName(h.type, h.lvl) }));
+  function guests(type, lvl) {
+    const sl = slotLevel(type); if (sl < 0 || (lvl !== undefined && lvl < sl)) return [];
+    return BUILD_ORDER.filter(t => real(t) && (BUILDINGS[t].annexOf || []).includes(type) && (lvl === undefined || lvl >= fromLvl(t, type)));
+  }
+  // Wer im Stall schläft, schreckt bei nächtlicher Gefahr früher hoch: Vorwarnzeit der besten bewohnten Kammer (BUILDINGS.wirt.roomWarn), nur nachts
+  function nightWarn() {
+    const S = Sim.S; let t = 0; if (!Sim.isNight()) return 0;
+    for (const q of S.buildings) { const w = q.host && q.prog >= 1 && Sim.prop(q, 'housing') ? Sim.getB(q.host) : null, k = w && BUILDINGS[w.type].roomWarn; if (k > t && Sim.usable(w) && S.agents.some(a => a.home === q.id && !a.arriving)) t = k; }
+    return t;
+  }
+  // Wird eine Kammer fertig, ziehen die Leute des Hauses ein (wohnt, wo er arbeitet)
+  Bus.on('building:done', q => { if (!q.host || !Sim.prop(q, 'housing')) return; const S = Sim.S; for (const b of S.buildings) if (b.id === q.host || b.host === q.host) for (const a of Sim.crewOf(b)) Sim.X.liveIn(a, b); });
+  // Wasserrad: nur, wo ein Bach nah genug vorbeifließt
+  const WATER = 13;
+  function nearWater(b) {
+    for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; for (const r of [WATER * 0.5, WATER]) if (Terrain.isWater(b.x + Math.sin(a) * r, b.z + Math.cos(a) * r)) return true; }
+    return false;
+  }
+  Sim.ausbau = { nightWarn, perks, PERKS, annexNotes, upgradable, hosts, guests, into, wire, nearWater, slotLevel, LEVELS, ANNEX, WATER };
 })();
 
 
@@ -7028,6 +7332,9 @@ if (RES.wildbret) RES.wildbret.perish = 2160;
 Object.assign(BUILDINGS.heustadel, { hay: 60, hand: 'Mahder' });
 BUILDINGS.heuschober = { name: 'Heuschober', size: [6, 5], h: 4.2, cost: { bretter: 8 }, buildTime: 8, hay: 60, hand: 'Mahder',
   desc: 'Ein zweiter Stadel fürs Bergheu samt eigenem Mahder. Jeder Schober fasst Heu für sechs Kühe über einen Winter.' };
+// Ausbaustufe: mehr Fassung auf demselben Platz und Platz für einen zweiten Einbau (z. B. Schlafboden = Kammer, Hühnersteige)
+BUILDINGS.heuschober.annexSlots = 1;
+BUILDINGS.heuschober.levels = [{ name: 'Großer Heuschober', cost: { bretter: 10, taler: 10 }, time: 8, hay: 100, annexSlots: 2 }];
 BUILD_ORDER.push('heuschober');
 
 BALANCE.jahr = {
@@ -7052,8 +7359,8 @@ SEASONS.herbst.buy = { proviant: 1.5, mehl: 1.5 };
   const X = Sim.X, J = BALANCE.jahr;
   const on = S => !!S.seasons;
   const winter = S => on(S) && S.season === 'winter';
-  const isHay = b => !!BUILDINGS[b.type].hay;
-  const hayCap = S => { let c = 0; for (const b of S.buildings) if (isHay(b) && b.prog >= 1) c += BUILDINGS[b.type].hay; return c; };
+  const isHay = b => !!Sim.prop(b, 'hay');
+  const hayCap = S => { let c = 0; for (const b of S.buildings) if (b.prog >= 1) c += Sim.prop(b, 'hay') || 0; return c; };
   const warn = (S, text, kind) => { if (S.mode !== 'menu') Bus.emit('toast', text, kind); };
   let tick = 0, accDt = 0, accDh = 0, openAge = 0;
   Bus.on('state:new', () => { tick = 0; accDt = 0; accDh = 0; openAge = 0; });
@@ -7221,7 +7528,7 @@ SEASONS.herbst.buy = { proviant: 1.5, mehl: 1.5 };
     }
     if (arrived && !moving) warn(S, 'Die Herde ist wohlbehalten im Tal angekommen und überwintert dort.');
   }
-  const stallRoom = (S, b) => BUILDINGS.stall.cows - S.cows.filter(c => c.stall === b.id).length;
+  const stallRoom = (S, b) => Sim.prop(b, 'cows') - S.cows.filter(c => c.stall === b.id).length;
   function comeUp(S, o, i) {
     const st = o.stall && Sim.getB(o.stall), home = st && st.type === 'stall' && stallRoom(S, st) > 0 ? st : S.buildings.find(b => b.type === 'stall' && b.prog >= 1 && stallRoom(S, b) > 0);
     const c = { id: o.id, name: o.name, x: Terrain.pathX(X.VALLEY.z) + Math.random() * 2, z: X.VALLEY.z + i * 2.5, hd: Math.PI, state: 'path', next: 'graze', anim: 'walk',
@@ -8163,7 +8470,7 @@ BALANCE.wald = {
       X.anim('chop', 5, mark ? 'Rodet den Bauplatz' : 'Fällt einen Baum', { fx: t.x, fz: t.z, snd: 'chop' }),
       X.act('fell', { tree: best, keep: !mark && !!(ar && ar.keep) }),
       X.go(d[0], d[1], 'Trägt den Stamm zur Hütte'), X.anim('saw', 3.5, 'Sägt Bretter', { snd: 'saw', busy: b.id, fx: b.x, fz: b.z }),
-      X.act('deliver', { res: 'bretter', n: BALANCE.boardsPerTree })];
+      X.act('deliver', { res: 'bretter', n: Sim.prop(b, 'boards') || BALANCE.boardsPerTree })];   // Sägewerk (Ausbaustufe): mehr Bretter je Baum
   };
   X.wood.fell = (a, st) => {
     const S = Sim.S, i = st.tree; delete S.holds[i];
@@ -12754,6 +13061,8 @@ BUILDINGS.speicher = { name: 'Vorratsspeicher', size: [6, 6], h: 5.6, cost: { br
   levels: [{ name: 'Großer Vorratsspeicher', cost: { bretter: 16, taler: 20 }, time: 12, plaetze: 120 }],
   desc: 'Auf Steinpfeilern, trocken und verschlossen: Was hier liegt, verdirbt nicht, bleibt vor Mäusen, Hochwasser und Plünderern sicher und wird erst im Hunger angerührt. Ein Vorratsmeister dörrt Holunder und Fleisch zu haltbarer Notnahrung.' };
 if (!BUILD_ORDER.includes('speicher')) BUILD_ORDER.push('speicher');
+// Stichpunkt für die Ausbaustufe (Infofenster, Almanach – 29_einbauten.js)
+if (Sim.ausbau && Sim.ausbau.PERKS) Sim.ausbau.PERKS.plaetze = (neu, alt) => `${neu} statt ${alt} Lagerplätze`;
 
 BALANCE.krise = {
   // Jahrgänge: w = Gewicht im Endlosspiel (hart = true: mit Sim.diff('krise') gewichtet), f = Faktoren (Zahl oder { jahreszeit: zahl }),
@@ -15659,7 +15968,7 @@ const Models = (() => {
         for (const x of [-1.6, 1.6]) b.window(x, r.U + 0.8, r.F + 0.02, 0, S);
         b.window(0, r.top + 0.3, r.F + 0.04, 0, { w: 0.6, h: 0.6, shutter: 0x2f6b3f });
         for (const sx of [-1, 1]) { b.window(sx * r.X, r.G + 0.95, 0.4 * sx, sx * Math.PI / 2, S); b.window(sx * r.X, r.U + 0.8, -0.3 * sx, sx * Math.PI / 2, SF); }
-        b.window(0.8, r.G + 0.95, -r.F, Math.PI, S); b.window(-1.2, r.U + 0.8, -r.F, Math.PI, S);
+        b.window(-1.9, r.G + 0.95, -r.F, Math.PI, S); b.window(-1.2, r.U + 0.8, -r.F, Math.PI, S);   // rechts hinten bleibt die Wand frei für den Einbau
         b.balcony(5.6, r.U - 0.05, 2.5, { flowers: 0xd12a2a });
         b.chimney(1.6, r.roofAt(1.6) - 0.45, -1.0, 1.6, { rate: 1 });
         b.stones(5, 6, 5, r.roofAt, 5);
@@ -15673,7 +15982,7 @@ const Models = (() => {
         for (const x of [-1.9, 0, 1.9]) b.window(x, r.U + 0.95, r.F + 0.02, 0, { w: 0.7, h: 0.85, shutter: 0x2f6b3f });
         b.window(0, r.top + 0.5, r.F + 0.04, 0, { w: 0.7, h: 0.75, shutter: 0x2f6b3f });
         for (const sx of [-1, 1]) { b.window(sx * r.X, r.G + 0.95, 0.5 * sx, sx * Math.PI / 2, S); for (const z of [-1.2, 1.1]) b.window(sx * r.X, r.U + 0.95, z, sx * Math.PI / 2, { w: 0.7, h: 0.85, shutter: 0x2f6b3f }); }
-        b.window(0.8, r.G + 0.95, -r.F, Math.PI, S); for (const x of [-1.5, 1.5]) b.window(x, r.U + 0.95, -r.F, Math.PI, S);
+        b.window(0.15, r.U + 0.95, -r.F, Math.PI, { w: 0.7, h: 0.85 });   // die Rückwand im Erdgeschoss gehört den beiden Einbauten
         b.balcony(6.4, r.U - 0.05, 2.5, { flowers: 0xd12a2a });
         for (const sx of [-1, 1]) sideBalcony(b, sx, 4.2, r.U - 0.05, 3.1, { flowers: 0xd12a2a });
         porch(b, 6.3, 0, r.U - 0.05, 3.4, 4);
@@ -15736,6 +16045,496 @@ const Models = (() => {
         b.woodpile(3.72, 0.6, -0.7, Math.PI / 2, 6, 0.5);
       }],
   };
+  // ------------------- Ausbaustufen der Betriebe (gleicher Grundriss, eigenes Modell je Stufe) -------------------
+  // Bausteine, die mehrere Stufenmodelle teilen
+  const HAYC = 0xd2b45c, DARK = 0x4a3524, MID = 0x5a4330, LITE = 0x7d6044;
+  // Lüftungsreiter auf dem First (First entlang z)
+  const ridgeVent = (b, y, z) => { b.box('wood', 0.9, 0.55, 1.3, 0, y - 0.15, z, { c: MID }); for (const sz of [-1, 1]) b.box('plain', 0.7, 0.3, 0.04, 0, y + 0.02, z + sz * 0.66, { c: 0x17110c }); b.roof('roof', 1.5, 1.7, 0.45, y + 0.38, { z, c: 0x5a5148 }); };
+  // Aufzugbalken im Giebel mit Rolle, Seil und Last
+  function hoist(b, y, z, load) {
+    b.beam('wood', [0, y, z - 0.6], [0, y, z + 1.15], 0.16, { c: DARK }); b.cyl('metal', 0.12, 0.12, 0.08, 0, 0, 0, { rz: Math.PI / 2, x: 0, y: y - 0.2, z: z + 0.95, c: 0x2a2a2c, seg: 8 });
+    if (load) { b.box('plain', 0.03, load, 0.03, 0, y - 0.2 - load, z + 0.95, { c: 0x8a7a5a }); b.box('plain', 0.75, 0.5, 0.6, 0, y - 0.7 - load, z + 0.95, { c: HAYC, ry: 0.3 }); }
+  }
+  // Fass-/Käseregal: Bretter zwischen zwei Wangen, liefert die Auflagepunkte
+  function rack(b, x, z, w, levels, pts) {
+    b.at(x, 0, z, 0, () => {
+      const top = levels[levels.length - 1] + 0.75;
+      for (const sx of [-1, 1]) b.box('wood', 0.09, top, 0.5, sx * (w / 2 - 0.05), 0, 0, { c: MID });
+      for (const y of levels) { b.box('wood', w, 0.06, 0.55, 0, y, 0, { c: LITE }); for (let i = 0; i < Math.round(w / 0.75); i++) pts.push(b.point(-w / 2 + 0.42 + i * 0.74, y + 0.06, 0).toArray()); }
+      b.add('roof', new THREE.BoxGeometry(w + 0.3, 0.1, 0.9), { y: top + 0.1, z: 0.05, rx: 0.25, c: 0x64584e });
+    });
+  }
+  // Kupferkessel über dem Feuer am Dreibein
+  function kettle(b, x, y, z, s) {
+    b.at(x, y, z, 0, () => {
+      for (let i = 0; i < 7; i++) { const a = i / 7 * TAU; b.ball('stone', 0.2 * s, Math.cos(a) * 0.55 * s, 0.1, Math.sin(a) * 0.55 * s, { c: 0x77726a, detail: 0 }); }
+      b.ball('fire', 0.22 * s, 0, 0.15, 0, { detail: 0, sy: 0.6 }); b.ball('fire', 0.13 * s, 0.15, 0.2, 0.1, { detail: 0 });
+      b.add('metal', new THREE.SphereGeometry(0.62 * s, 14, 8, 0, TAU, Math.PI / 2, Math.PI / 2), { y: 1.05 * s, c: 0xc17a3a }); b.cyl('metal', 0.64 * s, 0.62 * s, 0.08, 0, 1.02 * s, 0, { c: 0xd08a45, seg: 14 });
+      b.cyl('plain', 0.57 * s, 0.57 * s, 0.02, 0, 1.03 * s + 0.01, 0, { c: 0xf4f0e2, seg: 14 });
+      for (const [px, pz] of [[-0.95, -0.3], [0.95, -0.3], [0, 0.9]]) b.beam('wood', [px * s, 0, pz * s], [0, 2.1 * s, 0], 0.09, { c: DARK });
+      b.box('metal', 0.03, 1.0 * s, 0.03, 0, 1.1 * s, 0, { c: 0x2a2a2c });
+      b.ud.smoke.push(b.point(0, 1.2 * s, 0).toArray().concat(0.5));
+    });
+  }
+  // ---- Kuhstall: Stufe 1 höherer Heuboden, Stufe 2 Stallhof mit Laube, zwei Toren, Heuaufzug und zwei Lüftungsreitern ----
+  function stallLv(b, lv) {
+    const G = lv === 2 ? 2.7 : 2.5, U = lv === 2 ? 2.7 : 2.1, P = lv === 2 ? 2.3 : 2.05, y1 = 0.3 + G, F = { w: 0.7, h: 0.6, frame: DARK };
+    b.base(9.6, 6.6, 0.3);
+    b.box(lv === 2 ? 'plaster' : 'stone', 9.4, G, 6.4, 0, 0.3, 0, { c: lv === 2 ? 0xe9e2d2 : 0xa7a298 });
+    if (lv === 2) { b.box('stone', 9.5, 0.7, 6.5, 0, 0.3, 0, { c: 0x9c978d }); for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box('stone', 0.5, G, 0.5, sx * 4.5, 0.3, sz * 3.0, { c: 0xb0aa9e }); }
+    const r = b.house({ w: 9.8, d: 6.8, h: U, y: y1, pitch: P, ov: 1.0, wc: 0x6f4d32, rc: lv === 2 ? 0x5a5148 : 0x62574d, gc: 0x6f4d32 });
+    for (let y = y1 + 0.28; y < y1 + U - 0.1; y += 0.36) b.box('plain', 9.84, 0.06, 6.84, 0, y, 0, { c: 0x1d1610 });
+    if (lv === 2) { for (const x of [-2.4, 2.4]) b.door(x, 0.3, 3.2, 0, { w: 2.0, h: 2.1, cross: true, c: 0x5c3d24 }); b.window(0, 1.6, 3.2, 0, F); for (const x of [-4.1, 4.1]) b.window(x, 1.6, 3.2, 0, F); }
+    else { b.door(0, 0.3, 3.2, 0, { w: 2.6, h: 2.2, cross: true, c: 0x5c3d24 }); for (const x of [-3.5, -2.2, 2.2, 3.5]) b.window(x, 1.6, 3.2, 0, F); }
+    b.window(-4.7, 1.6, 2.3, -Math.PI / 2, F);      // links und (Stufe 2) hinten in der Mitte bleibt die Wand frei für die Einbauten
+    for (const z of [-2.0, 0, 2.0]) b.window(4.7, 1.6, z, Math.PI / 2, F);
+    for (const x of lv === 2 ? [-3.4, 3.4] : [-3, 0, 3]) b.window(x, 1.6, -3.2, Math.PI, F);
+    // Heuluke im Giebel mit Aufzugbalken
+    const hy = y1 + U - 0.75;
+    b.box('wood', 2.0, 1.6, 0.08, 0, hy, 3.42, { c: 0x2c2018 }); b.box('plain', 1.8, 0.9, 0.12, 0, hy, 3.44, { c: 0xb89c4a });
+    for (const sx of [-1, 1]) b.box('wood', 0.95, 1.5, 0.06, sx * 1.5, hy + 0.05, 3.46, { c: 0x5c3d24 });
+    hoist(b, r.ridge - 0.35, 3.3, lv === 2 ? 1.1 : 0);
+    ridgeVent(b, r.ridge + 0.2, lv === 2 ? -1.7 : 0); if (lv === 2) ridgeVent(b, r.ridge + 0.2, 1.3);
+    if (lv === 2) {   // Laube vor dem Stall: Pultdach auf Pfosten, darunter Trog und Milchkannen
+      for (const x of [-4.4, 0, 4.4]) b.box('wood', 0.18, y1 - 0.15, 0.18, x, -0.2, 4.55, { c: MID });
+      b.box('wood', 9.2, 0.16, 0.16, 0, y1 - 0.4, 4.55, { c: DARK });
+      b.add('roof', new THREE.BoxGeometry(9.6, 0.14, 1.75), { x: 0, y: y1 - 0.05, z: 4.05, rx: 0.3, c: 0x5a5148 });
+      b.milkcan(0.5, 0, 3.75); b.milkcan(-0.45, 0, 3.8); b.milkcan(0.05, 0, 4.1);
+      b.box('metal', 0.03, 0.9, 0.03, 0, r.ridge + 1.05, -1.7, { c: 0x2a2a2c }); b.box('metal', 0.5, 0.26, 0.03, 0.1, r.ridge + 1.75, -1.7, { c: 0xc9a23a });   // Wetterfahne
+    }
+    b.box('metal', 0.2, 0.3, 0.2, lv === 2 ? 3.6 : 1.7, 2.2, 3.35, { c: 0x2a2a2c }); b.box('window', 0.15, 0.2, 0.15, lv === 2 ? 3.6 : 1.7, 2.22, 3.38);
+    b.beam('wood', [-4.15, 0, 3.7], [-4.0, 1.7, 3.3], 0.05, { c: LITE });
+    b.box('plain', 1.1, 0.7, 0.8, -3.6, 0, 3.95, { c: 0xcdb056, ry: 0.2 }); b.box('plain', 1.0, 0.6, 0.7, -3.5, 0.7, 3.9, { c: 0xd6ba62, ry: -0.15 }); if (lv === 2) b.box('plain', 1.1, 0.7, 0.8, -2.4, 0, 4.0, { c: 0xd6ba62, ry: -0.1 });
+    b.box('wood', 2.4, 0.45, 0.7, 3.3, 0, 3.95, { c: MID });
+    b.ball('plain', lv === 2 ? 1.15 : 1.0, 5.3, 0.05, -2.0, { sy: 0.45, c: 0x4a3a22, detail: 1 });
+    b.stones(7, 9, 6, r.roofAt, 11);
+  }
+  // ---- Wachturm: P = Höhe der Plattform; Stufe 1 hoher Holzturm mit verschaltem Sockel, Stufe 2 gemauerter Schaft mit Wehrgang und Signalfeuer ----
+  function turmTop(b, P, o = {}) {
+    const R = o.r || 1.4, W = R * 2 + 0.5;
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.beam('wood', [sx * R, P, sz * R], [sx * R, P + 2.15, sz * R], 0.12, { c: MID });
+    for (let i = 0; i < 4; i++) b.at(0, 0, 0, i * Math.PI / 2, () => { b.box('wood', W, 0.1, 0.1, 0, P + 1.0, R + 0.15, { c: 0x4a3323 }); b.box('wood', W - 0.1, 0.55, 0.06, 0, P + 0.18, R + 0.15, { c: 0x7d5a3a }); });
+    b.box('wood', W, 0.18, W, 0, P, 0, { c: 0x6b4c30 });
+    b.add('roof', new THREE.ConeGeometry(R * 1.96, o.cone || 1.3, 4), { y: P + 2.15 + (o.cone || 1.3) / 2, ry: Math.PI / 4, c: o.rc || 0x5a514a });
+    const ty = P + 2.15 + (o.cone || 1.3);
+    b.box('wood', 0.14, 0.9, 0.14, 0, ty - 0.2, 0, { c: DARK }); b.box('plain', 0.6, 0.36, 0.03, 0.36, ty + 0.3, 0, { c: 0xa3242b });
+    b.ball('metal', 0.2, R - 0.45, P + 1.8, R - 0.45, { c: 0xc9a23a, sy: 1.1 }); b.box('metal', 0.03, 0.3, 0.03, R - 0.45, P + 1.95, R - 0.45, { c: 0x2a2a2c });
+  }
+  function ladder(b, y0, y1, z0, z1) {
+    for (const x of [-0.3, 0.3]) b.beam('wood', [x, y0, z0], [x, y1 + 0.2, z1], 0.07, { c: 0x6b4c30 });
+    const n = Math.round((y1 - y0) / 0.45); for (let i = 1; i <= n; i++) { const t = i / (n + 0.6); b.box('wood', 0.6, 0.05, 0.05, 0, lerp(y0, y1, t), lerp(z0, z1, t), { c: LITE }); }
+  }
+  // ---- Gasthaus: Stufe 1 aufgestockt mit drei Tischen, Stufe 2 Berghotel mit Bettenstock, Veranda (Pergola) und vier Tischen ----
+  function gasthausLv(b, lv) {
+    const TY = (BUILDINGS.wirtshaus || {}).terrace || 0.3, hotel = lv === 2, S = { shutter: 0x2f6b3f }, SF = { shutter: 0x2f6b3f, flowers: 0xd12a2a };
+    const G = hotel ? 2.5 : 2.4, U = hotel ? 2.5 : 2.3, U2 = hotel ? 2.1 : 0, yU = 0.4 + G;
+    b.at(0, 0, -2.5, 0, () => {
+      b.base(10.2, 3.8, 0.4);
+      b.box('plaster', 9.8, G + (hotel ? U : 0), 3.6, 0, 0.4, 0, { c: hotel ? 0xf4eee0 : 0xf2ecdf });
+      if (hotel) { b.box('stone', 9.9, 0.6, 3.7, 0, 0.4, 0, { c: 0xa8a297 }); b.box('wood', 10.0, 0.18, 3.8, 0, yU - 0.09, 0, { c: DARK }); }
+      const yW = hotel ? yU + U : yU, hW = hotel ? U2 : U;
+      const r = b.house({ w: 10.0, d: 3.8, h: hW, y: yW, pitch: hotel ? 2.3 : 2.2, ov: 1.1, wc: 0x7a5234, rc: hotel ? 0x554c44 : 0x5f554b, gc: 0x70492d });
+      b.door(0, 0.4, 1.8, 0, { w: 1.3, h: 2.05, c: 0x4f6b4a });
+      for (const x of [-3.3, 3.3]) b.window(x, 1.35, 1.8, 0, { w: 1.0, h: 0.95, shutter: 0x2f6b3f, flowers: 0xd12a2a });
+      const rows = hotel ? [[yU + 0.85, 1.82], [yW + 0.6, 1.92]] : [[yU + 0.75, 1.92]];
+      for (const [y, z] of rows) for (const x of hotel ? [-3.9, -1.95, 0, 1.95, 3.9] : [-3.4, -1.15, 1.15, 3.4]) b.window(x, y, z, 0, { w: 0.7, h: 0.85, shutter: 0x2f6b3f });
+      b.window(0, r.top + 0.35, 1.93, 0, { w: 0.7, h: 0.7, shutter: 0x2f6b3f });
+      for (const sx of [-1, 1]) { b.window(sx * 4.92, 1.35, 0.6, sx * Math.PI / 2, S); for (const [y] of rows) b.window(sx * (y > yW ? 5.02 : hotel ? 4.92 : 5.02), y, 0, sx * Math.PI / 2, { w: 0.7, h: 0.85, shutter: 0x2f6b3f }); }
+      for (const x of [-3, 0, 3]) b.window(x, yU + 0.8, -(hotel ? 1.82 : 1.92), Math.PI, S);
+      b.balcony(9.2, yU - 0.03, 1.9, { flowers: 0xd12a2a });
+      if (hotel) b.balcony(9.6, yW - 0.03, 1.9, { flowers: 0xf2c230 });
+      b.balcony(3.2, r.top + 0.05, 1.95, { flowers: 0xd12a2a });
+      b.chimney(3.0, r.roofAt(3.0) - 0.5, -0.5, 1.8, { rate: 1.3 }); b.chimney(-2.8, r.roofAt(-2.8) - 0.5, 0.3, 1.5, { rate: 0.8 });
+      if (hotel) { turret(b, 0, r.ridge + 0.2, -0.2); b.box('plain', 3.0, 0.5, 0.06, 0, yU - 0.62, 1.86, { c: 0x3b2a1c }); b.box('plain', 2.8, 0.36, 0.07, 0, yU - 0.55, 1.87, { c: 0xdcb44c }); }
+      b.stones(8, 9.5, 3.6, r.roofAt, 17);
+      // Wirtshausschild am schmiedeeisernen Ausleger
+      b.beam('metal', [-1.55, 2.5, 1.85], [-1.55, 2.5, 3.35], 0.07, { c: 0x26262a }); b.beam('metal', [-1.55, 2.05, 1.85], [-1.55, 2.5, 2.7], 0.05, { c: 0x26262a });
+      for (const z of [2.85, 3.25]) b.box('metal', 0.03, 0.22, 0.03, -1.55, 2.26, z, { c: 0x26262a });
+      b.box('plain', 0.08, 0.62, 0.74, -1.55, 1.64, 3.05, { c: 0x3b2a1c }); b.box('plain', 0.1, 0.5, 0.62, -1.55, 1.7, 3.05, { c: 0xdcb44c });
+    });
+    // Terrasse: Steinsockel, Dielen, Geländer mit Blumenkästen, Stufen
+    b.box('stone', 11, 2.55 + TY, 5.2, 0, -2.6, 1.9, { c: 0x9c978d });
+    b.box('wood', 10.8, 0.06, 5.0, 0, TY - 0.06, 1.9, { c: 0x9a7650 });
+    b.box('stone', 2.6, 2.6 + TY * 0.5, 0.8, 0, -2.6, 4.85, { c: 0x8f8a80 });
+    const ph = hotel ? 2.75 : 0.95, post = (x, z, h = 0.95) => b.box('wood', h > 1 ? 0.16 : 0.12, h, h > 1 ? 0.16 : 0.12, x, TY, z, { c: 0x5a3e28 });
+    for (const s of [-1, 1]) {
+      for (const x of [1.4, 3.35, 5.3]) post(s * x, 4.35, x === 3.35 ? 0.95 : ph);
+      for (const z of [-0.5, 1.9]) post(s * 5.3, z, z > 0 ? ph : 0.95);
+      for (const y of [0.45, 0.9]) { b.box('wood', 3.9, 0.08, 0.07, s * 3.35, TY + y, 4.35, { c: 0x6b4a2f }); b.box('wood', 0.07, 0.08, 4.85, s * 5.3, TY + y, 1.92, { c: 0x6b4a2f }); }
+      b.box('wood', 3.4, 0.2, 0.26, s * 3.35, TY + 0.98, 4.35, { c: 0x4d3623 });
+      const r = mulberry32(s > 0 ? 5 : 9);
+      for (let i = 0; i < 12; i++) b.ball('plain', 0.12 + r() * 0.05, s * (1.8 + i * 0.28), TY + 1.22 + r() * 0.08, 4.33 + (r() - 0.5) * 0.12, { c: r() < 0.7 ? 0xd12a2a : r() < 0.5 ? 0x3d7a2c : 0xf2c230, detail: 0 });
+    }
+    if (hotel) {   // Veranda: Pergola über der Terrasse, mit Wein bewachsen – die Gäste bleiben sichtbar
+      const y = TY + ph;
+      b.box('wood', 10.9, 0.16, 0.16, 0, y, 4.35, { c: DARK }); for (const s of [-1, 1]) b.box('wood', 0.16, 0.16, 2.6, s * 5.3, y, 3.12, { c: DARK });
+      const r = mulberry32(31);
+      for (let i = 0; i < 9; i++) { const x = -5.2 + i * 1.3; b.beam('wood', [x, y + 0.5, -0.55], [x, y + 0.14, 4.6], 0.1, { c: MID, t2: 0.14 }); for (let k = 0; k < 3; k++) b.ball('plain', 0.2 + r() * 0.12, x + (r() - 0.5) * 0.3, y + 0.34 - k * 0.08 + r() * 0.1, 0.6 + k * 1.5 + r() * 0.7, { sy: 0.55, c: r() < 0.8 ? 0x3d6a2c : 0x6a2a4a, detail: 0 }); }
+    }
+    // Tische mit Bänken (Lage wie die Sitzplätze der Logik: 27_gaeste.js TABLES)
+    const T = hotel ? [-3.9, -1.3, 1.3, 3.9] : [-3.5, 0, 3.5], k = hotel ? 0.8 : 1;
+    for (const tx of T) b.at(tx, TY, 2.1, 0, () => {
+      b.box('wood', 2.3 * k, 0.07, 0.76, 0, 0.72, 0, { c: 0x8a6a45 });
+      for (const x of [-0.9, 0.9]) b.box('wood', 0.1, 0.72, 0.6, x * k, 0, 0, { c: MID });
+      for (const z of [-0.8, 0.8]) { b.box('wood', 2.3 * k, 0.06, 0.3, 0, 0.42, z, { c: LITE }); for (const x of [-0.95, 0.95]) b.box('wood', 0.08, 0.42, 0.26, x * k, 0, z, { c: MID }); }
+      for (const [x, z] of [[-0.7, -0.2], [0.55, 0.22], [0.1, -0.25]]) { b.cyl('plain', 0.06, 0.065, 0.15, x * k, 0.79, z, { c: 0xb9b4a8, seg: 8 }); b.box('plain', 0.03, 0.08, 0.02, x * k + 0.08, 0.82, z, { c: 0xb9b4a8 }); }
+      b.cyl('wood', 0.2, 0.2, 0.03, -0.15, 0.79, 0.14, { c: 0x6b4c30, seg: 10 }); b.cyl('plain', 0.13, 0.13, 0.08, -0.15, 0.82, 0.14, { c: 0xf0c95a, seg: 10 });
+      if (hotel) b.box('plain', 1.5, 0.02, 0.5, 0, 0.79, 0, { c: 0xf4f1e8 });
+    });
+    b.barrel(4.7, TY, -0.25); b.barrel(4.2, TY, -0.45, 0.8);
+    b.box('wood', 0.12, 2.3, 0.12, -5.3, TY, 4.35, { c: 0x4a3323 }); b.box('metal', 0.26, 0.34, 0.26, -5.3, TY + 2.3, 4.35, { c: 0x2a2a2c }); b.box('window', 0.2, 0.24, 0.2, -5.3, TY + 2.35, 4.35);
+    if (hotel) { b.box('metal', 0.26, 0.34, 0.26, 5.3, TY + ph + 0.16, 4.35, { c: 0x2a2a2c }); b.box('window', 0.2, 0.24, 0.2, 5.3, TY + ph + 0.21, 4.35); }
+  }
+  // Laubbaum (Dorflinde): Stamm, Äste, Krone aus Kugeln
+  function linde(b, x, y, z) {
+    const r = mulberry32(77);
+    b.cyl('wood', 0.2, 0.32, 3.3, x, y - 0.3, z, { c: 0x5a4a38, seg: 8 });
+    for (let i = 0; i < 5; i++) { const a = i / 5 * TAU + 0.4; b.beam('wood', [x, y + 2.4, z], [x + Math.sin(a) * 1.3, y + 3.9 + r() * 0.5, z + Math.cos(a) * 1.3], 0.13, { c: 0x5a4a38 }); }
+    for (let i = 0; i < 13; i++) { const a = r() * TAU, d = r() * 1.5; b.ball('plain', 1.0 + r() * 0.55, x + Math.sin(a) * d, y + 4.2 + r() * 1.6, z + Math.cos(a) * d, { sy: 0.82, c: [0x4d7f34, 0x3f6e2c, 0x5a8c3c][i % 3], detail: 1 }); }
+  }
+  Object.assign(LV, {
+    stall: [b => stallLv(b, 1), b => stallLv(b, 2)],
+    // Sägewerk: Hütte, offene Sägehalle mit Gatter und Blockwagen; am Bach treibt ein Wasserrad das Gatter, sonst ein Schwungrad von Hand
+    holzfaeller: [(b, hAt, o) => {
+      const wet = !!(o && o.ref && Sim.ausbau && Sim.ausbau.nearWater(o.ref));
+      b.at(-1.25, 0, -0.9, 0, () => {
+        b.base(3.3, 3.0, 0.35);
+        const r = b.house({ w: 3.1, d: 2.8, h: 2.3, y: 0.35, pitch: 1.2, ov: 0.55, wc: 0x7d5a3a, rc: 0x5f564d });
+        b.door(0.5, 0.35, 1.4, 0, { h: 1.8, w: 0.9 }); b.window(-0.8, 1.5, 1.4, 0, { w: 0.6, h: 0.6, shutter: 0x6a4a2c }); b.window(-1.55, 1.5, -0.2, -Math.PI / 2, { w: 0.6, h: 0.6 });
+        b.chimney(-0.8, r.roofAt(-0.8) - 0.4, -0.6, 1.2, { rate: 0.5 });
+      });
+      // Sägehalle: Satteldach auf sechs Pfosten
+      const hx = 1.55, hz = -0.55;
+      for (const sx of [-1, 1]) for (const z of [-2.2, -0.55, 1.1]) b.box('wood', 0.17, 2.9, 0.17, hx + sx * 1.15, -0.3, z, { c: MID });
+      for (const sx of [-1, 1]) b.box('wood', 0.16, 0.18, 3.7, hx + sx * 1.15, 2.5, hz, { c: DARK });
+      for (const z of [-2.2, 1.1]) { b.box('wood', 2.5, 0.14, 0.14, hx, 2.55, z, { c: DARK }); b.gable('wood', 2.5, 0.85, 2.68, z, { x: hx, c: 0x7d5a3a }); }
+      b.roof('roof', 3.3, 4.3, 1.1, 2.45, { x: hx, z: hz, c: 0x5f564d });
+      // Blockwagen auf Schienen mit Stamm, davor das Sägegatter
+      for (const sx of [-1, 1]) b.box('wood', 0.1, 0.12, 3.5, hx + sx * 0.4, 0.3, hz, { c: DARK });
+      for (const z of [-2.0, -0.9, 0.2, 1.0]) b.box('wood', 1.2, 0.3, 0.14, hx, 0, z, { c: MID });
+      b.box('wood', 1.0, 0.14, 1.9, hx, 0.42, hz - 0.5, { c: LITE });
+      b.cyl('wood', 0.24, 0.26, 2.3, 0, 0, 0, { rx: Math.PI / 2, x: hx, y: 0.82, z: hz - 0.45, c: 0x7a5a3c, seg: 9 });
+      for (const sx of [-1, 1]) b.box('wood', 0.16, 2.2, 0.2, hx + sx * 0.62, 0, 0.55, { c: DARK });
+      b.box('wood', 1.4, 0.16, 0.2, hx, 2.05, 0.55, { c: DARK }); b.box('wood', 1.05, 0.1, 0.12, hx, 0.5, 0.55, { c: MID }); b.box('wood', 1.05, 0.1, 0.12, hx, 1.85, 0.55, { c: MID });
+      for (const dx of [-0.16, 0.16]) b.box('metal', 0.025, 1.3, 0.12, hx + dx, 0.58, 0.55, { c: 0x9a9da2 });
+      for (const z of [1.15, 2.05]) b.box('wood', 0.7, 0.62, 0.1, hx, 0, z, { c: MID });
+      for (let i = 0; i < 4; i++) b.box('wood', 0.5, 0.06, 1.5, hx + 0.02 * (i % 2), 0.62 + i * 0.07, 1.6, { c: i % 2 ? 0xc79a5e : 0xb98c52 });
+      // Antrieb an der Außenseite: Wasserrad mit Gerinne oder Schwungrad mit Kurbel
+      const ax = 3.05;
+      b.cyl('wood', 0.09, 0.09, 1.3, 0, 0, 0, { rz: Math.PI / 2, x: ax - 0.45, y: 1.35, z: 0.55, c: DARK, seg: 6 });
+      if (wet) {
+        for (const dx of [-0.2, 0.2]) b.add('wood', new THREE.TorusGeometry(1.25, 0.07, 5, 18), { x: ax + dx, y: 1.35, z: 0.55, ry: Math.PI / 2, c: MID });
+        for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; b.at(ax, 1.35, 0.55, 0, () => { b.add('wood', new THREE.BoxGeometry(0.46, 0.36, 0.05), { y: Math.cos(a) * 1.22, z: Math.sin(a) * 1.22, rx: a, c: i % 2 ? 0x6b5138 : 0x5a4330 }); if (i < 6) b.add('wood', new THREE.BoxGeometry(0.07, 2.4, 0.07), { rx: a, c: DARK }); }); }
+        for (const z of [-2.3, -0.9]) { b.box('wood', 0.12, 3.2, 0.12, ax - 0.2, -0.3, z, { c: MID }); b.box('wood', 0.12, 3.2, 0.12, ax + 0.2, -0.3, z, { c: MID }); }
+        b.beam('wood', [ax, 2.95, -2.7], [ax, 2.72, 0.5], 0.09, { c: LITE, t2: 0.5 }); for (const dx of [-0.24, 0.24]) b.beam('wood', [ax + dx, 3.1, -2.7], [ax + dx, 2.87, 0.5], 0.3, { c: MID, t2: 0.05 });
+        b.beam('plain', [ax, 3.02, -2.7], [ax, 2.79, 0.45], 0.05, { c: 0x6fa3b8, t2: 0.4 }); b.box('plain', 0.36, 1.4, 0.06, ax, 1.4, 0.62, { c: 0x8fb9c9 });
+      } else {
+        b.add('wood', new THREE.TorusGeometry(0.75, 0.08, 5, 14), { x: ax, y: 1.35, z: 0.55, ry: Math.PI / 2, c: MID });
+        for (let i = 0; i < 3; i++) b.at(ax, 1.35, 0.55, 0, () => b.add('wood', new THREE.BoxGeometry(0.07, 1.5, 0.07), { rx: i / 3 * Math.PI, c: DARK }));
+        b.box('metal', 0.3, 0.06, 0.06, ax + 0.2, 1.9, 0.55, { c: 0x2a2a2c }); b.box('wood', 0.07, 0.07, 0.34, ax + 0.34, 1.9, 0.7, { c: LITE });
+        for (const z of [0.1, 1.0]) b.box('wood', 0.14, 1.5, 0.14, ax - 0.25, -0.3, z, { c: MID });
+      }
+      // Stämme, Bretterstapel, Hackstock
+      b.at(-2.2, 0, 1.75, 0.2, () => { for (let row = 0; row < 3; row++) for (let i = 0; i < 3 - row; i++) b.cyl('wood', 0.2, 0.2, 2.2, 0, 0, 0, { rz: Math.PI / 2, z: (i - (2 - row) / 2) * 0.42, y: 0.2 + row * 0.36, c: 0x6a4a30, seg: 8 }); });
+      for (let i = 0; i < 7; i++) b.box('wood', 2.0, 0.08, 0.85, -0.6, 0.05 + i * 0.09, 1.55, { c: i % 2 ? 0xc79a5e : 0xb98c52, ry: (i % 2) * 0.04 });
+      b.woodpile(-2.95, 0, -0.9, Math.PI / 2, 5, 0.5);
+    }],
+    // Große Sennerei: höheres Haus mit zwei Kaminen, breites Vordach, großer Kessel am Schwenkgalgen, Käsepresse, volles Reifebrett
+    sennerei: [b => {
+      b.at(0, 0, -0.9, 0, () => {
+        b.base(6.2, 3.8, 0.5);
+        b.box('stone', 6.0, 1.3, 3.6, 0, 0.5, 0, { c: 0xa7a298 });
+        const r = b.house({ w: 6.0, d: 3.6, h: 2.2, y: 1.8, pitch: 1.6, ov: 0.85, wc: 0x86593a, rc: 0x5f554b });
+        b.door(-1.9, 0.5, 1.8, 0, { h: 1.85, w: 0.95 }); b.window(1.9, 1.3, 1.8, 0, { w: 0.7, h: 0.6, frame: DARK });
+        for (const x of [-1.9, 0, 1.9]) b.window(x, 2.9, 1.82, 0, { shutter: 0x8c2f25, flowers: x ? 0xf2c230 : 0 });
+        for (const sx of [-1, 1]) b.window(sx * 3.0, 2.9, 0, sx * Math.PI / 2, { shutter: 0x8c2f25 });
+        b.window(0, 4.45, 1.83, 0, { w: 0.55, h: 0.55 });
+        b.chimney(2.0, r.roofAt(2.0) - 0.5, -0.4, 2.1, { rate: 1.6 }); b.chimney(-1.9, r.roofAt(-1.9) - 0.5, 0.3, 1.6, { rate: 0.9 });
+        b.stones(5, 6, 3.4, r.roofAt, 4);
+      });
+      for (const x of [-3.05, 0, 3.05]) b.box('wood', 0.2, 3.05, 0.2, x, -0.2, 2.6, { c: MID });
+      b.box('wood', 6.4, 0.16, 0.16, 0, 2.75, 2.6, { c: DARK });
+      b.add('roof', new THREE.BoxGeometry(6.9, 0.16, 2.9), { x: 0, y: 3.12, z: 1.72, rx: 0.24, c: 0x5f554b });
+      b.box('stone', 6.4, 0.25, 2.4, 0, 0, 1.8, { c: 0x8f8a80 });
+      kettle(b, 0.95, 0.25, 1.95, 1.3);
+      b.box('wood', 0.16, 2.6, 0.16, 2.45, 0.25, 1.2, { c: DARK }); b.beam('wood', [2.45, 2.7, 1.2], [1.0, 2.7, 1.9], 0.12, { c: DARK }); b.beam('wood', [2.45, 1.7, 1.2], [1.7, 2.65, 1.55], 0.09, { c: MID });   // Schwenkgalgen
+      // Käsepresse mit Steingewicht
+      b.at(-1.55, 0.25, 2.2, 0, () => { b.box('wood', 1.1, 0.5, 0.8, 0, 0, 0, { c: MID }); b.cyl('wood', 0.3, 0.3, 0.22, 0, 0.5, 0, { c: 0x8a6a45, seg: 12 }); b.cyl('plain', 0.26, 0.26, 0.1, 0, 0.72, 0, { c: 0xf0dc8a, seg: 12 }); b.beam('wood', [-0.7, 0.75, 0], [1.1, 1.25, 0], 0.1, { c: DARK }); b.ball('stone', 0.22, 1.0, 0.9, 0, { c: 0x8a857c, detail: 0 }); b.box('wood', 0.12, 1.0, 0.12, -0.72, 0, 0, { c: DARK }); });
+      b.milkcan(-2.75, 0.25, 2.5); b.milkcan(-2.4, 0.25, 2.75); b.milkcan(-2.85, 0.25, 2.9); b.milkcan(2.8, 0.25, 2.6);
+      b.box('wood', 1.9, 0.07, 0.5, -0.9, 1.15, 1.25, { c: 0x6b4c30 }); b.box('wood', 0.08, 0.9, 0.5, -1.75, 0.25, 1.25, { c: MID }); b.box('wood', 0.08, 0.9, 0.5, -0.05, 0.25, 1.25, { c: MID });
+      for (const x of [-1.5, -0.9, -0.3]) b.cyl('plain', 0.24, 0.24, 0.15, x, 1.22, 1.25, { c: 0xf0dc8a, seg: 12 });
+    }],
+    // Tiefer Käsekeller: höhere Steinfront mit zwei Bogentüren (oberer Keller, Abgang in den tiefen), Lüftungsschächte, drei Reiferegale
+    kaesekeller: [b => {
+      b.ball('ground', 3.45, 0, 0.1, -0.6, { sy: 0.72, sz: 1.05, c: 0x3f5c22, detail: 2 });
+      b.box('stone', 6.6, 4.7, 0.7, 0, -0.9, 2.1, { c: 0xa7a298 }); b.box('stone', 7.0, 0.3, 0.95, 0, 3.8, 2.1, { c: 0x8a857c });
+      for (const s of [-1, 1]) b.box('stone', 0.75, 3.2, 2.5, s * 3.1, -0.9, 1.1, { c: 0x9c978d });
+      const tor = (x, w, h) => { b.box('wood', w + 0.2, h, 0.14, x, 0, 2.48, { c: 0x3b2a1c }); b.cyl('wood', w / 2 + 0.1, w / 2 + 0.1, 0.14, x, 0, 2.48, { rx: Math.PI / 2, y: h, c: 0x3b2a1c, seg: 14 });
+        b.box('wood', w, h - 0.05, 0.1, x, 0, 2.54, { c: 0x5c3d24 }); b.cyl('wood', w / 2, w / 2, 0.1, x, 0, 2.54, { rx: Math.PI / 2, y: h - 0.05, c: 0x5c3d24, seg: 14 }); for (const y of [0.45, h - 0.4]) b.box('metal', w, 0.08, 0.03, x, y, 2.6, { c: 0x2a2a2c }); };
+      tor(-0.95, 1.3, 1.85); tor(1.05, 1.0, 1.2);
+      b.box('stone', 1.5, 0.5, 1.0, 1.05, -0.3, 3.0, { c: 0x77726a }); b.box('plain', 1.1, 0.02, 0.7, 1.05, 0.2, 3.0, { c: 0x14100c });      // Abgang in den tiefen Keller
+      for (let i = 0; i < 3; i++) b.box('stone', 1.1, 0.14, 0.24, 1.05, 0.03 - i * 0.12, 3.2 - i * 0.22, { c: 0x8f8a80 });
+      b.box('plain', 0.7, 0.5, 0.06, 0.05, 2.75, 2.47, { c: 0x17110c }); for (const dx of [-0.2, 0, 0.2]) b.box('metal', 0.04, 0.5, 0.04, 0.05 + dx, 2.75, 2.5, { c: 0x2a2a2c });      // vergittertes Kellerfenster
+      for (const [x, z, h] of [[1.5, -0.7, 1.1], [-1.3, -1.2, 0.9], [0.1, -2.3, 0.8]]) { b.cyl('stone', 0.25, 0.3, h + 0.6, x, 1.9, z, { c: 0x8a857c, seg: 8 }); b.add('roof', new THREE.ConeGeometry(0.42, 0.35, 8), { x, y: 2.65 + h, z, c: 0x5d544b }); }
+      b.ud.cheese = [];
+      rack(b, -2.45, 3.0, 1.6, [0.45, 1.05, 1.65], b.ud.cheese); rack(b, 2.6, 3.0, 1.6, [0.45, 1.05, 1.65], b.ud.cheese);
+      b.at(0.05, 0, 2.85, 0, () => { for (const y of [0.5]) { b.box('wood', 0.7, 0.06, 0.5, 0, y, 0, { c: LITE }); b.box('wood', 0.08, y, 0.45, -0.3, 0, 0, { c: MID }); b.box('wood', 0.08, y, 0.45, 0.3, 0, 0, { c: MID }); } });
+      b.ud.cheese.push(b.point(-0.12, 0.56, 2.85).toArray(), b.point(0.22, 0.56, 2.85).toArray());
+      b.box('stone', 2.0, 0.2, 0.9, -0.95, -0.05, 3.0, { c: 0x8f8a80 });
+    }],
+    // Sudhaus: höhere Hütte, überdachte Sudküche mit gemauertem Doppelherd, zwei Kesseln und hohem Kamin
+    sudhuette: [b => {
+      b.at(-0.9, 0, -0.9, 0, () => {
+        b.base(4.0, 3.0, 0.4);
+        const r = b.house({ w: 3.8, d: 2.8, h: 2.6, y: 0.4, pitch: 1.3, ov: 0.6, wc: 0x80603f, rc: 0x5f564d });
+        b.door(-0.8, 0.4, 1.4, 0, { h: 1.8, w: 0.85 }); b.window(0.9, 1.6, 1.4, 0, { w: 0.6, h: 0.6, shutter: 0x5a3a78, flowers: 0xe9e4f2 });
+        b.window(1.9, 1.6, 0, Math.PI / 2, { w: 0.6, h: 0.6, shutter: 0x5a3a78 }); b.window(0, 3.35, 1.42, 0, { w: 0.5, h: 0.5 });
+        b.stones(3, 3.4, 2.4, r.roofAt, 8);
+      });
+      // Sudküche: Pultdach auf vier Pfosten vor der Hütte
+      for (const x of [-0.75, 2.75]) { b.box('wood', 0.16, 2.9, 0.16, x, -0.3, 2.3, { c: MID }); }
+      b.box('wood', 3.7, 0.14, 0.14, 1.0, 2.5, 2.3, { c: DARK });
+      b.add('roof', new THREE.BoxGeometry(4.0, 0.14, 2.2), { x: 1.0, y: 2.82, z: 1.5, rx: 0.3, c: 0x5f564d });
+      b.at(0.75, 0, 1.4, 0, () => {
+        b.box('stone', 2.7, 0.85, 1.1, 0, 0, 0, { c: 0x9c978d });
+        for (const x of [-0.7, 0.7]) { b.box('fire', 0.5, 0.3, 0.1, x, 0.22, 0.52); b.cyl('metal', 0.5, 0.42, 0.55, x, 0.85, 0, { c: 0x2c2c30, seg: 12 }); b.cyl('plain', 0.45, 0.45, 0.02, x, 1.38, 0, { c: 0x4a1d4f, seg: 12 }); b.ud.smoke.push(b.point(x, 1.55, 0).toArray().concat(0.4)); }
+        b.box('stone', 0.5, 3.6, 0.45, 0, 0.85, -0.38, { c: 0xa49e94 }); b.box('stone', 0.66, 0.14, 0.6, 0, 4.45, -0.38, { c: 0x7d776f });
+        b.ud.smoke.push(b.point(0, 4.8, -0.38).toArray().concat(1.4));
+        b.beam('wood', [1.2, 0.85, 0.1], [1.5, 2.1, -0.2], 0.05, { c: LITE });
+      });
+      // Flaschenregal an der Hüttenwand, Körbe voller Dolden
+      b.at(2.5, 0, -0.9, 0, () => {
+        for (const z of [-1.0, 1.0]) b.box('wood', 0.4, 1.9, 0.08, 0, 0, z, { c: MID });
+        for (const y of [0.5, 1.1, 1.7]) { b.box('wood', 0.45, 0.06, 2.0, 0, y, 0, { c: LITE }); for (let i = 0; i < 6; i++) { const z = -0.8 + i * 0.32; b.cyl('plain', 0.07, 0.08, 0.26, 0, y + 0.06, z, { c: 0x5b1f55, seg: 8 }); b.cyl('plain', 0.03, 0.05, 0.12, 0, y + 0.32, z, { c: 0x5b1f55, seg: 6 }); } }
+        b.add('roof', new THREE.BoxGeometry(0.9, 0.08, 2.4), { y: 2.25, rz: -0.25, c: 0x5f564d });
+      });
+      for (const [x, z] of [[-2.2, 2.1], [-1.5, 2.3], [-2.35, 1.4]]) { b.cyl('plain', 0.32, 0.25, 0.3, x, 0, z, { c: 0xa9844e, seg: 10 }); b.ball('plain', 0.27, x, 0.3, z, { sy: 0.5, c: 0x2d1438, detail: 1 }); }
+      b.woodpile(-2.9, 0, -0.6, Math.PI / 2, 5, 0.5);
+    }],
+    // Weide mit Unterstand (Pultdach auf Pfosten, Heuraufe) und Brunnentrog mit laufendem Wasser
+    weide: [(b, hAt) => {
+      B.weide(b, hAt);
+      const ux = -5.2, uz = -4.4, uy = Math.max(hAt(ux - 2.2, uz - 1.4), hAt(ux + 2.2, uz - 1.4), hAt(ux - 2.2, uz + 1.4), hAt(ux + 2.2, uz + 1.4));
+      for (const sx of [-1, 0, 1]) for (const sz of [-1, 1]) { const x = ux + sx * 2.2, z = uz + sz * 1.4, g = hAt(x, z) - 0.3; b.cyl('wood', 0.11, 0.13, uy + (sz < 0 ? 2.0 : 2.7) - g, x, g, z, { c: MID, seg: 6 }); }
+      b.add('roof', new THREE.BoxGeometry(5.3, 0.14, 3.7), { x: ux, y: uy + 2.45, z: uz, rx: 0.245, c: 0x62574d });
+      for (const sx of [-1, 1]) b.beam('wood', [ux + sx * 2.2, uy + 2.0, uz - 1.4], [ux + sx * 2.2, uy + 2.7, uz + 1.4], 0.12, { c: DARK });
+      for (const hh of [0.7, 1.4]) b.box('wood', 4.5, 0.09, 0.06, ux, uy + hh - 0.1, uz - 1.4, { c: LITE });                 // Wetterseite verbrettert
+      b.box('wood', 4.4, 1.5, 0.05, ux, uy + 0.35, uz - 1.44, { c: 0x6f553c });
+      b.at(ux, hAt(ux, uz - 0.7), uz - 0.7, 0, () => { for (const x of [-1.2, 1.2]) { b.beam('wood', [x, -0.2, -0.3], [x, 1.0, 0.25], 0.08, { c: DARK }); b.beam('wood', [x, -0.2, 0.3], [x, 1.0, -0.25], 0.08, { c: DARK }); } b.box('plain', 2.5, 0.5, 0.5, 0, 0.45, 0, { c: HAYC }); });
+      const tx = 2.6, tz = -4.6, ty = hAt(tx, tz);
+      b.at(tx, ty, tz, -0.15, () => { b.box('stone', 3.0, 0.75, 0.95, 0, -0.2, 0, { c: 0x9c978d }); b.box('plain', 2.7, 0.05, 0.66, 0, 0.5, 0, { c: 0x4d7f94 }); b.cyl('wood', 0.1, 0.12, 1.9, -1.75, -0.3, 0, { c: MID, seg: 6 }); b.beam('wood', [-1.75, 1.2, 0], [-1.25, 1.1, 0], 0.07, { c: DARK }); b.box('plain', 0.04, 0.6, 0.04, -1.25, 0.5, 0, { c: 0x9fc6d6 }); });
+    }],
+    // Hühnerhof: der Auslauf bekommt ein Schutzdach auf Pfosten, dazu ein zweites Legenest und eine Sitzstange
+    huehnerstall: [(b, hAt) => {
+      B.huehnerstall(b, hAt);
+      const top = 2.05;
+      for (const [x, z] of [[-2.3, 2.3], [2.3, 2.3], [-2.3, -0.3], [2.3, -0.3]]) { const g = hAt(x, z) - 0.3; b.cyl('wood', 0.07, 0.08, top + (z > 0 ? -0.25 : 0.2) - g, x, g, z, { c: 0x6b5138, seg: 6 }); }
+      for (const x of [-2.3, 2.3]) b.beam('wood', [x, top + 0.2, -0.3], [x, top - 0.25, 2.3], 0.08, { c: DARK });
+      for (const x of [-1.9, 1.9]) b.add('roof', new THREE.BoxGeometry(1.5, 0.07, 3.1), { x, y: top + 0.03, z: 1.0, rx: 0.172, c: 0x7a3f33 });
+      for (let i = 0; i < 6; i++) { const z = -0.2 + i * 0.5, y = top + 0.19 - (z + 0.3) * 0.173; b.box('wood', 4.7, 0.04, 0.05, 0, y, z, { c: 0x8a6c4c }); }       // Lattenrost als Greifvogelschutz über der Mitte
+      b.at(0, 0, -1.15, 0, () => { b.box('wood', 0.55, 0.5, 1.2, -1.52, 0.8, 0, { c: 0x86593a }); b.add('roof', new THREE.BoxGeometry(0.72, 0.07, 1.34), { x: -1.56, y: 1.36, z: 0, rz: 0.35, c: 0x7a3f33 }); });
+      const sy = hAt(-1.4, 0.3);
+      for (const z of [0.0, 0.7]) b.cyl('wood', 0.04, 0.05, 0.75, -1.4, sy - 0.2, z, { c: 0x6b5138, seg: 5 }); b.box('wood', 0.05, 0.05, 0.9, -1.4, sy + 0.5, 0.35, { c: 0x8a6c4c });
+    }],
+    wachturm: [
+      b => {   // Hoher Wachturm: gut sieben Meter bis zur Plattform, Sockelgeschoss verschalt, zwei Ringe Andreaskreuze
+        const P = 7.3, w = y => lerp(1.4, 1.17, y / P);
+        b.base(3.0, 3.0, 0.3);
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.beam('wood', [sx * w(0.3), 0.3, sz * w(0.3)], [sx * w(P), P, sz * w(P)], 0.22, { c: MID });
+        b.box('wood', 2.56, 2.4, 2.56, 0, 0.3, 0, { c: 0x7d5a3a }); for (let i = 0; i < 6; i++) b.box('plain', 2.6, 0.05, 2.6, 0, 0.6 + i * 0.36, 0, { c: 0x1d1610 });
+        b.door(0.75, 0.3, 1.28, 0, { w: 0.8, h: 1.7 }); b.window(-1.28, 1.5, 0, -Math.PI / 2, { w: 0.45, h: 0.45, frame: DARK });
+        for (let i = 0; i < 4; i++) b.at(0, 0, 0, i * Math.PI / 2, () => {
+          const a = w(2.8), c = w(5.0), e = w(7.1);
+          b.box('wood', a * 2 + 0.2, 0.14, 0.14, 0, 2.75, a, { c: DARK }); b.box('wood', c * 2 + 0.2, 0.12, 0.12, 0, 5.0, c, { c: DARK });
+          b.beam('wood', [-a, 2.9, a], [c, 4.95, c], 0.1, { c: 0x6b4c30 }); b.beam('wood', [a, 2.9, a], [-c, 4.95, c], 0.1, { c: 0x6b4c30 });
+          b.beam('wood', [-c, 5.1, c], [e, 7.15, e], 0.1, { c: 0x6b4c30 });
+        });
+        turmTop(b, P);
+        ladder(b, 0, 2.75, 2.2, 1.5); b.box('wood', 0.9, 0.08, 0.5, 0, 2.78, 1.6, { c: 0x6b4c30 }); ladder(b, 2.8, P, 1.62, 1.72);
+      },
+      b => {   // Gemauerter Wachturm: Steinschaft mit Eckquadern und Schießscharten, auskragender Wehrgang, Signalfeuer im Eisenkorb
+        const P = 8.1;
+        b.base(3.3, 3.3, 0.3);
+        b.box('stone', 3.0, 5.4, 3.0, 0, 0.3, 0, { c: 0xa7a298 }); b.box('stone', 2.7, P - 5.7, 2.7, 0, 5.7, 0, { c: 0xb0aa9e }); b.box('stone', 3.12, 0.16, 3.12, 0, 5.62, 0, { c: 0x8a857c });
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (let i = 0; i < 6; i++) b.box('stone', 0.42 + (i % 2) * 0.14, 0.42, 0.42 + ((i + 1) % 2) * 0.14, sx * 1.4, 0.4 + i * 0.86, sz * 1.4, { c: 0x8f8a80 });
+        b.box('wood', 1.0, 1.75, 0.12, 0, 0.3, 1.5, { c: 0x3b2a1c }); b.cyl('wood', 0.5, 0.5, 0.12, 0, 0, 1.5, { rx: Math.PI / 2, y: 2.05, c: 0x3b2a1c, seg: 12 });
+        b.box('wood', 0.84, 1.7, 0.1, 0, 0.3, 1.54, { c: 0x5c3d24 }); for (const y of [0.7, 1.6]) b.box('metal', 0.84, 0.07, 0.03, 0, y, 1.6, { c: 0x2a2a2c });
+        b.box('stone', 1.5, 0.3, 0.7, 0, 0, 1.9, { c: 0x8f8a80 });
+        for (let i = 0; i < 4; i++) b.at(0, 0, 0, i * Math.PI / 2, () => {
+          for (const [y, zz] of [[3.6, 1.5], [6.4, 1.35]]) b.box('plain', 0.14, 0.75, 0.06, i ? 0 : 0.6, y, zz, { c: 0x14100c });
+          for (const x of [-1.35, 0, 1.35]) b.beam('wood', [x, P - 1.1, 1.35], [x, P - 0.05, 1.85], 0.14, { c: DARK });
+        });
+        turmTop(b, P, { r: 1.55, cone: 1.9, rc: 0x4d423a });
+        // Signalfeuer: Eisenkorb an einem Ausleger über der Brüstung
+        b.beam('metal', [1.4, P + 1.1, -1.4], [2.25, P + 1.5, -2.25], 0.07, { c: 0x26262a }); b.beam('metal', [1.55, P + 0.3, -1.55], [2.15, P + 1.4, -2.15], 0.05, { c: 0x26262a });
+        b.cyl('metal', 0.3, 0.2, 0.34, 2.25, P + 1.5, -2.25, { c: 0x2a2a2c, seg: 8 }); b.ball('fire', 0.24, 2.25, P + 1.92, -2.25, { detail: 0, sy: 1.3 }); b.ball('fire', 0.14, 2.3, P + 2.18, -2.2, { detail: 0 });
+        b.ud.smoke.push(b.point(2.25, P + 2.4, -2.25).toArray().concat(0.5));
+      }],
+    // Fischerhütte mit Reusen: Reusengestell, Fischkasten im Wasser, Kescher
+    fischer: [(b, hAt, o) => {
+      B.fischer(b, hAt, o);
+      const cone = (x, y, z, rz) => { b.cyl('plain', 0.1, 0.26, 0.75, 0, 0, 0, { x, y, z, rz, c: 0xa9844e, seg: 8 }); b.cyl('plain', 0.27, 0.27, 0.04, 0, 0, 0, { x: x + Math.sin(rz) * 0.36, y: y - Math.cos(rz) * 0.36, z, rz, c: 0x8a6a3e, seg: 8 }); };
+      b.at(-1.3, 0, 2.05, 0, () => {
+        for (const x of [-1.0, 1.0]) { b.box('wood', 0.12, 2.0, 0.12, x, -0.2, 0, { c: MID }); b.beam('wood', [x, 0, 0], [x, 0.8, 0.45], 0.07, { c: DARK }); }
+        b.box('wood', 2.3, 0.09, 0.09, 0, 1.75, 0, { c: 0x6b4c30 });
+        for (const x of [-0.7, 0, 0.7]) { b.box('plain', 0.02, 0.35, 0.02, x, 1.42, 0, { c: 0x3a3026 }); cone(x, 1.05, 0, 0); }
+      });
+      cone(-2.4, 0.27, 0.6, Math.PI / 2); cone(-2.45, 0.27, 0.05, Math.PI / 2 + 0.3);
+      b.at(2.55, 0, 2.2, 0.2, () => { b.box('wood', 0.9, 0.5, 0.6, 0, 0, 0, { c: 0x5a4f40 }); b.box('wood', 0.96, 0.06, 0.66, 0, 0.5, 0, { c: 0x7b6c56, rz: 0.12 }); b.box('metal', 0.1, 0.1, 0.03, 0, 0.3, 0.31, { c: 0x2a2a2c }); });   // Fischkasten
+      b.beam('wood', [0.35, 0.35, 1.0], [0.6, 2.4, 0.78], 0.04, { c: 0x8a6a45 }); b.add('plain', new THREE.TorusGeometry(0.22, 0.025, 4, 10), { x: 0.63, y: 2.58, z: 0.76, c: 0x4d5f55 });   // Kescher
+    }],
+    // Jagdhaus: Hochsitz mit Leiter und Zerwirkraum (Anbau mit Fleischhaken)
+    jagdhuette: [(b, hAt, o) => {
+      B.jagdhuette(b, hAt, o);
+      b.at(2.2, 0, 2.0, 0, () => {
+        const P = 3.3;
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.beam('wood', [sx * 0.65, -0.2, sz * 0.5], [sx * 0.5, P, sz * 0.42], 0.12, { c: DARK });
+        for (const sz of [-1, 1]) { b.beam('wood', [-0.62, 0.3, sz * 0.5], [0.54, 1.7, sz * 0.46], 0.06, { c: MID }); b.beam('wood', [0.58, 1.8, sz * 0.46], [-0.5, 3.2, sz * 0.42], 0.06, { c: MID }); }
+        b.box('wood', 1.3, 0.1, 1.1, 0, P, 0, { c: 0x6b4c30 });
+        for (const [x, z, w, d] of [[0, -0.5, 1.2, 0.05], [-0.6, 0, 0.05, 1.0], [0.6, 0, 0.05, 1.0]]) b.box('wood', w, 0.95, d, x, P + 0.1, z, { c: 0x5f422a });
+        b.box('wood', 1.2, 0.45, 0.05, 0, P + 0.1, 0.5, { c: 0x5f422a });
+        for (const sx of [-1, 1]) b.box('wood', 0.07, 0.75, 0.07, sx * 0.57, P + 1.0, 0.48, { c: DARK });
+        b.add('roof', new THREE.BoxGeometry(1.6, 0.09, 1.5), { y: P + 1.75, rx: 0.2, c: 0x4c4a3f });
+        ladder(b, 0, P - 0.05, 1.25, 0.58);
+      });
+      b.at(2.25, 0, -1.9, 0, () => {
+        b.box('stone', 1.5, 0.3, 1.2, 0, -0.1, 0, { c: 0x9c978d });
+        b.box('wood', 1.4, 1.9, 1.1, 0, 0.2, 0, { c: 0x5f422a }); b.add('roof', new THREE.BoxGeometry(1.8, 0.1, 1.5), { y: 2.3, rz: -0.28, c: 0x4c4a3f });
+        b.box('wood', 0.7, 1.5, 0.06, 0, 0.2, 0.56, { c: 0x3d5233 }); b.box('plain', 0.4, 0.3, 0.05, 0.72, 1.3, 0, { c: 0x17110c });
+        for (const x of [-0.45, 0.1]) { b.box('metal', 0.03, 0.25, 0.03, x, 1.75, 0.68, { c: 0x2a2a2c }); b.ball('plain', 0.13, x, 1.5, 0.68, { sy: 1.8, c: 0x9a4a3a, detail: 0 }); }
+        b.box('wood', 1.2, 0.06, 0.06, -0.15, 1.98, 0.68, { c: DARK });
+      });
+    }],
+    // Große Almküche: zweites Geschoss, zwei Kamine, Backofen mit Vordach, langer Tisch
+    kueche: [b => {
+      b.box('stone', 6.7, 2.8, 2.6, 0, -2.6, 1.6, { c: 0x8f8a80 });
+      b.at(-0.7, 0, -0.9, 0, () => {
+        b.base(5.2, 3.9, 0.5);
+        b.box('plaster', 5.0, 2.3, 3.7, 0, 0.5, 0, { c: 0xf1eadc });
+        const r = b.house({ w: 5.1, d: 3.8, h: 1.9, y: 2.8, pitch: 1.6, ov: 0.85, wc: 0x7a5536, rc: 0x6e4a3a, gc: 0x70492d });
+        b.box('wood', 5.2, 0.2, 3.9, 0, 2.7, 0, { c: 0x5a3e28 });
+        b.door(-1.4, 0.5, 1.85, 0, { h: 1.85, w: 0.95, c: 0x4f6b4a }); b.window(0.9, 1.7, 1.85, 0, { shutter: 0x2f6b3f, flowers: 0xf2c230 });
+        for (const x of [-1.4, 0.9]) b.window(x, 3.6, 1.92, 0, { w: 0.7, h: 0.75, shutter: 0x2f6b3f, flowers: x < 0 ? 0xd12a2a : 0 });
+        b.window(2.5, 1.7, 0, Math.PI / 2, { shutter: 0x2f6b3f }); b.window(-2.5, 1.7, 0.2, -Math.PI / 2, { shutter: 0x2f6b3f, flowers: 0xd12a2a }); b.window(2.57, 3.6, 0, Math.PI / 2, { w: 0.7, h: 0.75, shutter: 0x2f6b3f });
+        b.window(0, 5.0, 1.93, 0, { w: 0.55, h: 0.55 });
+        b.box('stone', 0.95, 2.6, 0.8, 1.5, r.roofAt(1.5) - 0.7, -0.7, { c: 0xa49e94 }); b.box('stone', 1.15, 0.16, 1.0, 1.5, r.roofAt(1.5) + 1.9, -0.7, { c: 0x7d776f });
+        b.ud.smoke.push(b.point(1.5, r.roofAt(1.5) + 2.3, -0.7).toArray().concat(1.5));
+        b.chimney(-1.4, r.roofAt(-1.4) - 0.45, 0.5, 1.5, { rate: 0.8 });
+        b.stones(4, 5, 3.5, r.roofAt, 17);
+        b.woodpile(-2.75, 0.5, -0.6, Math.PI / 2, 7, 0.5);
+      });
+      // gemauerter Doppelbackofen unter einem Vordach
+      b.at(2.3, 0.2, 1.75, -0.2, () => {
+        b.box('stone', 2.0, 0.75, 1.9, 0, 0, 0, { c: 0x9c978d });
+        b.ball('plaster', 0.95, 0, 0.75, -0.05, { sy: 0.85, c: 0xe9dfcc, detail: 2 });
+        b.box('stone', 0.9, 0.62, 0.2, 0, 0.75, 0.8, { c: 0x857f76 }); b.box('plain', 0.62, 0.42, 0.06, 0, 0.78, 0.9, { c: 0x120d09 }); b.box('fire', 0.48, 0.16, 0.05, 0, 0.8, 0.92);
+        b.box('stone', 0.36, 1.7, 0.36, 0, 1.3, -0.65, { c: 0xa49e94 }); b.box('stone', 0.48, 0.1, 0.48, 0, 3.0, -0.65, { c: 0x7d776f });
+        b.ud.smoke.push(b.point(0, 3.25, -0.65).toArray().concat(0.9));
+        for (const x of [-1.05, 1.05]) b.box('wood', 0.13, 2.3, 0.13, x, -0.2, 1.05, { c: MID });
+        b.add('roof', new THREE.BoxGeometry(2.6, 0.1, 1.9), { y: 2.3, z: 0.35, rx: 0.3, c: 0x6e4a3a });
+        b.beam('wood', [1.25, 0, 0.8], [1.15, 1.9, 0.3], 0.05, { c: LITE }); b.box('wood', 0.34, 0.4, 0.04, 1.14, 1.85, 0.28, { c: 0x9a7a52, rz: 0.05 });
+      });
+      // langer Tisch mit Kuchen, Pfannen und Broten
+      b.at(-0.5, 0.2, 2.15, 0.05, () => {
+        b.box('wood', 2.5, 0.08, 0.85, 0, 0.85, 0, { c: LITE }); for (const x of [-1.15, 1.15]) for (const z of [-0.32, 0.32]) b.box('wood', 0.08, 0.85, 0.08, x, 0, z, { c: MID });
+        b.cyl('plain', 0.24, 0.26, 0.16, -0.9, 0.93, 0, { c: 0xc98f4a, seg: 12 }); b.cyl('plain', 0.2, 0.24, 0.05, -0.9, 1.09, 0, { c: 0x5b1f55, seg: 12 });
+        for (const x of [-0.3, 0.3]) { b.cyl('metal', 0.26, 0.22, 0.06, x, 0.93, 0.05, { c: 0x2a2a2c, seg: 12 }); b.cyl('plain', 0.22, 0.22, 0.04, x, 0.97, 0.05, { c: 0xe6c268, seg: 10 }); }
+        for (const [x, z] of [[0.8, -0.15], [1.0, 0.12]]) b.ball('plain', 0.17, x, 1.0, z, { sy: 0.6, sx: 1.4, c: 0xb9793a, detail: 1 });
+      });
+      b.barrel(-2.95, 0.2, 2.35, 0.8); b.box('plain', 0.6, 0.75, 0.45, 0.95, 0.2, 2.6, { c: 0xe8dfc8, ry: 0.2 }); b.box('plain', 0.3, 0.12, 0.3, 0.95, 0.95, 2.6, { c: 0xd8cdb2, ry: 0.2 });
+    }],
+    wirtshaus: [b => gasthausLv(b, 1), b => gasthausLv(b, 2)],
+    // Großer Heuschober: zwei Böden hoch, Aufzugbalken, obere Luke, Heumandln vor dem Tor
+    heuschober: [b => {
+      b.base(5.2, 4.0, 0.4);
+      const r = b.house({ w: 5.0, d: 3.8, h: 3.2, y: 0.4, pitch: 1.9, ov: 0.95, wc: 0x6b5340, rc: 0x5d544b });
+      for (let i = 0; i < 7; i++) b.box('plain', 5.04, 0.06, 3.84, 0, 0.82 + i * 0.42, 0, { c: 0x1d1610 });
+      b.box('plain', 2.1, 1.7, 0.1, 0, 0.42, 1.91, { c: 0xc9ab52 }); b.box('plain', 2.4, 0.8, 0.6, 0, 0.4, 2.0, { c: HAYC });
+      for (const x of [-1.15, 1.15]) b.box('wood', 0.14, 1.85, 0.14, x, 0.4, 1.95, { c: DARK }); b.box('wood', 2.5, 0.14, 0.14, 0, 2.2, 1.95, { c: DARK });
+      b.box('wood', 1.5, 1.0, 0.08, 0, 2.55, 1.92, { c: 0x2c2018 }); b.box('plain', 1.3, 0.7, 0.3, 0, 2.58, 1.95, { c: HAYC });
+      for (const sx of [-1, 1]) b.box('wood', 0.7, 0.95, 0.06, sx * 1.12, 2.58, 1.96, { c: 0x5c4634 });
+      b.box('wood', 0.8, 0.6, 0.08, 0, 4.0, 1.92, { c: 0x2c2018 }); b.box('plain', 0.62, 0.4, 0.16, 0, 4.02, 1.93, { c: HAYC });
+      hoist(b, r.ridge - 0.3, 1.9, 1.2);
+      b.stones(4, 4.6, 3.4, r.roofAt, 13);
+      b.beam('wood', [2.3, 0.4, 2.05], [2.1, 2.3, 1.95], 0.05, { c: LITE }); for (const dx of [-0.1, 0, 0.1]) b.beam('metal', [2.1 + dx, 2.3, 1.95], [2.08 + dx * 1.4, 2.65, 1.93], 0.025, { c: 0x6a6d72 });
+      ladder(b, 0.4, 2.45, 2.75, 2.0);
+      for (const x of [-2.45, 2.45]) { b.cyl('wood', 0.05, 0.06, 2.1, x, -0.3, 2.15, { c: MID, seg: 5 }); b.add('plain', new THREE.ConeGeometry(0.55, 1.5, 8), { x, y: 0.85, z: 2.15, c: x < 0 ? HAYC : 0xc9ab52 }); }
+    }],
+    // Dorfplatz mit Linde: gepflasterter Platz, gemauerte Feuerstelle, Bänke mit Lehne, drei kurze Bänke dazwischen, Laternen
+    feuerstelle: [(b, hAt) => {
+      const KB = (Sim.komfort && Sim.komfort.BENCH) || { r: 2.7, r2: 3.05 }, y0 = hAt(0, 0), rnd = mulberry32(19);
+      for (let ring = 1; ring <= 4; ring++) { const n = ring * 7, rr = 0.55 + ring * 0.68; for (let i = 0; i < n; i++) { const a = (i + (ring % 2) * 0.5) / n * TAU, x = Math.sin(a) * rr, z = Math.cos(a) * rr; b.box('stone', 0.5 + rnd() * 0.16, 0.14, 0.5 + rnd() * 0.12, x, hAt(x, z) - 0.09, z, { ry: a, c: [0x9c978d, 0x8a857c, 0xa7a298][i % 3] }); } }
+      b.cyl('stone', 1.02, 1.1, 0.34, 0, y0 - 0.05, 0, { c: 0x8a857c, seg: 12 }); b.cyl('plain', 0.82, 0.82, 0.04, 0, y0 + 0.28, 0, { c: 0x2b2622, seg: 12 });
+      for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + 0.3; b.beam('wood', [Math.sin(a) * 0.62, y0 + 0.3, Math.cos(a) * 0.62], [Math.sin(a + 2.6) * 0.1, y0 + 1.2, Math.cos(a + 2.6) * 0.1], 0.15, { c: i % 2 ? 0x3a2a1e : DARK }); }
+      b.ball('plain', 0.45, 0, y0 + 0.3, 0, { sy: 0.3, c: 0x1c1815, detail: 1 });
+      const bench = (a, rr, w) => { const x = Math.sin(a) * rr, z = Math.cos(a) * rr; b.at(x, hAt(x, z), z, a, () => {
+        b.box('wood', w, 0.12, 0.46, 0, 0.36, 0, { c: 0x8a6a48 }); for (const sx of [-1, 1]) { b.box('stone', 0.2, 0.7, 0.44, sx * (w / 2 - 0.2), -0.3, 0, { c: 0x8f8a80 }); b.box('wood', 0.08, 0.6, 0.08, sx * (w / 2 - 0.2), 0.4, 0.24, { c: MID }); }
+        b.box('wood', w, 0.22, 0.05, 0, 0.72, 0.25, { c: 0x7d5a3a }); }); };
+      for (let i = 0; i < 4; i++) bench(Math.PI / 4 + i * Math.PI / 2, KB.r, 2.1);
+      for (let i = 1; i < 4; i++) bench(i * Math.PI / 2, KB.r2 || 3.05, 1.25);
+      linde(b, -3.05, hAt(-3.05, -3.05), -3.05);
+      b.woodpile(-3.1, hAt(-3.1, 2.6), 2.6, Math.PI / 2, 6, 0.5);
+      for (const sx of [-1, 1]) { const px = sx * 1.7, pz = 3.25, py = hAt(px, pz); b.cyl('wood', 0.07, 0.09, 2.5, px, py - 0.2, pz, { c: DARK, seg: 6 }); b.box('metal', 0.26, 0.32, 0.26, px, py + 2.3, pz, { c: 0x2a2a2c }); b.box('window', 0.2, 0.22, 0.2, px, py + 2.35, pz); }
+    }],
+    // Bergkirche: Langhaus wie die Kapelle, davor ein Turm mit Uhr, Schallfenstern für zwei Glocken und Spitzhelm
+    kapelle: [b => {
+      const w = 4, d = 4.4, h = 3.7, zc = -0.75, Y = 0.4, WH = 0xf4efe4, RC = 0x4d423a;
+      b.base(4.4, 6.2, 0.4);
+      b.at(0, 0, zc, 0, () => {
+        b.box('plaster', w, h, d, 0, Y, 0, { c: WH });
+        const pitch = 2.7, ov = 0.45, rw = w + ov * 2, rh = pitch * rw / w, ry = Y + h - (rh - pitch);
+        b.gable('plaster', w, pitch, Y + h, d / 2 - 0.02, { c: WH }); b.gable('plaster', w, pitch, Y + h, -d / 2 + 0.02, { c: WH });
+        b.roof('roof', rw, d + ov * 2, rh, ry, { c: RC });
+        for (const s of [-1, 1]) for (const z of [-1.0, 0.7]) { b.box('window', 0.08, 1.6, 0.5, s * (w / 2 + 0.01), 1.6, z); b.cyl('window', 0.25, 0.25, 0.08, s * (w / 2 + 0.01), 0, z, { rz: Math.PI / 2, y: 3.2, seg: 10 }); }
+        b.cyl('plaster', 1.5, 1.5, h - 0.4, 0, Y, -d / 2, { c: WH, seg: 10 }); b.add('roof', new THREE.ConeGeometry(1.75, 1.3, 10), { y: Y + h + 0.25, z: -d / 2, c: RC });
+        b.box('metal', 0.06, 0.6, 0.06, 0, Y + h + pitch + 0.2, -d / 2 + 0.3, { c: 0xd8b24a }); b.box('metal', 0.36, 0.06, 0.06, 0, Y + h + pitch + 0.55, -d / 2 + 0.3, { c: 0xd8b24a });
+      });
+      // Turm
+      const tz = 2.05, T = 2.1, TH = 9.2;
+      b.box('plaster', T, TH, T, 0, Y, tz, { c: WH });
+      for (const y of [Y + 4.4, Y + 6.5]) b.box('stone', T + 0.14, 0.14, T + 0.14, 0, y, tz, { c: 0xb5afa3 });
+      b.box('wood', 1.1, 1.9, 0.12, 0, Y, tz + T / 2 + 0.02, { c: 0x4a3121 }); b.cyl('wood', 0.55, 0.55, 0.12, 0, 0, tz + T / 2 + 0.02, { rx: Math.PI / 2, y: 2.3, c: 0x4a3121, seg: 14 });
+      b.cyl('window', 0.3, 0.3, 0.08, 0, 0, tz + T / 2 + 0.02, { rx: Math.PI / 2, y: 3.7, seg: 12 });
+      for (let i = 0; i < 4; i++) b.at(0, 0, tz, i * Math.PI / 2, () => {
+        if (i !== 2) { b.cyl('plain', 0.62, 0.62, 0.06, 0, 0, T / 2 + 0.02, { rx: Math.PI / 2, y: Y + 5.5, c: 0x23262c, seg: 16 }); b.cyl('plain', 0.52, 0.52, 0.07, 0, 0, T / 2 + 0.03, { rx: Math.PI / 2, y: Y + 5.5, c: 0xf1ece0, seg: 16 });
+          b.box('metal', 0.05, 0.4, 0.03, 0, Y + 5.5, T / 2 + 0.08, { c: 0x1d1d22 }); b.box('metal', 0.3, 0.05, 0.03, 0.13, Y + 5.48, T / 2 + 0.08, { c: 0x1d1d22 }); }
+        for (const x of [-0.42, 0.42]) { b.box('plain', 0.5, 1.2, 0.06, x, Y + 7.1, T / 2 + 0.01, { c: 0x16130f }); b.cyl('plain', 0.25, 0.25, 0.06, x, 0, T / 2 + 0.01, { rx: Math.PI / 2, y: Y + 8.3, c: 0x16130f, seg: 10 }); for (let k = 0; k < 3; k++) b.box('wood', 0.5, 0.05, 0.1, x, Y + 7.3 + k * 0.32, T / 2 + 0.05, { c: 0x5a4330, rx: 0.5 }); }
+      });
+      for (const x of [-0.42, 0.42]) b.cyl('metal', 0.14, 0.3, 0.4, x, Y + 7.5, tz + T / 2 - 0.25, { c: 0xc9a23a, seg: 10 });
+      b.box('stone', T + 0.3, 0.2, T + 0.3, 0, Y + TH, tz, { c: 0xb5afa3 });
+      b.add('roof', new THREE.ConeGeometry(1.75, 1.1, 4), { y: Y + TH + 0.75, z: tz, ry: Math.PI / 4, c: RC });
+      b.add('roof', new THREE.ConeGeometry(0.95, 3.4, 4), { y: Y + TH + 2.7, z: tz, ry: Math.PI / 4, c: RC });
+      b.ball('metal', 0.2, 0, Y + TH + 4.45, tz, { c: 0xc9a23a, detail: 1 });
+      b.box('metal', 0.07, 0.95, 0.07, 0, Y + TH + 4.6, tz, { c: 0xd8b24a }); b.box('metal', 0.52, 0.07, 0.07, 0, Y + TH + 5.15, tz, { c: 0xd8b24a });
+      b.box('stone', 1.8, 0.2, 0.5, 0, 0.2, tz + T / 2 + 0.2, { c: 0x8f8a80 });
+    }],
+    // Steinbrücke: drei Bögen auf gemauerten Pfeilern mit Eisbrechern, gepflasterte Fahrbahn, Brüstung – gleiche Belaghöhe wie der Holzsteg
+    bruecke: [(b, hAt) => {
+      const L = BUILDINGS.bruecke.size[0], W = 3, D = Sim.almen ? Sim.almen.DECK : 0.3, AR = Sim.almen ? Sim.almen.ARCH : 0.4, ya = hAt(-L / 2, 0) + D, yb = hAt(L / 2, 0) + D;
+      const top = x => lerp(ya, yb, (x + L / 2) / L) + AR * (1 - 4 * x * x / (L * L));
+      const piers = [-L / 2 + 0.55, -2.4, 2.4, L / 2 - 0.55];
+      for (const s of [-1, 1]) {
+        const x = s * (L / 2 - 0.55), y = top(s * L / 2);
+        b.box('stone', 1.5, 2.6, W + 0.8, x, y - 2.7, 0, { c: 0x9c978d });
+        const gx = s * (L / 2 + 1.5); b.beam('stone', [s * L / 2, y - 0.08, 0], [gx, hAt(gx, 0) - 0.06, 0], 0.16, { c: 0x8f8a80, t2: W });
+      }
+      for (const x of [-2.4, 2.4]) {
+        const g = Math.min(hAt(x, -1.4), hAt(x, 1.4), hAt(x, 0)) - 0.9, hh = top(x) - 0.3 - g;
+        b.box('stone', 1.1, hh, W + 0.5, x, g, 0, { c: 0xa7a298 });
+        for (const sz of [-1, 1]) b.box('stone', 0.78, hh * 0.8, 0.78, x, g, sz * (W / 2 + 0.25), { ry: Math.PI / 4, c: 0x9c978d });
+      }
+      const P = 28;
+      for (let i = 0; i < P; i++) {
+        const x = -L / 2 + (i + 0.5) * L / P, sl = Math.atan2(top(x + 0.3) - top(x - 0.3), 0.6);
+        let k = 0; while (k < 2 && x > piers[k + 1]) k++;
+        const u = clamp((x - piers[k]) / (piers[k + 1] - piers[k]), 0, 1), th = 0.42 + 1.25 * Math.pow(1 - Math.sin(Math.PI * u), 1.6);
+        b.box('stone', L / P + 0.02, th, W - 0.1, x, top(x) - th - 0.08, 0, { rz: sl, c: i % 2 ? 0xa39d92 : 0x9c978d });
+        b.box('stone', L / P - 0.04, 0.1, W - 0.5, x, top(x) - 0.1, 0, { rz: sl, c: i % 3 === 0 ? 0x8a857c : i % 3 === 1 ? 0x7d776f : 0x878279 });
+        for (const z of [-W / 2 + 0.12, W / 2 - 0.12]) { b.box('stone', L / P + 0.02, 0.85, 0.26, x, top(x) - 0.1, z, { rz: sl, c: 0xb0aa9e }); if (i % 4 === 1) b.box('stone', 0.36, 0.16, 0.36, x, top(x) + 0.75, z, { c: 0x8a857c }); }
+      }
+      for (const s of [-1, 1]) for (const z of [-W / 2 + 0.12, W / 2 - 0.12]) { const x = s * (L / 2 - 0.2); b.box('stone', 0.44, 1.4, 0.44, x, top(x) - 0.15, z, { c: 0x8f8a80 }); b.ball('stone', 0.24, x, top(x) + 1.38, z, { c: 0xa7a298, detail: 1 }); }
+    }],
+  });
   // Lager und Handelsplatz vor dem Almhaus (alle Stufen): Stufen, Fässer, Kisten, Milchkannen, Bank, Holzstoß
   function almProps(b) {
     b.box('stone', 2.2, 0.3, 1.1, 0.2, 0.6, 4.4, { c: 0x8f8a80 }); b.box('stone', 2.6, 0.3, 0.9, 0.2, 0.3, 5.0, { c: 0x8f8a80 });
@@ -15750,11 +16549,26 @@ const Models = (() => {
   // ANNEX.typ = (b, platz, hAt) => …  zeichnet im Platz-Koordinatensystem: Ursprung am Boden an der Hauswand, x entlang der Wand,
   // +z von der Wand weg; höchstens etwa 2,9 m breit und 1,3 m tief. Rauchpunkte über b.ud.smoke, Reifeplätze über b.ud.cheese.
   // ANNEX_SLOTS.wirtstyp = [[x, z, Drehung], …] – feste Plätze in Gebäudekoordinaten, je Einbau einer (überdecken sich nicht).
+  // Hat eine Ausbaustufe andere Wände (Lauben, Vorbauten), bekommt sie eigene Plätze: ANNEX_SLOTS['wirtstyp:stufe'] (gilt auch für höhere Stufen).
   const ANNEX_SLOTS = {
     almhaus: [[4.8, -1.2, Math.PI / 2], [-4.8, -1.9, -Math.PI / 2], [0.5, -3.8, Math.PI]],
     almhuette: [[-3.6, -0.9, -Math.PI / 2], [0.4, -2.6, Math.PI]],
-    wirtshaus: [[5.1, -2.5, Math.PI / 2]],
+    wirtshaus: [[4.95, -2.5, Math.PI / 2], [-4.95, -2.5, -Math.PI / 2], [0, -4.32, Math.PI]],
+    heustadel: [[2.75, -0.3, Math.PI / 2]],
+    sennerei: [[0, -2.72, Math.PI]],
+    heuschober: [[2.55, -0.2, Math.PI / 2], [-2.55, -0.2, -Math.PI / 2]],
+    kaesekeller: [[3.42, 1.0, Math.PI / 2], [-3.42, 1.0, -Math.PI / 2]], 'kaesekeller:1': [[3.5, 1.0, Math.PI / 2], [-3.5, 1.0, -Math.PI / 2]],
+    'holzfaeller:1': [[-1.25, -2.32, Math.PI]],        // Rückwand der Hütte (Werkstatt, Rüstkammer)
+    'kapelle:1': [[-2.02, -0.9, -Math.PI / 2]],
+    'stall:1': [[-4.75, -0.2, -Math.PI / 2]],
+    // Wohnhaus: Rückwand (kein Balkon, kein Holzstoß); Großes Wohnhaus: Rückwand links und rechts – die Lauben an Front und Seiten bleiben frei
+    'wohnhuette:1': [[0.3, -2.6, Math.PI]],
+    'wohnhuette:2': [[1.55, -2.6, Math.PI], [-1.55, -2.6, Math.PI]],
+    'stall:2': [[-4.75, -0.2, -Math.PI / 2], [0, -3.25, Math.PI]],   // Stallsennerei an der linken Traufseite, zweiter Platz an der Rückwand
+    'wachturm:1': [[0, -1.3, Math.PI]],               // Rüstkammer an der Rückseite des Turms
+    'wachturm:2': [[0, -1.52, Math.PI]],
   };
+  const slotsOf = (type, lvl) => { for (let l = lvl || 0; l > 0; l--) if (ANNEX_SLOTS[type + ':' + l]) return ANNEX_SLOTS[type + ':' + l]; return ANNEX_SLOTS[type] || []; };
   const ANNEX = {
     // Kellerabgang: gemauerter Vorbau mit Bogentür, daneben das Reifebrett mit Käselaiben
     kaesekeller(b) {
@@ -15809,6 +16623,74 @@ const Models = (() => {
       b.box('plain', 0.04, 0.6, 0.3, -1.3, 2.0, 0.95, { c: 0xa3242b }); b.box('plain', 0.04, 0.6, 0.3, -1.3, 2.0, 0.65, { c: 0xf1ece0 });
     },
   };
+  Object.assign(ANNEX, {
+    // Sudkessel: gemauerter Herd mit schwarzem Kessel, Kamin an der Wand, Körbe voller Dolden
+    sudhuette(b) {
+      b.box('stone', 1.5, 3.4, 1.0, -0.45, -2.6, 0.52, { c: 0x9c978d }); b.box('fire', 0.5, 0.28, 0.08, -0.45, 0.2, 1.02);
+      b.cyl('metal', 0.46, 0.4, 0.5, -0.45, 0.8, 0.55, { c: 0x2c2c30, seg: 12 }); b.cyl('plain', 0.41, 0.41, 0.02, -0.45, 1.28, 0.55, { c: 0x4a1d4f, seg: 12 });
+      b.box('stone', 0.42, 4.3, 0.4, -0.95, 0.8, 0.21, { c: 0xa49e94 }); b.box('stone', 0.58, 0.14, 0.56, -0.95, 5.1, 0.21, { c: 0x7d776f });
+      b.ud.smoke.push(b.point(-0.95, 5.4, 0.21).toArray().concat(1.0)); b.ud.smoke.push(b.point(-0.45, 1.5, 0.55).toArray().concat(0.3));
+      for (const [x, z] of [[0.8, 0.45], [1.25, 0.8]]) { b.cyl('plain', 0.3, 0.24, 0.3, x, -0.1, z, { c: 0xa9844e, seg: 10 }); b.ball('plain', 0.25, x, 0.2, z, { sy: 0.5, c: 0x2d1438, detail: 1 }); }
+      for (let i = 0; i < 4; i++) { b.cyl('plain', 0.06, 0.07, 0.24, 0.55 + i * 0.22, 1.36, 0.14, { c: 0x5b1f55, seg: 7 }); } b.box('wood', 1.0, 0.06, 0.26, 0.88, 1.3, 0.14, { c: 0x7d6044 });
+    },
+    // Hühnersteige: Häuschen auf Konsolen an der Wand, Leiter, Legenest, ein Stück Zaun
+    huehnerstall(b) {
+      for (const x of [-0.8, 0.5]) b.beam('wood', [x, 0.5, 0.02], [x, 1.25, 0.75], 0.09, { c: 0x4a3524 });
+      b.box('wood', 1.7, 0.1, 0.95, -0.15, 1.25, 0.5, { c: 0x5a4330 }); b.box('wood', 1.5, 0.85, 0.8, -0.15, 1.35, 0.45, { c: 0x9a6a3e });
+      b.add('roof', new THREE.BoxGeometry(1.8, 0.08, 1.15), { x: -0.15, y: 2.32, z: 0.5, rx: 0.3, c: 0x7a3f33 });
+      b.box('plain', 0.36, 0.4, 0.05, -0.15, 1.36, 0.86, { c: 0x17110c });
+      b.beam('wood', [-0.15, 1.33, 0.9], [-0.15, -0.05, 1.3], 0.3, { c: 0x7d6044, t2: 0.04 });
+      b.box('wood', 0.5, 0.42, 0.55, 0.98, 1.36, 0.42, { c: 0x86593a });
+      for (const x of [0.8, 1.4]) b.cyl('wood', 0.05, 0.06, 1.0, x, -0.3, 1.2, { c: 0x6b5138, seg: 5 }); for (const y of [0.25, 0.55]) b.box('wood', 0.7, 0.05, 0.03, 1.1, y, 1.2, { c: 0x8a6c4c });
+      b.ball('plain', 0.4, 0.9, -0.02, 0.55, { sy: 0.3, c: 0xcdb056, detail: 1 });
+    },
+    // Matratzenlager: Außenstiege zur Dachluke, Schild mit Bett, gelüftete Decken
+    lager_gaeste(b) {
+      b.beam('wood', [-1.2, -0.1, 0.5], [0.3, 2.3, 0.5], 0.09, { c: 0x5a4330, t2: 0.7 });
+      for (let i = 0; i < 6; i++) b.box('wood', 0.3, 0.05, 0.72, -1.05 + i * 0.25, 0.25 + i * 0.37, 0.5, { c: 0x8a6a45 });
+      b.box('wood', 0.9, 0.08, 0.8, 0.75, 2.3, 0.45, { c: 0x6b4c30 }); for (const x of [0.4, 1.15]) b.box('wood', 0.1, 2.7, 0.1, x, -0.3, 0.8, { c: 0x4a3524 });
+      b.box('wood', 0.8, 1.5, 0.06, 0.75, 2.38, 0.04, { c: 0x4f6b4a });
+      b.box('wood', 0.9, 0.07, 0.07, 0.75, 3.15, 0.82, { c: 0x4a3524 }); for (const x of [0.4, 1.15]) b.box('wood', 0.07, 0.8, 0.07, x, 2.38, 0.82, { c: 0x4a3524 });
+      b.box('plain', 0.5, 0.5, 0.05, 0.6, 2.75, 0.86, { c: 0xb8322a }); b.box('plain', 0.3, 0.45, 0.05, 1.0, 2.8, 0.86, { c: 0x3f6a9a });
+      b.box('plain', 0.7, 0.4, 0.05, -0.9, 2.4, 0.04, { c: 0xeee6cf }); b.box('plain', 0.44, 0.07, 0.06, -0.9, 2.5, 0.05, { c: 0x5a3e28 }); b.box('plain', 0.07, 0.18, 0.06, -1.1, 2.5, 0.05, { c: 0x5a3e28 }); b.box('plain', 0.26, 0.07, 0.06, -0.82, 2.57, 0.05, { c: 0xb8322a });
+    },
+    // Knechtkammer: kleiner Anbau mit Pultdach, Fenster (nachts Licht), Tür und Kamin; an Stadel und Schober als Schlafboden-Erker mit Stiege
+    kammer(b, platz) {
+      const loft = platz && (platz.host === 'heustadel' || platz.host === 'heuschober'), y = loft ? 1.75 : 0;
+      if (loft) { for (const x of [-1.15, 1.15]) b.box('wood', 0.14, 2.3, 0.14, x, -0.4, 1.0, { c: 0x4a3524 }); b.box('wood', 2.6, 0.12, 1.2, 0, y - 0.12, 0.6, { c: 0x5a4330 });
+        b.beam('wood', [-1.9, -0.1, 0.55], [-1.3, y, 0.55], 0.08, { c: 0x5a4330, t2: 0.6 }); for (let i = 0; i < 4; i++) b.box('wood', 0.26, 0.05, 0.62, -1.82 + i * 0.16, 0.25 + i * 0.4, 0.55, { c: 0x8a6a45 }); }
+      else b.box('stone', 2.7, 2.9, 1.25, 0, -2.6, 0.62, { c: 0x9c978d });
+      b.box('wood', 2.5, 1.95, 1.1, 0, y + (loft ? 0 : 0.3), 0.55, { c: 0x86593a });
+      for (let i = 0; i < 4; i++) b.box('plain', 2.54, 0.05, 1.14, 0, y + 0.55 + i * 0.4, 0.55, { c: 0x1d1610 });
+      b.add('roof', new THREE.BoxGeometry(2.95, 0.12, 1.75), { y: y + (loft ? 2.2 : 2.5), z: 0.66, rx: 0.3, c: 0x62574d });
+      b.window(0.55, y + (loft ? 1.0 : 1.3), 1.1, 0, { w: 0.6, h: 0.6, shutter: 0x2f6b3f, flowers: loft ? 0 : 0xd12a2a });
+      if (!loft) { b.door(-0.65, 0.3, 1.1, 0, { w: 0.7, h: 1.6 }); b.box('stone', 0.9, 0.3, 0.4, -0.65, 0, 1.3, { c: 0x8f8a80 }); }
+      b.window(loft ? -0.6 : 1.25, y + (loft ? 1.0 : 1.3), loft ? 1.1 : 0.55, loft ? 0 : Math.PI / 2, { w: 0.5, h: 0.5, frame: 0x4a3524 });
+      b.box('stone', 0.36, loft ? 1.5 : 2.2, 0.36, 1.0, y + (loft ? 1.7 : 2.0), 0.3, { c: 0xa49e94 }); b.box('stone', 0.5, 0.12, 0.5, 1.0, y + (loft ? 3.2 : 4.2), 0.3, { c: 0x7d776f });
+      b.ud.smoke.push(b.point(1.0, y + (loft ? 3.5 : 4.5), 0.3).toArray().concat(0.6));
+    },
+    // Stallteil im Wohnhaus (Einhof): Stalltor mit Klappe, Futtertrog, Mistgabel, Strohballen, Glocke
+    stall(b) {
+      b.box('stone', 2.8, 2.85, 0.5, 0, -2.6, 0.25, { c: 0xa7a298 });
+      b.box('wood', 1.7, 1.9, 0.1, -0.3, 0.2, 0.5, { c: 0x3b2a1c }); b.box('wood', 1.5, 0.95, 0.08, -0.3, 0.25, 0.55, { c: 0x5c3d24 }); b.box('plain', 1.5, 0.8, 0.04, -0.3, 1.22, 0.5, { c: 0x17110c });
+      b.beam('wood', [-1.05, 0.3, 0.6], [0.45, 1.15, 0.6], 0.09, { c: 0x3b2a1c, t2: 0.04 });
+      b.add('roof', new THREE.BoxGeometry(2.6, 0.1, 1.1), { x: -0.2, y: 2.35, z: 0.55, rx: 0.3, c: 0x62574d }); for (const x of [-1.3, 0.9]) b.beam('wood', [x, 1.7, 0.05], [x, 2.25, 0.95], 0.08, { c: 0x4a3524 });
+      b.box('wood', 1.2, 0.4, 0.5, 0.75, -0.1, 1.0, { c: 0x5a4330 }); b.box('plain', 1.0, 0.06, 0.34, 0.75, 0.28, 1.0, { c: 0xd2b45c });
+      b.box('plain', 0.8, 0.55, 0.6, -1.0, -0.1, 1.0, { c: 0xcdb056, ry: 0.2 });
+      b.beam('wood', [1.3, -0.1, 0.5], [1.2, 1.6, 0.1], 0.05, { c: 0x7d6044 });
+      b.box('metal', 0.03, 0.25, 0.03, 0.9, 2.0, 0.2, { c: 0x2a2a2c }); b.cyl('metal', 0.08, 0.14, 0.2, 0.9, 1.8, 0.2, { c: 0xc9a23a, seg: 8 });
+    },
+    // Jagdkammer: Geweih an der Wand, Wildgalgen, aufgespanntes Fell
+    jagdhuette(b) {
+      b.box('wood', 0.36, 0.42, 0.05, -0.9, 1.9, 0.03, { c: 0x3b2a1c }); b.ball('plain', 0.1, -0.9, 2.12, 0.08, { sy: 1.2, c: 0xe8e0cc, detail: 1 });
+      for (const q of [-1, 1]) { b.beam('plain', [-0.9 + q * 0.05, 2.2, 0.08], [-0.9 + q * 0.36, 2.62, 0.16], 0.05, { c: 0xdccfae }); b.beam('plain', [-0.9 + q * 0.36, 2.62, 0.16], [-0.9 + q * 0.3, 2.98, 0.12], 0.04, { c: 0xdccfae }); b.beam('plain', [-0.9 + q * 0.2, 2.42, 0.12], [-0.9 + q * 0.2, 2.68, 0.3], 0.035, { c: 0xdccfae }); }
+      for (const x of [0.1, 1.3]) b.box('wood', 0.12, 2.5, 0.12, x, -0.3, 0.75, { c: 0x4a3524 });
+      b.box('wood', 1.4, 0.11, 0.11, 0.7, 2.1, 0.75, { c: 0x5a4330 });
+      b.ball('plain', 0.22, 0.5, 1.3, 0.75, { sy: 2.2, sx: 0.85, c: 0x9a6238, detail: 1 }); for (const q of [-1, 1]) b.box('plain', 0.05, 0.45, 0.05, 0.5 + q * 0.08, 1.68, 0.75, { c: 0x7a4c2a });
+      b.box('plain', 0.6, 0.8, 0.03, 0.95, 1.2, 0.05, { c: 0x8a5c36 }); b.box('plain', 0.42, 0.6, 0.035, 0.95, 1.3, 0.06, { c: 0xa3764a });
+      b.cyl('wood', 0.3, 0.34, 0.45, -0.9, -0.1, 0.7, { c: 0x8a6a48, seg: 9 });
+    },
+  });
   // Rückfall für unbekannte Einbautypen: Zunftschild am schmiedeeisernen Ausleger
   function annexSign(b) {
     b.beam('metal', [0, 2.6, 0], [0, 2.6, 1.0], 0.07, { c: 0x26262a }); b.beam('metal', [0, 2.15, 0], [0, 2.6, 0.6], 0.05, { c: 0x26262a });
@@ -15838,20 +16720,21 @@ const Models = (() => {
   }
 
   // Plätze der Einbauten als Rechtecke in Gebäudekoordinaten (die Stützmauer reicht auch unter leere Plätze)
-  const annexSlots = type => (ANNEX_SLOTS[type] || []).concat((() => { const sz = (BUILDINGS[type] || { size: [6, 5] }).size; return [[sz[0] / 2 - 0.3, 0, Math.PI / 2], [-sz[0] / 2 + 0.3, 0, -Math.PI / 2], [0, -sz[1] / 2 + 0.3, Math.PI]]; })());
-  const slotPads = type => (ANNEX_SLOTS[type] || []).map(s => { const c = Math.cos(s[2]), sn = Math.sin(s[2]), xs = [], zs = []; for (const [lx, lz] of [[-1.7, 0], [1.7, 0], [-1.7, 1.75], [1.7, 1.75]]) { xs.push(s[0] + lx * c + lz * sn); zs.push(s[1] - lx * sn + lz * c); } return [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)]; });
+  const annexSlots = (type, lvl) => slotsOf(type, lvl).concat((() => { const sz = (BUILDINGS[type] || { size: [6, 5] }).size; return [[sz[0] / 2 - 0.3, 0, Math.PI / 2], [-sz[0] / 2 + 0.3, 0, -Math.PI / 2], [0, -sz[1] / 2 + 0.3, Math.PI]]; })());
+  const slotPads = (type, lvl) => slotsOf(type, lvl).map(s => { const c = Math.cos(s[2]), sn = Math.sin(s[2]), xs = [], zs = []; for (const [lx, lz] of [[-1.7, 0], [1.7, 0], [-1.7, 1.75], [1.7, 1.75]]) { xs.push(s[0] + lx * c + lz * sn); zs.push(s[1] - lx * sn + lz * c); } return [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)]; });
   // opt.lvl = Ausbaustufe (0 = Grundgebäude). Module rufen wie bisher mit zwei Argumenten auf. opt.raw: ohne Hangausgleich (nur für die Prüfung).
+  // opt.ref = das Gebäude selbst (fehlt bei Vorschaubildern) – für Stufen, deren Aussehen vom Standort abhängt (Wasserrad am Bach).
   function model(type, hAt, opt) {
     const o = opt || {}, lv = LV[type], fn = (o.lvl > 0 && lv && lv[Math.min(o.lvl, lv.length) - 1]) || B[type] || B.heustadel, h = hAt || (() => 0);
     const b = new MB(); b.grime = true; let used = false;
     fn(b, (x, z) => { used = true; return h(x, z); }, o);
     const def = BUILDINGS[type] || {};
-    if (hAt && !o.raw) b.settle(h, { terrace: !def.open && !used, pads: slotPads(type) });
+    if (hAt && !o.raw) b.settle(h, { terrace: !def.open && !used, pads: slotPads(type, o.lvl) });
     return b;
   }
   const building = (type, hAt, opt) => model(type, hAt, opt).build();
-  function annexModels(hostType, list, hAt) {
-    const slots = annexSlots(hostType);
+  function annexModels(hostType, list, hAt, lvl) {
+    const slots = annexSlots(hostType, lvl);
     return list.map((q, i) => {
       const s = slots[i % slots.length], b = new MB(), platz = { x: s[0], z: s[1], ry: s[2], i, host: hostType }; b.grime = true;
       b.at(s[0], 0, s[1], s[2], () => { if (!q.done) annexFrame(b); else if (ANNEX[q.type]) ANNEX[q.type](b, platz, hAt || (() => 0)); else annexSign(b); });
@@ -15859,11 +16742,11 @@ const Models = (() => {
     });
   }
   // Anbauteile eines Wirtsgebäudes: list = [{ type, done }] in fester Reihenfolge → je Einbau eine Gruppe (userData.smoke/cheese in Gebäudekoordinaten)
-  const annexes = (hostType, list, hAt) => annexModels(hostType, list, hAt).map(b => b.build());
+  const annexes = (hostType, list, hAt, lvl) => annexModels(hostType, list, hAt, lvl).map(b => b.build());
   // Prüfung „schwebt etwas?": Modell samt Einbauten gegen das Gelände hAt → Liste der Teile ohne Halt (leer = gut)
   function floaters(type, hAt, opt = {}) {
     const b = model(type, hAt, opt), extra = [];
-    for (const a of annexModels(type, (opt.annex || []).map(t => ({ type: t, done: true })), hAt)) extra.push(...a.recs);
+    for (const a of annexModels(type, (opt.annex || []).map(t => ({ type: t, done: true })), hAt, opt.lvl)) extra.push(...a.recs);
     return b.floating(hAt, extra);
   }
 
@@ -16214,7 +17097,7 @@ const Gfx = (() => {
     const b = o.b, g = o.g;
     for (const c of g.children.slice()) if (c.userData.mdl) drop(c);
     for (const w of o.wheels) drop(w); o.wheels = [];
-    const m = Models.building(b.type, o.hAt, { lvl: b.lvl || 0 });
+    const m = Models.building(b.type, o.hAt, { lvl: b.lvl || 0, ref: b });
     o.fix = []; o.reveal = !m.children.some(c => c.userData.fix) && (!!BUILDINGS[b.type].open || m.children.some(c => { c.geometry.computeBoundingBox(); return c.geometry.boundingBox.min.y < -0.7; }));
     for (const c of m.children.slice()) { c.userData.mdl = 1; if (c.userData.fix) o.fix.push(c); g.add(c); }
     Object.assign(g.userData, m.userData); o.smoke0 = m.userData.smoke || []; o.lvl = b.lvl || 0;
@@ -16228,7 +17111,7 @@ const Gfx = (() => {
     o.annex = []; o.aw = [];
     const list = Sim.S ? Sim.S.buildings.filter(q => q.host === o.b.id && q.id !== skipId) : [];
     let sm = o.smoke0;
-    if (list.length) Models.annexes(o.b.type, list.map(q => ({ type: q.type, done: q.prog >= 1 })), o.hAt).forEach((p, i) => {
+    if (list.length) Models.annexes(o.b.type, list.map(q => ({ type: q.type, done: q.prog >= 1 })), o.hAt, o.b.lvl || 0).forEach((p, i) => {
       p.traverse(c => { if (c.isMesh) c.userData.mdl = 1; });
       if (p.userData.smoke && p.userData.smoke.length) sm = sm.concat(p.userData.smoke);
       for (const pt of p.userData.cheese || []) { const w = Models.cheeseWheel(); w.scale.setScalar(0.55); w.position.fromArray(pt); w.visible = false; p.add(w); o.aw.push({ w, q: list[i], k: o.aw.filter(e => e.q === list[i]).length }); }
@@ -16487,7 +17370,7 @@ const Gfx = (() => {
   return { init, update, render, Cam, pick, groundAt, toScreen, setGhost, setMarker, thumbnail, dust, smoke, emit, chips, place, drop, share, hooks: HOOKS,
     get scene() { return scene; }, get camera() { return camera; }, buildingObj: id => bObj.get(id), agentObj: id => aObj.get(id), cowObj: id => cObj.get(id),
     // Prüfung für tools/probe-gfx.mjs: Teile des Gebäudes (samt Einbauten) ohne Bodenkontakt; raw = ohne Hangausgleich
-    floaters(id, raw) { const o = bObj.get(id); return o ? Models.floaters(o.b.type, o.hAt, { lvl: o.b.lvl || 0, raw, annex: Sim.S.buildings.filter(q => q.host === id && q.prog >= 1).map(q => q.type) }) : null; },
+    floaters(id, raw) { const o = bObj.get(id); return o ? Models.floaters(o.b.type, o.hAt, { lvl: o.b.lvl || 0, ref: o.b, raw, annex: Sim.S.buildings.filter(q => q.host === id && q.prog >= 1).map(q => q.type) }) : null; },
     info() { const i = renderer.info; return { calls: i.render.calls, tris: i.render.triangles, geo: i.memory.geometries, tex: i.memory.textures }; }, setSelection(s) { sel = s; }, setHover(h) { hover = h; }, get selection() { return sel; },
     resize: (w, h) => GfxCore.resize(w, h), setQuality: n => GfxCore.setQuality(n) };
 })();
@@ -16834,7 +17717,7 @@ const Portraits = (() => {
 
 const UI = (() => {
   const $ = s => document.querySelector(s), el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
-  let root, hl = null, hlSel = null, hlTab = false, hlAuto = '', infoSel = null, infoHTML = '', infoT = 0, thumbs = {}, lastRes = {}, dlg = null, floaters = [], modalKind = null, demolishArm = 0;
+  let root, hl = null, hlSel = null, hlTab = false, hlAuto = '', infoSel = null, infoHTML = '', infoT = 0, thumbs = {}, lastRes = {}, dlg = null, floaters = [], modalKind = null, demolishArm = 0, annexOpen = false;
   const ic = (n, cls = '') => `<img class="ic ${cls}" src="${Icons(n)}" alt="">`;
   const bar = (v, cls = '') => `<span class="bar ${cls}"><i style="width:${clamp(v, 0, 100).toFixed(0)}%"></i></span>`;
   const click = () => Sound.play('click');
@@ -16959,11 +17842,11 @@ const UI = (() => {
   // Auf niedrigen Bildschirmen zeigt die Leiste entweder die Reiter oder die Gebäude der offenen Kategorie (bbOpen).
   function setBuildList(unlocked) { bbUnlocked = unlocked.slice(); bbHTML = ''; renderBuild(); show('#buildbar', bbUnlocked.length > 0 && !$('#placebar').offsetParent); }
   const thumb = t => thumbs[t] || (thumbs[t] = Gfx.thumbnail(t));
-  const buildTypes = () => BUILD_ORDER.filter(t => bbUnlocked.includes(t));
+  const buildTypes = () => BUILD_ORDER.filter(t => bbUnlocked.includes(t) && !BUILDINGS[t].annexOnly);   // annexOnly: gibt es nur als Einbau (Kammer)
   const buildCats = () => { const l = buildTypes(), g = Oberflaeche.groups(l); return l.length > Oberflaeche.FLAT_MAX && g.length > 1 ? g : null; };
   function renderBuild() {
     const bb = $('#buildbar'), list = buildTypes(), cats = buildCats(), placing = (bb.querySelector('.bbtn.active') || { dataset: {} }).dataset.build;
-    const btn = t => { const d = BUILDINGS[t]; return `<button class="bbtn${t === placing ? ' active' : ''}" data-build="${t}" title="${d.desc}"><img src="${thumb(t)}"><span>${d.name}</span><em>${Object.keys(d.cost).map(k => `${ic(k)}${d.cost[k]}`).join(' ')}</em></button>`; };
+    const btn = t => { const d = BUILDINGS[t]; return `<button class="bbtn${t === placing ? ' active' : ''}${d.levels ? ' up' : ''}" data-build="${t}" title="${d.desc}${d.levels ? ' – Ausbaubar: ' + d.levels.map(l => l.name).join(' → ') : ''}"><img src="${thumb(t)}"><span>${d.name}</span><em>${Object.keys(d.cost).map(k => `${ic(k)}${d.cost[k]}`).join(' ')}</em></button>`; };
     let h;
     if (!cats) h = `<div class="bb-list"><div class="bb-title">Bauen</div>${list.map(btn).join('')}<div class="bbtn soon" title="Räucherkammer, Sägewerk, Brennerei, Markt, Lager – in späteren Kampagnen">${ic('lock')}<span>Weitere</span><em>Demnächst</em></div></div>`;
     else {
@@ -17083,14 +17966,16 @@ const UI = (() => {
       if (want === 0) h += `<div class="status">Der Betrieb ruht – niemand ist zugeteilt.</div>`;
       else if (crew.length < want) h += `<div class="status bad">${crew.length ? 'Es fehlen Leute' : 'Kein Arbeiter frei'} – baue oder erweitere eine Wohnhütte, dann zieht ein Knecht zu.</div>`;
     }
-    if (d.housing) { const res = S.agents.filter(a => a.home === b.id); h += `<div class="row"><span>${ic('pop')} Bewohner</span><b>${res.length} / ${Sim.prop(b, 'housing')}</b></div><div class="list">${res.map(a => a.name).join(', ') || '– noch niemand –'}</div>`; }
+    if (Sim.prop(b, 'housing')) { const res = S.agents.filter(a => a.home === b.id); h += `<div class="row"><span>${ic('pop')} Bewohner</span><b>${res.length} / ${Sim.prop(b, 'housing')}</b></div><div class="list">${res.map(a => a.name).join(', ') || '– noch niemand –'}</div>`;
+      const noise = Sim.prop(b, 'annexNoise'), c0 = Sim.prop(b, 'comfort'), c1 = Sim.comfortOf(b);   // Betriebe im Wohnhaus stören ein wenig
+      if (noise || b.host) h += `<div class="row"><span>Wohnlichkeit</span><b class="${c1 < c0 ? 'bad' : ''}">${c1}${c1 < c0 ? ` <small>(${c0} ohne Einbauten)</small>` : ''}</b></div>`; }
     if (b.type === 'almhaus') h += `<div class="row big"><span>${ic('sat')} Zufriedenheit</span><b>${S.sat.toFixed(0)} %</b></div>` + rationCtl(S) + `<div class="hint">Vorräte: ${ic('proviant')} ${Math.floor(S.res.proviant)} – reichen die nicht, essen deine Leute, was die Alm selbst hergibt: erst Milch und Jungkäse, zuletzt Bergkäse und Sirup.</div>`;
     if (b.type === 'almhaus' && SEASONS[S.season].heat) h += `<div class="row"><span>${ic('bretter')} Brennholz</span><b class="${S.warm < 1 ? 'bad' : ''}">${S.warm < 1 ? 'reicht nicht – die Leute frieren' : 'die Stuben sind warm'}</b></div>`;
     if (b.type === 'almhaus' && S.mode === 'endless') { const m = Sim.marketIn(); h += `<div class="row"><span>Nächster Markttag</span><b>${S.trader ? 'heute' : m < 0 ? 'erst nach dem Winter' : m === 0 ? 'heute' : m === 1 ? 'morgen' : 'in ' + m + ' Tagen'}</b></div>`; }
     if (b.type === 'kapelle') h += `<div class="row"><span>Glaube</span>${bar(S.needs.faith)}</div>`;
     if (b.type === 'stall') {
       const cows = S.cows.filter(c => c.stall === b.id), block = Sim.cowBlock(b.id);
-      h += `<div class="row"><span>Kühe</span><b>${cows.length} / ${d.cows}</b></div>` + cows.map(c => `<div class="row sm"><span>${esc(c.name)}</span>${bar(c.milk / BALANCE.milkMax * 100)}</div>`).join('');
+      h += `<div class="row"><span>Kühe</span><b>${cows.length} / ${Sim.prop(b, 'cows')}</b></div>` + cows.map(c => `<div class="row sm"><span>${esc(c.name)}</span>${bar(c.milk / BALANCE.milkMax * 100)}</div>`).join('');
       h += `<div class="row"><span>${ic('milch')} Milch im Stall</span><b>${Math.floor(b.milk || 0)}</b></div>`;
       // Weide dieses Stalls: automatisch die nächste freie, auf Wunsch eine bestimmte
       const weiden = Sim.builtOf('weide').map(w => ({ w, d: Math.hypot(w.x - b.x, w.z - b.z) })).sort((p, q) => p.d - q.d), mine = Sim.pastureOfStall(b);
@@ -17105,19 +17990,23 @@ const UI = (() => {
       if (cows.length) h += `<button class="btn wide" data-act="shelter">${b.shelter ? 'Kühe auf die Weide lassen' : 'Glocke läuten: Kühe in den Stall'}</button>`;
     }
     if (b.slots) h += `<div class="row"><span>Jungkäse zurückhalten</span><div class="seg">${[0, 2, 4, 8].map(n => `<button class="${(S.keepKaese || 0) === n ? 'on' : ''}" data-act="keep:${n}">${n}</button>`).join('')}</div></div><div class="hint">So viele Laibe bleiben für Küche, Gasthaus und Handel im Vorrat, der Rest reift im Keller.</div>`;
-    if (b.slots) h += `<div class="row"><span>Reifende Laibe</span><b>${b.slots.length} / ${d.slots}</b></div><div class="slots">${Array.from({ length: d.slots }, (_, i) => b.slots[i] === undefined ? '<div class="slot"></div>' : `<div class="slot full" style="--p:${(b.slots[i] * 100).toFixed(0)}%"><span>${(b.slots[i] * 100).toFixed(0)}%</span></div>`).join('')}</div><div class="hint">Jungkäse wandert von selbst in den Keller. Gereifter ${ic('bergkaese')} Bergkäse bringt beim Händler das Dreifache.</div>`;
+    if (b.slots) h += `<div class="row"><span>Reifende Laibe</span><b>${b.slots.length} / ${Sim.prop(b, 'slots')}</b></div><div class="slots">${Array.from({ length: Sim.prop(b, 'slots') }, (_, i) => b.slots[i] === undefined ? '<div class="slot"></div>' : `<div class="slot full" style="--p:${(b.slots[i] * 100).toFixed(0)}%"><span>${(b.slots[i] * 100).toFixed(0)}%</span></div>`).join('')}</div><div class="hint">Jungkäse wandert von selbst in den Keller. Gereifter ${ic('bergkaese')} Bergkäse bringt beim Händler das Dreifache.</div>`;
     if (EXT.info[b.type]) h += EXT.info[b.type](b, S) || '';
     // Ausbau statt Neubau: höhere Stufe (mehr Betten) und Einbauten (Betrieb im Haus)
     const costHTML = c => Object.keys(c).map(k => `${ic(k)} ${c[k]}`).join(' ');
     const nl = Sim.nextLevel(b);
     if (b.up) h += `<div class="row"><span>Wird ausgebaut …</span>${bar(100 - b.up / (nl && nl.time || 10) * 100)}</div>`;
-    else if (nl) h += `<button class="btn gold wide" data-act="upgrade" ${Object.keys(nl.cost).every(k => S.res[k] >= nl.cost[k]) ? '' : 'disabled'}>Ausbauen: ${nl.name} (${costHTML(nl.cost)})</button><div class="hint">${nl.housing ? `Platz für ${nl.housing} Bewohner` : ''}${nl.annexSlots ? ` · ${nl.annexSlots} Einbauten` : ''} – ohne ein weiteres Gebäude zu brauchen.</div>`;
+    else if (nl) h += `<button class="btn gold wide" data-act="upgrade" ${Object.keys(nl.cost).every(k => S.res[k] >= nl.cost[k]) ? '' : 'disabled'}>Ausbauen: ${nl.name} (${costHTML(nl.cost)})</button><ul class="perks">${Sim.ausbau.perks(b.type, b.lvl || 0).map(t => `<li>${t}</li>`).join('')}</ul><div class="hint">Umbauzeit ${nl.time || 10} s – der Betrieb läuft weiter, und die Alm braucht dafür keinen Bauplatz.</div>`;
     const slots = Sim.prop(b, 'annexSlots');
-    if (slots) {
-      const ax = Sim.annexesOf(b);
-      h += `<div class="row"><span>Einbauten</span><b>${ax.length} / ${slots}</b></div>` + ax.map(q => `<button class="btn wide" data-act="goto:${q.id}">${BUILDINGS[q.type].name}${q.prog < 1 ? ' (im Bau)' : ''}</button>`).join('');
-      h += Sim.annexOptions(b).map(o => `<button class="btn wide" data-act="annex:${o.type}" ${o.ok ? '' : 'disabled'} title="${o.why}">Einbauen: ${BUILDINGS[o.type].name} (${costHTML(BUILDINGS[o.type].cost)})</button>`).join('');
+    if (slots && !b.host) {
+      // Einbauten: bei vielen Möglichkeiten klappt die Auswahl auf; jeder Eintrag nennt vorab, was der Betrieb als Einbau kann und kostet
+      const ax = Sim.annexesOf(b), opts = Sim.annexOptions(b), free = slots - ax.length, open = opts.length <= 3 || annexOpen || (hlSel || '').includes('annex:');
+      if (ax.length || opts.length) h += `<div class="row"><span>Einbauten</span><b>${ax.length} / ${slots}</b></div>` + ax.map(q => `<button class="btn wide" data-act="goto:${q.id}">${BUILDINGS[q.type].name}${q.prog < 1 ? ' (im Bau)' : ''}</button>`).join('');
+      if (opts.length > 3) h += `<button class="btn wide" data-act="annexlist">${open ? '▾' : '▸'} Einbauen … <small>(${free > 0 ? opts.filter(o => o.ok).length + ' von ' + opts.length + ' möglich' : 'kein Platz frei'})</small></button>`;
+      if (open && opts.length) h += `<div class="annexlist">` + opts.slice().sort((p, q) => (q.ok ? 1 : 0) - (p.ok ? 1 : 0)).map(o => `<button class="btn wide" data-act="annex:${o.type}" ${o.ok ? '' : 'disabled'} title="${o.why}">${opts.length > 3 ? '' : 'Einbauen: '}${BUILDINGS[o.type].name} (${costHTML(o.cost)})</button><div class="anote${o.ok ? '' : ' bad'}">${o.ok ? Sim.ausbau.annexNotes(o.type, b).join(' · ') : o.why}</div>`).join('') + `</div>`;
+      const an = Sim.prop(b, 'annexNoise'); if (an && opts.length) h += `<div class="hint">Ein Betrieb im Wohnhaus spart den Bauplatz, stört aber die Bewohner (Lärm, Rauch): je Einbau bis zu ${an} Punkte weniger Wohnlichkeit.</div>`;
     }
+    if (b.host && host) { const n = Sim.ausbau.annexNotes(b.type, host).filter(t => !/kostet|zählt|braucht/.test(t)); if (n.length) h += `<div class="hint">Als Einbau: ${n.join(' · ')}. Der Einbau teilt das Schicksal des Hauses.</div>`; }
     if (!d.fixed || b.host) h += `<button class="btn danger wide" data-act="demolish">${demolishArm > 0 ? 'Wirklich abreißen?' : 'Abreißen (halbe Kosten zurück)'}</button>`;
     return h;
   }
@@ -17132,6 +18021,7 @@ const UI = (() => {
     else if (act.startsWith('weide:')) Sim.setPasture(infoSel.ref.id, +act.slice(6));
     else if (act.startsWith('umstall:')) { if (Sim.moveCow(infoSel.ref.id, +act.slice(8))) Sound.play('moo', 0.5); else Sound.play('error'); }
     else if (act === 'upgrade') { if (Sim.upgrade(infoSel.ref.id)) Sound.play('place'); else Sound.play('error'); }
+    else if (act === 'annexlist') annexOpen = !annexOpen;
     else if (act.startsWith('annex:')) { if (Sim.addAnnex(infoSel.ref.id, act.slice(6))) Sound.play('place'); else Sound.play('error'); }
     else if (act.startsWith('goto:')) { const q = Sim.getB(+act.slice(5)); if (q) { select({ kind: 'building', ref: q }); return; } }
     else if (act === 'repair') { if (Sim.repair(infoSel.ref.id)) Sound.play('produce'); else Sound.play('error'); }
@@ -17143,6 +18033,7 @@ const UI = (() => {
     infoHTML = ''; refreshInfo();
   }
   function select(sel) {
+    if (!sel || !infoSel || sel.ref !== infoSel.ref) annexOpen = false;
     infoSel = sel; Gfx.setSelection(sel); demolishArm = 0; infoHTML = '';
     if (sel && sel.kind === 'agent') Sim.S.flags.inspectedResident = true;
     if (sel && pop && small()) togglePop('');
@@ -17882,7 +18773,7 @@ const KampfView = (() => {
     o.root.position.set(f.x, Terrain.h(f.x, f.z), f.z); o.root.rotation.y = f.hd;
     Gfx.scene.add(o.root); fObj.set(f.id, o); return o;
   }
-  function towerY(a) { const bo = a.duty && Gfx.buildingObj(a.duty.b); return bo ? bo.y0 + PLAT : Terrain.h(a.x, a.z); }
+  function towerY(a) { const bo = a.duty && Gfx.buildingObj(a.duty.b); return bo ? bo.y0 + (Sim.prop(bo.b, 'plat') || PLAT) : Terrain.h(a.x, a.z); }   // plat: Höhe der Plattform einer Ausbaustufe
   const selIds = () => { const s = UI.selection; return s && s.kind === 'wehr' ? s.ref.ids : []; };
   // Auswahl-Art 'wehr': ref trägt die Ids; x/z liegen weit draußen, damit der Standard-Auswahlring nicht stört
   const wehrSel = ids => ({ kind: 'wehr', ref: { ids, x: 1e5, z: 1e5 } });
@@ -18066,8 +18957,8 @@ const KampfView = (() => {
   UI.ext.info.wachturm = (b, S) => {
     const a = b.worker && Sim.getA(b.worker), up = a && a.onTower;
     return `<div class="row"><span>${UI.ic('munition')} Munition</span><b class="${S.res.munition < 1 ? 'bad' : ''}">${Math.floor(S.res.munition)}</b></div>
-      <div class="row"><span>Reichweite</span><b>${S.res.munition >= 1 ? K.weapons.turm.range : K.weapons.steine.range} m</b></div>
-      <div class="hint">${up ? `Besetzt: Überfälle werden ${K.towerWarn} Sekunden früher gemeldet.` : 'Erst wenn der Wächter oben steht, warnt der Turm früher.'}${S.res.munition < 1 ? ' Ohne Munition wirft der Wächter nur Steine.' : ''}</div>
+      <div class="row"><span>Reichweite</span><b>${Math.round((S.res.munition >= 1 ? K.weapons.turm.range : K.weapons.steine.range) * (Sim.prop(b, 'reach') || 1))} m</b></div>
+      <div class="hint">${up ? `Besetzt: Überfälle werden ${Sim.prop(b, 'warn') || K.towerWarn} Sekunden früher gemeldet.${Sim.prop(b, 'signal') ? ' Nachts brennt das Signalfeuer – Wölfe meiden seinen Lichtkreis.' : ''}` : 'Erst wenn der Wächter oben steht, warnt der Turm früher.'}${S.res.munition < 1 ? ' Ohne Munition wirft der Wächter nur Steine.' : ''}</div>
       <div class="row sm"><span>Bei Gefahr selbst Sturm läuten</span><div class="seg"><button class="${b.sturm ? '' : 'on'}" data-act="kSturmOff">Aus</button><button class="${b.sturm ? 'on' : ''}" data-act="kSturmOn">An</button></div></div>
       <div class="hint">${b.sturm ? 'Der Wächter weckt bei Gefahr alle Wehrfähigen und gibt danach Entwarnung.' : 'Der Wächter meldet die Gefahr nur – ob Sturm geläutet wird, entscheidest du.'}</div>${alarmBlock(S)}`;
   };
@@ -19971,10 +20862,10 @@ __MOD = '69_hof_view';
   // ------------------------------- Infofenster -----------------------------
   const ic = UI.ic;
   UI.ext.info.huehnerstall = (b, S) => {
-    const hens = S.hens.filter(h => h.stall === b.id), out = hens.filter(h => h.st !== 'in').length, block = Sim.hof.henBlock(b.id), cap = BUILDINGS.huehnerstall.hens;
+    const hens = S.hens.filter(h => h.stall === b.id), out = hens.filter(h => h.st !== 'in').length, block = Sim.hof.henBlock(b.id), cap = Sim.prop(b, 'hens');
     let h = `<div class="row"><span>${ic('huhn')} Hühner</span><b>${hens.length} / ${cap}</b></div>`;
     if (hens.length) h += `<div class="status">${b.shut ? 'Eingesperrt – sicher vor dem Adler, aber sie legen weniger.' : out ? `${out} ${out === 1 ? 'scharrt' : 'scharren'} draußen` : 'Alle im Stall'}</div>`;
-    h += `<div class="row"><span>${ic('ei')} Eier im Nest</span><b>${b.eggs || 0} / ${BALANCE.hof.eggCap}</b></div>`;
+    h += `<div class="row"><span>${ic('ei')} Eier im Nest</span><b>${b.eggs || 0} / ${Sim.prop(b, 'nests') || BALANCE.hof.eggCap}</b></div>`;
     if (S.eagle) h += `<div class="status bad">Ein Adler ist über der Alm!</div>`;
     h += `<button class="btn gold wide" data-act="buyhen" ${block ? 'disabled' : ''}>Huhn kaufen (${ic('taler')} ${BALANCE.hof.henPrice})</button>`;
     if (block) h += `<div class="status bad">${block}</div>`;
@@ -21041,18 +21932,19 @@ const Almanach = (() => {
       ${tabelle(['Ware', 'Händler zahlt', 'Nährwert'], ['milch', 'kaese', 'bergkaese'].map(k => [`${ic(k)} ${ware(k)}`, `${num(B.prices[k] || 0)} Taler`, num((FOOD.find(f => f[0] === k) || [0, 0])[1])]))}
       <p>Für den Bergkäse steckt ${B.milkPerCheese}-mal Milch im Laib – und er bringt das ${num(B.prices.bergkaese / B.prices.kaese)}fache des Jungkäses. Sennerei und Käsekeller lassen sich auch ins Almhaus einbauen (siehe „Almen“).</p>` },
 
-    { id: 'almen', title: 'Almen', need: () => !!B.alm, html: () => { const A = B.alm, lv = t => (BUILDINGS[t].levels || []).map(l => [l.name, kosten(l.cost), l.housing ? `${l.housing} Betten` : '–', l.annexSlots ? `${l.annexSlots} Einbauten` : '–']);
+    { id: 'almen', title: 'Almen', need: () => !!B.alm, html: () => { const A = B.alm, lv = t => (BUILDINGS[t].levels || []).map((l, i) => [`${l.name} <small>(${i ? BUILDINGS[t].levels[i - 1].name : name(t)})</small>`, kosten(l.cost), sek(l.time || 10), Sim.ausbau.perks(t, i).join(' · ') || '–']);
       const klein = Object.keys(BUILDINGS).filter(t => built(t) && Sim.almen.kindOf(t) === 'klein').map(name), anx = Object.keys(BUILDINGS).filter(t => built(t) && BUILDINGS[t].annexOf);
       return `<h3>Almen</h3>
       ${zitat(`Mehra wia ${A.main} Häusa vertragt koa Alm – nachad wird’s a Dorf, und des mog da Berg ned.`, 'Sepp')}
       <p>Jede Alm hat einen Mittelpunkt (auf der Heimalm das Almhaus) und ein Einzugsgebiet von ${A.radius} Metern. Nur dort darfst du bauen – und je Alm höchstens <b>${A.main} Hauptgebäude</b> und <b>${A.pastures} Weiden</b>. Der Zähler über der Bauleiste zeigt, wie viele Plätze schon vergeben sind.</p>
       <p>Nicht mitgezählt werden die festen Gebäude, Einbauten und Kleinbauten${klein.length ? ` (${klein.join(', ')})` : ''}.</p>
       <h4>Ausbauen statt neu bauen</h4>
-      <p>Wohngebäude lassen sich im Infofenster ausbauen – mehr Betten, ohne einen Bauplatz zu verbrauchen:</p>
-      ${tabelle(['Stufe', 'Kosten', 'Platz', 'Einbauten'], Object.keys(BUILDINGS).filter(t => built(t) && BUILDINGS[t].levels).flatMap(lv))}
+      <p>Wohnhäuser und Betriebe lassen sich im Infofenster ausbauen – mehr Leistung auf demselben Bauplatz, der Betrieb läuft während des Umbaus weiter. In der Bauleiste tragen ausbaubare Gebäude ein kleines ▲. Die Reparatur eines ausgebauten Gebäudes kostet entsprechend mehr; eingebaute Betriebe lassen sich nicht ausbauen.</p>
+      ${tabelle(['Stufe', 'Kosten', 'Umbau', 'Nutzen'], Object.keys(BUILDINGS).filter(t => built(t) && BUILDINGS[t].levels).flatMap(lv))}
       <h4>Einbauten</h4>
       <p>Manche Betriebe müssen kein eigenes Haus sein. Als Einbau sitzen sie in einem anderen Gebäude und zählen nicht zur Grenze:</p>
-      ${tabelle(['Betrieb', 'lässt sich einbauen in'], anx.map(t => [name(t), BUILDINGS[t].annexOf.filter(built).map(name).join(', ')]))}
+      ${tabelle(['Betrieb', 'lässt sich einbauen in'], anx.map(t => [name(t), Sim.ausbau.hosts(t).map(h => h.name).join(', ')]))}
+      ${BUILDINGS.wohnhuette.levels ? `<p>Ein Betrieb im Wohnhaus stört die Bewohner ein wenig (Lärm, Rauch): Je Einbau sinkt die Wohnlichkeit um bis zu ${BUILDINGS.wohnhuette.levels[0].annexNoise} Punkte – eine Waffenkammer stört weniger als eine Küche.</p>` : ''}
       ${built('bruecke') && built('almhuette') ? `<h4>Brücke und zweite Alm</h4>
       <p>Jenseits des Bachs ist Platz für eine zweite Alm. Dazu braucht es zuerst eine <b>${name('bruecke')}</b> (${kosten(BUILDINGS.bruecke.cost)}) und drüben eine <b>${name('almhuette')}</b> (${kosten(BUILDINGS.almhuette.cost)}) als neuen Mittelpunkt. In ihrem Umkreis darfst du wieder ${A.main} Hauptgebäude und ${A.pastures} Weiden errichten. Die Vorräte bleiben gemeinsam.</p>
       <p>Geht die Brücke bei Sturm oder Hochwasser zu Bruch, müssen Leute und Vieh durch den Bach waten – das kostet Zeit.</p>` : ''}`; } },
@@ -21176,8 +22068,9 @@ const Almanach = (() => {
 
     { id: 'gebaeude', title: 'Gebäude', html: S => { const types = Object.keys(BUILDINGS).filter(built);
       const card = t => { const d = BUILDINGS[t], locked = S && !d.fixed && !(S.unlocked || []).includes(t) && !S.buildings.some(b => b.type === t);
-        const facts = [d.fixed ? 'steht von Anfang an' : `Kosten: ${kosten(d.cost)}`, d.buildTime ? `Bauzeit ${sek(d.buildTime)}` : '', d.worker ? `Arbeitsplatz: ${d.worker}` : d.hand ? `Hilfskraft: ${d.hand}` : '', d.housing ? `${d.housing} Betten` : '',
-          d.levels ? `Ausbau: ${d.levels.map(l => l.name).join(' → ')}` : '', d.annexOf ? `Einbau möglich in: ${d.annexOf.filter(built).map(name).join(', ')}` : '', d.small ? 'Kleinbau – zählt nicht zur Alm-Grenze' : ''].filter(Boolean);
+        const facts = [d.fixed ? 'steht von Anfang an' : d.annexOnly ? `nur als Einbau: ${kosten(Sim.annexCost(t))}` : `Kosten: ${kosten(d.cost)}`, d.buildTime ? `Bauzeit ${sek(d.buildTime)}` : '', d.worker ? `Arbeitsplatz: ${d.worker}` : d.hand ? `Hilfskraft: ${d.hand}` : '', d.housing ? `${d.housing} Betten` : '',
+          d.levels ? `Ausbau: ${d.levels.map((l, i) => `${l.name} (${kosten(l.cost)}${Sim.ausbau.perks(t, i).length ? ': ' + Sim.ausbau.perks(t, i).join(', ') : ''})`).join(' → ')}` : '', d.annexOf && Sim.ausbau.hosts(t).length ? `Einbau möglich in: ${Sim.ausbau.hosts(t).map(h => h.name).join(', ')}` : '',
+          Sim.ausbau.guests(t).length ? `nimmt als Einbau auf: ${Sim.ausbau.guests(t).map(name).join(', ')}` : '', d.small ? 'Kleinbau – zählt nicht zur Alm-Grenze' : ''].filter(Boolean);
         return `<div class="alm-card${locked ? ' locked' : ''}" data-typ="${t}"><img src="${UI.thumb(t)}" alt=""><div><b>${d.name}</b>${locked ? ' <small>(noch nicht freigeschaltet)</small>' : ''}<p>${d.desc || ''}</p><small>${facts.join(' · ')}</small></div></div>`; };
       return `<h3>Gebäude</h3>` + Oberflaeche.groups(types).map(g => `<h4>${g.cat.name}</h4>` + g.types.map(card).join('')).join(''); } },
 

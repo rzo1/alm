@@ -36,7 +36,7 @@ test('Daten: Waren, Gebäude, Kategorien und Schwierigkeitsfaktor sind vollstän
   for (const t of ['schaeferei', 'webstube', 'unterstand']) { assert.ok(g.BUILD_ORDER.includes(t)); assert.ok(g.BUILDINGS[t].desc && g.BUILDINGS[t].cost && g.BUILDINGS[t].cat, t); }
   assert.equal(g.BUILDINGS.unterstand.small, true, 'der Unterstand ist ein Kleinbau');
   assert.ok(!g.BUILDINGS.schaeferei.small && g.BUILDINGS.schaeferei.worker === 'Schäfer');
-  assert.deepEqual(g.BUILDINGS.webstube.annexOf, ['almhaus', 'almhuette']);
+  for (const h of ['almhaus', 'almhuette']) assert.ok(g.BUILDINGS.webstube.annexOf.includes(h), h);   // weitere Wirte (Wohnhaus) meldet 29_einbauten.js an
   for (const d of ['friedlich', 'normal', 'hart']) assert.equal(typeof g.BALANCE.diff[d].schafe, 'number');
   assert.ok(g.BALANCE.schafe.hayPerDay < g.BALANCE.jahr.hayPerCowDay / 2, 'Schafe sind genügsamer als Kühe');
   const Z = g.BALANCE.schafe;

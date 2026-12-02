@@ -68,6 +68,8 @@ BUILDINGS.speicher = { name: 'Vorratsspeicher', size: [6, 6], h: 5.6, cost: { br
   levels: [{ name: 'Großer Vorratsspeicher', cost: { bretter: 16, taler: 20 }, time: 12, plaetze: 120 }],
   desc: 'Auf Steinpfeilern, trocken und verschlossen: Was hier liegt, verdirbt nicht, bleibt vor Mäusen, Hochwasser und Plünderern sicher und wird erst im Hunger angerührt. Ein Vorratsmeister dörrt Holunder und Fleisch zu haltbarer Notnahrung.' };
 if (!BUILD_ORDER.includes('speicher')) BUILD_ORDER.push('speicher');
+// Stichpunkt für die Ausbaustufe (Infofenster, Almanach – 29_einbauten.js)
+if (Sim.ausbau && Sim.ausbau.PERKS) Sim.ausbau.PERKS.plaetze = (neu, alt) => `${neu} statt ${alt} Lagerplätze`;
 
 BALANCE.krise = {
   // Jahrgänge: w = Gewicht im Endlosspiel (hart = true: mit Sim.diff('krise') gewichtet), f = Faktoren (Zahl oder { jahreszeit: zahl }),

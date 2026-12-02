@@ -33,7 +33,12 @@ const sel = (type, put) => ev(([type, put]) => {
   if (put && !ALM.Sim.builtOf(type).length) ALM.Sim.place(type, put[0], put[1], 0, { free: true, instant: true });
   const b = ALM.Sim.builtOf(type)[0]; ALM.UI.select(b ? { kind: 'building', ref: b } : null); return !!b;
 }, [type, put]);
-const has = async (label, selector) => { await page.waitForTimeout(250); check(label + ' → ' + selector, await visible(selector)); };
+// Einbau-Knöpfe liegen ab vier Möglichkeiten in einer eingeklappten Liste (im Spiel öffnet sie der Missionshinweis von selbst)
+const has = async (label, selector) => {
+  await page.waitForTimeout(250);
+  if (selector.includes('annex:') && !(await visible(selector)) && await page.locator('[data-act="annexlist"]').count()) { await page.click('[data-act="annexlist"]'); await page.waitForTimeout(250); }
+  check(label + ' → ' + selector, await visible(selector));
+};
 
 await start('sommer');
 check('sommer: erstes Ziel zeigt auf „Ausbauen“', await ev(() => ALM.MISSIONS.sommer.steps[0].goals[0].hl === '[data-act="upgrade"]'));
@@ -89,7 +94,10 @@ await page.screenshot({ path: `${out}/probe-sauwetter-stall.png` });
 await start('rauch');
 check('rauch: Stichtag in der Aufgabenliste', await ev(() => /Liefertermin: Tag 3, 18 Uhr/.test(document.querySelector('#objectives').textContent)));
 await sel('saustall'); await has('Saustall (drei schlachtreife)', '[data-act="sauripe"]');
-await ev(() => { ALM.Sim.S.unlocked.push('raeucherkammer'); ALM.UI.setBuildList(ALM.Sim.S.unlocked); }); await rich(); await sel('almhaus'); await has('Almhaus', '[data-act="annex:raeucherkammer"]');
+await ev(() => { ALM.Sim.S.unlocked.push('raeucherkammer'); ALM.UI.setBuildList(ALM.Sim.S.unlocked); }); await rich(); await sel('almhaus');
+// die Einbau-Auswahl ist ab vier Möglichkeiten eingeklappt (im Spiel öffnet sie der Missionshinweis von selbst)
+if (!(await page.locator('[data-act="annex:raeucherkammer"]').count()) && await page.locator('[data-act="annexlist"]').count()) await page.click('[data-act="annexlist"]');
+await has('Almhaus', '[data-act="annex:raeucherkammer"]');
 await page.click('[data-act="annex:raeucherkammer"]'); await ev(() => { for (let i = 0; i < 900; i++) ALM.Sim.update(1 / 30); });
 await sel('raeucherkammer'); await has('Räucherkammer (Einbau)', '[data-act="smokeSafe1"]');
 await page.click('[data-act="smokeSafe1"]'); check('Glut abgedeckt', await ev(() => ALM.Sim.sau.smokehouse(ALM.Sim.builtOf('raeucherkammer')[0].id).safe));

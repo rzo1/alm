@@ -29,12 +29,14 @@ for (const seed of SEEDS) {
   const types = BUILD_ORDER.filter(t => BUILDINGS[t] && BUILDINGS[t].cost);
   const foeKinds = Object.keys(BALANCE.kampf.foes), evs = ['flood', 'avalanche', 'rockfall', 'fire', 'bridge', 'plague', 'cattlePlague', 'famine', 'blockade'];
   const ACT = [
-    [6, () => { const t = pick(types), d = BUILDINGS[t]; if (d.annexOf) { const h = pick(S.buildings.filter(b => d.annexOf.includes(b.type))); if (!h) return 'x'; for (const k in d.cost) S.res[k] = Math.max(S.res[k] || 0, d.cost[k]); return 'annex ' + t + ' ' + !!Sim.addAnnex(h.id, t); } const x = Math.round((R() - 0.5) * 120), z = Math.round((R() - 0.5) * 120); return 'place ' + t + ' ' + !!Sim.place(t, x, z, Math.floor(R() * 4), { free: R() < 0.7, instant: R() < 0.5 }) ; }],
+    [6, () => { const t = pick(types), d = BUILDINGS[t]; if (d.annexOf && (d.annexOnly || R() < 0.5)) { const h = pick(S.buildings.filter(b => d.annexOf.includes(b.type))); if (!h) return 'x'; for (const k in d.cost) S.res[k] = Math.max(S.res[k] || 0, d.cost[k] * 2); return 'annex ' + t + ' ' + !!Sim.addAnnex(h.id, t); } const x = Math.round((R() - 0.5) * 120), z = Math.round((R() - 0.5) * 120); return 'place ' + t + ' ' + !!Sim.place(t, x, z, Math.floor(R() * 4), { free: R() < 0.7, instant: R() < 0.5 }) ; }],
     [3, () => { const b = pick(S.buildings); return b ? 'demolish ' + b.type + ' ' + Sim.demolish(b.id) : 'x'; }],
     [3, () => { const b = pick(S.buildings); return b ? 'damage ' + b.type + ' ' + Sim.damage(b.id, R() * 0.8, 'test') : 'x'; }],
     [2, () => { const b = pick(S.buildings.filter(b => Sim.hpOf(b) < 1)); if (!b) return 'x'; S.res.bretter += 30; return 'repair ' + Sim.repair(b.id); }],
     [3, () => { const b = pick(S.buildings); return b ? 'staff ' + b.type + ' ' + Sim.setStaff(b.id, Math.floor(R() * 4)) : 'x'; }],
     [2, () => { const b = pick(S.buildings); if (!b) return 'x'; S.res.bretter += 40; S.res.taler += 40; return 'upgrade ' + b.type + ' ' + Sim.upgrade(b.id); }],
+    // Ausbau (29_einbauten.js): gezielt ein ausbaubares Gebäude auf die nächste Stufe heben (alle Betriebe haben Stufen), sofort fertig
+    [3, () => { const b = pick(S.buildings.filter(b => Sim.nextLevel(b) && b.prog >= 1)); if (!b) return 'x'; if (R() < 0.5) { b.lvl = (b.lvl || 0) + 1; Bus.emit('building:upgraded', b); return 'stufe ' + b.type + ' ' + b.lvl; } S.res.bretter += 60; S.res.taler += 160; return 'ausbau ' + b.type + ' ' + Sim.upgrade(b.id); }],
     [2, () => { const b = pick(S.buildings.filter(b => b.type === 'stall')); if (!b) return 'x'; S.res.taler += 60; return 'buyCow ' + Sim.buyCow(b.id); }],
     [3, () => { const b = pick(S.buildings.filter(b => b.type === 'stall')); if (!b) return 'x'; const on = R() < 0.5; Sim.setShelter(b.id, on); return 'shelter ' + on; }],
     [2, () => 'ringAll ' + JSON.stringify(Sim.komfort.ringAll && Sim.komfort.ringAll(R() < 0.5))],

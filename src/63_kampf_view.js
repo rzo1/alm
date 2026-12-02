@@ -214,7 +214,7 @@ const KampfView = (() => {
     o.root.position.set(f.x, Terrain.h(f.x, f.z), f.z); o.root.rotation.y = f.hd;
     Gfx.scene.add(o.root); fObj.set(f.id, o); return o;
   }
-  function towerY(a) { const bo = a.duty && Gfx.buildingObj(a.duty.b); return bo ? bo.y0 + PLAT : Terrain.h(a.x, a.z); }
+  function towerY(a) { const bo = a.duty && Gfx.buildingObj(a.duty.b); return bo ? bo.y0 + (Sim.prop(bo.b, 'plat') || PLAT) : Terrain.h(a.x, a.z); }   // plat: Höhe der Plattform einer Ausbaustufe
   const selIds = () => { const s = UI.selection; return s && s.kind === 'wehr' ? s.ref.ids : []; };
   // Auswahl-Art 'wehr': ref trägt die Ids; x/z liegen weit draußen, damit der Standard-Auswahlring nicht stört
   const wehrSel = ids => ({ kind: 'wehr', ref: { ids, x: 1e5, z: 1e5 } });
@@ -398,8 +398,8 @@ const KampfView = (() => {
   UI.ext.info.wachturm = (b, S) => {
     const a = b.worker && Sim.getA(b.worker), up = a && a.onTower;
     return `<div class="row"><span>${UI.ic('munition')} Munition</span><b class="${S.res.munition < 1 ? 'bad' : ''}">${Math.floor(S.res.munition)}</b></div>
-      <div class="row"><span>Reichweite</span><b>${S.res.munition >= 1 ? K.weapons.turm.range : K.weapons.steine.range} m</b></div>
-      <div class="hint">${up ? `Besetzt: Überfälle werden ${K.towerWarn} Sekunden früher gemeldet.` : 'Erst wenn der Wächter oben steht, warnt der Turm früher.'}${S.res.munition < 1 ? ' Ohne Munition wirft der Wächter nur Steine.' : ''}</div>
+      <div class="row"><span>Reichweite</span><b>${Math.round((S.res.munition >= 1 ? K.weapons.turm.range : K.weapons.steine.range) * (Sim.prop(b, 'reach') || 1))} m</b></div>
+      <div class="hint">${up ? `Besetzt: Überfälle werden ${Sim.prop(b, 'warn') || K.towerWarn} Sekunden früher gemeldet.${Sim.prop(b, 'signal') ? ' Nachts brennt das Signalfeuer – Wölfe meiden seinen Lichtkreis.' : ''}` : 'Erst wenn der Wächter oben steht, warnt der Turm früher.'}${S.res.munition < 1 ? ' Ohne Munition wirft der Wächter nur Steine.' : ''}</div>
       <div class="row sm"><span>Bei Gefahr selbst Sturm läuten</span><div class="seg"><button class="${b.sturm ? '' : 'on'}" data-act="kSturmOff">Aus</button><button class="${b.sturm ? 'on' : ''}" data-act="kSturmOn">An</button></div></div>
       <div class="hint">${b.sturm ? 'Der Wächter weckt bei Gefahr alle Wehrfähigen und gibt danach Entwarnung.' : 'Der Wächter meldet die Gefahr nur – ob Sturm geläutet wird, entscheidest du.'}</div>${alarmBlock(S)}`;
   };

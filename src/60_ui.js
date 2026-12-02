@@ -90,7 +90,7 @@ const Portraits = (() => {
 
 const UI = (() => {
   const $ = s => document.querySelector(s), el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
-  let root, hl = null, hlSel = null, hlTab = false, hlAuto = '', infoSel = null, infoHTML = '', infoT = 0, thumbs = {}, lastRes = {}, dlg = null, floaters = [], modalKind = null, demolishArm = 0;
+  let root, hl = null, hlSel = null, hlTab = false, hlAuto = '', infoSel = null, infoHTML = '', infoT = 0, thumbs = {}, lastRes = {}, dlg = null, floaters = [], modalKind = null, demolishArm = 0, annexOpen = false;
   const ic = (n, cls = '') => `<img class="ic ${cls}" src="${Icons(n)}" alt="">`;
   const bar = (v, cls = '') => `<span class="bar ${cls}"><i style="width:${clamp(v, 0, 100).toFixed(0)}%"></i></span>`;
   const click = () => Sound.play('click');
@@ -215,11 +215,11 @@ const UI = (() => {
   // Auf niedrigen Bildschirmen zeigt die Leiste entweder die Reiter oder die Gebäude der offenen Kategorie (bbOpen).
   function setBuildList(unlocked) { bbUnlocked = unlocked.slice(); bbHTML = ''; renderBuild(); show('#buildbar', bbUnlocked.length > 0 && !$('#placebar').offsetParent); }
   const thumb = t => thumbs[t] || (thumbs[t] = Gfx.thumbnail(t));
-  const buildTypes = () => BUILD_ORDER.filter(t => bbUnlocked.includes(t));
+  const buildTypes = () => BUILD_ORDER.filter(t => bbUnlocked.includes(t) && !BUILDINGS[t].annexOnly);   // annexOnly: gibt es nur als Einbau (Kammer)
   const buildCats = () => { const l = buildTypes(), g = Oberflaeche.groups(l); return l.length > Oberflaeche.FLAT_MAX && g.length > 1 ? g : null; };
   function renderBuild() {
     const bb = $('#buildbar'), list = buildTypes(), cats = buildCats(), placing = (bb.querySelector('.bbtn.active') || { dataset: {} }).dataset.build;
-    const btn = t => { const d = BUILDINGS[t]; return `<button class="bbtn${t === placing ? ' active' : ''}" data-build="${t}" title="${d.desc}"><img src="${thumb(t)}"><span>${d.name}</span><em>${Object.keys(d.cost).map(k => `${ic(k)}${d.cost[k]}`).join(' ')}</em></button>`; };
+    const btn = t => { const d = BUILDINGS[t]; return `<button class="bbtn${t === placing ? ' active' : ''}${d.levels ? ' up' : ''}" data-build="${t}" title="${d.desc}${d.levels ? ' – Ausbaubar: ' + d.levels.map(l => l.name).join(' → ') : ''}"><img src="${thumb(t)}"><span>${d.name}</span><em>${Object.keys(d.cost).map(k => `${ic(k)}${d.cost[k]}`).join(' ')}</em></button>`; };
     let h;
     if (!cats) h = `<div class="bb-list"><div class="bb-title">Bauen</div>${list.map(btn).join('')}<div class="bbtn soon" title="Räucherkammer, Sägewerk, Brennerei, Markt, Lager – in späteren Kampagnen">${ic('lock')}<span>Weitere</span><em>Demnächst</em></div></div>`;
     else {
@@ -339,14 +339,16 @@ const UI = (() => {
       if (want === 0) h += `<div class="status">Der Betrieb ruht – niemand ist zugeteilt.</div>`;
       else if (crew.length < want) h += `<div class="status bad">${crew.length ? 'Es fehlen Leute' : 'Kein Arbeiter frei'} – baue oder erweitere eine Wohnhütte, dann zieht ein Knecht zu.</div>`;
     }
-    if (d.housing) { const res = S.agents.filter(a => a.home === b.id); h += `<div class="row"><span>${ic('pop')} Bewohner</span><b>${res.length} / ${Sim.prop(b, 'housing')}</b></div><div class="list">${res.map(a => a.name).join(', ') || '– noch niemand –'}</div>`; }
+    if (Sim.prop(b, 'housing')) { const res = S.agents.filter(a => a.home === b.id); h += `<div class="row"><span>${ic('pop')} Bewohner</span><b>${res.length} / ${Sim.prop(b, 'housing')}</b></div><div class="list">${res.map(a => a.name).join(', ') || '– noch niemand –'}</div>`;
+      const noise = Sim.prop(b, 'annexNoise'), c0 = Sim.prop(b, 'comfort'), c1 = Sim.comfortOf(b);   // Betriebe im Wohnhaus stören ein wenig
+      if (noise || b.host) h += `<div class="row"><span>Wohnlichkeit</span><b class="${c1 < c0 ? 'bad' : ''}">${c1}${c1 < c0 ? ` <small>(${c0} ohne Einbauten)</small>` : ''}</b></div>`; }
     if (b.type === 'almhaus') h += `<div class="row big"><span>${ic('sat')} Zufriedenheit</span><b>${S.sat.toFixed(0)} %</b></div>` + rationCtl(S) + `<div class="hint">Vorräte: ${ic('proviant')} ${Math.floor(S.res.proviant)} – reichen die nicht, essen deine Leute, was die Alm selbst hergibt: erst Milch und Jungkäse, zuletzt Bergkäse und Sirup.</div>`;
     if (b.type === 'almhaus' && SEASONS[S.season].heat) h += `<div class="row"><span>${ic('bretter')} Brennholz</span><b class="${S.warm < 1 ? 'bad' : ''}">${S.warm < 1 ? 'reicht nicht – die Leute frieren' : 'die Stuben sind warm'}</b></div>`;
     if (b.type === 'almhaus' && S.mode === 'endless') { const m = Sim.marketIn(); h += `<div class="row"><span>Nächster Markttag</span><b>${S.trader ? 'heute' : m < 0 ? 'erst nach dem Winter' : m === 0 ? 'heute' : m === 1 ? 'morgen' : 'in ' + m + ' Tagen'}</b></div>`; }
     if (b.type === 'kapelle') h += `<div class="row"><span>Glaube</span>${bar(S.needs.faith)}</div>`;
     if (b.type === 'stall') {
       const cows = S.cows.filter(c => c.stall === b.id), block = Sim.cowBlock(b.id);
-      h += `<div class="row"><span>Kühe</span><b>${cows.length} / ${d.cows}</b></div>` + cows.map(c => `<div class="row sm"><span>${esc(c.name)}</span>${bar(c.milk / BALANCE.milkMax * 100)}</div>`).join('');
+      h += `<div class="row"><span>Kühe</span><b>${cows.length} / ${Sim.prop(b, 'cows')}</b></div>` + cows.map(c => `<div class="row sm"><span>${esc(c.name)}</span>${bar(c.milk / BALANCE.milkMax * 100)}</div>`).join('');
       h += `<div class="row"><span>${ic('milch')} Milch im Stall</span><b>${Math.floor(b.milk || 0)}</b></div>`;
       // Weide dieses Stalls: automatisch die nächste freie, auf Wunsch eine bestimmte
       const weiden = Sim.builtOf('weide').map(w => ({ w, d: Math.hypot(w.x - b.x, w.z - b.z) })).sort((p, q) => p.d - q.d), mine = Sim.pastureOfStall(b);
@@ -361,19 +363,23 @@ const UI = (() => {
       if (cows.length) h += `<button class="btn wide" data-act="shelter">${b.shelter ? 'Kühe auf die Weide lassen' : 'Glocke läuten: Kühe in den Stall'}</button>`;
     }
     if (b.slots) h += `<div class="row"><span>Jungkäse zurückhalten</span><div class="seg">${[0, 2, 4, 8].map(n => `<button class="${(S.keepKaese || 0) === n ? 'on' : ''}" data-act="keep:${n}">${n}</button>`).join('')}</div></div><div class="hint">So viele Laibe bleiben für Küche, Gasthaus und Handel im Vorrat, der Rest reift im Keller.</div>`;
-    if (b.slots) h += `<div class="row"><span>Reifende Laibe</span><b>${b.slots.length} / ${d.slots}</b></div><div class="slots">${Array.from({ length: d.slots }, (_, i) => b.slots[i] === undefined ? '<div class="slot"></div>' : `<div class="slot full" style="--p:${(b.slots[i] * 100).toFixed(0)}%"><span>${(b.slots[i] * 100).toFixed(0)}%</span></div>`).join('')}</div><div class="hint">Jungkäse wandert von selbst in den Keller. Gereifter ${ic('bergkaese')} Bergkäse bringt beim Händler das Dreifache.</div>`;
+    if (b.slots) h += `<div class="row"><span>Reifende Laibe</span><b>${b.slots.length} / ${Sim.prop(b, 'slots')}</b></div><div class="slots">${Array.from({ length: Sim.prop(b, 'slots') }, (_, i) => b.slots[i] === undefined ? '<div class="slot"></div>' : `<div class="slot full" style="--p:${(b.slots[i] * 100).toFixed(0)}%"><span>${(b.slots[i] * 100).toFixed(0)}%</span></div>`).join('')}</div><div class="hint">Jungkäse wandert von selbst in den Keller. Gereifter ${ic('bergkaese')} Bergkäse bringt beim Händler das Dreifache.</div>`;
     if (EXT.info[b.type]) h += EXT.info[b.type](b, S) || '';
     // Ausbau statt Neubau: höhere Stufe (mehr Betten) und Einbauten (Betrieb im Haus)
     const costHTML = c => Object.keys(c).map(k => `${ic(k)} ${c[k]}`).join(' ');
     const nl = Sim.nextLevel(b);
     if (b.up) h += `<div class="row"><span>Wird ausgebaut …</span>${bar(100 - b.up / (nl && nl.time || 10) * 100)}</div>`;
-    else if (nl) h += `<button class="btn gold wide" data-act="upgrade" ${Object.keys(nl.cost).every(k => S.res[k] >= nl.cost[k]) ? '' : 'disabled'}>Ausbauen: ${nl.name} (${costHTML(nl.cost)})</button><div class="hint">${nl.housing ? `Platz für ${nl.housing} Bewohner` : ''}${nl.annexSlots ? ` · ${nl.annexSlots} Einbauten` : ''} – ohne ein weiteres Gebäude zu brauchen.</div>`;
+    else if (nl) h += `<button class="btn gold wide" data-act="upgrade" ${Object.keys(nl.cost).every(k => S.res[k] >= nl.cost[k]) ? '' : 'disabled'}>Ausbauen: ${nl.name} (${costHTML(nl.cost)})</button><ul class="perks">${Sim.ausbau.perks(b.type, b.lvl || 0).map(t => `<li>${t}</li>`).join('')}</ul><div class="hint">Umbauzeit ${nl.time || 10} s – der Betrieb läuft weiter, und die Alm braucht dafür keinen Bauplatz.</div>`;
     const slots = Sim.prop(b, 'annexSlots');
-    if (slots) {
-      const ax = Sim.annexesOf(b);
-      h += `<div class="row"><span>Einbauten</span><b>${ax.length} / ${slots}</b></div>` + ax.map(q => `<button class="btn wide" data-act="goto:${q.id}">${BUILDINGS[q.type].name}${q.prog < 1 ? ' (im Bau)' : ''}</button>`).join('');
-      h += Sim.annexOptions(b).map(o => `<button class="btn wide" data-act="annex:${o.type}" ${o.ok ? '' : 'disabled'} title="${o.why}">Einbauen: ${BUILDINGS[o.type].name} (${costHTML(BUILDINGS[o.type].cost)})</button>`).join('');
+    if (slots && !b.host) {
+      // Einbauten: bei vielen Möglichkeiten klappt die Auswahl auf; jeder Eintrag nennt vorab, was der Betrieb als Einbau kann und kostet
+      const ax = Sim.annexesOf(b), opts = Sim.annexOptions(b), free = slots - ax.length, open = opts.length <= 3 || annexOpen || (hlSel || '').includes('annex:');
+      if (ax.length || opts.length) h += `<div class="row"><span>Einbauten</span><b>${ax.length} / ${slots}</b></div>` + ax.map(q => `<button class="btn wide" data-act="goto:${q.id}">${BUILDINGS[q.type].name}${q.prog < 1 ? ' (im Bau)' : ''}</button>`).join('');
+      if (opts.length > 3) h += `<button class="btn wide" data-act="annexlist">${open ? '▾' : '▸'} Einbauen … <small>(${free > 0 ? opts.filter(o => o.ok).length + ' von ' + opts.length + ' möglich' : 'kein Platz frei'})</small></button>`;
+      if (open && opts.length) h += `<div class="annexlist">` + opts.slice().sort((p, q) => (q.ok ? 1 : 0) - (p.ok ? 1 : 0)).map(o => `<button class="btn wide" data-act="annex:${o.type}" ${o.ok ? '' : 'disabled'} title="${o.why}">${opts.length > 3 ? '' : 'Einbauen: '}${BUILDINGS[o.type].name} (${costHTML(o.cost)})</button><div class="anote${o.ok ? '' : ' bad'}">${o.ok ? Sim.ausbau.annexNotes(o.type, b).join(' · ') : o.why}</div>`).join('') + `</div>`;
+      const an = Sim.prop(b, 'annexNoise'); if (an && opts.length) h += `<div class="hint">Ein Betrieb im Wohnhaus spart den Bauplatz, stört aber die Bewohner (Lärm, Rauch): je Einbau bis zu ${an} Punkte weniger Wohnlichkeit.</div>`;
     }
+    if (b.host && host) { const n = Sim.ausbau.annexNotes(b.type, host).filter(t => !/kostet|zählt|braucht/.test(t)); if (n.length) h += `<div class="hint">Als Einbau: ${n.join(' · ')}. Der Einbau teilt das Schicksal des Hauses.</div>`; }
     if (!d.fixed || b.host) h += `<button class="btn danger wide" data-act="demolish">${demolishArm > 0 ? 'Wirklich abreißen?' : 'Abreißen (halbe Kosten zurück)'}</button>`;
     return h;
   }
@@ -388,6 +394,7 @@ const UI = (() => {
     else if (act.startsWith('weide:')) Sim.setPasture(infoSel.ref.id, +act.slice(6));
     else if (act.startsWith('umstall:')) { if (Sim.moveCow(infoSel.ref.id, +act.slice(8))) Sound.play('moo', 0.5); else Sound.play('error'); }
     else if (act === 'upgrade') { if (Sim.upgrade(infoSel.ref.id)) Sound.play('place'); else Sound.play('error'); }
+    else if (act === 'annexlist') annexOpen = !annexOpen;
     else if (act.startsWith('annex:')) { if (Sim.addAnnex(infoSel.ref.id, act.slice(6))) Sound.play('place'); else Sound.play('error'); }
     else if (act.startsWith('goto:')) { const q = Sim.getB(+act.slice(5)); if (q) { select({ kind: 'building', ref: q }); return; } }
     else if (act === 'repair') { if (Sim.repair(infoSel.ref.id)) Sound.play('produce'); else Sound.play('error'); }
@@ -399,6 +406,7 @@ const UI = (() => {
     infoHTML = ''; refreshInfo();
   }
   function select(sel) {
+    if (!sel || !infoSel || sel.ref !== infoSel.ref) annexOpen = false;
     infoSel = sel; Gfx.setSelection(sel); demolishArm = 0; infoHTML = '';
     if (sel && sel.kind === 'agent') Sim.S.flags.inspectedResident = true;
     if (sel && pop && small()) togglePop('');

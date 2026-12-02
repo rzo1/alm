@@ -154,7 +154,11 @@ Sim.kampf = (() => {
   const getFoe = id => { const f = Sim.S.foes.find(f => f.id === id); return alive(f) ? f : null; };
   const hasArmory = () => Sim.S.buildings.some(b => b.type === 'waffenkammer' && Sim.usable(b));
   const towerManned = () => Sim.S.agents.some(a => a.onTower);
-  const refreshFires = () => { fireList = Sim.S.buildings.filter(b => b.type === 'feuerstelle' && b.prog >= 1 && b.lit === true); };
+  // Vorwarnzeit des besten besetzten Turms (Ausbaustufen sehen weiter: Kennwert warn)
+  const towerLead = () => { let t = 0; for (const a of Sim.S.agents) { const b = a.onTower && a.duty && Sim.getB(a.duty.b); if (b) t = Math.max(t, Sim.prop(b, 'warn') || K.towerWarn); } return t; };
+  // Signalfeuer (Ausbaustufe des Wachturms, Kennwert signal): brennt nachts, solange ein Wächter oben steht – Wölfe meiden es wie die Feuerstelle
+  const signalLit = b => !!b.lvl && b.type === 'wachturm' && !!Sim.prop(b, 'signal') && Sim.usable(b) && X.isNight() && Sim.crewOf(b).some(a => a.onTower);
+  const refreshFires = () => { fireList = Sim.S.buildings.filter(b => (b.type === 'feuerstelle' && b.prog >= 1 && b.lit === true) || signalLit(b)); };
   const nearFire = (x, z) => { for (const b of fireList) if (dist2(b.x, b.z, x, z) < K.fireRadius) return b; return null; };
   const face = (e, x, z) => { e.hd = Math.atan2(x - e.x, z - e.z); };
   const toast = (t, kind) => Bus.emit('toast', t, kind);
@@ -376,7 +380,7 @@ Sim.kampf = (() => {
     const d = Sim.doorOf(b);
     return [X.go(d[0], d[1], 'Steigt auf den Wachturm'), X.act('turmAuf', { b: b.id })];
   };
-  X.ACTIONS.turmAuf = (a, st) => { const b = Sim.getB(st.b); if (b && a.duty && a.duty.k === 'turm') { a.onTower = [a.x, a.z]; a.x = b.x; a.z = b.z; a.status = 'Hält Ausschau'; } };
+  X.ACTIONS.turmAuf = (a, st) => { const b = Sim.getB(st.b); if (b && a.duty && a.duty.k === 'turm') { a.onTower = [a.x, a.z]; const k = b.worker === a.id ? 0 : 0.7; a.x = b.x + k; a.z = b.z - k; a.status = 'Hält Ausschau'; } };
   X.PLANNERS.wachturm = (a, b) => { const d = Sim.doorOf(b); return dist2(a.x, a.z, d[0], d[1]) > 2 ? [X.go(d[0], d[1], 'Geht zum Wachturm')] : [X.wait(1, 'Hält Ausschau')]; };
 
   const hitChance = (d, range) => lerp(0.9, 0.55, clamp(d / range, 0, 1));
@@ -462,12 +466,14 @@ Sim.kampf = (() => {
     if (dist2(a.x, a.z, d.x, d.z) > 1.2) { moveTo(a, d, d.x, d.z, BALANCE.walkSpeed * (d.tired ? 1 - K.patrol.tiredSlow * d.tired : 1), dt); a.anim = 'walk'; a.status = 'Kehrt auf den Posten zurück'; }
     else { a.anim = 'idle'; a.status = d.arm === 'gewehr' && !gun ? 'Hält Wache (keine Munition!)' : 'Hält Wache'; d.path = null; }
   }
+  const REACH = {};   // Waffen des Turms mit der Reichweite einer Ausbaustufe (je Waffe und Faktor einmal angelegt)
   function stepTurm(a, dt, S) {
     const d = a.duty, b = Sim.getB(d.b);
     if (!b || a.job !== b.id || !Sim.usable(b)) { X.endDuty(a, 'turm'); a.plan = []; return; }
     d.cd = Math.max(0, (d.cd || 0) - dt);
-    const w = S.res.munition >= 1 ? W.turm : W.steine;
-    const f = S.foes.length ? nearestFoe(a.x, a.z, w.range, q => sight(a.x, a.z, q.x, q.z, K.towerEye, b.id)) : null;   // von oben über niedrige Dächer hinweg
+    const w0 = S.res.munition >= 1 ? W.turm : W.steine, reach = (b.lvl && Sim.prop(b, 'reach')) || 1, eye = (b.lvl && Sim.prop(b, 'eye')) || K.towerEye;   // höhere Türme schießen weiter
+    const w = reach === 1 ? w0 : (REACH[w0.name + reach] || (REACH[w0.name + reach] = Object.assign({}, w0, { range: w0.range * reach })));
+    const f = S.foes.length ? nearestFoe(a.x, a.z, w.range, q => sight(a.x, a.z, q.x, q.z, eye, b.id)) : null;   // von oben über niedrige Dächer hinweg
     if (!f) {
       const e = !w.free && eagleNow();
       if (eagleNear(a, e, K.eagle.range * 1.15)) { face(a, e.x, e.z); a.anim = 'aim'; a.status = 'Schießt vom Turm auf den Adler'; if (d.cd <= 0) { d.cd = K.eagle.cd; shootEagle(a); } }
@@ -955,7 +961,7 @@ Sim.kampf = (() => {
         }
         const night = X.isNight(), late = night && !(S.clock >= Sim.nightFrom() && S.clock < Sim.nightFrom() + 0.6);
         if (!defOf(k.kind).night || (k.dusk !== false ? night || S.clock >= 18.5 : late)) {
-          const kind = k.kind, lead = (K.warn[kind] || 0) + (towerManned() ? K.towerWarn : 0) + WARNERS.reduce((m, f) => Math.max(m, f(kind) || 0), 0);   // Streifen entdecken Feinde früher
+          const kind = k.kind, lead = (K.warn[kind] || 0) + towerLead() + (Sim.ausbau && Sim.ausbau.nightWarn ? Sim.ausbau.nightWarn() : 0) + WARNERS.reduce((m, f) => Math.max(m, f(kind) || 0), 0);   // Streifen entdecken Feinde früher
           k.kind = null; k.next = lerp(K.interval[0], K.interval[1], Math.random()) / rf;
           spawn(kind, raidSize(kind, S), { warn: lead });
         }
@@ -972,8 +978,8 @@ Sim.kampf = (() => {
       if (k.alerted && !S.foes.length && !k.pending) k.alerted = false;
       for (const b of S.buildings) {   // Turmwächter: Dienst rund um die Uhr
         if (b.type !== 'wachturm' || !b.worker || !Sim.usable(b)) continue;
-        const a = Sim.getA(b.worker);
-        if (a && (!a.duty || isHiding(a)) && !a.arriving) { X.endDuty(a, 'turm'); a.duty = { k: 'turm', b: b.id, cd: 0 }; a.plan = []; a.asleep = false; }
+        for (const a of Sim.crewOf(b))   // gemauerter Turm (Ausbaustufe): auch der zweite Schütze steht oben
+          if (a && (!a.duty || isHiding(a)) && !a.arriving) { X.endDuty(a, 'turm'); a.duty = { k: 'turm', b: b.id, cd: 0 }; a.plan = []; a.asleep = false; }
       }
       if (S.res.gewehr >= 1 && hasArmory()) for (const a of S.agents) {   // Gewehre nachträglich ausgeben
         if (S.res.gewehr < 1) break;
@@ -1064,7 +1070,7 @@ Sim.kampf = (() => {
     wehr: () => Sim.S.agents.filter(isWehr), isWehr, hpOf: hpA, weaponOf, meleeFor, eligible, hurtAgent, hurtFoe, hasArmory, towerManned,
     nearFire: (x, z) => { refreshFires(); return nearFire(x, z); },
     sight, cover, hiding: () => Sim.S.agents.filter(isHiding), isHiding, jobOf, wallLine, buildLine, enclosed,
-    alarm, allClear, alarmed, setSturm, roster, lures: LURES, shootEagle, warners: WARNERS,
+    alarm, allClear, alarmed, setSturm, roster, lures: LURES, shootEagle, warners: WARNERS, towerLead, signalLit,
     kinds: KINDS, defOf, ai: { moveTo, foeTo, fight, attacker, nearestAgent, nearestFoe, exitPath, face, breach, approach, canTarget, alive } };
 })();
 

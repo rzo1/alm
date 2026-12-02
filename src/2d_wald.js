@@ -168,7 +168,7 @@ BALANCE.wald = {
       X.anim('chop', 5, mark ? 'Rodet den Bauplatz' : 'Fällt einen Baum', { fx: t.x, fz: t.z, snd: 'chop' }),
       X.act('fell', { tree: best, keep: !mark && !!(ar && ar.keep) }),
       X.go(d[0], d[1], 'Trägt den Stamm zur Hütte'), X.anim('saw', 3.5, 'Sägt Bretter', { snd: 'saw', busy: b.id, fx: b.x, fz: b.z }),
-      X.act('deliver', { res: 'bretter', n: BALANCE.boardsPerTree })];
+      X.act('deliver', { res: 'bretter', n: Sim.prop(b, 'boards') || BALANCE.boardsPerTree })];   // Sägewerk (Ausbaustufe): mehr Bretter je Baum
   };
   X.wood.fell = (a, st) => {
     const S = Sim.S, i = st.tree; delete S.holds[i];

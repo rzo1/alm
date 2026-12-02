@@ -89,6 +89,10 @@ if (bridge && have('almhuette')) {
 // Einbauten (b.host): Sennerei, Käsekeller und Waffenkammer im Almhaus, Küche im Gasthaus, Sennerei in der Almhütte
 let inn = S.buildings.find(b => b.type === 'wirtshaus');
 for (const [host, t] of [[alm, 'sennerei'], [alm, 'kaesekeller'], [alm, 'waffenkammer'], [inn, 'kueche'], [hut, 'sennerei']]) if (host && have(t) && !Sim.addAnnex(host.id, t)) console.log('  (Einbau nicht möglich:', t, 'in', host.type + ')');
+// Ausbau (29_einbauten.js): jedes zweite ausbaubare Gebäude steht auf höchster Stufe; dazu Einbauten in Wohnhaus, Stall, Stadel, Keller, Turm und Gasthaus
+{ let k = 0; for (const b of S.buildings) if (!b.host && BUILDINGS[b.type].levels && k++ % 2 === 0) b.lvl = BUILDINGS[b.type].levels.length;
+  for (const [ht, t] of [['wohnhuette', 'kueche'], ['wohnhuette', 'waffenkammer'], ['stall', 'huehnerstall'], ['heustadel', 'lager_gaeste'], ['kaesekeller', 'sudhuette'], ['wachturm', 'waffenkammer'], ['wirtshaus', 'jagdhuette']]) {
+    const h = S.buildings.find(b => b.type === ht && !b.host && (Sim.prop(b, 'annexSlots') || 0) > Sim.annexesOf(b).length); if (h && have(t)) { S.res.bretter += 30; Sim.addAnnex(h.id, t); } } }
 if (flag('zombie') && Sim.zombie) Sim.zombie.enable(true);
 // Krise (2j_krise.js): Vorratsspeicher, Jahrgänge, Obrigkeit und Nachbarn laufen mit
 if (Sim.krise && have('speicher')) { const sp = put('speicher', -24, 4); Sim.setStaff(sp.id, 1); Sim.krise.enable(); Sim.krise.reserve('proviant', 30); }
@@ -380,7 +384,7 @@ function check() {
     if (c.state === 'path' && (!Array.isArray(c.path) || !c.path.length)) fail('kuh-weg', `${c.name} ist unterwegs, hat aber keinen Weg`, c);
     if (c.thief && !(S.foes || []).some(f => f.id === c.thief)) note('kuh-dieb-weg', `${c.name} wird von einem Dieb getrieben, den es nicht mehr gibt`);
   }
-  for (const id in perStall) if (perStall[id] > BUILDINGS.stall.cows) fail('stall-ueberfuellt', `Im Stall #${id} stehen ${perStall[id]} Kühe (Platz für ${BUILDINGS.stall.cows})`);
+  for (const id in perStall) { const st = Sim.getB(+id), cap = st ? Sim.prop(st, 'cows') : BUILDINGS.stall.cows; if (perStall[id] > cap) fail('stall-ueberfuellt', `Im Stall #${id} stehen ${perStall[id]} Kühe (Platz für ${cap})`); }   // Ausbaustufen fassen mehr
   if (S.jahr && Array.isArray(S.jahr.tal)) for (const o of S.jahr.tal) if (S.cows.some(c => c.id === o.id)) fail('kuh-doppelt', `${o.name} steht zugleich im Tal und auf der Alm`);
   // Hühner
   for (const h of S.hens || []) {
