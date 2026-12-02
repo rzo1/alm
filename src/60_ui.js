@@ -313,7 +313,7 @@ const UI = (() => {
     }
     if (sel.kind === 'cow') {
       const c = sel.ref; if (!S.cows.includes(c)) return null;
-      return `<h3>${esc(c.name)}</h3><div class="sub">Milchkuh${c.stall ? '' : ' · herrenlos'}</div><div class="status${c.stall ? '' : ' bad'}">${c.stall ? STATE_COW[c.state] || '' : 'Hat keinen Stall – ein Kuhstall mit freiem Platz nimmt sie auf.'}</div><div class="row"><span>${ic('milch')} Milch</span>${bar(c.milk / BALANCE.milkMax * 100)}</div>${EXT.cow.map(f => f(c, S) || '').join('')}<button class="btn gold wide" data-act="milk" ${Sim.milkBlock(c.id) ? 'disabled' : ''} title="${Sim.milkBlock(c.id)}">${ic('milch')} Selber melken</button><div class="hint">${Sim.milkBlock(c.id) || 'Eine Kanne ist bereit.'} Kühe geben nur auf der Weide Milch. Bei Gewitter gehören sie in den Stall.</div>`;
+      return `<h3>${esc(c.name)}</h3><div class="sub">Milchkuh${c.stall ? '' : ' · herrenlos'}</div><div class="status${c.stall ? '' : ' bad'}">${c.stall ? STATE_COW[c.state] || '' : 'Hat keinen Stall – ein Kuhstall mit freiem Platz nimmt sie auf.'}</div><div class="row"><span>${ic('milch')} Milch</span>${bar(c.milk / BALANCE.milkMax * 100)}</div>${EXT.cow.map(f => f(c, S) || '').join('')}<button class="btn gold wide" data-act="milk" ${Sim.milkBlock(c.id) ? 'disabled' : ''} title="${Sim.milkBlock(c.id)}">${ic('milch')} Selber melken</button><div class="hint">${Sim.milkBlock(c.id) || 'Eine Kanne ist bereit.'} Kühe geben nur auf der Weide Milch. Bei Gewitter gehören sie in den Stall.</div>${(() => { const st = S.buildings.filter(q => q.type === 'stall' && q.prog >= 1 && q.id !== c.stall).map(q => ({ q, why: Sim.moveCowBlock(c.id, q.id), d: Math.round(Math.hypot(q.x - c.x, q.z - c.z)) })).sort((p, q) => p.d - q.d); return st.length ? `<div class="row"><span>Umstellen in</span></div>` + st.map(o => `<button class="btn wide" data-act="umstall:${o.q.id}" ${o.why ? 'disabled' : ''} title="${o.why}">Kuhstall, ${o.d} m entfernt (${S.cows.filter(x => x.stall === o.q.id).length} Kühe)</button>`).join('') : ''; })()}`;
     }
     if (sel.kind === 'bush') { const b = S.bushes[sel.ref]; return `<h3>Holunderstrauch</h3><div class="sub">Wild gewachsen am Bach</div><div class="row"><span>${ic('holunder')} Reife Dolden</span>${bar(b.n / BALANCE.bushMax * 100)}</div><div class="hint">Eine Sudhütte in der Nähe erntet die Dolden und kocht Sirup daraus.</div>`; }
     if (sel.kind === 'trader') return `<h3>Händler Xaver</h3><div class="sub">Fahrender Händler aus dem Tal</div><div class="status">${sel.ref.state === 'waiting' ? 'Wartet am Almhaus auf Kundschaft' : sel.ref.state === 'coming' ? 'Steigt den Saumpfad herauf' : 'Zieht zurück ins Tal'}</div>${sel.ref.state === 'waiting' ? `<button class="btn gold wide" data-act="trade">${ic('taler')} Handeln</button>` : ''}`;
@@ -343,6 +343,14 @@ const UI = (() => {
       const cows = S.cows.filter(c => c.stall === b.id), block = Sim.cowBlock(b.id);
       h += `<div class="row"><span>Kühe</span><b>${cows.length} / ${d.cows}</b></div>` + cows.map(c => `<div class="row sm"><span>${esc(c.name)}</span>${bar(c.milk / BALANCE.milkMax * 100)}</div>`).join('');
       h += `<div class="row"><span>${ic('milch')} Milch im Stall</span><b>${Math.floor(b.milk || 0)}</b></div>`;
+      // Weide dieses Stalls: automatisch die nächste freie, auf Wunsch eine bestimmte
+      const weiden = Sim.builtOf('weide').map(w => ({ w, d: Math.hypot(w.x - b.x, w.z - b.z) })).sort((p, q) => p.d - q.d), mine = Sim.pastureOfStall(b);
+      if (weiden.length) {
+        const shared = S.buildings.filter(q => q.type === 'stall' && q !== b && mine && Sim.pastureOfStall(q) === mine).length;
+        h += `<div class="row"><span>Weide</span><b>${mine ? Math.round(Math.hypot(mine.x - b.x, mine.z - b.z)) + ' m entfernt' : '–'}${b.weideFix ? '' : ' · automatisch'}</b></div>`;
+        if (shared) h += `<div class="status">Teilt sich die Weide mit ${shared === 1 ? 'einem anderen Stall' : shared + ' anderen Ställen'} – eine weitere Weide entzerrt die Herden.</div>`;
+        if (weiden.length > 1) h += `<div class="row"><span>Weide wählen</span><div class="seg"><button class="${b.weideFix ? '' : 'on'}" data-act="weide:0">Auto</button>${weiden.map((o, i) => `<button class="${b.weideFix && mine === o.w ? 'on' : ''}" data-act="weide:${o.w.id}" title="${Math.round(o.d)} m entfernt">${i + 1}</button>`).join('')}</div></div><div class="hint">Die Weiden sind nach Entfernung nummeriert (1 = nächste).</div>`;
+      }
       h += `<button class="btn gold wide" data-act="buycow" ${block ? 'disabled' : ''}>Kuh holen (${ic('taler')} ${BALANCE.cowPrice})</button>`;
       if (block) h += `<div class="status bad">${block}</div>`;
       if (cows.length) h += `<button class="btn wide" data-act="shelter">${b.shelter ? 'Kühe auf die Weide lassen' : 'Glocke läuten: Kühe in den Stall'}</button>`;
@@ -372,6 +380,8 @@ const UI = (() => {
     else if (act === 'milk') { if (Sim.milkCow(infoSel.ref.id)) Sound.play('milk', 0.8); else Sound.play('error'); }
     else if (act === 'staff+' || act === 'staff-') Sim.setStaff(infoSel.ref.id, Sim.staffOf(infoSel.ref) + (act === 'staff+' ? 1 : -1));
     else if (act.startsWith('keep:')) Sim.setKeepKaese(+act.slice(5));
+    else if (act.startsWith('weide:')) Sim.setPasture(infoSel.ref.id, +act.slice(6));
+    else if (act.startsWith('umstall:')) { if (Sim.moveCow(infoSel.ref.id, +act.slice(8))) Sound.play('moo', 0.5); else Sound.play('error'); }
     else if (act === 'upgrade') { if (Sim.upgrade(infoSel.ref.id)) Sound.play('place'); else Sound.play('error'); }
     else if (act.startsWith('annex:')) { if (Sim.addAnnex(infoSel.ref.id, act.slice(6))) Sound.play('place'); else Sound.play('error'); }
     else if (act.startsWith('goto:')) { const q = Sim.getB(+act.slice(5)); if (q) { select({ kind: 'building', ref: q }); return; } }
