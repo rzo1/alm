@@ -44,4 +44,16 @@ for (let i = 0; i < 3; i++) {
   await step('Menü → Endlos klein #' + i, async () => { ALM.Game.startMenu(); await new Promise(r => setTimeout(r, 1500)); ALM.Game.startMission('endlos', { map: 'klein' }); await new Promise(r => setTimeout(r, 1500)); });
 }
 for (const k of ['mittel', 'gross', 'klein']) await step('Menü → Endlos ' + k, async k => { ALM.Game.startMenu(); await new Promise(r => setTimeout(r, 1500)); ALM.Game.startMission('endlos', { map: k }); await new Promise(r => setTimeout(r, 2500)); }, k);
+// Landschaft „Hochgebirge“ (2g_hochgebirge.js): alles, was dort an Szenenobjekten kommt und geht – und der Wechsel zurück auf die Alm
+const HG = { size: 'mittel', land: 'hochgebirge' };
+const to = async map => { ALM.Game.startMenu(); await new Promise(r => setTimeout(r, 1500)); ALM.Game.startMission('endlos', { map }); await new Promise(r => setTimeout(r, 2500)); ALM.Sim.events.random(false); ALM.Sim.S.berg.wsGap = 1e9; Object.assign(ALM.Sim.S.res, { bretter: 5000, taler: 5000, proviant: 5000, eisen: 500 }); };
+await step('Menü → Endlos Hochgebirge', to, HG);
+await step('Hochgebirge: 4× Wettersturz', E('for (let i = 0; i < 4; i++) { Sim.berg.wettersturz({ warn: 5, dur: 40 }); await run(70); Sim.berg.setSnow(0); }'));
+await step('Hochgebirge: alle Abschnitte sichern', E('S.frozenClock = true; S.clock = 10; for (const s of Sim.berg.segments()) for (const o of Sim.berg.options(s.id)) { Sim.berg.secure(s.id, o.art); for (let t = 0; t < 900 && Sim.berg.segments().find(q => q.id === s.id).job; t += 30) await run(30); }'));
+await step('Hochgebirge: 3× Verfall + Ausbessern', E('for (let i = 0; i < 3; i++) { for (let k = 0; k < 6; k++) Sim.berg.winter(); await run(5); const s = Sim.berg.segments()[2]; Sim.berg.secure(s.id, "stangen"); await run(200); }'));
+await step('Hochgebirge: Sturz + Bergung 3×', E('for (let i = 0; i < 3; i++) { const c = ALM.Terrain.crevasses[0], a = S.agents[S.agents.length - 1]; for (let t = 0; t < 200 && !Sim.berg.falls().length; t++) { a.x = c.x; a.z = c.z; a.plan = [Sim.X.wait(99)]; delete a.seilT; await run(1); } await run(200); }'));
+await step('Hochgebirge: Gipfelkreuz bis zur Weihe, Blitz, Reparatur', E('Sim.berg.kreuzStart(); for (let t = 0; t < 9000 && Sim.berg.kreuz().st < 4; t += 30) await run(30); Sim.berg.kreuzWeihe(); await run(120); Sim.berg.kreuzHit(0.7); await run(5); Sim.berg.kreuzRepair(); await run(600);'));
+await step('Hochgebirge: Lawinenverbau, Steinschlag, Lawine', E('const q = ALM.Terrain.slides[1]; const b = Sim.place("lawinenverbau", Math.round(q.x - q.dx * 12), Math.round(q.z - q.dz * 12), 0, { free: true, instant: true }); await run(2); Sim.berg.hazard("rockfall"); await run(60); Sim.berg.hazard("avalanche", q.id); await run(80); if (b) Sim.demolish(b.id); await run(2);'));
+for (let i = 0; i < 3; i++) { await step('Hochgebirge → Alm mittel #' + i, to, { size: 'mittel' }); await step('Alm mittel → Hochgebirge #' + i, to, HG); }
+await step('Hochgebirge → Endlos klein', to, { size: 'klein' });
 await browser.close();

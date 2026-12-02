@@ -112,7 +112,7 @@ BALANCE.events = {
   // ------------------------------- Hochwasser ------------------------------
   // Wassertiefe an einer Stelle beim Pegel lvl (0…1): das Wasser steigt im Bachbett und breitet sich auf tiefem Ufergelände aus
   function flooded(x, z, lvl = 1) {
-    if (lvl <= 0 || Math.hypot(x, z) > Terrain.PLAY_R + 148) return 0;
+    if (lvl <= 0 || Math.hypot(x, z) > Terrain.PLAY_R + 148 || z < Terrain.streams[0].from) return 0;   // oberhalb der Quelle (Gletschertor) gibt es kein Hochwasser
     const d = Math.abs(x - Terrain.streamX(z));
     if (d > 2.4 + lvl * E.flood.reach) return 0;
     return Math.max(0, Terrain.waterY(z) + lvl * E.flood.height - d * E.flood.slope - Terrain.h(x, z));

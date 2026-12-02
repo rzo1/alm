@@ -43,7 +43,8 @@ const GfxCore = (() => {
     uSkyRefl: { value: new THREE.Color(0.5, 0.6, 0.7) },   // Himmelsfarbe für billige Spiegelungen (Bach, Pfützen, nasse Dächer)
     uSnowAmt: { value: 0 },                                // Winter 0…1: Schnee auf Dächern, Bäumen und Felsen
   };
-  const env = { sunDir: new THREE.Vector3(), elev: 1, night: 0, flash: 0, fogCol: new THREE.Color(), zen: new THREE.Color(), hor: new THREE.Color(), exposure: 1 };
+  // env.fog = zusätzlicher Nebel 0…1 (setzen Module, z. B. Wettersturz); im Hochgebirge ist die Luft klarer, der Himmel tiefer blau
+  const env = { sunDir: new THREE.Vector3(), elev: 1, night: 0, flash: 0, fogCol: new THREE.Color(), zen: new THREE.Color(), hor: new THREE.Color(), exposure: 1, fog: 0 };
   let sun, hemi, sky, skyMat;
   // --- Post ---
   let rtScene, rtAO, rtComp, rtLDR, bloomRT = [], quadScene, quadCam, quad;
@@ -356,8 +357,9 @@ const GfxCore = (() => {
     skyMat.uniforms.uMoonDir.value.copy(moonDir);
 
     // Himmel
-    const zen = mix3(env.zen, [0.012, 0.022, 0.06], [0.115, 0.285, 0.74], day);
-    const hor = mix3(env.hor, [0.03, 0.05, 0.11], [0.58, 0.73, 0.93], day);
+    const high = Terrain.map.land === 'hochgebirge';
+    const zen = mix3(env.zen, [0.012, 0.022, 0.06], high ? [0.06, 0.2, 0.72] : [0.115, 0.285, 0.74], day);
+    const hor = mix3(env.hor, [0.03, 0.05, 0.11], high ? [0.5, 0.69, 0.95] : [0.58, 0.73, 0.93], day);
     hor.lerp(cB.setRGB(1.0, 0.52, 0.24), golden * 0.72); zen.lerp(cB.setRGB(0.28, 0.27, 0.54), golden * 0.42);
     const lum = 0.1 + 0.55 * day;
     cC.setRGB(lum * 0.72, lum * 0.76, lum * 0.82); zen.lerp(cC, cover * (0.5 + dark * 0.45)); hor.lerp(cC, cover * (0.5 + dark * 0.45));
@@ -388,8 +390,8 @@ const GfxCore = (() => {
     env.fogCol.copy(hor).lerp(zen, 0.25);
     ru.uFogCol.value.copy(env.fogCol); ru.uFogFar.value.copy(hor).lerp(zen, 0.42).multiplyScalar(1.06);
     ru.uSunCol.value.copy(sunCol).multiplyScalar(sunInt);
-    ru.uFogDens.value = 0.00055 + weather.rain * 0.0013 + dark * 0.0005 + golden * 0.0005;
-    ru.uMist.value = 0.012 + golden * 0.012 + night * 0.01 + weather.rain * 0.03;
+    ru.uFogDens.value = (0.00055 + weather.rain * 0.0013 + dark * 0.0005 + golden * 0.0005) * (high ? 0.7 : 1) + env.fog * 0.011;
+    ru.uMist.value = 0.012 + golden * 0.012 + night * 0.01 + weather.rain * 0.03 + env.fog * 0.2;
     env.exposure = 1.08 + night * 0.75 + dark * 0.15;
     sky.position.copy(camera.position);
   }

@@ -39,7 +39,7 @@ const built = g => assert.ok(g.run(2400, () => g.S().buildings.every(b => b.prog
 test('Karte „klein“ ist unverändert: Höhen, Wegegitter, Bäume, Felsen, Sträucher (Prüfsummen)', () => {
   const g = boot(LEER);
   assert.deepEqual(fingerprint(g), KLEIN);
-  assert.deepEqual(g.S().map, { size: 'klein', seed: 4711 });
+  assert.deepEqual(g.S().map, { size: 'klein', seed: 4711, land: 'alm' });
   assert.equal(g.Terrain.PLAY_R, 102); assert.equal(g.Terrain.HALF, 128); assert.equal(g.Sim.X.VALLEY.z, 128);
   assert.deepEqual(g.Sim.almen.SITES.map(s => s.id), ['west', 'ost']);
   assert.equal(g.Terrain.streams.length, 1);
@@ -226,7 +226,7 @@ test('Speichern und Laden stellt die richtige Karte wieder her – bevor der Zus
   const hoch = near(g, 'almhuette', T.spots.hoch[0][0], T.spots.hoch[0][1]); built(g);
   assert.ok(hut && hoch); g.put('holzfaeller', hut.x - 16, hut.z + 4); g.run(200);
   const fpG = fingerprint(g), json = g.Sim.serialize(), almen = g.Sim.almen.list().map(a => a.name + '@' + a.site);
-  assert.deepEqual(JSON.parse(json).map, { size: 'gross', seed: 4711 });
+  assert.deepEqual(JSON.parse(json).map, { size: 'gross', seed: 4711, land: 'alm' });
   // auf eine andere Karte wechseln, dann laden
   g.Sim.newGame(g.MISSIONS.endlos); assert.equal(T.map.size, 'klein'); assert.equal(g.Sim.almen.SITES.length, 2);
   g.Sim.load(json);
@@ -240,7 +240,7 @@ test('Speichern und Laden stellt die richtige Karte wieder her – bevor der Zus
   const h = boot(LEER); h.Sim.load(json); assert.equal(h.Terrain.map.size, 'gross'); assert.deepEqual(fingerprint(h), fingerprint(g));
   // alte Spielstände ohne Kartenangabe → klein
   const k = boot(endlos(g0, 'klein')); const old = JSON.parse(k.Sim.serialize()); delete old.map;
-  g.Sim.load(old); assert.deepEqual(g.S().map, { size: 'klein', seed: 4711 }); assert.equal(T.PLAY_R, 102);
+  g.Sim.load(old); assert.deepEqual(g.S().map, { size: 'klein', seed: 4711, land: 'alm' }); assert.equal(T.PLAY_R, 102);
   assert.deepEqual(strip(fingerprint(g)), strip(KLEIN));
   // ein kaputter Stand lässt Karte und Zustand unberührt
   g.Sim.load(json); const cur = g.S();
@@ -283,8 +283,8 @@ test('Kartenwechsel zwischen zwei Spielen im selben Prozess hinterlässt keine R
 
 test('Anderer Seed ergibt eine andere, wiederholbare Landschaft; Terrain.sizeOf normalisiert Angaben', () => {
   const g = boot(LEER), T = g.Terrain;
-  assert.deepEqual(T.sizeOf('gross'), { size: 'gross', seed: 4711 }); assert.deepEqual(T.sizeOf(null), { size: 'klein', seed: 4711 });
-  assert.deepEqual(T.sizeOf({ size: 'quatsch', seed: 'x' }), { size: 'klein', seed: 4711 }); assert.deepEqual(T.sizeOf({ size: 'mittel', seed: 9 }), { size: 'mittel', seed: 9 });
+  assert.deepEqual(T.sizeOf('gross'), { size: 'gross', seed: 4711, land: 'alm' }); assert.deepEqual(T.sizeOf(null), { size: 'klein', seed: 4711, land: 'alm' });
+  assert.deepEqual(T.sizeOf({ size: 'quatsch', seed: 'x' }), { size: 'klein', seed: 4711, land: 'alm' }); assert.deepEqual(T.sizeOf({ size: 'mittel', seed: 9 }), { size: 'mittel', seed: 9, land: 'alm' });
   assert.equal(T.configure('klein'), false, 'gleiche Karte wird nicht neu gebaut');
   let built = 0; g.Bus.on('map:build', () => built++);
   assert.equal(T.configure({ size: 'mittel', seed: 9 }), true); const a = fingerprint(g);

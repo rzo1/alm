@@ -28,6 +28,8 @@ BUILD_ORDER.push('fischer');                                        // erscheint
 - `Sim.hooks.migrate.push(S => …)` – fehlende Felder in geladenen Ständen ergänzen. Läuft bei **jedem** Laden, muss mehrfach aufrufbar sein.
 - `Sim.hooks.update.push((dt, S) => …)` – jeder Simulationsschritt.
 - `Sim.hooks.demolish.push((b, destroyed) => …)` – kurz bevor ein Gebäude verschwindet.
+- `Sim.hooks.heat.push((bedarf, S) => bedarf)` / `Sim.hooks.faith.push(S => 0…100)` – Brennholzbedarf je Haus und Heizrunde ändern bzw. eine
+  Glaubensquelle melden, die kein Gebäude ist (Beispiel `2g_hochgebirge.js`).
 - `Sim.hooks.endless.push(S => …)` – Übergang einer gewonnenen Mission ins Endlosspiel (`Sim.goEndless()`): Was das Modul nur im Endlosspiel
   führt, richtet es hier ein (Beispiel `2a_jahr.js`: Heu für den ersten Winter; beginnt das Endlosspiel im Winter, zieht ein Teil der Herde ins Tal).
 - **Absicherung** (`Guard` in `00_core.js`): `Sim.hooks.update`, `Gfx.hooks.update/reset/pick` und alle Bus-Empfänger sind abgesichert – wirft ein
@@ -98,6 +100,46 @@ BUILD_ORDER.push('fischer');                                        // erscheint
   Holunderplätze in `World.BUSH_SPOTS`. Karte „klein“ ist durch Prüfsummen festgeschrieben (`tools/test/karte.test.mjs`).
 - Darstellung: `GfxWorld` baut Maske, Gelände, Bach, Wald und Felsen bei `map:build` neu und gibt die alten Geometrien frei; Shader rechnen mit
   `uMapW`/`uMapH` (Kantenlänge/halbe Kantenlänge des Detailgitters) statt fester 256 m.
+
+## Landschaftsart und Hochgebirge – `Terrain` (`05_terrain.js`), `Sim.berg` (`2g_hochgebirge.js`)
+
+- **Landschaftsart**: `mission.map = { size, seed?, land: 'alm' | 'hochgebirge' }` (eine bloße Größe wie `'mittel'` bleibt Alm). Sie steht in
+  `Terrain.map.land` und im Spielstand `S.map.land` (alte Stände → `'alm'`); `Terrain.LANDS` nennt Name, Hinweis und erlaubte Größen
+  (Hochgebirge: mittel, groß – „klein“ wird zu „mittel“). Der Dialog vor dem Endlosspiel reicht die Wahl als `onStart({ …, map, land })` durch.
+- **Niemand muss nach der Landschaft fragen** – diese Abfragen gibt es immer, auf der Alm mit Leerwerten: `Terrain.ice(x, z)` (Eis 0…1),
+  `Terrain.scree(x, z)` (Geröllfeld 0…1, kein Baugrund), `Terrain.pass` (`{ x, z, name }` | `null`), `Terrain.route('pass' | 'gipfel')`
+  (Wegpunkte; `[]` ohne Pass), `Terrain.routes` (mit Abschnitten `segs: [{ id, name, gefahr, a, b }]`), `Terrain.onRoute(x, z, breite)`,
+  `Terrain.summit` (`{ x, z, y, name }` – auch auf der Alm: Vorgipfel des Hausbergs), `Terrain.crevasses` (`[{ x, z, r, len, rot }]`),
+  `Terrain.lakes`, `Terrain.chutes` / `Terrain.slides` (Steinschlagrinnen, Lawinenstriche: `{ id, name, x, z, dx, dz, len, w }`),
+  `Terrain.ways` (Almwege), `Terrain.treeline`, `Terrain.glacier` (`{ zG, zP, zS, cx(z), w(z) }` | `null`). Bachläufe können eine Quelle haben
+  (`stream.from` = z des Gletschertors: nördlich davon kein Wasser) und trüb sein (`stream.milky`). Baumarten: `World.TREES[t.type]`
+  (`{ name, wood }` – 2 = Zirbe, 3 = Latsche mit wenig Holz).
+- **Kern-Haken** (neu): `Sim.hooks.heat.push((bedarf, S) => bedarf)` ändert das Brennholz je bewohntem Haus und Heizrunde (ersetzt
+  `SEASONS[k].heat` – so heizt das Hochgebirge schon im Frühling und Herbst, ein Wettersturz überall); `Sim.hooks.faith.push(S => 0…100)`
+  meldet eine Glaubensquelle, die kein Gebäude ist (Gipfelkreuz).
+- **`Sim.berg`** (vollständige Liste im Kopf von `2g_hochgebirge.js`):
+  - Gefahr eines Ortes: `crevasseAt(x, z)`, `danger(x, z)` → `{ ice, crevasse, rockfall, avalanche }` (0…1), `risk(x, z)` (Unfall je Sekunde,
+    berücksichtigt Steig, Sicherung, Neuschnee, Nebel), `speed(x, z)` (Tempofaktor gesicherter Abschnitte).
+  - **Eigene Läufer** (Herde, Träger, Schmuggler): `check(e, dt, opt)` würfelt für `e = { x, z }` und liefert `null` oder
+    `{ kind: 'sturz' | 'verletzt' | 'verirrt', seg, crevasse }`; wer am Seil eines Führers geht, bekommt `e.seil = true` (oder `opt.roped`).
+    Was das Modul daraus macht, meldet es mit `report(art, wesen, x, z, verloren)` (Bus `berg:fall`, Statistik). Bewohner, Kühe und Wanderer
+    behandelt `Sim.berg` selbst. Weg über den Steig: `pathTo(x, z, 'pass' | 'gipfel', wegpunkt?)`.
+  - Wetter: `wettersturz({ warn, dur })`, `storm()`, `endStorm()`, `snow()` / `setSnow(v)`, `passOpen()`, `cold()` (Kälte fürs Vieh 0…1).
+    Die Wetterlage heißt `WEATHER.wettersturz` (`S.weather.type`); wer Wetterlagen aufzählt, sollte unbekannte wie „bewölkt“ behandeln.
+  - Verunglückte: `falls()`, `rescue(fallId?, helferId?)`, `autoRescue(an)`.
+  - Wegsicherung: `segments()` → `[{ id, name, route, von, bis, mitte, gefahr, sicher, zustand, arten, job }]`, `options(segId)`, `secure(segId, art)`
+    (Arten und Kosten in `BALANCE.berg.secure` – neue Art = ein Datensatz mit `for: [gefahren]`), `winter()`, `hit(x, z)`.
+  - Gipfelkreuz: `kreuz()` → `{ st, stage, progress, balken, von, hp, buch, fix }`, `kreuzStart()`, `kreuzWeihe()`, `kreuzHit(schaden)`, `kreuzRepair()`.
+    Für Missionsziele: `Tutorial.CHECK.fn` mit `Sim.berg.kreuz().st === 5` oder die Statistik `berg.kreuz`, `berg.gipfel`, `berg.gesichert`,
+    `berg.gerettet`, `berg.stuerze`, `berg.tote`, `berg.wetterstuerze`.
+  - Karten-Gefahren: `hazard('rockfall' | 'avalanche', id?)` löst an einer Rinne/einem Lahner aus (über `Sim.events`), `guard(lahnerId)` = Schutz
+    durch `lawinenverbau` (Kleinbau).
+  - Bus: `berg:wettersturz (zustand | null, 'warn' | 'start' | 'end')`, `berg:fall (fall, wesen)`, `berg:rescued`, `berg:tot`, `berg:pass (offen)`,
+    `berg:secured (segId, art)`, `berg:decay`, `berg:kreuz (kreuz())`, `berg:weihe (kreuz())` – an `berg:weihe` kann ein Fest-Modul eine Bergmesse hängen.
+  - Zustand: `S.berg`; an Bewohnern `a.duty.k = 'spalte' | 'bergung' | 'steigbau' | 'kreuz'`, `a.seilT`; an Kühen `c.kraft` (fehlt = 1).
+    Schwierigkeit: Schlüssel `berg` in `BALANCE.diff`. Neue Ware `eisen`, Bauverbote auf Eis und Geröll über `Sim.hooks.canPlace`.
+- Darstellung: `GfxWorld.WU.uLand` / `uLandTex` (Eis, Spaltenrisse, Geröll, Firn), `uFresh` (Neuschnee 0…1, legt sich auch auf Dächer und Bäume),
+  `GfxCore.env.fog` (zusätzlicher Nebel 0…1 – setzt, wer Nebel braucht). Auswahl-Arten `'steig'` und `'kreuz'`, `BergView.open(segId?)`.
 
 ## Wald und Rodung – `Sim.wald` (`2d_wald.js`), Waldraster im Kern
 

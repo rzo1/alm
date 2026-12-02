@@ -4,11 +4,11 @@
 // Geprüft wird jede Spielsekunde: kein Wurf, keine negative oder nicht endliche Ware, keine verwaisten Stellen (b.worker/a.job/b.host),
 // keine Kuh in einem unbekannten Zustand oder mit totem Verweis, kein hängender Sonderauftrag, kein endloses Ereignis, sauberes JSON.
 //
-//   node tools/chaos.mjs [--seeds=1,2,3] [--days=12] [--map=klein|mittel|gross] [--diff=friedlich|normal|hart] [--rate=8] [--zombie] [--noload]
+//   node tools/chaos.mjs [--seeds=1,2,3] [--days=12] [--map=klein|mittel|gross] [--land=alm|hochgebirge] [--diff=friedlich|normal|hart] [--rate=8] [--zombie] [--noload]
 // Endet mit Fehlercode 1, wenn etwas gefunden wurde (je Art einmal gemeldet, mit Anzahl und den letzten Aktionen davor).
 import { boot } from './test/harness.mjs';
 const arg = (k, d) => { const a = process.argv.find(q => q.startsWith('--' + k + '=')); return a ? a.split('=')[1] : d; };
-const SEEDS = arg('seeds', '1,2,3').split(',').map(Number), DAYS = +arg('days', 12), MAP = arg('map', 'klein'), DIFF = arg('diff', 'normal'), NOLOAD = process.argv.includes('--noload'), RATE = +arg('rate', 8), ZOMBIE = process.argv.includes('--zombie');
+const SEEDS = arg('seeds', '1,2,3').split(',').map(Number), DAYS = +arg('days', 12), MAP = arg('map', 'klein'), DIFF = arg('diff', 'normal'), NOLOAD = process.argv.includes('--noload'), RATE = +arg('rate', 8), ZOMBIE = process.argv.includes('--zombie'), LAND = arg('land', 'alm');
 function bad(o, p = 'S', out = [], seen = new Set()) {
   if (typeof o === 'number') { if (!Number.isFinite(o)) out.push(p + '=' + o); }
   else if (typeof o === 'function' || (o === undefined && /\.\d+$/.test(p))) out.push(p + '=' + typeof o);
@@ -17,7 +17,7 @@ function bad(o, p = 'S', out = [], seen = new Set()) {
 }
 const found = new Map();
 for (const seed of SEEDS) {
-  const g = boot(Object.assign({}, { mode: 'endless', seasons: true, map: MAP }, { clock: 8, weather: 'clear', res: { taler: 300, bretter: 120, proviant: 200 },
+  const g = boot(Object.assign({}, { mode: 'endless', seasons: true, map: LAND === 'alm' ? MAP : { size: MAP, land: LAND } }, { clock: 8, weather: 'clear', res: { taler: 300, bretter: 120, proviant: 200 },
     buildings: [{ type: 'almhaus', x: -8, z: -3, rot: 0 }, { type: 'kapelle', x: -40, z: -36, rot: 0 }, { type: 'heustadel', x: -27, z: 17, rot: 1 }, { type: 'wohnhuette', x: 9, z: -19, rot: 0 }, { type: 'wohnhuette', x: -22, z: -22, rot: 0 }, { type: 'holzfaeller', x: -42, z: -4, rot: 1 }, { type: 'weide', x: 30, z: -24, rot: 0 }, { type: 'stall', x: 28, z: -8, rot: 0 }, { type: 'sennerei', x: 13, z: 1, rot: 0 }],
     agents: [{ name: 'Vroni', look: 'vroni', x: -5, z: 6 }, { name: 'Sepp', look: 'sepp', x: -1, z: 5 }], knechte: 4, cows: 4, ration: 1 }), seed);
   const { Sim, BUILDINGS, BUILD_ORDER, BALANCE, Bus } = g;
@@ -56,6 +56,20 @@ for (const seed of SEEDS) {
     [1, () => { const k = Sim.kadaver; const c = pick(k.list()); if (R() < 0.3) { k.add({ kind: pick(['kuh', 'wolf', 'mensch']), x: (R() - 0.5) * 60, z: (R() - 0.5) * 60, name: 'X' }); return 'corpse add'; } if (!c) return 'x'; return 'corpse ' + (R() < 0.5 ? k.prioritize(c.id) : !!k.bury(c.id)); }],
     [1, () => 'guest ' + !!Sim.gaeste.spawn()],
     [0.7, () => { const d = pick(['friedlich', 'normal', 'hart']); return 'diff ' + Sim.schwierigkeit.set(d); }],
+    // Berg (2g_hochgebirge.js): Wettersturz, Sicherungen, Verfall, Gipfelkreuz, Blitz, Steinschlag/Lawine an den Stellen der Karte, Sturz und Bergung
+    [3, () => { const B = Sim.berg, T = g.Terrain, r = R(); if (!B) return 'x'; S.res.bretter += 12; S.res.eisen = (S.res.eisen || 0) + 2;
+      if (r < 0.14) return 'wettersturz ' + !!B.wettersturz(R() < 0.5 ? { warn: 0, dur: 60 + R() * 300 } : {});
+      if (r < 0.2) { B.endStorm(); return 'endStorm'; }
+      if (r < 0.4) { const s = pick(B.segments()), o = s && pick(B.options(s.id)); return o ? 'secure ' + s.id + ' ' + o.art + ' ' + B.secure(s.id, o.art).ok : 'x'; }
+      if (r < 0.46) { B.winter(); return 'winter'; }
+      if (r < 0.52) { const s = pick(B.segments()); if (s) B.hit(s.mitte[0], s.mitte[1]); return 'hit'; }
+      if (r < 0.62) return 'kreuz ' + B.kreuzStart().ok + B.kreuzWeihe() + B.kreuzRepair().ok;
+      if (r < 0.68) return 'blitz ' + B.kreuzHit(R());
+      if (r < 0.76) return 'hazard ' + !!B.hazard(pick(['rockfall', 'avalanche']));
+      if (r < 0.82) { B.setSnow(R()); return 'snow'; }
+      if (r < 0.9) { const c = pick(T.crevasses), a = pick(S.agents); if (!c || !a || a.duty) return 'x'; a.x = c.x; a.z = c.z; a.plan = [Sim.X.wait(60)]; return 'aufsEis ' + a.name; }
+      if (r < 0.95) { B.autoRescue(R() < 0.7); return 'auto'; }
+      return 'rescue ' + !!B.rescue(); }],
     [2, () => { if (NOLOAD) return 'x'; const j = JSON.stringify(S); const b = bad(S); if (b.length) note('json:' + b[0].replace(/\d+/g, '#'), 'nicht serialisierbar: ' + b.slice(0, 4)); Sim.load(JSON.parse(j)); S = Sim.S; return 'saveload'; }],
   ];
   const total = ACT.reduce((s, a) => s + a[0], 0);
@@ -81,7 +95,7 @@ for (const seed of SEEDS) {
         if (a.onTower && !(a.duty && a.duty.k === 'turm')) note('a.onTower', `${a.name} onTower ohne Turmdienst, duty=${JSON.stringify(a.duty)}`);
         const dk = a.duty ? a.duty.k : (a.asleep && !Sim.isNight() ? 'asleepDay' : '');
         const e = dutySince.get(a.id);
-        if (!e || e.k !== dk) dutySince.set(a.id, { k: dk, t: S.t }); else if (dk && S.t - e.t > (dk === 'wehr' || dk === 'turm' || dk === 'bruchholz' ? 1e9 : 1500)) { note('duty.long.' + dk, `${a.name} seit ${(S.t - e.t).toFixed(0)} s in ${dk}: ${JSON.stringify(a.duty)} status=${a.status} sick=${a.sick} plan=${JSON.stringify(a.plan[0] || null).slice(0, 150)} x=${a.x.toFixed(0)} z=${a.z.toFixed(0)}`); e.t = S.t; }
+        if (!e || e.k !== dk) dutySince.set(a.id, { k: dk, t: S.t }); else if (dk && S.t - e.t > (dk === 'wehr' || dk === 'turm' || dk === 'bruchholz' ? 1e9 : dk === 'steigbau' || dk === 'kreuz' ? 2600 : 1500)) { note('duty.long.' + dk, `${a.name} seit ${(S.t - e.t).toFixed(0)} s in ${dk}: ${JSON.stringify(a.duty)} status=${a.status} sick=${a.sick} plan=${JSON.stringify(a.plan[0] || null).slice(0, 150)} x=${a.x.toFixed(0)} z=${a.z.toFixed(0)}`); e.t = S.t; }
       }
       for (const c of S.cows) {
         if (!Number.isFinite(c.x) || !Number.isFinite(c.z)) note('c.pos', `${c.name} ${c.x},${c.z} state=${c.state}`);
@@ -99,5 +113,5 @@ for (const seed of SEEDS) {
   g.restoreRandom();
 }
 for (const [k, v] of found) console.log(`[${k}] x${v.n}\n   ${v.first}\n   zuletzt: ${v.last}`);
-console.log(found.size ? `${found.size} Arten von Verstößen` : `Zufallslauf ohne Befund (${SEEDS.length} Läufe, je ${DAYS} Spieltage, Karte ${MAP}, ${DIFF}${ZOMBIE ? ', Zombies' : ''})`);
+console.log(found.size ? `${found.size} Arten von Verstößen` : `Zufallslauf ohne Befund (${SEEDS.length} Läufe, je ${DAYS} Spieltage, Karte ${MAP}${LAND === 'alm' ? '' : ', ' + LAND}, ${DIFF}${ZOMBIE ? ', Zombies' : ''})`);
 if (found.size) process.exitCode = 1;

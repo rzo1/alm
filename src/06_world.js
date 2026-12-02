@@ -2,6 +2,8 @@
 // WELT: statische Kartenmerkmale (Bäume, Felsen, Holundersträucher) – deterministisch je Karte.
 // World.rebuild() streut neu (läuft von selbst bei Bus 'map:build'); die Felder trees/rocks/bushes bleiben dieselben
 // Arrays und werden nur neu gefüllt. Auf der Karte „klein“ entsteht exakt die ursprüngliche Welt.
+// Baumarten (t.type): 0 = Fichte, 1 = Lärche, im Hochgebirge 2 = Zirbe und 3 = Latsche (niedrig, gibt wenig Holz – World.TREES).
+// Im Hochgebirge (Terrain.map.land) steht über der Baumgrenze nur lichtes Krummholz; dafür liegt viel Blockwerk (rocks).
 // ---------------------------------------------------------------------------
 const World = (() => {
   const trees = [];   // {x,z,s,type,rot,play}
@@ -15,8 +17,76 @@ const World = (() => {
     gross: [[BUSH_C.x, BUSH_C.z, 9], [22, -58, 7], [80, 54, 7], [-90, 62, 7], [74, -150, 6], [-142, -48, 6]],
   };
   let playTreeCount = 0;
+  // Baumarten: Name und Holzertrag (Anteil von BALANCE.boardsPerTree, mindestens ein Brett)
+  const TREES = [{ name: 'Fichte', wood: 1 }, { name: 'Lärche', wood: 1 }, { name: 'Zirbe', wood: 1 }, { name: 'Latsche', wood: 0.34 }];
+
+  // Hochgebirge: karge Hochalm – Zirben und Latschen in kleinen Gruppen, Blockwerk und Geröll, Bergwald nur unten im Tal
+  function rebuildHG() {
+    const map = Terrain.map, R = Terrain.PLAY_R, H = Terrain.HALF, D = R - 102, G = Terrain.glacier, TL = Terrain.treeline;
+    const rnd = mulberry32(31337 + (map.seed - 4711)), N = Terrain.noise;
+    trees.length = 0; rocks.length = 0; bushes.length = 0;
+    const clear = [[-8, -3, 26], [Terrain.KNOLL.x, Terrain.KNOLL.z, 13], [BUSH_C.x, BUSH_C.z, 13], [-27, 17, 9]];
+    for (const k in Terrain.spots) for (const s of Terrain.spots[k]) clear.push([s[0], s[1], s[2] * 0.8]);
+    for (const l of Terrain.lakes) clear.push([l.x, l.z, l.r + 3]);
+    const free = (x, z, m) => {
+      if (Terrain.isWater(x, z) || Math.abs(x - Terrain.streamX(z)) < 4.5 + m || (z > 4 && Math.abs(x - Terrain.pathX(z)) < 4.5 + m) || Terrain.onRoute(x, z, 5 + m)) return false;
+      for (const c of clear) if (dist2(x, z, c[0], c[1]) < c[2]) return false;
+      return true;
+    };
+    // Krummholz auf der Spielfläche: nur wo das Rauschen Gruppen zulässt, nach Norden und zum Eis hin nichts mehr
+    const L = 124 + D;
+    for (let gz = -L; gz <= L; gz += 3.3) for (let gx = -L; gx <= L; gx += 3.3) {
+      const x = gx + (rnd() - 0.5) * 2.8, z = gz + (rnd() - 0.5) * 2.8, r = Math.hypot(x, z), keep = rnd(), kind = rnd(), sc = rnd(), rot = rnd();
+      const f = N.fbm(x * 0.021 + 40, z * 0.021 + 7, 3);
+      // unten am Saumpfad (Talseite) reicht der Bergwald noch herauf
+      const low = smooth(R - 70, R - 8, z) * (Math.abs(x) < 34 ? 0.3 : 1);
+      const thr = lerp(0.3, -0.2, low) + smooth(G.zS + 40, G.zS, z) * 0.5;
+      if (f < thr || keep < 0.45 || z < G.zS - 4 || !Terrain.inPlay(x, z) && r > R + 16) continue;
+      if (!free(x, z, 0) || Terrain.slope(x, z) > 0.7 || Terrain.ice(x, z) > 0 || Terrain.scree(x, z) > 0.6) continue;
+      const type = low > 0.5 && kind < 0.6 ? (kind < 0.3 ? 0 : 1) : kind < 0.42 ? 2 : 3;
+      trees.push({ x, z, s: type === 3 ? 0.8 + sc * 0.5 : 0.7 + sc * 0.5, type, rot: rot * TAU, play: Terrain.inPlay(x, z) });
+    }
+    // ein paar Wetterzirben bei der Hochalm
+    [[-19, 24], [17, -24], [25, 9], [-30, -9]].forEach(p => trees.push({ x: p[0], z: p[1], s: 1.0 + rnd() * 0.3, type: 2, rot: rnd() * TAU, play: true }));
+    playTreeCount = trees.length;
+    // Bergwald (Kulisse): nur unterhalb der Baumgrenze, also an den Talflanken
+    for (let i = 0; i < 5200; i++) {
+      const a = rnd() * TAU, r = H + Math.pow(rnd(), 0.8) * 470, x = Math.cos(a) * r, z = Math.sin(a) * r * 1.25 + 60;
+      if (Math.abs(x) < H && Math.abs(z) < H) continue;
+      const h = Terrain.raw(x, z);
+      if (h > TL + N.n2(x * 0.02, z * 0.02) * 30) continue;
+      const sl = Math.hypot(Terrain.raw(x + 3, z) - h, Terrain.raw(x, z + 3) - h) / 3;
+      if (sl > 1.15 || N.fbm(x * 0.006, z * 0.006, 2) < -0.28) continue;
+      if (Math.abs(x - Terrain.streamX(z)) < 5 && r < 262 + D) continue;
+      trees.push({ x, z, s: 1.0 + rnd() * 0.9, type: rnd() < 0.3 ? 1 : 0, rot: rnd() * TAU, play: false });
+    }
+    // Blockwerk und Geröll: viel mehr Felsen als auf der Alm, dicht unter den Wänden und auf den Moränen, kaum auf dem Eis
+    const nRocks = Math.round(2100 * (0.5 + 0.5 * R / 102));
+    for (let i = 0; i < nRocks; i++) {
+      const a = rnd() * TAU, r = 22 + Math.pow(rnd(), 0.75) * (380 + D), x = Math.cos(a) * r, z = Math.sin(a) * r, sz = rnd(), rot = rnd(), tilt = rnd(), keep = rnd();
+      const inner = r < 110 + D;
+      if (inner) {
+        const ice = Terrain.ice(x, z);
+        if (!free(x, z, -2) || ice > 0.5 && keep < 0.93) continue;
+        const scree = Terrain.scree(x, z) + smooth(0.25, 0.6, Terrain.slope(x, z)) * 0.5 + (ice > 0 ? 0.4 : 0);
+        if (scree < 0.3 && keep < 0.8) continue;
+        rocks.push({ x, z, s: 0.35 + sz * sz * (scree > 0.6 ? 2.4 : 1.1), rot: rot * TAU, tilt: tilt * 0.6 });
+      } else rocks.push({ x, z, s: 1.2 + sz * 4.5, rot: rot * TAU, tilt: tilt * 0.6 });
+    }
+    // Bachsteine (erst unterhalb des Gletschertors)
+    for (let z = G.zG + 1; z < 200 + D; z += 2.6) if (rnd() < 0.8)
+      rocks.push({ x: Terrain.streamX(z) + (rnd() - 0.5) * 6, z: z + rnd() * 2, s: 0.25 + rnd() * 0.55, rot: rnd() * TAU, tilt: rnd() });
+    // ein einziger Holunderplatz im Windschatten am Bach – mehr wächst hier oben nicht
+    let tries = 0;
+    while (bushes.length < 5 && tries++ < 400) {
+      const a = rnd() * TAU, r = 2 + rnd() * 10, x = BUSH_C.x + Math.cos(a) * r, z = BUSH_C.z + Math.sin(a) * r * 1.2;
+      if (Math.abs(x - Terrain.streamX(z)) < 6 || bushes.some(b => dist2(b.x, b.z, x, z) < 5) || Terrain.slope(x, z) > 0.5) continue;
+      bushes.push({ x, z, s: 0.8 + rnd() * 0.3, rot: rnd() * TAU });
+    }
+  }
 
   function rebuild() {
+    if (Terrain.map.land === 'hochgebirge') return rebuildHG();
     const map = Terrain.map, small = map.size === 'klein', R = Terrain.PLAY_R, H = Terrain.HALF, D = R - 102;
     const rnd = mulberry32(20261 + (map.seed - 4711)), N = Terrain.noise, streams = Terrain.streams;
     const spots = BUSH_SPOTS[map.size] || BUSH_SPOTS.klein;
@@ -102,5 +172,5 @@ const World = (() => {
   }
   rebuild();
   Bus.on('map:build', rebuild);
-  return { trees, rocks, bushes, BUSH_C, BUSH_SPOTS, rebuild, get playTreeCount() { return playTreeCount; } };
+  return { trees, rocks, bushes, BUSH_C, BUSH_SPOTS, TREES, rebuild, get playTreeCount() { return playTreeCount; } };
 })();

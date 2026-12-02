@@ -31,6 +31,8 @@ auf derselben Alm im Endlosspiel weiterspielen. Die Kampagnen „Speck und Gaudi
 - **Gefahren:** Gewitter, Hochwasser, Mure und Lawine, Steinschlag, Feuer mit Löschtrupp, Krankheit und Viehseuche, Hunger, ausbleibender Händler (ein Knecht kann den Weg freiräumen), Adler.
 - **Wehr:** Knechte aufbieten (mit Gewehr oder mit Axt, Mistgabel, Knüppel), auswählen und befehligen; Wölfe, Viehdiebe, Söldner; Wachturm, Palisade und Tor, Sturmläuten.
 - **Tote** bleiben liegen, bis sie auf dem Friedhof bei der Kapelle bestattet oder verscharrt sind.
+- **Hochgebirge:** zweite Landschaft neben der Alm (im Dialog vor dem Endlosspiel: „Landschaft: Alm · Hochgebirge“, Karten Mittel und Groß) – eine karge Hochalm über der Baumgrenze mit Felsriegeln und Geröll, Gletscher mit Spaltenzonen, Gletscherbach, Bergsee und einem Joch am Kartenrand, über das ein markierter Steig führt. Holz ist knapp (Zirben und Latschen statt Wald), geheizt wird länger. Gefahren: Sturz in die Spalte abseits des Steigs (mit **Bergung** am Seil), **Wettersturz** mit Nebel, Schneetreiben und Neuschnee, Steinschlagrinnen und Lawinenstriche (Lawinenverbau schützt).
+- **Wegsicherung und Gipfelkreuz** (auf beiden Landschaften): Die Steige bestehen aus Abschnitten, die ein Bautrupp mit Stangen, Drahtseil, Stegen, Verbau oder einer Biwakschachtel sichert – Winter, Lawinen und Steinschlag setzen den Sicherungen zu. Auf dem Gipfel lässt sich in Etappen ein Kreuz errichten (zimmern, hinauftragen, aufrichten, weihen); es hebt Glaube und Ruf und zieht Gipfelgeher an. Zugang: Abschnitt am Steig anklicken oder „Steig und Gipfel“ in der Bergkapelle.
 - Im Spiel erklärt der **Almanach** (`F1`) alle Regeln mit den aktuellen Zahlen.
 
 ## Steuerung
@@ -57,7 +59,8 @@ Der Quelltext liegt getrennt nach Zuständigkeit in `src/` und wird von `build.m
 
 | Datei | Inhalt |
 |---|---|
-| `00_core.js`, `05_terrain.js`, `06_world.js` | Mathe, Rauschen, Ereignisbus; Höhenfunktion und Kartengrößen (Klein/Mittel/Groß, im Endlosspiel wählbar); Bäume, Felsen, Sträucher |
+| `00_core.js`, `05_terrain.js`, `06_world.js` | Mathe, Rauschen, Ereignisbus; Höhenfunktion, Kartengrößen (Klein/Mittel/Groß) und Landschaftsarten (Alm, Hochgebirge mit Gletscher, Steig und Joch) – im Endlosspiel wählbar; Bäume, Felsen, Sträucher |
+| `2g_hochgebirge.js`, `6i_hochgebirge_view.js` | Hochgebirge: Spalten und Bergung, Wettersturz, Rinnen und Lahner, Heizen, Wegsicherung der Steige, Gipfelkreuz (`Sim.berg`); Darstellung, Fenster „Steig und Gipfel“, Almanach-Seite |
 | `10_data.js` | Waren, Gebäude, Wetter, Jahreszeiten, **Kampagnen und datengetriebene Missionen** |
 | `20_sim.js` | Spiellogik ohne Grafik/DOM (Zustand ist reines JSON → Speichern/Laden) |
 | `30_gfx_core.js` – `36_gfx.js` | Renderer, Himmel, Tag/Nacht, Post-Processing; prozedurale PBR-Texturen, Gelände, Bach, Gras, Wald (Jahreszeiten, Nässe, Schnee); Modelle, Szene |
@@ -80,6 +83,8 @@ node tools/play-mission.mjs sommer /tmp/shots   # eine Mission im Browser durchs
 node tools/probe-gfx.mjs /tmp/gfx   # Grafik: feste Kamerapositionen, Tageszeiten, Wetter, Jahreszeiten, alle Stufen + Messung
 node tools/probe-karte.mjs /tmp/karte high [perf]   # Kartengrößen: Übersicht, Ränder, Almen auf „Groß“, Kartenwechsel, Laden (+ Bildrate)
 node tools/probe-wald.mjs /tmp/wald high           # Wald: Arbeitsgebiet per Klick/Touch, Bauplatz im Wald, Markierungen, Ring
+node tools/probe-hochgebirge.mjs /tmp/hg high [perf] # Hochgebirge: Landschaft, Sturz und Bergung, Wegsicherung, Wettersturz, Gipfelkreuz, Wechsel Alm ↔ Hochgebirge (+ Bildrate)
+node tools/dauerlauf.mjs --land=hochgebirge        # derselbe Dauerlauf auf der Landschaft „Hochgebirge“ (ebenso: node tools/chaos.mjs --land=hochgebirge --map=mittel)
 ```
 
 Eine neue Mission ist ein weiterer Eintrag in `MISSIONS` (Startaufstellung, Schritte mit Dialogen, Zielen, Freischaltungen, Aktionen und Zeitgebern, dazu Stichtag und Niederlage-Bedingungen) plus ein Verweis in `CAMPAIGNS` – und ein Drehbuch in `tools/missionbot.mjs`, mit dem Tests und Browser-Skript sie bis zum Sieg durchspielen.

@@ -7,6 +7,7 @@
 //     --leise       keine Tageszeilen
 //     --status      am Ende auflisten, womit die Bewohner ihre Zeit verbracht haben (Status nach Sekunden), und die häufigsten Meldungen
 //     --zombie      mit dem Easter Egg „Unheimliche Nächte“ (2b_zombie.js)
+//     --land=hochgebirge   spielt auf der Landschaft „Hochgebirge“ (Karte mittel; 2g_hochgebirge.js) statt auf der Alm
 //
 // Aufbau: eine ordentlich ausgebaute Heimalm (alle Betriebe, Einbauten in Almhaus und Gasthaus), dazu Brücke und zweite Alm
 // am Ostufer. Ein einfacher „Spieler“ handelt am Markttag, repariert, bietet bei Überfällen auf, schickt bei Wegsperre einen
@@ -20,6 +21,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 const arg = (k, d) => { const a = process.argv.find(q => q.startsWith('--' + k + '=')); return a ? a.split('=')[1] : d; };
 const flag = k => process.argv.includes('--' + k);
 const SEED = +arg('seed', 1), YEARS = +arg('jahre', 2), ALL = flag('alle'), FORCE = !flag('ohne-zwang'), QUIET = flag('leise'), DT = +arg('dt', 0.05);
+const LAND = arg('land', 'alm');
 
 const src = readdirSync(new URL('../src/', import.meta.url)).filter(f => /^[0-2][0-9a-z]_.*\.js$/.test(f)).sort().map(f => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8')).join('\n');
 function seeded(seed) {
@@ -52,9 +54,10 @@ const toastN = new Map();   // Meldung (Zahlen und Namen ausgeblendet) → Anzah
 Bus.on('toast', t => { if (!S) return; toasts.push([S.t, String(t)]); const k = String(t).replace(/\d+/g, '#'); toastN.set(k, (toastN.get(k) || 0) + 1); });
 
 // -------------------------------- Aufbau -----------------------------------
-Sim.newGame(MISSIONS.endlos);
+Sim.newGame(LAND === 'alm' ? MISSIONS.endlos : Object.assign({}, MISSIONS.endlos, { map: { size: arg('karte', 'mittel'), land: LAND } }));
 S = Sim.S;
-Object.assign(S.res, { taler: 800, bretter: 260, proviant: 300, mehl: 40, gewehr: 3, munition: 80, medizin: 3 });
+if (Terrain.map.land !== LAND) throw new Error('unbekannte Landschaft: ' + LAND);
+Object.assign(S.res, { taler: 800, bretter: 260, proviant: 300, mehl: 40, gewehr: 3, munition: 80, medizin: 3, eisen: 12 });
 function spot(type, cx, cz, rot = 0) {
   for (const opt of [undefined, { ignoreAlm: true }]) for (let r = 0; r < 60; r += 2) for (let a = 0; a < 6.28; a += 0.3) {
     const x = Math.round(cx + Math.cos(a) * r), z = Math.round(cz + Math.sin(a) * r);
@@ -110,7 +113,7 @@ function rebuild() {
   }
   relink();
 }
-console.log(`Dauerlauf: Seed ${SEED}, ${YEARS} Jahr(e), ${S.buildings.length} Gebäude (${S.buildings.filter(b => b.host).length} Einbauten), ${S.cows.length} Kühe, Almen: ${Sim.almen ? Sim.almen.list().map(a => a.name).join(', ') : '–'}`);
+console.log(`Dauerlauf: Seed ${SEED}, ${YEARS} Jahr(e), Landschaft ${Terrain.map.land} (${Terrain.map.size}), ${S.buildings.length} Gebäude (${S.buildings.filter(b => b.host).length} Einbauten), ${S.cows.length} Kühe, Almen: ${Sim.almen ? Sim.almen.list().map(a => a.name).join(', ') : '–'}`);
 
 // ------------------------------ der „Spieler“ ------------------------------
 let mustered = false, lastSave = 0, abtriebDone = 0;
@@ -138,6 +141,14 @@ function player() {
   // Kühe nachkaufen, wenn die Herde geschrumpft ist (auch während sie im Tal steht – der Kern hält die Plätze frei)
   if (Math.floor(S.t) % 60 === 0) for (const st of S.buildings) if (st.type === 'stall' && st.prog >= 1 && S.cows.filter(c => c.stall === st.id).length < 3 && S.res.taler > 100 && !Sim.cowBlock(st.id)) Sim.buyCow(st.id);
   if (hs && Sim.hof && Math.floor(S.t) % 120 === 0 && !Sim.hof.henBlock(hs.id) && S.hens.filter(h => h.stall === hs.id).length < 4) Sim.hof.buyHen(hs.id);
+  // Berg (2g_hochgebirge.js): Eisenzeug kaufen, die Steige nach und nach sichern und ausbessern, Gipfelkreuz stiften und pflegen
+  const B = Sim.berg;
+  if (B && Math.floor(S.t) % 30 === 0) {
+    if (t && t.state === 'waiting' && S.res.eisen < 6) Sim.buy('eisen', 8);
+    if (S.day >= 3 && B.kreuz().st === 0 && S.res.bretter > 60) B.kreuzStart();
+    if (B.kreuz().st === 5 && B.kreuz().hp < 1 && !B.kreuz().fix) B.kreuzRepair();
+    if (S.res.bretter > 70 && !B.storm() && !B.segments().some(s => s.job)) { const s = B.segments().find(q => B.options(q.id).some(o => o.ok)); if (s) B.secure(s.id, B.options(s.id).find(o => o.ok).art); }
+  }
 }
 const yearLen = SEASON_ORDER.reduce((s, k) => s + SEASONS[k].days, 0);
 const year = () => Math.floor((S.day - 1) / yearLen);
@@ -164,6 +175,14 @@ const FORCED = [
   [25, 14, () => Sim.kadaver && Sim.kadaver.add('kuh', alm.x + 14, alm.z + 14, { name: 'Testkuh', age: 30 })],          // verwesender Kadaver → Wölfe in der Nacht
   [27, 10, () => Sim.kampf && Sim.kampf.spawn('soeldner', 3, {})],
   [30, 12, () => Sim.events && Sim.events.trigger('flood', { warn: 5, level: 1 })],
+  // Berg: Wettersturz (auch auf der Alm), Blitz ins Gipfelkreuz, im Hochgebirge Sturz in die Spalte, Steinschlag an der Rinne, Lawine am Lahner
+  [4, 15, () => Sim.berg && Sim.berg.wettersturz({})],
+  [6, 10, () => { const c = Terrain.crevasses[0], a = c && S.agents.find(q => !q.duty && !q.arriving && q.base === 'knecht'); if (!a) return false; a.plan = [Sim.X.go(c.x, c.z, 'Verirrt sich auf den Gletscher'), Sim.X.wait(120, 'Steht ratlos zwischen den Spalten')]; return true; }],
+  [8, 11, () => Sim.berg && Terrain.chutes.length && Sim.berg.hazard('rockfall')],
+  [14, 10, () => Sim.berg && Terrain.slides.length && (Sim.berg.setSnow(0.8), Sim.berg.hazard('avalanche'))],
+  [17, 14, () => Sim.berg && Sim.berg.wettersturz({ warn: 0, dur: 500 })],
+  [20, 12, () => Sim.berg && Sim.berg.kreuzHit(0.6)],
+  [24, 9, () => Sim.berg && (Sim.berg.winter(), true)],
 ];
 const forcedDone = new Set();
 function forced() {
@@ -180,7 +199,8 @@ const COW_STATES = ['path', 'graze', 'wait', 'panic', 'inStall', 'gone', 'tal', 
 const HEN_STATES = ['in', 'out', 'home'];
 const GUEST_STATES = ['walk', 'eat', 'rest', 'away', 'sleep'];
 // Höchstdauer eines Sonderauftrags in Spielsekunden (ein Spieltag = 720 s Tag + kurze Nacht)
-const DUTY_MAX = { eier: 500, kadaver: 1200, feuer: 900, loeschen: 1200, krank: 4 * 720, leave: 600, wegbau: 2200, down: 300, wehr: 1e9, turm: 1e9, mahd: 1e9 };
+const DUTY_MAX = { eier: 500, kadaver: 1200, feuer: 900, loeschen: 1200, krank: 4 * 720, leave: 600, wegbau: 2200, down: 300, wehr: 1e9, turm: 1e9, mahd: 1e9,
+  spalte: (BALANCE.berg ? BALANCE.berg.fall.freeze : 300) + 60, bergung: 700, steigbau: 4 * 720, kreuz: 8 * 720 };   // Berg: Bautrupps und Träger steigen über mehrere Tage immer wieder auf
 const fin = v => typeof v === 'number' && Number.isFinite(v);
 const STATUS = flag('status'), statusT = new Map();
 const track = new Map();      // Bewohner-Id → { duty, dutyT, step, stepT, empty, pos, posT }
@@ -334,7 +354,7 @@ while (S.day <= days) {
 }
 saveLoad();
 console.log(`\nFertig: ${S.day - 1} Spieltage, ${steps} Schritte in ${((Date.now() - t0) / 1000).toFixed(1)} s, ${rebuilt} Gebäude wieder aufgebaut. Statistik: ` +
-  ['produced.bretter', 'produced.milch', 'produced.bergkaese', 'produced.ei', 'cooked', 'hunted', 'hunted.wolf', 'caught.forelle', 'guests.served', 'guests.dishes', 'kampf.ueberfaelle', 'kampf.wolf', 'kadaver.verscharrt', 'kadaver.graeber', 'ev.fire', 'hof.wolfHens'].map(k => `${k}=${Sim.stat(k)}`).join(' '));
+  ['produced.bretter', 'produced.milch', 'produced.bergkaese', 'produced.ei', 'cooked', 'hunted', 'hunted.wolf', 'caught.forelle', 'guests.served', 'guests.dishes', 'kampf.ueberfaelle', 'kampf.wolf', 'kadaver.verscharrt', 'kadaver.graeber', 'ev.fire', 'hof.wolfHens', 'berg.wetterstuerze', 'berg.stuerze', 'berg.gerettet', 'berg.tote', 'berg.vieh', 'berg.gesichert', 'berg.gipfel', 'berg.kreuz', 'burned.bretter', 'bruchholz'].map(k => `${k}=${Sim.stat(k)}`).join(' '));
 if (STATUS) { console.log('\nHäufigste Meldungen im ganzen Lauf:'); for (const [k, v] of [...toastN].sort((a, b) => b[1] - a[1]).slice(0, 30)) console.log('  ' + String(v).padStart(5) + '  ' + k.slice(0, 150)); }
 if (STATUS) { console.log('\nZeit je Status (Bewohner-Sekunden):'); for (const [k, v] of [...statusT].sort((a, b) => b[1] - a[1]).slice(0, 90)) console.log('  ' + String(v).padStart(7) + '  ' + k); }
 if (notes.size) { console.log('\nAuffälligkeiten (kein Abbruch):'); for (const [k, e] of notes) console.log(`  [${k}] ×${e.n} – zuerst ${e.first}`); }
