@@ -49,6 +49,8 @@ const Portraits = (() => {
       // Kampagne V: der Hauptmann der Obrigkeit (blauer Rock, hoher schwarzer Hut, grauer Schnauzbart) und die Witwe vom Sonnberg (graues Haar, schwarzes Tuch)
       hauptmann: { skin: '#d8a988', hair: '#8a8a84', hat: '#1d1d22', coat: '#2f4a7a', shirt: '#e6e0d0', brow: '#6a6a66', moustache: '#8a8a84', tall: true },
       notburga: { skin: '#e6c0a4', hair: '#b9b6ae', coat: '#2b2a2e', shirt: '#e9e6de', female: true, brow: '#8a8780' },
+      // Kampagne IV: der Oberaufseher der Finanzwache (graugrüner Dienstrock, Schirmkappe, grauer Schnauzbart)
+      griesbacher: { skin: '#dcae8e', hair: '#8d8a84', hat: '#3c4a44', coat: '#4a5a52', shirt: '#c9b46a', brow: '#5f5c57', moustache: '#8d8a84' },
     }[who];
     // Hintergrund: Himmel und Berge
     const sky = g.createLinearGradient(0, 0, 0, 200); sky.addColorStop(0, '#6f9fd1'); sky.addColorStop(0.7, '#d7e6ee'); g.fillStyle = sky; g.fillRect(0, 0, 200, 200);

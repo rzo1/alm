@@ -39,6 +39,18 @@ Kampagne III „Schafe und Gletscher“ (wird frei, sobald Kampagne II gemeister
 | 4 **Steinschlag** | Bergführer, Wegsicherung in fünf Abschnitten (Stangen, Stege, Drahtseil, Lawinenverbau), Führung und Bergung | den Steig zum Schafjoch sichern und drei zahlende Gäste hinauf- und heil zurückbringen | Steinschlag in der Jochrinne, ein Einzelgänger versteigt sich |
 | 5 **Der lange Trieb** | Unterstand, der große Trieb übers Joch mit Hund, Führer und Helfern, Entscheidung im Wettersturz | 22 Schafe zum Viehmarkt am Joch bringen und heil heimkehren – bis zum dritten Abend | Wettersturz auf halbem Weg, Neuschnee auf den Spalten, Wölfe am Rückweg |
 | 6 **Im ewigen Eis** | Gipfelkreuz in Etappen: zimmern, tragen, aufrichten, weihen | das Kreuz auf dem Eiskogel weihen, bevor der Winter das Joch schließt, und Herde und Leute durchbringen | früher Wintereinbruch, Lawine, Blitzschlag ins halbfertige Kreuz, knappe Vorräte |
+Kampagne IV „Schmugglerwaren“ (Grenzgebiet; in drei Missionen führen mehrere Wege zum Ziel – List, Geld oder Gewalt – je mit eigener Folge):
+
+| Mission | Neu | Ziel | Bedrohung |
+|---|---|---|---|
+| 1 **Die Grenze** | Kraxenkammer und Schwärzerbuch, Kundschafter, Ausguck, der erste Gang | einen Steig finden, 12 Salz herüberbringen und unter der Hand verkaufen | die Streife und ihr Sichtkegel |
+| 2 **Salz bei Nacht** | Tausch statt Taler, der Hehler, Mond, Nebel und Sicht, abwerfen oder rennen | 30 Salz und 8 Kaffee bis zum Abend des dritten Tages | Vollmond, ein Knecht im Arrest, satter Salzmarkt |
+| 3 **Das Versteck** | Verdacht, Almkreuz, doppelter Boden, Felsnische und Etappen | eine Hausdurchsuchung ohne Fund überstehen und 24 Stück weiterliefern | ein Zeuge, ein Finanzer in Zivil, Durchsuchung unter Zeitdruck |
+| 4 **Doppeltes Spiel** | Hinhalten, Schmieren, Konkurrenzbande, Lockvogel | den Verdacht drücken – verraten, schmieren oder mit List – und 14 Tabak und 6 Saccharin liefern | Rache der Verratenen, Schweigegeld, eine Falle am helllichten Tag |
+| 5 **Die Bande** | Helfer aus dem Tal, Ablenkung, bewaffnete Bedeckung | 68 Stück in fünf Tagen – schleichend oder im Durchbruch | ein Verräter, dichte Streifen, nach dem Gefecht die Warnung des Militärs |
+| 6 **Der Zöllner** | Oberaufseher Griesbacher, Sturm auf den Posten, Wachturm und Palisade | den Zöllner loswerden: kaufen, bloßstellen oder vertreiben | strenge Durchsuchungen, bei Gewalt ein Soldatentrupp mit Karabinern |
+| 7 **Über alle Berge** | Jochalm im Hochgebirge, der Pass als Übergang | ein letzter Coup über das Schafjoch – und die Entscheidung: reinwaschen, kämpfen oder fortgehen | Wettersturz, Gletscherspalten, die Strafexpedition |
+
 Kampagne V „Unsichere Zeiten“ – das Finale (`src/6p_missionen5.js`; Entscheidungen werden über die Missionen hinweg gemerkt, Speicher `almsim.krise.v1`):
 
 | Mission | Neu | Ziel | Würze |
@@ -50,7 +62,6 @@ Kampagne V „Unsichere Zeiten“ – das Finale (`src/6p_missionen5.js`; Entsch
 | 5 **Der Nachbar** | Boten, Tausch, Hilfe, Streit um die Weidegrenze, Bündnis, Beistand, Flüchtlinge | ein Bündnis schließen oder bewusst allein bleiben und den Überfall der Landsknechte bestehen | die Not der Schwaiger, der geizige Moarbauer, ein Hof geht unter |
 | 6 **Der harte Winter** | Schneelast, Wege räumen, Brennholz, Heu, hungrige Wölfe, kein Händler | mit den Leuten und dem Kern der Herde das Frühjahr erreichen | Vorräte, Leute und Nachbarn zu Beginn folgen aus den Missionen 1–5 |
 | 7 **Was bleibt** | ein letztes Frühjahr: Huldigungssteuer, Talschaftsbrief, Bleiben oder Gehen | drei letzte Entscheidungen – danach eines von sieben Enden (`Sim.krise.ende()`) mit Rückblick | die Gräber hinter der Kapelle, die Geretteten, was man gab und was man nahm |
-
 Eine Mission wird frei, sobald die vorige gemeistert ist (`?alle` an der Adresse schaltet zum Testen alle frei). Nach jedem Sieg lässt sich
 auf derselben Alm im Endlosspiel weiterspielen. Auf der Jochalm richtet der Händler beim Übergang ein Lager ein (dort wächst weder
 Nahrung noch Holz). Kampagnen ohne Missionen sind im Hauptmenü als „Demnächst“ sichtbar.
