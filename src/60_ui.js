@@ -203,7 +203,7 @@ const UI = (() => {
           ${playable(c) ? `<div class="mis-list">${missionList(c, i)}</div>` : ''}
           <div class="camp-f">${!playable(c) ? `${ic('lock')}<span>Demnächst</span>` : `<span>${c.missions.filter(ms => done[ms.id]).length} von ${c.missions.length} gemeistert</span>`}<small>${c.missions.length} Missionen</small></div>
         </div>`).join('')}</div>
-      <div id="menu-foot">Alles in diesem Spiel – Landschaft, Figuren, Klänge und Musik – entsteht prozedural im Browser.</div>`;
+      <div id="menu-foot">Alles in diesem Spiel – Landschaft, Figuren, Klänge und Musik – entsteht prozedural im Browser. <button class="linkbtn" data-m="feedback">Fehler melden · Rückmeldung</button></div>`;
     m.onclick = e => { const b = e.target.closest('[data-m]'); if (b && !b.disabled) { click(); Bus.emit('ui:menu', b.dataset.m); } };
     show('#menu', true); show('#hud', false);
   }
@@ -525,8 +525,8 @@ const UI = (() => {
     box.oninput = e => { const k = e.target.dataset.v; if (k) { set[k] = e.target.value / 100; onChange(k); } };
   }
   function openPause(endless) {
-    openModal('pause', `<h2>Pause</h2><button class="btn gold wide" data-p="resume">Weiterspielen</button><button class="btn wide" data-p="save">Spiel speichern</button><button class="btn wide" data-p="almanach">Almanach</button><button class="btn wide" data-p="settings">Einstellungen</button><button class="btn wide" data-p="menu">Speichern & zum Hauptmenü</button><div class="hint">Das Spiel speichert automatisch im Browser.</div>`);
-    $('#modal-box').onclick = e => { const b = e.target.closest('[data-p]'); if (b) { click(); const p = b.dataset.p; if (p !== 'save') closeModal(); if (p === 'almanach') Almanach.open(null, () => openPause(endless)); else Bus.emit('ui:pausemenu', p); } };
+    openModal('pause', `<h2>Pause</h2><button class="btn gold wide" data-p="resume">Weiterspielen</button><button class="btn wide" data-p="save">Spiel speichern</button><button class="btn wide" data-p="almanach">Almanach</button><button class="btn wide" data-p="settings">Einstellungen</button><button class="btn wide" data-p="feedback">Fehler melden · Rückmeldung</button><button class="btn wide" data-p="menu">Speichern & zum Hauptmenü</button><div class="hint">Das Spiel speichert automatisch im Browser.</div>`);
+    $('#modal-box').onclick = e => { const b = e.target.closest('[data-p]'); if (b) { click(); const p = b.dataset.p; if (p !== 'save') closeModal(); if (p === 'almanach') Almanach.open(null, () => openPause(endless)); else if (p === 'feedback') Feedback.open(null, () => openPause(endless)); else Bus.emit('ui:pausemenu', p); } };
   }
   // stats: [[Symbol, Wert, Beschriftung], …]; next: Titel der nächsten Mission oder null
   function victory(v, stats, next) {

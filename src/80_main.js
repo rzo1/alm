@@ -306,7 +306,7 @@ const Game = (() => {
     requestAnimationFrame(frame);
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
     const S = Sim.S; if (!S) return;
-    const paused = state === 'game' && (UI.modal === 'pause' || UI.modal === 'settings' || UI.modal === 'trade' || UI.modal === 'defeat' || UI.modal === 'almanach');
+    const paused = state === 'game' && (UI.modal === 'pause' || UI.modal === 'settings' || UI.modal === 'trade' || UI.modal === 'defeat' || UI.modal === 'almanach' || UI.modal === 'feedback');
     const sp = state === 'game' ? (paused ? 0 : speed) : 1;
     if (sp > 0 && !simHalt) { const simDt = dt * sp, n = Math.ceil(simDt / (1 / 30)); try { for (let i = 0; i < n; i++) Sim.update(simDt / n); simErr = 0; } catch (e) { simFail(e); } }
     keyControls(dt);
