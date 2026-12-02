@@ -56,7 +56,8 @@ BUILD_ORDER.push('fischer');                                        // erscheint
   `UI.ext.act.name = (sel, S) => …` (Klick auf `data-act="name"`), `UI.ext.agent.push((a, S) => html)`. Helfer `UI.ic(ware)`, `UI.bar(prozent)`, `UI.toast`, `UI.openModal`.
 - Symbole: `Icons.D.name = g => { … }` (Canvas-2D, 64×64). Jede neue Ware braucht ein Symbol gleichen Namens.
 - Klänge: `Sound.FX.name = (a, b) => { … }` mit `Sound.kit` (`tone`, `noise`, `now`), abspielen mit `Sound.play/playAt`.
-- Eingabe: `Game.hooks.click.push((sx, sy, hit, touch) => true|false)`.
+- Eingabe: `Game.hooks.click.push((sx, sy, hit, touch) => true|false)`; `Game.hooks.rclick.push((sx, sy) => true|false)` (Rechtsklick ohne Ziehen, `true` = war ein Befehl);
+  `Game.hooks.drag.push(pointerdownEreignis => null | { move(x, y), end(x, y), cancel() })` (ein Modul übernimmt das Ziehen, z. B. Auswahlrahmen – sonst Karte verschieben/drehen wie gewohnt).
 - Missionen: `Tutorial.CHECK.art = (g, S) => [erfüllt, 'Fortschritt']`, `Tutorial.ACT.name = a => …`.
 
 ## Tests

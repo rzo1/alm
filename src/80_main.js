@@ -154,8 +154,9 @@ const Game = (() => {
   }
   function rotBy(d, tilt) { Cam.taz += d; Cam.ttilt += tilt || 0; rotAcc += Math.abs(d); if (rotAcc > (IS_TOUCH ? 0.2 : 0.5)) flag('camRot'); }
   function zoomBy(f) { Cam.tdist *= f; zoomAcc += Math.abs(Math.log(f)); if (zoomAcc > (IS_TOUCH ? 0.25 : 0.45)) flag('camZoom'); }
-  // Erweiterungspunkt: click(sx, sy, hit, touch) → true, wenn der Klick verarbeitet ist
-  const HOOKS = { click: [] };
+  // Erweiterungspunkte: click(sx, sy, hit, touch) → true, wenn der Klick verarbeitet ist; rclick(sx, sy) → true, wenn der Rechtsklick
+  // (ohne Ziehen) ein Befehl war; drag(pointerdown-Ereignis) → { move(x, y), end(x, y), cancel() }, wenn das Modul das Ziehen übernimmt
+  const HOOKS = { click: [], rclick: [], drag: [] };
   function onClick(sx, sy, touch) {
     if (!placing && HOOKS.click.length) { const h = Gfx.pick(sx, sy); if (HOOKS.click.some(f => f(sx, sy, h, touch))) return; }
     if (placing) { if (touch) movePlacing(sx, sy); else { movePlacing(sx, sy); confirmPlacing(keys.has('shift')); } return; }
@@ -172,8 +173,8 @@ const Game = (() => {
       startAudio(); canvas.setPointerCapture(e.pointerId);
       ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
       if (state !== 'game') return;
-      if (ptrs.size === 1) drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, btn: e.button, moved: false, touch: e.pointerType === 'touch' };
-      else if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), a: Math.atan2(b.y - a.y, b.x - a.x), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 }; if (drag) drag.moved = true; }
+      if (ptrs.size === 1) { drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, btn: e.button, moved: false, touch: e.pointerType === 'touch', own: null }; if (!placing) for (const f of HOOKS.drag) if ((drag.own = f(e))) break; }
+      else if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), a: Math.atan2(b.y - a.y, b.x - a.x), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 }; if (drag) { drag.moved = true; if (drag.own) { drag.own.cancel(); drag.own = null; } } }
     });
     canvas.addEventListener('pointermove', e => {
       const p = ptrs.get(e.pointerId);
@@ -189,7 +190,7 @@ const Game = (() => {
       } else if (drag && ptrs.size === 1) {
         const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
         if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > (drag.touch ? 10 : 5)) drag.moved = true;
-        if (drag.moved) { if (drag.btn === 0) panBy(dx, dy); else rotBy(-dx * 0.006, dy * 0.004); }
+        if (drag.moved) { if (drag.own) drag.own.move(e.clientX, e.clientY); else if (drag.btn === 0) panBy(dx, dy); else rotBy(-dx * 0.006, dy * 0.004); }
         drag.x = e.clientX; drag.y = e.clientY;
       }
     });
@@ -197,8 +198,10 @@ const Game = (() => {
       if (!ptrs.has(e.pointerId)) return;
       ptrs.delete(e.pointerId); pinch = null;
       if (state === 'game' && drag && ptrs.size === 0) {
-        if (!drag.moved) { if (drag.btn === 0) onClick(e.clientX, e.clientY, drag.touch); else if (drag.btn === 2) { if (placing) cancelPlacing(); else UI.select(null); } }
+        if (!drag.moved) { if (drag.btn === 0) onClick(e.clientX, e.clientY, drag.touch); else if (drag.btn === 2) { if (placing) cancelPlacing(); else if (!HOOKS.rclick.some(f => f(e.clientX, e.clientY))) UI.select(null); } }
+        else if (drag.own && e.type === 'pointerup') { drag.own.end(e.clientX, e.clientY); drag.own = null; }
       }
+      if (drag && drag.own && (ptrs.size === 0 || state !== 'game')) { drag.own.cancel(); drag.own = null; }
       if (ptrs.size === 0) drag = null; else if (drag) drag.moved = true;
     };
     canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
