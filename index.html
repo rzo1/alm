@@ -217,6 +217,7 @@ textarea.fb-in{resize:vertical;min-height:96px}
 #dev-box .dev-n{font-size:10.5px;color:#999;border-top:1px solid #444;padding-top:5px}#dev-box code{color:#ffd24a;word-break:break-all}
 /* Stand als Datei */
 #modal-box .pair{display:flex;gap:8px;margin:6px 0}#modal-box .pair .btn{flex:1 1 0;min-width:0;font-size:14px;padding:8px 6px}
+.tp.low{color:#ffb38a}
 
 </style>
 </head>
@@ -237,7 +238,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 <script>
 (function(){
 'use strict';
-const VERSION = "2026-12-03 · 2347309";
+const VERSION = "2026-12-03 · fe546d8";
 
 /* ===================== 00_core.js ===================== */
 // ---------------------------------------------------------------------------
@@ -1499,6 +1500,7 @@ __MOD = '20_sim';
 // SPIELLOGIK: Zustand, Gebäude, Produktionsketten, Bewohner, Kühe, Wetter, Handel.
 // Kennt weder three.js noch DOM – der gesamte Zustand S ist reines JSON (Speichern/Laden).
 // ---------------------------------------------------------------------------
+BALANCE.satt = BALANCE.satt || {};   // Marktsättigung je Ware: { n: Stück zum vollen Preis, min: Preisanteil am Boden } – siehe sell()
 const Sim = (() => {
   let S = null;
   // Erweiterungspunkte für Module in eigenen Dateien (siehe src/ERWEITERN.md)
@@ -2593,11 +2595,30 @@ const Sim = (() => {
     else if (!SEASONS[was].trader) Bus.emit('toast', `${SEASONS[S.season].name}: Der Saumpfad ist wieder frei, der Händler kommt bald.`, 'good');
     else Bus.emit('toast', `Es wird ${SEASONS[S.season].name}.`);
   }
+  // Marktsättigung: Für Waren in BALANCE.satt ({ ware: { n, min } }) zahlt der Händler nur die ersten n Stück voll. Was darüber
+  // hinaus in kurzer Zeit auf den Markt kommt, drückt den Preis – linear bis auf den Anteil min bei 2 · n Stück. Die verkaufte
+  // Menge steht in S.markt[ware] und halbiert sich jeden Tag (der Markt erholt sich). Andere Waren behalten ihren festen Preis.
+  const sattK = (res, g) => { const s = BALANCE.satt[res]; return s ? clamp(1 - (1 - s.min) * Math.max(0, g - s.n) / s.n, s.min, 1) : 1; };
+  const glut = res => (S.markt && S.markt[res]) || 0;
+  // Preis des nächsten Stücks beim wartenden Händler (0 = nimmt er nicht)
+  function priceNow(res) { const t = S.trader; return t && t.prices[res] > 0 ? t.prices[res] * sattK(res, glut(res)) : 0; }
+  // Erlös für n Stück, Stück für Stück gerechnet
+  function sellValue(res, n) {
+    const t = S.trader; if (!t || !(t.prices[res] > 0)) return 0;
+    if (!BALANCE.satt[res]) return n * t.prices[res];
+    let sum = 0, g = glut(res); for (let i = 0; i < n; i++) sum += t.prices[res] * sattK(res, g + i);
+    return sum;
+  }
   function sell(res, n) {
     const t = S.trader; if (!t || t.state !== 'waiting') return 0;
     n = Math.min(n, Math.floor(S.res[res] || 0)); if (n <= 0) return 0;
     if (!(t.prices[res] > 0)) return 0;
-    S.res[res] -= n; S.res.taler += n * t.prices[res]; addStat('sold.' + res, n); addStat('earned', n * t.prices[res]);
+    let got = sellValue(res, n);
+    if (BALANCE.satt[res]) {   // Bruchteile eines Talers gehen nicht verloren, sondern in den nächsten Verkauf (S.marktRest)
+      if (!S.markt) S.markt = {}; S.markt[res] = glut(res) + n;
+      got += S.marktRest || 0; S.marktRest = got - Math.floor(got + 1e-9); got = Math.floor(got + 1e-9);
+    }
+    S.res[res] -= n; S.res.taler += got; addStat('sold.' + res, n); addStat('earned', got);
     if (res === 'milch') trimMilk();
     Bus.emit('sold', res, n); return n;
   }
@@ -2775,7 +2796,7 @@ const Sim = (() => {
     if (!S.frozenClock) {
       const night = S.clock > nightFrom() + 0.5 || S.clock < nightTo() - 0.5;
       S.clock += dt * 24 / BALANCE.dayLength * (night ? BALANCE.nightSpeed : 1);
-      if (S.clock >= 24) { S.clock -= 24; S.day++; stepSeason(); Bus.emit('newday', S.day); }
+      if (S.clock >= 24) { S.clock -= 24; S.day++; stepSeason(); if (S.markt) for (const k in S.markt) { S.markt[k] *= 0.5; if (S.markt[k] < 0.5) delete S.markt[k]; } Bus.emit('newday', S.day); }
     }
     stepWeather(dt);
     for (const b of S.buildings) {
@@ -2820,7 +2841,7 @@ const Sim = (() => {
     unlockAll,
     // Module richten sich über Sim.hooks.endless darauf ein (z. B. Heu für den ersten Winter, siehe 2a_jahr.js)
     goEndless() { S.mode = 'endless'; unlockAll(); S.seasons = true; S.nextMarket = Math.max(S.nextMarket || 0, S.day + 1); for (const h of HOOKS.endless) h(S); },
-    damage, repair, repairCost, hpOf, usable, SAVE_VERSION,
+    damage, repair, repairCost, hpOf, usable, SAVE_VERSION, priceNow, sellValue, glut,
     setStaff, staffOf, maxStaff, crewOf, pastureOfStall, setPasture, moveCow, moveCowBlock, assignPastures,
     setKeepKaese(n) { S.keepKaese = clamp(Math.round(n), 0, 20); },
     prop, comfortOf, worth, upgrade, nextLevel, annexesOf, annexOptions, addAnnex, annexBlock, annexCost,
@@ -7269,6 +7290,9 @@ RES_ORDER.push('ei', 'mehl', 'schmarrn', 'kuchen', 'nocken');
 FOOD.push(['ei', 1], ['schmarrn', 6], ['kuchen', 9], ['nocken', 5]);
 Object.assign(BALANCE.prices, { ei: 2, schmarrn: 10, kuchen: 20, nocken: 10 });
 BALANCE.buy.mehl = 2;
+// Eier und Eierspeisen sättigen den Markt (Kern: BALANCE.satt): Der Xaver wird im Tal nur eine begrenzte Menge los – wer ihm den
+// Korb überfüllt, bekommt für jedes weitere Ei weniger. Sonst wären Hühner Geld ohne Ende.
+Object.assign(BALANCE.satt, { ei: { n: 30, min: 0.1 }, schmarrn: { n: 12, min: 0.3 }, kuchen: { n: 10, min: 0.3 }, nocken: { n: 12, min: 0.3 } });
 BALANCE.hof = {
   henPrice: 3, eggTime: 75, eggCap: 12, shutLay: 0.25,   // ein frei laufendes Huhn legt alle 75 s ein Ei, eingesperrt nur ein Viertel davon
   henSpeed: 1.1, dusk: 19.5, dawn: 5.5,                  // ab der Dämmerung gehen die Hühner von selbst hinein
@@ -19463,7 +19487,7 @@ const UI = (() => {
     const S = Sim.S, t = S.trader; if (!t || t.state !== 'waiting') return null;
     const tg = (S.mode === 'tutorial' && MISSIONS[S.mission] && MISSIONS[S.mission].tradeGoals) || {};   // Zielmarken der laufenden Mission
     const goal = k => tg[k] ? `<small>verkauft ${Math.min(Sim.stat('sold.' + k), tg[k])} / ${tg[k]}</small>` : '';
-    const row = (k, extra) => `<div class="trow">${ic(k, 'lg')}<div class="tn"><b>${RES[k].name}</b>${extra || ''}</div><div class="ts">Vorrat <b>${Math.floor(S.res[k])}</b></div><div class="tp">${ic('taler')} ${t.prices[k]}</div>
+    const row = (k, extra) => `<div class="trow">${ic(k, 'lg')}<div class="tn"><b>${RES[k].name}</b>${extra || ''}</div><div class="ts">Vorrat <b>${Math.floor(S.res[k])}</b></div><div class="tp${Sim.priceNow(k) < t.prices[k] - 0.05 ? ' low' : ''}" title="${Sim.priceNow(k) < t.prices[k] - 0.05 ? 'Der Markt ist gesättigt – für weitere Stücke zahlt der Händler weniger. Er erholt sich über die nächsten Tage.' : ''}">${ic('taler')} ${Sim.priceNow(k) < t.prices[k] - 0.05 ? Sim.priceNow(k).toFixed(1).replace('.', ',') + ' ↓' : t.prices[k]}</div>
       <div class="tb">${[1, 5, 999].map(n => `<button class="btn" data-sell="${k}:${n}" ${S.res[k] >= 1 ? '' : 'disabled'}>${n === 999 ? 'Alle' : n}</button>`).join('')}</div></div>`;
     const brow = k => `<div class="trow">${ic(k, 'lg')}<div class="tn"><b>${RES[k].name}</b></div><div class="ts">Vorrat <b>${Math.floor(S.res[k])}</b></div><div class="tp">${ic('taler')} ${Sim.buyPrice(k)}</div>
       <div class="tb">${[1, 5, 20].map(n => `<button class="btn" data-buy="${k}:${n}" ${S.res.taler >= Sim.buyPrice(k) ? '' : 'disabled'}>${n}</button>`).join('')}</div></div>`;

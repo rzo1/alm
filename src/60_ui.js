@@ -502,7 +502,7 @@ const UI = (() => {
     const S = Sim.S, t = S.trader; if (!t || t.state !== 'waiting') return null;
     const tg = (S.mode === 'tutorial' && MISSIONS[S.mission] && MISSIONS[S.mission].tradeGoals) || {};   // Zielmarken der laufenden Mission
     const goal = k => tg[k] ? `<small>verkauft ${Math.min(Sim.stat('sold.' + k), tg[k])} / ${tg[k]}</small>` : '';
-    const row = (k, extra) => `<div class="trow">${ic(k, 'lg')}<div class="tn"><b>${RES[k].name}</b>${extra || ''}</div><div class="ts">Vorrat <b>${Math.floor(S.res[k])}</b></div><div class="tp">${ic('taler')} ${t.prices[k]}</div>
+    const row = (k, extra) => `<div class="trow">${ic(k, 'lg')}<div class="tn"><b>${RES[k].name}</b>${extra || ''}</div><div class="ts">Vorrat <b>${Math.floor(S.res[k])}</b></div><div class="tp${Sim.priceNow(k) < t.prices[k] - 0.05 ? ' low' : ''}" title="${Sim.priceNow(k) < t.prices[k] - 0.05 ? 'Der Markt ist gesättigt – für weitere Stücke zahlt der Händler weniger. Er erholt sich über die nächsten Tage.' : ''}">${ic('taler')} ${Sim.priceNow(k) < t.prices[k] - 0.05 ? Sim.priceNow(k).toFixed(1).replace('.', ',') + ' ↓' : t.prices[k]}</div>
       <div class="tb">${[1, 5, 999].map(n => `<button class="btn" data-sell="${k}:${n}" ${S.res[k] >= 1 ? '' : 'disabled'}>${n === 999 ? 'Alle' : n}</button>`).join('')}</div></div>`;
     const brow = k => `<div class="trow">${ic(k, 'lg')}<div class="tn"><b>${RES[k].name}</b></div><div class="ts">Vorrat <b>${Math.floor(S.res[k])}</b></div><div class="tp">${ic('taler')} ${Sim.buyPrice(k)}</div>
       <div class="tb">${[1, 5, 20].map(n => `<button class="btn" data-buy="${k}:${n}" ${S.res.taler >= Sim.buyPrice(k) ? '' : 'disabled'}>${n}</button>`).join('')}</div></div>`;

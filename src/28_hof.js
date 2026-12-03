@@ -54,6 +54,9 @@ RES_ORDER.push('ei', 'mehl', 'schmarrn', 'kuchen', 'nocken');
 FOOD.push(['ei', 1], ['schmarrn', 6], ['kuchen', 9], ['nocken', 5]);
 Object.assign(BALANCE.prices, { ei: 2, schmarrn: 10, kuchen: 20, nocken: 10 });
 BALANCE.buy.mehl = 2;
+// Eier und Eierspeisen sättigen den Markt (Kern: BALANCE.satt): Der Xaver wird im Tal nur eine begrenzte Menge los – wer ihm den
+// Korb überfüllt, bekommt für jedes weitere Ei weniger. Sonst wären Hühner Geld ohne Ende.
+Object.assign(BALANCE.satt, { ei: { n: 30, min: 0.1 }, schmarrn: { n: 12, min: 0.3 }, kuchen: { n: 10, min: 0.3 }, nocken: { n: 12, min: 0.3 } });
 BALANCE.hof = {
   henPrice: 3, eggTime: 75, eggCap: 12, shutLay: 0.25,   // ein frei laufendes Huhn legt alle 75 s ein Ei, eingesperrt nur ein Viertel davon
   henSpeed: 1.1, dusk: 19.5, dawn: 5.5,                  // ab der Dämmerung gehen die Hühner von selbst hinein

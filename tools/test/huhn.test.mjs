@@ -60,3 +60,26 @@ test('In Missionen bricht die Pest nicht von selbst aus; ein einzelner voller H�
   assert.ok(!p.list.some(b => b.pest), 'in Missionen kein zufälliger Ausbruch');
   assert.ok(p.Sim.hof.crowd(p.list[0]).lay < 0.3, 'das Gedränge bremst aber auch dort');
 });
+
+test('Eierpreis: Der Händler zahlt nur eine begrenzte Menge voll – wer den Markt überschwemmt, bekommt je Ei immer weniger; der Markt erholt sich', () => {
+  const g = boot('endlos', 3), { Sim } = g, S = Sim.S, SA = g.BALANCE.satt.ei;
+  const markt = () => { S.trader = { x: 0, z: 0, hd: 0, state: 'waiting', path: [], pi: 0, prices: { ei: 2, bergkaese: 20 }, t: 1e9, anim: 'idle' }; };
+  markt(); S.res.ei = 2000; S.res.bergkaese = 50; S.res.taler = 0;
+  assert.equal(Sim.priceNow('ei'), 2);
+  assert.equal(Sim.sell('ei', SA.n), SA.n); assert.equal(S.res.taler, SA.n * 2, 'die ersten Eier zum vollen Preis');
+  const t1 = S.res.taler; Sim.sell('ei', SA.n); const zweite = S.res.taler - t1;
+  assert.ok(zweite < SA.n * 2 * 0.65 && zweite > SA.n * 2 * 0.4, `die nächsten ${SA.n} bringen deutlich weniger (${zweite})`);
+  assert.ok(Sim.priceNow('ei') <= 2 * SA.min + 0.001, 'danach ist der Preis am Boden');
+  const t2 = S.res.taler; Sim.sell('ei', 500); const flut = S.res.taler - t2;
+  assert.ok(Math.abs(flut - 500 * 2 * SA.min) <= 1.01, `500 weitere Eier bringen nur ${flut} Taler`);
+  assert.ok(Number.isInteger(S.res.taler), 'Taler bleiben ganze Zahlen'); assert.ok(S.marktRest >= 0 && S.marktRest < 1);
+  // einzeln verkauft kommt dasselbe heraus wie auf einmal (Bruchteile gehen nicht verloren)
+  const t3 = S.res.taler; for (let i = 0; i < 20; i++) Sim.sell('ei', 1); assert.ok(Math.abs((S.res.taler - t3) - 20 * 2 * SA.min) <= 1.01);
+  // andere Waren sind nicht betroffen
+  const t4 = S.res.taler; Sim.sell('bergkaese', 50); assert.equal(S.res.taler - t4, 1000);
+  // der Markt erholt sich über die Tage; der Stand bleibt JSON
+  const g0 = Sim.glut('ei'); for (let i = 0; i < 6; i++) { S.clock = 23.99; g.tick(2); }
+  assert.ok(Sim.glut('ei') < g0 / 30, `Überangebot baut sich ab (${g0} → ${Sim.glut('ei').toFixed(1)})`);
+  Sim.load(JSON.parse(JSON.stringify(S))); markt(); Sim.S.trader = S.trader;
+  assert.ok(Sim.priceNow('ei') > 1.9, 'nach einer Woche zahlt er wieder voll');
+});

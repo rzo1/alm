@@ -2,6 +2,7 @@
 // SPIELLOGIK: Zustand, Gebäude, Produktionsketten, Bewohner, Kühe, Wetter, Handel.
 // Kennt weder three.js noch DOM – der gesamte Zustand S ist reines JSON (Speichern/Laden).
 // ---------------------------------------------------------------------------
+BALANCE.satt = BALANCE.satt || {};   // Marktsättigung je Ware: { n: Stück zum vollen Preis, min: Preisanteil am Boden } – siehe sell()
 const Sim = (() => {
   let S = null;
   // Erweiterungspunkte für Module in eigenen Dateien (siehe src/ERWEITERN.md)
@@ -1096,11 +1097,30 @@ const Sim = (() => {
     else if (!SEASONS[was].trader) Bus.emit('toast', `${SEASONS[S.season].name}: Der Saumpfad ist wieder frei, der Händler kommt bald.`, 'good');
     else Bus.emit('toast', `Es wird ${SEASONS[S.season].name}.`);
   }
+  // Marktsättigung: Für Waren in BALANCE.satt ({ ware: { n, min } }) zahlt der Händler nur die ersten n Stück voll. Was darüber
+  // hinaus in kurzer Zeit auf den Markt kommt, drückt den Preis – linear bis auf den Anteil min bei 2 · n Stück. Die verkaufte
+  // Menge steht in S.markt[ware] und halbiert sich jeden Tag (der Markt erholt sich). Andere Waren behalten ihren festen Preis.
+  const sattK = (res, g) => { const s = BALANCE.satt[res]; return s ? clamp(1 - (1 - s.min) * Math.max(0, g - s.n) / s.n, s.min, 1) : 1; };
+  const glut = res => (S.markt && S.markt[res]) || 0;
+  // Preis des nächsten Stücks beim wartenden Händler (0 = nimmt er nicht)
+  function priceNow(res) { const t = S.trader; return t && t.prices[res] > 0 ? t.prices[res] * sattK(res, glut(res)) : 0; }
+  // Erlös für n Stück, Stück für Stück gerechnet
+  function sellValue(res, n) {
+    const t = S.trader; if (!t || !(t.prices[res] > 0)) return 0;
+    if (!BALANCE.satt[res]) return n * t.prices[res];
+    let sum = 0, g = glut(res); for (let i = 0; i < n; i++) sum += t.prices[res] * sattK(res, g + i);
+    return sum;
+  }
   function sell(res, n) {
     const t = S.trader; if (!t || t.state !== 'waiting') return 0;
     n = Math.min(n, Math.floor(S.res[res] || 0)); if (n <= 0) return 0;
     if (!(t.prices[res] > 0)) return 0;
-    S.res[res] -= n; S.res.taler += n * t.prices[res]; addStat('sold.' + res, n); addStat('earned', n * t.prices[res]);
+    let got = sellValue(res, n);
+    if (BALANCE.satt[res]) {   // Bruchteile eines Talers gehen nicht verloren, sondern in den nächsten Verkauf (S.marktRest)
+      if (!S.markt) S.markt = {}; S.markt[res] = glut(res) + n;
+      got += S.marktRest || 0; S.marktRest = got - Math.floor(got + 1e-9); got = Math.floor(got + 1e-9);
+    }
+    S.res[res] -= n; S.res.taler += got; addStat('sold.' + res, n); addStat('earned', got);
     if (res === 'milch') trimMilk();
     Bus.emit('sold', res, n); return n;
   }
@@ -1278,7 +1298,7 @@ const Sim = (() => {
     if (!S.frozenClock) {
       const night = S.clock > nightFrom() + 0.5 || S.clock < nightTo() - 0.5;
       S.clock += dt * 24 / BALANCE.dayLength * (night ? BALANCE.nightSpeed : 1);
-      if (S.clock >= 24) { S.clock -= 24; S.day++; stepSeason(); Bus.emit('newday', S.day); }
+      if (S.clock >= 24) { S.clock -= 24; S.day++; stepSeason(); if (S.markt) for (const k in S.markt) { S.markt[k] *= 0.5; if (S.markt[k] < 0.5) delete S.markt[k]; } Bus.emit('newday', S.day); }
     }
     stepWeather(dt);
     for (const b of S.buildings) {
@@ -1323,7 +1343,7 @@ const Sim = (() => {
     unlockAll,
     // Module richten sich über Sim.hooks.endless darauf ein (z. B. Heu für den ersten Winter, siehe 2a_jahr.js)
     goEndless() { S.mode = 'endless'; unlockAll(); S.seasons = true; S.nextMarket = Math.max(S.nextMarket || 0, S.day + 1); for (const h of HOOKS.endless) h(S); },
-    damage, repair, repairCost, hpOf, usable, SAVE_VERSION,
+    damage, repair, repairCost, hpOf, usable, SAVE_VERSION, priceNow, sellValue, glut,
     setStaff, staffOf, maxStaff, crewOf, pastureOfStall, setPasture, moveCow, moveCowBlock, assignPastures,
     setKeepKaese(n) { S.keepKaese = clamp(Math.round(n), 0, 20); },
     prop, comfortOf, worth, upgrade, nextLevel, annexesOf, annexOptions, addAnnex, annexBlock, annexCost,
