@@ -198,6 +198,7 @@ const UI = (() => {
     }).join('');
     const m = $('#menu');
     m.innerHTML = `
+      <button class="ibtn" id="btn-fs" data-m="fullscreen" data-fs title="Vollbild (F)">⛶</button>
       <div id="title"><div class="title-sub">Eine Wirtschaftssimulation in den Alpen</div><h1>ALMSIMULATOR</h1><div class="title-orn"><i></i><span>✦</span><i></i></div></div>
       <div id="menu-main" class="wood panel">
         <button class="btn gold big" data-m="start">Tutorial starten</button>
@@ -533,8 +534,8 @@ const UI = (() => {
     box.oninput = e => { const k = e.target.dataset.v; if (k) { set[k] = e.target.value / 100; onChange(k); } };
   }
   function openPause(endless) {
-    openModal('pause', `<h2>Pause</h2><button class="btn gold wide" data-p="resume">Weiterspielen</button><button class="btn wide" data-p="save">Spiel speichern</button><div class="pair"><button class="btn" data-p="export" title="Offline-Kopie: Spielstand und Fortschritt als Datei herunterladen">Als Datei sichern</button><button class="btn" data-p="import" title="Einen als Datei gesicherten Spielstand laden">Aus Datei laden</button></div><button class="btn wide" data-p="almanach">Almanach</button><button class="btn wide" data-p="settings">Einstellungen</button><button class="btn wide" data-p="feedback">Fehler melden · Rückmeldung</button><button class="btn wide" data-p="menu">Speichern & zum Hauptmenü</button><div class="hint">Das Spiel speichert automatisch im Browser.</div>`);
-    $('#modal-box').onclick = e => { const b = e.target.closest('[data-p]'); if (b) { click(); const p = b.dataset.p; if (p !== 'save') closeModal(); if (p === 'almanach') Almanach.open(null, () => openPause(endless)); else if (p === 'feedback') Feedback.open(null, () => openPause(endless)); else Bus.emit('ui:pausemenu', p); } };
+    openModal('pause', `<h2>Pause</h2><button class="btn gold wide" data-p="resume">Weiterspielen</button><button class="btn wide" data-p="save">Spiel speichern</button><div class="pair"><button class="btn" data-p="export" title="Offline-Kopie: Spielstand und Fortschritt als Datei herunterladen">Als Datei sichern</button><button class="btn" data-p="import" title="Einen als Datei gesicherten Spielstand laden">Aus Datei laden</button></div><button class="btn wide" data-p="almanach">Almanach</button><button class="btn wide" data-p="settings">Einstellungen</button><button class="btn wide" data-p="fullscreen" data-fs>Vollbild an / aus</button><button class="btn wide" data-p="feedback">Fehler melden · Rückmeldung</button><button class="btn wide" data-p="menu">Speichern & zum Hauptmenü</button><div class="hint">Das Spiel speichert automatisch im Browser.</div>`);
+    $('#modal-box').onclick = e => { const b = e.target.closest('[data-p]'); if (b) { click(); const p = b.dataset.p; if (p !== 'save' && p !== 'fullscreen') closeModal(); if (p === 'almanach') Almanach.open(null, () => openPause(endless)); else if (p === 'feedback') Feedback.open(null, () => openPause(endless)); else Bus.emit('ui:pausemenu', p); } };
   }
   // stats: [[Symbol, Wert, Beschriftung], …]; next: Titel der nächsten Mission oder null
   function victory(v, stats, next) {

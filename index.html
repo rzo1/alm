@@ -3,15 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Almsimulator">
+<meta name="theme-color" content="#0b0f12">
 <title>ALMSIMULATOR</title>
 <link rel="icon" href="data:,">
 <style>
 :root{--wood:none;--wood-dark:none;--gold:#f2c94c;--cream:#f7ecd0;--ink:#2a1a0c;--iron:#1b1917;--iron2:#4d4841}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;overflow:hidden;background:#0b0f12;color:var(--cream);font-family:"Palatino Linotype",Palatino,"Book Antiqua","URW Palladio L",Georgia,serif;font-size:15px;-webkit-user-select:none;user-select:none;touch-action:none;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;width:100%;position:fixed;inset:0;overscroll-behavior:none;-webkit-text-size-adjust:100%;-webkit-touch-callout:none;overflow:hidden;background:#0b0f12;color:var(--cream);font-family:"Palatino Linotype",Palatino,"Book Antiqua","URW Palladio L",Georgia,serif;font-size:15px;-webkit-user-select:none;user-select:none;touch-action:none;-webkit-tap-highlight-color:transparent}
 #view{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none}
 .hidden{display:none!important}
-#ui{position:fixed;inset:0;pointer-events:none;z-index:5}
+#ui{position:fixed;inset:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);pointer-events:none;z-index:5}
 #ui button,#ui input,#hud>*,#menu>*,#modal{pointer-events:auto}
 h1,h2,h3,h4{margin:0;font-weight:700;letter-spacing:.04em}
 /* ---------- geschnitztes Holz mit Schmiedeeisen-Beschlag ---------- */
@@ -64,11 +69,11 @@ h1,h2,h3,h4{margin:0;font-weight:700;letter-spacing:.04em}
 .obj-h small{color:var(--gold);letter-spacing:.14em;text-transform:uppercase;font-size:11px}.obj-h h3{font-size:19px;margin:1px 0 8px;color:#fff3d2}
 .goal{display:flex;gap:9px;margin:7px 0;line-height:1.3;font-size:14px}.goal i{flex:none;width:19px;height:19px;border-radius:4px;border:2px solid var(--iron);background:#241709;font-style:normal;font-size:13px;line-height:15px;text-align:center;color:#2a1a06}
 .goal.done{opacity:.6}.goal.done i{background:var(--gold)}.goal.done span{text-decoration:line-through}.goal.locked{opacity:.4}.goal.info i{border-color:transparent;background:none;color:var(--gold);font-size:14px}.goal b{color:var(--gold);white-space:nowrap}
-#info{position:absolute;top:var(--top,74px);right:8px;width:min(310px,calc(100vw - 16px));padding:14px 16px 14px;max-height:calc(100vh - var(--top,74px) - var(--bar,136px) - 4px);overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
+#info{position:absolute;top:var(--top,74px);right:8px;width:min(310px,calc(100vw - 16px));padding:14px 16px 14px;max-height:calc(100dvh - var(--top,74px) - var(--bar,136px) - 4px);overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
 #info .close,.pop .close{position:sticky;top:0;float:right;right:auto;margin:-6px -8px 2px 8px}
 .idle{color:#ffab8f;font-weight:700}.idle-hint{margin-top:4px}
 /* Klappfenster unter der oberen Leiste: Vorrat und Meldungen */
-.pop{position:absolute;top:var(--top,74px);left:8px;width:min(400px,calc(100vw - 16px));max-height:calc(100vh - var(--top,74px) - var(--bar,136px) - 4px);overflow:auto;overscroll-behavior:contain;touch-action:pan-y;padding:14px 14px 10px;z-index:8}
+.pop{position:absolute;top:var(--top,74px);left:8px;width:min(400px,calc(100vw - 16px));max-height:calc(100dvh - var(--top,74px) - var(--bar,136px) - 4px);overflow:auto;overscroll-behavior:contain;touch-action:pan-y;padding:14px 14px 10px;z-index:8}
 .pop h3{font-size:20px;color:#fff3d2}
 .vrow{display:flex;gap:9px;align-items:flex-start;padding:5px 0;border-bottom:1px solid rgba(0,0,0,.3)}.vrow>.ic{flex:none;width:28px;height:28px;margin-top:2px}.vn{flex:1;min-width:0}.vn b{display:block;font-size:14.5px}
 .vn small{display:block;font-size:12px;opacity:.85;line-height:1.3}.vn .vf{color:var(--gold);opacity:1}.vv{font-size:17px;font-variant-numeric:tabular-nums;min-width:34px;text-align:right}.vrow.zero{opacity:.55}
@@ -112,22 +117,22 @@ h1,h2,h3,h4{margin:0;font-weight:700;letter-spacing:.04em}
 #letterbox i{position:fixed;left:0;right:0;height:0;background:#000;transition:height 1.2s;z-index:30}#letterbox i:first-child{top:0}#letterbox i:last-child{bottom:0}
 body.cine #letterbox i{height:11vh}body.cine #hud,body.cine #toasts,body.cine #floaters,body.cine #arrow{display:none!important}
 /* ---------- Hauptmenü ---------- */
-#menu{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:3vh 16px 2vh;overflow:auto;background:radial-gradient(ellipse at 50% 30%,rgba(0,0,0,0) 30%,rgba(8,6,2,.55) 100%)}
+#menu{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:3vh 16px 2vh;overflow-x:hidden;overflow-y:auto;pointer-events:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:radial-gradient(ellipse at 50% 30%,rgba(0,0,0,0) 30%,rgba(8,6,2,.55) 100%)}
 #title{text-align:center;pointer-events:none}
 #title h1{font-size:clamp(38px,8.2vw,104px);letter-spacing:.14em;color:#f6dc92;line-height:1;margin:2px 0;
   background:linear-gradient(#fff3c4 10%,#e9bd52 48%,#8a5a14 54%,#d9a53a 90%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(0 3px 0 #2a1806) drop-shadow(0 8px 16px rgba(0,0,0,.75))}
 .title-sub{font-size:clamp(13px,1.6vw,19px);letter-spacing:.34em;text-transform:uppercase;color:#fff3d2;text-shadow:0 2px 6px #000}
 .title-orn{display:flex;align-items:center;justify-content:center;gap:14px;color:var(--gold);text-shadow:0 2px 4px #000}.title-orn i{width:min(22vw,220px);height:2px;background:linear-gradient(90deg,transparent,var(--gold),transparent)}
-#menu-main{display:flex;flex-direction:column;gap:10px;padding:20px 22px;margin:2vh 0}
-#campaigns{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;max-width:1280px}
-.camp{width:236px;padding:12px 14px 10px;display:flex;flex-direction:column;border-top:5px solid var(--cc)}
+#menu>*{flex:none}#menu-main{display:flex;flex-direction:column;gap:10px;padding:20px 22px;margin:2vh 0}
+#campaigns{display:grid;grid-template-columns:repeat(auto-fit,minmax(var(--campw,180px),1fr));gap:10px;width:min(1280px,100%)}
+.camp{min-width:0;padding:12px 14px 10px;display:flex;flex-direction:column;border-top:5px solid var(--cc)}
 .camp-n{font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--cc);filter:brightness(1.35)}.camp h3{font-size:18px;color:#fff3d2;margin:2px 0 5px}
 .camp p{font-size:12.5px;line-height:1.36;margin:0 0 8px;opacity:.88;flex:1}.camp-f{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--gold)}.camp-f small{margin-left:auto;opacity:.7;color:var(--cream)}.camp-f .ic{width:18px;height:18px}
 .camp.locked{filter:saturate(.45) brightness(.78)}
 #menu-foot{font-size:12px;opacity:.7;text-shadow:0 1px 3px #000;margin-top:1.5vh;text-align:center}
 /* ---------- Dialogfenster ---------- */
 #modal{position:absolute;inset:0;background:rgba(8,6,2,.55);display:flex;align-items:center;justify-content:center;padding:12px;z-index:40}
-#modal-box{padding:22px 24px 18px;width:min(460px,100%);max-height:calc(100vh - 24px);overflow:auto}#modal-box h2{color:#fff3d2;font-size:25px;margin-bottom:10px;text-align:center}
+#modal-box{touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:22px 24px 18px;width:min(460px,100%);max-height:calc(100dvh - 24px);overflow:auto}#modal-box h2{color:#fff3d2;font-size:25px;margin-bottom:10px;text-align:center}
 #modal-box.m-trade{width:min(640px,100%)}#modal-box h4,.pop h4{color:var(--gold);letter-spacing:.16em;text-transform:uppercase;font-size:12px;margin:12px 0 4px;border-bottom:1px solid rgba(242,201,76,.35);padding-bottom:3px}
 .t-head{display:flex;gap:12px;align-items:center}.t-head img:not(.ic){width:76px;height:76px;border-radius:8px;border:3px solid var(--iron)}.t-head h2{text-align:left!important;margin:0!important}.t-head p{margin:2px 0;font-style:italic;opacity:.9}
 .t-gold{margin-left:auto;margin-right:30px;display:flex;align-items:center;gap:6px;font-size:24px}
@@ -142,7 +147,7 @@ input[type=range]{width:170px;accent-color:#e2b54a;height:26px}
 .boot-box{text-align:center}.boot-box h1{letter-spacing:.3em;font-size:clamp(26px,5vw,46px);color:#e9c46a;text-shadow:0 3px 0 #000}
 .boot-bar{width:min(320px,70vw);height:12px;border:2px solid #6b5230;border-radius:7px;margin:18px auto;background:#1a1410;overflow:hidden}.boot-bar i{display:block;height:100%;width:0;background:linear-gradient(#f0cf7a,#b8862e);transition:width .25s}
 #boot p{opacity:.8;font-style:italic}
-@media (max-width:820px){body{font-size:14px}.res{min-width:0;padding:2px 6px 2px 3px}.res b{font-size:14px}.ic{width:22px;height:22px}#dialog{bottom:8px;z-index:6}#dlg-portrait{width:72px;height:72px}#dlg-text{font-size:15px}.camp{width:calc(50vw - 22px)}.camp p{display:none}.btn.big{min-width:220px;font-size:17px;padding:10px 18px}.bbtn{width:80px}.bbtn img:not(.ic){width:54px;height:54px}}
+@media (max-width:820px){body{font-size:14px}.res{min-width:0;padding:2px 6px 2px 3px}.res b{font-size:14px}.ic{width:22px;height:22px}#dialog{bottom:8px;z-index:6}#dlg-portrait{width:72px;height:72px}#dlg-text{font-size:15px}#campaigns{--campw:200px}.camp p{display:none}.btn.big{min-width:220px;font-size:17px;padding:10px 18px}.bbtn{width:80px}.bbtn img:not(.ic){width:54px;height:54px}}
 @media (max-height:560px){#dialog{bottom:8px;z-index:6}}
 
 @media (max-height:520px){#topbar{padding:3px 8px;gap:4px}.res{min-width:0;padding:1px 6px 1px 3px}.res b{font-size:13px}#topbar .ic{width:20px;height:20px}.ibtn{height:30px;min-width:32px}#clock small{display:none}
@@ -150,7 +155,7 @@ input[type=range]{width:170px;accent-color:#e2b54a;height:26px}
  #info{width:min(260px,42vw);padding:10px 12px;font-size:13px}#info h3{font-size:16px}
  .bbtn{width:70px}.bbtn img:not(.ic){width:40px;height:40px}.bbtn span{font-size:11px}.bb-title{display:none}#buildbar{padding:3px 5px}
  #dialog{padding:8px;gap:8px}#dlg-portrait{width:64px;height:64px}#dlg-body{min-height:60px}#dlg-text{font-size:14px}
- #menu{padding-top:1vh}#menu-main{flex-direction:row;padding:10px 12px;margin:1vh 0}.btn.big{min-width:0;font-size:15px;padding:8px 14px}.camp{width:150px;padding:6px 8px}.camp p{display:none}.camp h3{font-size:13px}#menu-foot{display:none}#title h1{font-size:38px}}
+ #menu{padding-top:1vh}#menu-main{flex-direction:row;padding:10px 12px;margin:1vh 0}.btn.big{min-width:0;font-size:15px;padding:8px 14px}#campaigns{--campw:140px}.camp{padding:6px 8px}.camp p{display:none}.camp h3{font-size:13px}#menu-foot{display:none}#title h1{font-size:38px}}
 
 .mis-list{display:flex;flex-direction:column;gap:3px;margin:0 0 8px}
 .mis{display:flex;align-items:center;gap:7px;text-align:left;font:inherit;font-size:12.5px;color:var(--cream);background:rgba(20,12,5,.45);border:1px solid rgba(255,220,150,.22);border-radius:5px;padding:4px 7px;cursor:pointer}
@@ -159,7 +164,7 @@ input[type=range]{width:170px;accent-color:#e2b54a;height:26px}
 .m-defeat{text-align:center;width:min(480px,100%)!important}
 
 /* ---------- Almanach ---------- */
-#modal-box.m-almanach{width:min(960px,100%);height:min(700px,calc(100vh - 24px));display:flex;flex-direction:column;overflow:hidden;padding:16px 18px 14px}
+#modal-box.m-almanach{width:min(960px,100%);height:min(700px,calc(100dvh - 24px));display:flex;flex-direction:column;overflow:hidden;padding:16px 18px 14px}
 .alm-wrap{flex:1;min-height:0;display:flex;gap:14px}
 .alm-nav{flex:none;width:186px;display:flex;flex-direction:column;gap:3px;overflow:auto;touch-action:pan-y;padding:1px}
 .alm-nav button{flex:none;font:inherit;text-align:left;color:var(--cream);padding:7px 10px;min-height:38px;border-radius:6px;border:2px solid var(--iron);background:linear-gradient(#5a4028,#3a2616);cursor:pointer;text-shadow:0 1px 0 #000}
@@ -181,7 +186,7 @@ input[type=range]{width:170px;accent-color:#e2b54a;height:26px}
 /* Niedrig (Handy quer): die Bauleiste zeigt entweder die Reiter oder die Gebäude der offenen Kategorie */
 @media (max-height:560px),(max-width:600px){#buildbar.cats{flex-direction:row;align-items:stretch}#buildbar.cats:not(.open) .bb-list{display:none}#buildbar.cats.open .bb-tab:not(.on){display:none}#buildbar.cats.open .bb-tab.on::before{content:"‹"}
  #buildbar.cats.open .bb-tabs{flex:none}.bb-tabs{padding:2px}.bb-list{padding:3px 3px 1px}}
-@media (max-height:560px){.seg button{padding:7px 8px}.alm-nav{width:150px}#modal-box.m-almanach{padding:8px 10px;height:calc(100vh - 12px)}#modal-box.m-almanach h2{font-size:17px;margin-bottom:4px}#modal{padding:6px}.pop{padding:10px 10px 8px}}
+@media (max-height:560px){.seg button{padding:7px 8px}.alm-nav{width:150px}#modal-box.m-almanach{padding:8px 10px;height:calc(100dvh - 12px)}#modal-box.m-almanach h2{font-size:17px;margin-bottom:4px}#modal{padding:6px}.pop{padding:10px 10px 8px}}
 /* Klein: Ist etwas ausgewählt, macht die Bauleiste dem Infofenster Platz */
 @media (max-height:560px),(max-width:820px){#hud.sel #buildbar{display:none!important}}
 /* Schmal (Handy hoch): obere Leiste zweizeilig, Infofenster als Blatt am unteren Rand, Meldungen über der Bauleiste */
@@ -208,7 +213,7 @@ textarea.fb-in{resize:vertical;min-height:96px}
 .linkbtn{font:inherit;color:var(--gold);background:none;border:0;padding:0 2px;text-decoration:underline;cursor:pointer}
 /* Entwicklermenü (?dev) */
 #dev-btn{position:fixed;left:6px;bottom:6px;z-index:9000;font:700 11px/1 monospace;padding:6px 8px;color:#1b1b1b;background:#ffd24a;border:2px solid #1b1b1b;border-radius:5px;cursor:pointer;opacity:.85}
-#dev-box{position:fixed;left:6px;bottom:38px;z-index:9000;width:min(380px,calc(100vw - 12px));max-height:calc(100vh - 50px);overflow:auto;box-sizing:border-box;padding:8px 10px;font:12px/1.35 system-ui,sans-serif;color:#eee;background:rgba(20,20,24,.94);border:2px solid #ffd24a;border-radius:7px}
+#dev-box{position:fixed;left:6px;bottom:38px;z-index:9000;width:min(380px,calc(100vw - 12px));max-height:calc(100dvh - 50px);overflow:auto;box-sizing:border-box;padding:8px 10px;font:12px/1.35 system-ui,sans-serif;color:#eee;background:rgba(20,20,24,.94);border:2px solid #ffd24a;border-radius:7px}
 #dev-box .dev-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;color:#ffd24a}
 #dev-box .dev-s{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:5px 0;border-top:1px solid #444}
 #dev-box .dev-s i{flex:1 0 100%;font-style:normal;font-size:11px;color:#aaa}
@@ -218,6 +223,9 @@ textarea.fb-in{resize:vertical;min-height:96px}
 /* Stand als Datei */
 #modal-box .pair{display:flex;gap:8px;margin:6px 0}#modal-box .pair .btn{flex:1 1 0;min-width:0;font-size:14px;padding:8px 6px}
 .tp.low{color:#ffb38a}
+
+#btn-fs{position:absolute;top:10px;right:10px;z-index:2;letter-spacing:0;font-size:18px;min-width:44px;height:44px;pointer-events:auto}body.fs-none [data-fs]{display:none!important}
+.camp p{flex:none}.camp .mis-list{margin-top:auto}.camp.locked .camp-f{margin-top:auto}
 
 </style>
 </head>
@@ -238,7 +246,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 <script>
 (function(){
 'use strict';
-const VERSION = "2026-12-03 · 554b2b3";
+const VERSION = "2026-12-03 · 0ceeb13";
 
 /* ===================== 00_core.js ===================== */
 // ---------------------------------------------------------------------------
@@ -19194,6 +19202,7 @@ const UI = (() => {
     }).join('');
     const m = $('#menu');
     m.innerHTML = `
+      <button class="ibtn" id="btn-fs" data-m="fullscreen" data-fs title="Vollbild (F)">⛶</button>
       <div id="title"><div class="title-sub">Eine Wirtschaftssimulation in den Alpen</div><h1>ALMSIMULATOR</h1><div class="title-orn"><i></i><span>✦</span><i></i></div></div>
       <div id="menu-main" class="wood panel">
         <button class="btn gold big" data-m="start">Tutorial starten</button>
@@ -19529,8 +19538,8 @@ const UI = (() => {
     box.oninput = e => { const k = e.target.dataset.v; if (k) { set[k] = e.target.value / 100; onChange(k); } };
   }
   function openPause(endless) {
-    openModal('pause', `<h2>Pause</h2><button class="btn gold wide" data-p="resume">Weiterspielen</button><button class="btn wide" data-p="save">Spiel speichern</button><div class="pair"><button class="btn" data-p="export" title="Offline-Kopie: Spielstand und Fortschritt als Datei herunterladen">Als Datei sichern</button><button class="btn" data-p="import" title="Einen als Datei gesicherten Spielstand laden">Aus Datei laden</button></div><button class="btn wide" data-p="almanach">Almanach</button><button class="btn wide" data-p="settings">Einstellungen</button><button class="btn wide" data-p="feedback">Fehler melden · Rückmeldung</button><button class="btn wide" data-p="menu">Speichern & zum Hauptmenü</button><div class="hint">Das Spiel speichert automatisch im Browser.</div>`);
-    $('#modal-box').onclick = e => { const b = e.target.closest('[data-p]'); if (b) { click(); const p = b.dataset.p; if (p !== 'save') closeModal(); if (p === 'almanach') Almanach.open(null, () => openPause(endless)); else if (p === 'feedback') Feedback.open(null, () => openPause(endless)); else Bus.emit('ui:pausemenu', p); } };
+    openModal('pause', `<h2>Pause</h2><button class="btn gold wide" data-p="resume">Weiterspielen</button><button class="btn wide" data-p="save">Spiel speichern</button><div class="pair"><button class="btn" data-p="export" title="Offline-Kopie: Spielstand und Fortschritt als Datei herunterladen">Als Datei sichern</button><button class="btn" data-p="import" title="Einen als Datei gesicherten Spielstand laden">Aus Datei laden</button></div><button class="btn wide" data-p="almanach">Almanach</button><button class="btn wide" data-p="settings">Einstellungen</button><button class="btn wide" data-p="fullscreen" data-fs>Vollbild an / aus</button><button class="btn wide" data-p="feedback">Fehler melden · Rückmeldung</button><button class="btn wide" data-p="menu">Speichern & zum Hauptmenü</button><div class="hint">Das Spiel speichert automatisch im Browser.</div>`);
+    $('#modal-box').onclick = e => { const b = e.target.closest('[data-p]'); if (b) { click(); const p = b.dataset.p; if (p !== 'save' && p !== 'fullscreen') closeModal(); if (p === 'almanach') Almanach.open(null, () => openPause(endless)); else if (p === 'feedback') Feedback.open(null, () => openPause(endless)); else Bus.emit('ui:pausemenu', p); } };
   }
   // stats: [[Symbol, Wert, Beschriftung], …]; next: Titel der nächsten Mission oder null
   function victory(v, stats, next) {
@@ -30156,7 +30165,7 @@ const Game = (() => {
     startMenu(true);
     requestAnimationFrame(frame);
     await step(100, 'Griaß di auf der Alm!');
-    const b = document.getElementById('boot'); b.style.opacity = 0; setTimeout(() => b.remove(), 950);
+    const b = document.getElementById('boot'); b.style.opacity = 0; b.style.pointerEvents = 'none'; setTimeout(() => b.remove(), 950);
   }
   function startAudio() { if (audioStarted) { Sound.init(); return; } audioStarted = true; Sound.init(); Sound.setVolume(settings); Sound.setMusic(true); }
   function startMenu(first, after) {
@@ -30408,10 +30417,15 @@ const Game = (() => {
       if (k === '1' || k === '2' || k === '3') setSpeed(+k);
       if (k === 'r' && placing) { placing.rot = (placing.rot + 1) % 4; updateGhost(); Sound.play('click'); }
       if (k === 'b' && Sim.S.unlocked.length && !placing) startPlacing(BUILD_ORDER.find(t => Sim.S.unlocked.includes(t)));
+      if (k === 'f' && !e.ctrlKey && !e.metaKey) toggleFullscreen();
       if (k === 'f5' || (k === 's' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); save(true); }
     });
     window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
     window.addEventListener('blur', () => { keys.clear(); });
+    if (!fsEl.requestFullscreen && !fsEl.webkitRequestFullscreen) document.body.classList.add('fs-none');
+    window.addEventListener('orientationchange', () => setTimeout(() => window.dispatchEvent(new Event('resize')), 300));
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', () => window.dispatchEvent(new Event('resize')));
+    document.addEventListener('gesturestart', e => e.preventDefault());
     const layout = () => { Gfx.resize(innerWidth, innerHeight); const tb = document.getElementById('topbar'); document.documentElement.style.setProperty('--top', ((tb && tb.offsetHeight) || 50) + 16 + 'px'); };
     window.addEventListener('resize', layout); setInterval(layout.bind(null), 1500);
     // touchend/click/pointerup sind auf Mobilgeräten die Gesten, die Ton freigeben – pointerdown allein reicht dort nicht
@@ -30431,12 +30445,19 @@ const Game = (() => {
   }
   function setSpeed(s) { if (s) lastSpeed = s; speed = s; Sound.play('click'); }
 
+  // Vollbild: Standard-API, auf iPad-Safari mit webkit-Präfix; iPhone-Safari kennt keines (Knopf wird dort ausgeblendet)
+  const fsEl = document.documentElement;
+  function toggleFullscreen() {
+    const d = document, on = d.fullscreenElement || d.webkitFullscreenElement;
+    try { const r = on ? (d.exitFullscreen || d.webkitExitFullscreen).call(d) : (fsEl.requestFullscreen || fsEl.webkitRequestFullscreen).call(fsEl); if (r && r.catch) r.catch(() => {}); } catch (e) { /* nicht verfügbar */ }
+  }
   function bindBus() {
     // Spielstand-Datei aufs Fenster ziehen (Hauptmenü oder laufendes Spiel)
     window.addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
     window.addEventListener('drop', e => { const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; if (!f) return; e.preventDefault(); if ((state === 'menu' || state === 'game') && /\.json$/i.test(f.name)) readSaveFile(f); });
     Bus.on('ui:menu', m => {
       startAudio();
+      if (m === 'fullscreen') { toggleFullscreen(); return; }
       if (m === 'start') { const go = () => { store.del(LS.save); startTutorial(); }; if (hasSave()) UI.confirm('Neues Tutorial starten?', 'Dein gespeicherter Spielstand wird dabei überschrieben.', 'Neu beginnen', go); else go(); }
       else if (m.startsWith('mission:')) { const id = m.slice(8), go = () => { store.del(LS.save); startMission(id); }; if (hasSave()) UI.confirm('Mission starten?', 'Dein gespeicherter Spielstand wird dabei überschrieben.', 'Mission starten', go); else go(); }
       else if (m === 'endless') UI.openEndless(hasSave(), o => { store.del(LS.save); startMission('endlos', o); });
@@ -30447,7 +30468,7 @@ const Game = (() => {
     });
     Bus.on('ui:speed', setSpeed);
     Bus.on('ui:pause', () => { if (state === 'game') UI.openPause(); });
-    Bus.on('ui:pausemenu', p => { if (p === 'save') save(true); else if (p === 'export') exportSave(); else if (p === 'import') pickSave(); else if (p === 'settings') openSettings(() => UI.openPause()); else if (p === 'menu') { save(); startMenu(); } });
+    Bus.on('ui:pausemenu', p => { if (p === 'fullscreen') toggleFullscreen(); else if (p === 'save') save(true); else if (p === 'export') exportSave(); else if (p === 'import') pickSave(); else if (p === 'settings') openSettings(() => UI.openPause()); else if (p === 'menu') { save(); startMenu(); } });
     Bus.on('ui:build', startPlacing);
     Bus.on('ui:place', a => { if (!placing) return; if (a === 'rot') { placing.rot = (placing.rot + 1) % 4; updateGhost(); } else if (a === 'ok') { if (!placing.touched) UI.toast('Tippe zuerst auf die Stelle, an der gebaut werden soll.'); else confirmPlacing(false); } else cancelPlacing(); });
     Bus.on('ui:victory', afterVictory);

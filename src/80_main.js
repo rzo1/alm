@@ -31,7 +31,7 @@ const Game = (() => {
     startMenu(true);
     requestAnimationFrame(frame);
     await step(100, 'Griaß di auf der Alm!');
-    const b = document.getElementById('boot'); b.style.opacity = 0; setTimeout(() => b.remove(), 950);
+    const b = document.getElementById('boot'); b.style.opacity = 0; b.style.pointerEvents = 'none'; setTimeout(() => b.remove(), 950);
   }
   function startAudio() { if (audioStarted) { Sound.init(); return; } audioStarted = true; Sound.init(); Sound.setVolume(settings); Sound.setMusic(true); }
   function startMenu(first, after) {
@@ -283,10 +283,15 @@ const Game = (() => {
       if (k === '1' || k === '2' || k === '3') setSpeed(+k);
       if (k === 'r' && placing) { placing.rot = (placing.rot + 1) % 4; updateGhost(); Sound.play('click'); }
       if (k === 'b' && Sim.S.unlocked.length && !placing) startPlacing(BUILD_ORDER.find(t => Sim.S.unlocked.includes(t)));
+      if (k === 'f' && !e.ctrlKey && !e.metaKey) toggleFullscreen();
       if (k === 'f5' || (k === 's' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); save(true); }
     });
     window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
     window.addEventListener('blur', () => { keys.clear(); });
+    if (!fsEl.requestFullscreen && !fsEl.webkitRequestFullscreen) document.body.classList.add('fs-none');
+    window.addEventListener('orientationchange', () => setTimeout(() => window.dispatchEvent(new Event('resize')), 300));
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', () => window.dispatchEvent(new Event('resize')));
+    document.addEventListener('gesturestart', e => e.preventDefault());
     const layout = () => { Gfx.resize(innerWidth, innerHeight); const tb = document.getElementById('topbar'); document.documentElement.style.setProperty('--top', ((tb && tb.offsetHeight) || 50) + 16 + 'px'); };
     window.addEventListener('resize', layout); setInterval(layout.bind(null), 1500);
     // touchend/click/pointerup sind auf Mobilgeräten die Gesten, die Ton freigeben – pointerdown allein reicht dort nicht
@@ -306,12 +311,19 @@ const Game = (() => {
   }
   function setSpeed(s) { if (s) lastSpeed = s; speed = s; Sound.play('click'); }
 
+  // Vollbild: Standard-API, auf iPad-Safari mit webkit-Präfix; iPhone-Safari kennt keines (Knopf wird dort ausgeblendet)
+  const fsEl = document.documentElement;
+  function toggleFullscreen() {
+    const d = document, on = d.fullscreenElement || d.webkitFullscreenElement;
+    try { const r = on ? (d.exitFullscreen || d.webkitExitFullscreen).call(d) : (fsEl.requestFullscreen || fsEl.webkitRequestFullscreen).call(fsEl); if (r && r.catch) r.catch(() => {}); } catch (e) { /* nicht verfügbar */ }
+  }
   function bindBus() {
     // Spielstand-Datei aufs Fenster ziehen (Hauptmenü oder laufendes Spiel)
     window.addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
     window.addEventListener('drop', e => { const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; if (!f) return; e.preventDefault(); if ((state === 'menu' || state === 'game') && /\.json$/i.test(f.name)) readSaveFile(f); });
     Bus.on('ui:menu', m => {
       startAudio();
+      if (m === 'fullscreen') { toggleFullscreen(); return; }
       if (m === 'start') { const go = () => { store.del(LS.save); startTutorial(); }; if (hasSave()) UI.confirm('Neues Tutorial starten?', 'Dein gespeicherter Spielstand wird dabei überschrieben.', 'Neu beginnen', go); else go(); }
       else if (m.startsWith('mission:')) { const id = m.slice(8), go = () => { store.del(LS.save); startMission(id); }; if (hasSave()) UI.confirm('Mission starten?', 'Dein gespeicherter Spielstand wird dabei überschrieben.', 'Mission starten', go); else go(); }
       else if (m === 'endless') UI.openEndless(hasSave(), o => { store.del(LS.save); startMission('endlos', o); });
@@ -322,7 +334,7 @@ const Game = (() => {
     });
     Bus.on('ui:speed', setSpeed);
     Bus.on('ui:pause', () => { if (state === 'game') UI.openPause(); });
-    Bus.on('ui:pausemenu', p => { if (p === 'save') save(true); else if (p === 'export') exportSave(); else if (p === 'import') pickSave(); else if (p === 'settings') openSettings(() => UI.openPause()); else if (p === 'menu') { save(); startMenu(); } });
+    Bus.on('ui:pausemenu', p => { if (p === 'fullscreen') toggleFullscreen(); else if (p === 'save') save(true); else if (p === 'export') exportSave(); else if (p === 'import') pickSave(); else if (p === 'settings') openSettings(() => UI.openPause()); else if (p === 'menu') { save(); startMenu(); } });
     Bus.on('ui:build', startPlacing);
     Bus.on('ui:place', a => { if (!placing) return; if (a === 'rot') { placing.rot = (placing.rot + 1) % 4; updateGhost(); } else if (a === 'ok') { if (!placing.touched) UI.toast('Tippe zuerst auf die Stelle, an der gebaut werden soll.'); else confirmPlacing(false); } else cancelPlacing(); });
     Bus.on('ui:victory', afterVictory);
