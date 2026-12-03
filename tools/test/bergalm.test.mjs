@@ -247,3 +247,24 @@ test('Niederleger – Hochleger: Auftrieb und Abtrieb stellen das Vieh um; die S
   assert.equal(B.abtrieb(), n0); assert.equal(B.soemmerung().unten, n0);
   S.season = 'herbst'; assert.equal(B.soemmerung().bonus, 0);
 });
+
+test('Issue 7: Wächst die Schneise nach der Erschließung wieder zu, bleibt der Hochleger offen – auch in einem alten Stand', () => {
+  const g = boot(alm({ clock: 8 })), B = g.Sim.berg, S = g.S(), T = g.Terrain, sp = T.spots.hoch[0]; quiet(g); rich(g); S.frozenClock = true;
+  schneise(g); g.run(3);
+  assert.equal(B.secure('stufe', 'stufen').ok, true); assert.ok(g.run(3000, () => seg(g, 'stufe').arten.stufen === 1) >= 0, 'Stufen gebaut'); g.run(3);
+  assert.equal(B.offen('hochleger'), true); assert.equal(S.berg.hl, 1, 'der Weg ist gebahnt');
+  const hut = g.Sim.place('almhuette', sp[0], sp[1], 0); assert.ok(hut, 'Almhütte am Hochleger'); assert.ok(g.run(3000, () => hut.prog >= 1) >= 0); g.run(3);
+  // die Schneise wächst zu (Gebiet verlegt, „bleibt Wiese“ aus): alles Gerodete steht wieder
+  const zu = () => { for (const k of Object.keys(S.trees)) if (S.trees[k] === -2) S.trees[k] = 0.5; g.run(4); };
+  zu();
+  assert.ok(seg(g, 'bannwald').sicher < 0.65, 'der Bannwald ist wieder dicht');
+  assert.equal(B.offen('hochleger'), true, 'der Hochleger bleibt offen');
+  assert.equal(ersch(g, 'hochleger').zustand, 'besiedelt'); assert.match(ersch(g, 'hochleger').hinweis, /wächst wieder zu/);
+  let ok = false; for (let r = 12; r < 40 && !ok; r += 3) for (let a = 0; a < 6.28 && !ok; a += 0.4) ok = g.Sim.canPlace('schaeferei', Math.round(hut.x + Math.cos(a) * r), Math.round(hut.z + Math.sin(a) * r), 0).ok;
+  assert.ok(ok, 'oben darf weiter gebaut werden');
+  // alter Stand ohne die Marke, Hochleger bebaut, Schneise zugewachsen: nach dem Laden wieder offen
+  const alt = JSON.parse(JSON.stringify(S)); delete alt.berg.hl; delete alt.berg.ersch;
+  g.Sim.load(alt); assert.equal(g.Sim.S.berg.hl, 1); assert.equal(g.Sim.berg.offen('hochleger'), true);
+  // ohne Stufen bleibt er zu – die lassen sich aber ausbessern
+  for (let i = 0; i < 12; i++) g.Sim.berg.winter(); assert.equal(g.Sim.berg.offen('hochleger'), false); assert.ok(g.Sim.berg.options('stufe').some(o => o.art === 'stufen'), 'Stufen lassen sich wieder setzen');
+});

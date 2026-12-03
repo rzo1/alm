@@ -786,19 +786,23 @@ BALANCE.berg = {
     if (id === 'gipfel') return !!st() && !sperre();                        // der ganze Anstieg: alle Kletterabschnitte tragen ihr Drahtseil
     if (id !== 'hochleger') { const q = segById(id); return !q || !q.def.klettern || (!!st() && segOffen(q)); }   // einzelner Abschnitt
     if (!ba()) return true;
+    // Einmal erschlossen (B.hl), bleibt der Hochleger es: Wächst die Schneise später wieder zu, wird der Weg nur langsamer –
+    // gebaut werden darf oben weiter (sonst sperrt ein verlegtes Holzfäller-Gebiet eine schon besiedelte Alm aus). Die Stufen
+    // müssen weiterhin stehen; die lassen sich jederzeit ausbessern.
     const w = segById('bannwald'), t = segById('stufe'), s = st().seg.stufe;
-    return !!w && !!t && dichte(w) < K.schneise && dichte(t) < K.schneise && !!s && s.s.stufen >= 0.5;
+    return !!w && !!t && (!!st().hl || (dichte(w) < K.schneise && dichte(t) < K.schneise)) && !!s && s.s.stufen >= 0.5;
   }
   function erschlossen() {
     const B = st(); if (!B) return [];
     const out = [], S = Sim.S;
     if (ba()) {
       out.push({ id: 'alm', name: 'Alm', zustand: 'besiedelt', stufe: 3, hinweis: '' });
-      const w = segById('bannwald'), t = segById('stufe'), cut = dichte(w) < K.schneise && dichte(t) < K.schneise, st2 = B.seg.stufe, steps = !!st2 && st2.s.stufen >= 0.5;
+      const w = segById('bannwald'), t = segById('stufe'), frei = dichte(w) < K.schneise && dichte(t) < K.schneise, cut = frei || !!B.hl, st2 = B.seg.stufe, steps = !!st2 && st2.s.stufen >= 0.5;
+      if (frei && steps && !B.hl) B.hl = 1;   // der Weg ist gebahnt – das bleibt
       const alm = Sim.almen ? Sim.almen.list().some(a => a.site === 'hoch' && a.founded) : S.buildings.some(b => b.prog >= 1 && Terrain.region(b.x, b.z) === 'hoch');
       const n = alm && cut && steps ? 3 : cut && steps ? 2 : cut ? 1 : 0;
       out.push({ id: 'hochleger', name: 'Hochleger', stufe: n, zustand: ['unerschlossen', 'schneise', 'steig', 'besiedelt'][n],
-        hinweis: n === 0 ? 'Schlag eine Schneise durch den Bannwald: Arbeitsgebiet einer Holzfällerhütte auf den Steig legen („bleibt Wiese“), zweimal bis über die Stufe.' : n === 1 ? (st2 && st2.job ? 'Der Bautrupp setzt Stufen und Leitern.' : 'Bau Stufen und Leitern über die Geländestufe (Abschnitt „Geländestufe“ am Steig).') : n === 2 ? 'Gründe am Hochleger eine zweite Alm (Almhütte) – Schäferei und Sommerweide warten.' : '' });
+        hinweis: n === 0 ? 'Schlag eine Schneise durch den Bannwald: Arbeitsgebiet einer Holzfällerhütte auf den Steig legen („bleibt Wiese“), zweimal bis über die Stufe.' : n === 1 ? (st2 && st2.job ? 'Der Bautrupp setzt Stufen und Leitern.' : 'Bau Stufen und Leitern über die Geländestufe (Abschnitt „Geländestufe“ am Steig).') : n === 2 ? 'Gründe am Hochleger eine zweite Alm (Almhütte) – Schäferei und Sommerweide warten.' : !frei ? 'Die Schneise wächst wieder zu: Der Steig bleibt begehbar, aber durch den Wald geht es langsamer. Ein Arbeitsgebiet mit „bleibt Wiese“ hält sie offen.' : '' });
     }
     if (Terrain.pass) {
       // gesichert: jeder Abschnitt trägt die Sicherung, die seiner Gefahr entspricht (Geröll: die Markierung genügt)
@@ -882,6 +886,8 @@ BALANCE.berg = {
     for (const k in f) if (S.berg[k] === undefined) S.berg[k] = f[k];
     for (const k in f.kreuz) if (S.berg.kreuz[k] === undefined) S.berg.kreuz[k] = f.kreuz[k];
     for (const id in S.berg.seg) if (!segById(id)) delete S.berg.seg[id];
+    // Stände, in denen der Hochleger schon erschlossen oder bebaut war (vor B.hl): Er bleibt offen, auch wenn die Schneise inzwischen zuwuchs
+    if (!S.berg.hl && ((S.berg.ersch && S.berg.ersch.hochleger >= 2) || (Terrain.floors && Terrain.floors.length && S.buildings.some(b => b.prog >= 1 && !b.host && Terrain.region(b.x, b.z) === 'hoch')))) S.berg.hl = 1;
     S.berg.aus = S.agents.filter(a => a.zeug === 1).length;
     if (S.res.eisen === undefined) S.res.eisen = 0;
   });
