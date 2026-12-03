@@ -66,6 +66,14 @@ Eine Mission wird frei, sobald die vorige gemeistert ist (`?alle` an der Adresse
 auf derselben Alm im Endlosspiel weiterspielen. Auf der Jochalm richtet der Händler beim Übergang ein Lager ein (dort wächst weder
 Nahrung noch Holz). Kampagnen ohne Missionen sind im Hauptmenü als „Demnächst“ sichtbar.
 
+### Spielstand als Datei
+
+Der Spielstand liegt im Browser (`localStorage`). Über „Als Datei sichern“ (Pausenmenü, Hauptmenü unten) lädt man eine Offline-Kopie herunter:
+Spielstand, gemeisterte Missionen und der Fortschritt der Kampagne V in einer JSON-Datei. „Aus Datei laden“ (oder die Datei aufs Fenster
+ziehen) spielt sie wieder ein – auch in einem anderen Browser oder auf einem anderen Gerät. Vor dem Ersetzen wird gefragt, der ersetzte
+Stand bleibt als Sicherung im Browser liegen, und eine kaputte oder fremde Datei lässt den laufenden Stand unberührt. Format und Prüfung:
+`src/2l_stand.js`; Tests `tools/test/stand.test.mjs`, im Browser `node tools/probe-stand.mjs <ordner>`.
+
 ### Entwicklermenü
 
 Mit dem Adress-Parameter `?dev` erscheint unten links der Knopf „DEV“ (Taste F9), und im Hauptmenü sind alle Missionen wählbar.

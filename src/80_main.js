@@ -59,11 +59,13 @@ const Game = (() => {
       else UI.toast('Endlosspiel: Die Alm gehört dir. Die Jahreszeiten ziehen durchs Land, alle drei Tage ist Markttag – nur im Winter nicht.', 'good');
     });
   }
-  function continueGame() {
+  // onFail (Import aus Datei): eigener Umgang mit einem nicht ladbaren Stand statt des Beiseitelegens
+  function continueGame(onFail) {
     const d = store.get(LS.save); if (!d || !d.sim) { UI.toast('Kein Spielstand gefunden.'); return; }
     transition(() => {
       UI.reset();
       try { Sim.load(d.sim); } catch (e) {
+        if (onFail) { onFail(e); return; }
         // Nicht übernehmbarer Stand: beiseitelegen statt bei jedem Start erneut daran zu scheitern
         // (als Dialog im Hauptmenü, der bleibt, bis er bestätigt ist – eine Meldung ginge beim Wechsel ins Menü sofort wieder verloren)
         store.set(LS.backup, d); store.del(LS.save);
@@ -81,6 +83,56 @@ const Game = (() => {
     if (simBad && !manual) return;
     const ok = store.set(LS.save, { v: Sim.SAVE_VERSION, at: Date.now(), sim: Sim.S, cam: { x: Cam.tx, z: Cam.tz, dist: Cam.tdist, az: Cam.taz } });
     if (manual) UI.toast(ok ? 'Spiel gespeichert.' : 'Speichern nicht möglich (Browserspeicher gesperrt).', ok ? 'good' : 'warn');
+  }
+
+  // --------------------------- Stand als Datei -----------------------------
+  // Offline-Kopie: Spielstand, gemeisterte Missionen und der Fortschritt der Kampagne V in einer Datei (Format: 2l_stand.js)
+  const KRISE_KEY = 'almsim.krise.v1';
+  function exportSave() {
+    if (state === 'game') save();   // den laufenden Stand zuerst festhalten
+    const sv = store.get(LS.save), text = Sim.stand.pack({ save: sv && sv.sim ? sv : null, progress, krise: store.get(KRISE_KEY), version: typeof VERSION !== 'undefined' ? VERSION : '' });
+    try {
+      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' })), a = document.createElement('a');
+      a.href = url; a.download = Sim.stand.name(sv); document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+      UI.toast(sv ? 'Spielstand als Datei gesichert.' : 'Fortschritt als Datei gesichert (kein laufender Spielstand).', 'good');
+    } catch (e) { UI.toast('Sichern als Datei ist in diesem Browser nicht möglich.', 'warn'); }
+    return text;
+  }
+  // Übernimmt den Inhalt einer Datei: erst prüfen, dann nachfragen, dann laden – scheitert das Laden, bleibt alles beim Alten
+  function importSave(text) {
+    const r = Sim.stand.unpack(text);
+    if (!r.ok) { UI.notice('Datei nicht ladbar', r.why + ' Dein Spielstand im Browser ist unverändert.'); return false; }
+    if (state === 'game') save();   // die Sicherung des ersetzten Stands soll der Stand von jetzt sein, nicht der von der letzten Minute
+    const d = r.data, prev = store.get(LS.save), prevProg = JSON.parse(JSON.stringify(progress)), prevKrise = store.get(KRISE_KEY);
+    const takeProgress = () => {
+      for (const k in d.progress.done) progress.done[k] = true; if (d.progress.tutorialDone) { progress.tutorialDone = true; progress.done.tutorial = true; }
+      store.set(LS.progress, progress); if (d.krise) store.set(KRISE_KEY, d.krise);
+    };
+    const go = () => {
+      if (!d.save) { takeProgress(); UI.toast('Fortschritt aus der Datei übernommen.', 'good'); if (state === 'menu') startMenu(); return; }
+      if (prev) store.set(LS.backup, prev);   // der bisherige Stand bleibt als Sicherung liegen
+      if (!store.set(LS.save, d.save)) { UI.notice('Datei nicht ladbar', 'Der Browserspeicher ist gesperrt oder voll. Dein Spielstand ist unverändert.'); return; }
+      takeProgress(); Tutorial.stop(); cancelPlacing(); UI.closeModal();
+      continueGame(e => {
+        // zurück auf den Stand von vorher: Spielstand, Fortschritt, Kampagne V
+        if (prev) store.set(LS.save, prev); else store.del(LS.save);
+        progress = prevProg; store.set(LS.progress, progress); if (prevKrise) store.set(KRISE_KEY, prevKrise); else store.del(KRISE_KEY);
+        startMenu(false, () => UI.notice('Datei nicht ladbar', `Der Spielstand aus der Datei passt nicht zu dieser Version (${e.message}). Dein bisheriger Spielstand ist unverändert.`));
+      });
+    };
+    const S = d.save && d.save.sim, was = S ? `${S.mode === 'endless' ? 'Endlosspiel' : 'Mission „' + ((MISSIONS[S.mission] || {}).title || S.mission) + '“'}, Tag ${Math.floor(S.day) || 1}` : 'nur Fortschritt';
+    if (d.save && (prev || state === 'game')) UI.confirm('Spielstand aus Datei laden?', `In der Datei: ${esc(was)}. Dein jetziger Spielstand wird ersetzt (er bleibt als Sicherung im Browser liegen).`, 'Laden', go); else go();
+    return true;
+  }
+  // Dateiauswahl öffnen; gelesen wird nur lokal im Browser
+  function pickSave() {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json'; inp.style.display = 'none';
+    inp.onchange = () => { const f = inp.files && inp.files[0]; inp.remove(); if (f) readSaveFile(f); };
+    document.body.appendChild(inp); inp.click();
+  }
+  function readSaveFile(f) {
+    if (f.size > Sim.stand.MAX) { UI.notice('Datei nicht ladbar', 'Die Datei ist zu groß für einen Spielstand. Dein Spielstand im Browser ist unverändert.'); return; }
+    const rd = new FileReader(); rd.onload = () => importSave(String(rd.result || '')); rd.onerror = () => UI.notice('Datei nicht ladbar', 'Die Datei ließ sich nicht lesen.'); rd.readAsText(f);
   }
 
   // --------------------------- Abschluss-Sequenz ---------------------------
@@ -255,17 +307,22 @@ const Game = (() => {
   function setSpeed(s) { if (s) lastSpeed = s; speed = s; Sound.play('click'); }
 
   function bindBus() {
+    // Spielstand-Datei aufs Fenster ziehen (Hauptmenü oder laufendes Spiel)
+    window.addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+    window.addEventListener('drop', e => { const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; if (!f) return; e.preventDefault(); if ((state === 'menu' || state === 'game') && /\.json$/i.test(f.name)) readSaveFile(f); });
     Bus.on('ui:menu', m => {
       startAudio();
       if (m === 'start') { const go = () => { store.del(LS.save); startTutorial(); }; if (hasSave()) UI.confirm('Neues Tutorial starten?', 'Dein gespeicherter Spielstand wird dabei überschrieben.', 'Neu beginnen', go); else go(); }
       else if (m.startsWith('mission:')) { const id = m.slice(8), go = () => { store.del(LS.save); startMission(id); }; if (hasSave()) UI.confirm('Mission starten?', 'Dein gespeicherter Spielstand wird dabei überschrieben.', 'Mission starten', go); else go(); }
       else if (m === 'endless') UI.openEndless(hasSave(), o => { store.del(LS.save); startMission('endlos', o); });
       else if (m === 'continue') continueGame();
+      else if (m === 'export') exportSave();
+      else if (m === 'import') pickSave();
       else if (m === 'settings') openSettings();
     });
     Bus.on('ui:speed', setSpeed);
     Bus.on('ui:pause', () => { if (state === 'game') UI.openPause(); });
-    Bus.on('ui:pausemenu', p => { if (p === 'save') save(true); else if (p === 'settings') openSettings(() => UI.openPause()); else if (p === 'menu') { save(); startMenu(); } });
+    Bus.on('ui:pausemenu', p => { if (p === 'save') save(true); else if (p === 'export') exportSave(); else if (p === 'import') pickSave(); else if (p === 'settings') openSettings(() => UI.openPause()); else if (p === 'menu') { save(); startMenu(); } });
     Bus.on('ui:build', startPlacing);
     Bus.on('ui:place', a => { if (!placing) return; if (a === 'rot') { placing.rot = (placing.rot + 1) % 4; updateGhost(); } else if (a === 'ok') { if (!placing.touched) UI.toast('Tippe zuerst auf die Stelle, an der gebaut werden soll.'); else confirmPlacing(false); } else cancelPlacing(); });
     Bus.on('ui:victory', afterVictory);
@@ -333,6 +390,6 @@ const Game = (() => {
     done: () => Object.assign({}, progress.done),
     win: () => outro(true), fast: false,   // fast: auch der reguläre Sieg kommt ohne Kamerafahrt
   };
-  return { dev, startMission, hooks: HOOKS, canvas, get speed() { return speed; }, get state() { return state; }, startTutorial, startMenu, save, setSpeed, get simBad() { return simBad; }, get simHalt() { return simHalt; }, startPlacing, confirmPlacing, outro, get placing() { return placing; } };
+  return { exportSave, importSave, dev, startMission, hooks: HOOKS, canvas, get speed() { return speed; }, get state() { return state; }, startTutorial, startMenu, save, setSpeed, get simBad() { return simBad; }, get simHalt() { return simHalt; }, startPlacing, confirmPlacing, outro, get placing() { return placing; } };
 })();
 window.ALM = { Game, Sim, Gfx, UI, Tutorial, Sound, Terrain, World, MISSIONS, BUILDINGS, BALANCE, Bus, Almanach, WaldView };
