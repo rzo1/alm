@@ -1000,7 +1000,7 @@ Sim.kampf = (() => {
     if (slow) {
       if (wallDirty) checkWalls(S);
       if (k.alarm && !S.agents.some(isWehr)) { k.alarm = false; k.auto = false; }
-      if (k.alerted && !S.foes.length && !k.pending) k.alerted = false;
+      if (k.alerted && !S.foes.length && !k.pending && !(S.zombies && S.zombies.length)) k.alerted = false;   // auch Untote (2b_zombie.js) halten den Wächter wach
       for (const b of S.buildings) {   // Turmwächter: Dienst rund um die Uhr
         if (b.type !== 'wachturm' || !b.worker || !Sim.usable(b)) continue;
         for (const a of Sim.crewOf(b))   // gemauerter Turm (Ausbaustufe): auch der zweite Schütze steht oben
@@ -1095,7 +1095,7 @@ Sim.kampf = (() => {
     wehr: () => Sim.S.agents.filter(isWehr), isWehr, hpOf: hpA, weaponOf, meleeFor, eligible, hurtAgent, hurtFoe, hasArmory, towerManned,
     nearFire: (x, z) => { refreshFires(); return nearFire(x, z); },
     sight, cover, hiding: () => Sim.S.agents.filter(isHiding), isHiding, jobOf, wallLine, buildLine, enclosed,
-    alarm, allClear, alarmed, setSturm, roster, lures: LURES, shootEagle, warners: WARNERS, towerLead, signalLit,
+    alarm, allClear, alarmed, setSturm, towerAlert, roster, lures: LURES, shootEagle, warners: WARNERS, towerLead, signalLit,
     kinds: KINDS, defOf, ai: { moveTo, foeTo, fight, attacker, nearestAgent, nearestFoe, exitPath, face, breach, approach, canTarget, alive } };
 })();
 

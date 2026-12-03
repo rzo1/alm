@@ -238,7 +238,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 <script>
 (function(){
 'use strict';
-const VERSION = "2026-12-03 · ad8e683";
+const VERSION = "2026-12-03 · 554b2b3";
 
 /* ===================== 00_core.js ===================== */
 // ---------------------------------------------------------------------------
@@ -4112,7 +4112,7 @@ Sim.kampf = (() => {
     if (slow) {
       if (wallDirty) checkWalls(S);
       if (k.alarm && !S.agents.some(isWehr)) { k.alarm = false; k.auto = false; }
-      if (k.alerted && !S.foes.length && !k.pending) k.alerted = false;
+      if (k.alerted && !S.foes.length && !k.pending && !(S.zombies && S.zombies.length)) k.alerted = false;   // auch Untote (2b_zombie.js) halten den Wächter wach
       for (const b of S.buildings) {   // Turmwächter: Dienst rund um die Uhr
         if (b.type !== 'wachturm' || !b.worker || !Sim.usable(b)) continue;
         for (const a of Sim.crewOf(b))   // gemauerter Turm (Ausbaustufe): auch der zweite Schütze steht oben
@@ -4207,7 +4207,7 @@ Sim.kampf = (() => {
     wehr: () => Sim.S.agents.filter(isWehr), isWehr, hpOf: hpA, weaponOf, meleeFor, eligible, hurtAgent, hurtFoe, hasArmory, towerManned,
     nearFire: (x, z) => { refreshFires(); return nearFire(x, z); },
     sight, cover, hiding: () => Sim.S.agents.filter(isHiding), isHiding, jobOf, wallLine, buildLine, enclosed,
-    alarm, allClear, alarmed, setSturm, roster, lures: LURES, shootEagle, warners: WARNERS, towerLead, signalLit,
+    alarm, allClear, alarmed, setSturm, towerAlert, roster, lures: LURES, shootEagle, warners: WARNERS, towerLead, signalLit,
     kinds: KINDS, defOf, ai: { moveTo, foeTo, fight, attacker, nearestAgent, nearestFoe, exitPath, face, breach, approach, canTarget, alive } };
 })();
 
@@ -8491,6 +8491,8 @@ Sim.zombie = (() => {
     const kinds = opt.kind ? Array.from({ length: n }, () => opt.kind) : opt.night ? plan(opt.night, n) : Array.from({ length: n }, () => 'schlurfer');
     const out = spawnGroup(S, kinds, opt);
     if (out.length && !opt.quiet) toast('Untote auf der Alm! Biete die Knechte auf und schür das Feuer.', 'warn');
+    // der Turmwächter meldet auch sie – und läutet selbst Sturm, wenn er das darf (wie bei Wölfen, Dieben und Söldnern)
+    if (out.length && Sim.kampf && Sim.kampf.towerAlert) Sim.kampf.towerAlert('zombie');
     return out;
   }
 

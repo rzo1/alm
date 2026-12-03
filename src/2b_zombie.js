@@ -160,6 +160,8 @@ Sim.zombie = (() => {
     const kinds = opt.kind ? Array.from({ length: n }, () => opt.kind) : opt.night ? plan(opt.night, n) : Array.from({ length: n }, () => 'schlurfer');
     const out = spawnGroup(S, kinds, opt);
     if (out.length && !opt.quiet) toast('Untote auf der Alm! Biete die Knechte auf und schür das Feuer.', 'warn');
+    // der Turmwächter meldet auch sie – und läutet selbst Sturm, wenn er das darf (wie bei Wölfen, Dieben und Söldnern)
+    if (out.length && Sim.kampf && Sim.kampf.towerAlert) Sim.kampf.towerAlert('zombie');
     return out;
   }
 

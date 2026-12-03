@@ -282,3 +282,20 @@ test('Im Modus laufen die Uhren für Überfälle und Katastrophen langsamer', ()
   assert.ok(on[0] > 30 && on[0] < 50, `Überfälle: ${on[0].toFixed(1)} statt 100`);
   if (off[1] > 0) assert.ok(on[1] < off[1] * 0.6, `Ereignisse: ${on[1].toFixed(1)} statt ${off[1].toFixed(1)}`);
 });
+
+test('Issue 10: Der Turmwächter meldet auch Untote – mit „selbst Sturm läuten“ bietet er alle auf, sonst sagt er Bescheid', () => {
+  for (const auto of [false, true]) {
+    const g = boot(start({ clock: 20, knechte: 4 })), kf = g.Sim.kampf, S = g.S();
+    const t = g.put('wachturm', 14, 30);
+    assert.ok(g.run(300, () => kf.towerManned()) >= 0, 'der Wächter steht oben');
+    S.clock = 23; g.run(120, () => S.agents.filter(a => !a.onTower).every(a => a.asleep));
+    assert.equal(kf.setSturm(t.id, auto), true);
+    const ev = []; g.Bus.on('kampf:towerAlarm', (kind, self) => ev.push([kind, self]));
+    assert.ok(zs(g).wave(3, { x: 40, z: 40 }).length === 3);
+    assert.deepEqual(ev, [['zombie', auto]], 'der Wächter meldet die Untoten genau einmal');
+    if (auto) { assert.equal(kf.alarmed(), true, 'er läutet selbst Sturm'); assert.ok(kf.wehr().length >= 1, 'die Wehrfähigen greifen zu den Waffen'); }
+    else { assert.equal(kf.alarmed(), false); assert.ok(g.toasts.some(x => /läute Sturm/.test(x)), 'er meldet es'); }
+    // eine zweite Welle derselben Nacht löst keinen zweiten Alarm aus, solange noch Untote da sind
+    zs(g).wave(2, { x: 42, z: 40 }); g.run(3); assert.equal(ev.length, 1);
+  }
+});
