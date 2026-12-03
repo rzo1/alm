@@ -208,9 +208,77 @@ const Sim = (() => {
     const um = findPath(e.x, e.z, path[j][0], path[j][1], true); if (!um || !um.length) return;
     path.splice(e.pi, j - e.pi + 1, ...um);
   }
-  // raw: Wegstücke nicht um Palisaden herumführen (Feinde – sie brechen durch oder haben ihr eigenes Wegegitter)
+  // ------------------------------- Zäune ---------------------------------
+  // Ein Zaun ist ein Rechteck mit einem Gatter (lokale Koordinaten des Gebäudes): FENCES[typ] = { x0, x1, z0, z1, gate: [gx, gz], gw }.
+  // Vieh (Kühe, Schafe – wer follow mit wood > 1 benutzt) kommt nur durchs Gatter hinein und hinaus und geht sonst außen herum.
+  // Leute steigen über den Zaun (sonst würde jede Weide zum Umweg), Feinde (raw) und Wild kümmert er nicht. Weitere Zäune meldet ein Modul über Sim.X.FENCES an.
+  const FENCES = { weide: { x0: -8.6, x1: 8.6, z0: -6.6, z1: 6.6, gate: [0, 6.6], gw: 1.5 } };
+  let fenceList = [];
+  function buildFences() {
+    fenceList = [];
+    for (const b of S.buildings) { const f = FENCES[b.type]; if (f && !b.host) fenceList.push({ b, f, r: Math.hypot(f.x1 - f.x0, f.z1 - f.z0) / 2 + 3 }); }
+  }
+  const toLocal = (b, x, z) => { const a = b.rot * Math.PI / 2, c = Math.cos(a), s = Math.sin(a), dx = x - b.x, dz = z - b.z; return [dx * c - dz * s, dx * s + dz * c]; };
+  // Schnitt der Strecke P→Q mit dem Rechteck (um m erweitert): Parameter des Eintritts oder -1
+  function segRect(f, P, Q, m) {
+    let t0 = 0, t1 = 1;
+    for (let k = 0; k < 2; k++) {
+      const d = Q[k] - P[k], lo = (k ? f.z0 : f.x0) - m, hi = (k ? f.z1 : f.x1) + m;
+      if (Math.abs(d) < 1e-9) { if (P[k] <= lo || P[k] >= hi) return -1; continue; }
+      let a = (lo - P[k]) / d, b = (hi - P[k]) / d; if (a > b) { const t = a; a = b; b = t; }
+      t0 = Math.max(t0, a); t1 = Math.min(t1, b); if (t0 >= t1) return -1;
+    }
+    return t0;
+  }
+  const inRect = (f, P) => P[0] > f.x0 && P[0] < f.x1 && P[1] > f.z0 && P[1] < f.z1;
+  // außen herum von P nach Q (beide draußen): Eckpunkte, über die der Weg den Zaun nicht schneidet
+  function aussenrum(f, P, Q) {
+    if (segRect(f, P, Q, 0.3) < 0) return [];
+    const m = 1.0, C = [[f.x0 - m, f.z0 - m], [f.x1 + m, f.z0 - m], [f.x1 + m, f.z1 + m], [f.x0 - m, f.z1 + m]], frei = (A, B) => segRect(f, A, B, 0.3) < 0;
+    let best = null, bl = 1e9; const len = L => { let d = 0, a = P; for (const q of L.concat([Q])) { d += Math.hypot(q[0] - a[0], q[1] - a[1]); a = q; } return d; };
+    for (let i = 0; i < 4; i++) {
+      if (frei(P, C[i]) && frei(C[i], Q)) { const l = len([C[i]]); if (l < bl) { bl = l; best = [C[i]]; } }
+      for (const j of [(i + 1) % 4, (i + 3) % 4]) if (frei(P, C[i]) && frei(C[j], Q)) { const l = len([C[i], C[j]]); if (l < bl) { bl = l; best = [C[i], C[j]]; } }
+    }
+    if (best) return best;
+    for (let i = 0; i < 4; i++) for (const dir of [1, 3]) { const L = [C[i], C[(i + dir) % 4], C[(i + 2 * dir) % 4]]; if (frei(P, L[0]) && frei(L[2], Q)) { const l = len(L); if (l < bl) { bl = l; best = L; } } }
+    return best || [];
+  }
+  // Gatter: Punkt davor (draußen) und dahinter (drinnen)
+  function gatter(f) {
+    const g = f.gate, n = Math.abs(g[1] - f.z1) < 0.01 ? [0, 1] : Math.abs(g[1] - f.z0) < 0.01 ? [0, -1] : Math.abs(g[0] - f.x1) < 0.01 ? [1, 0] : [-1, 0];
+    return { out: [g[0] + n[0] * 1.4, g[1] + n[1] * 1.4], inn: [g[0] - n[0] * 1.2, g[1] - n[1] * 1.2] };
+  }
+  function umZaun(e, path) {
+    // Höchstens ein paar Umwege je Weg: Liegen Zäune so dicht, dass der Umweg um den einen durch den anderen führt, soll niemand
+    // zwischen zwei Gattern pendeln – dann geht es eben einmal quer. (path.zn ist kein Listenelement und wird nicht gespeichert.)
+    if (path.zn >= 8) return;
+    const p = path[e.pi];
+    for (const F of fenceList) {
+      const b = F.b, f = F.f; if (b.prog < 1 || (dist2(e.x, e.z, b.x, b.z) > F.r && dist2(p[0], p[1], b.x, b.z) > F.r && dist2(e.x, e.z, p[0], p[1]) < 4)) continue;
+      const A = toLocal(b, e.x, e.z), B = toLocal(b, p[0], p[1]), iA = inRect(f, A), iB = inRect(f, B);
+      if (iA && iB) continue;
+      let L;
+      const G = gatter(f);
+      if (iA !== iB) {
+        // einmal über den Zaun: nur am Gatter erlaubt
+        const t = iA ? segRect(f, B, A, 0) : segRect(f, A, B, 0), O = iA ? B : A, I = iA ? A : B, X = [lerp(O[0], I[0], Math.max(0, t)), lerp(O[1], I[1], Math.max(0, t))];
+        if (Math.hypot(X[0] - f.gate[0], X[1] - f.gate[1]) < f.gw) continue;
+        L = iA ? [G.inn, G.out].concat(aussenrum(f, G.out, B)) : aussenrum(f, A, G.out).concat([G.out, G.inn]);
+        if (iA && Math.hypot(A[0] - G.inn[0], A[1] - G.inn[1]) < 0.3) L.shift();
+        if (!iA && Math.hypot(A[0] - G.out[0], A[1] - G.out[1]) < 0.3) L.splice(L.length - 2, 1);
+      } else { if (segRect(f, A, B, 0) < 0) continue; L = aussenrum(f, A, B); }
+      while (L.length && Math.hypot(L[0][0] - A[0], L[0][1] - A[1]) < 0.25) L.shift();   // nichts einfügen, wo man schon steht
+      if (!L.length) continue;
+      path.zn = (path.zn || 0) + 1;
+      path.splice(e.pi, 0, ...L.map(q => localToWorld(b, q[0], q[1])));
+      return;
+    }
+  }
+  // raw: Wegstücke nicht um Palisaden und Zäune herumführen (Feinde – sie brechen durch oder haben ihr eigenes Wegegitter)
   function follow(e, path, speed, dt, wood, raw) {
     if (wallN && !raw && e.pi < path.length && !(e.nw > S.t)) umWand(e, path);
+    if (fenceList.length && !raw && wood > 1 && e.pi < path.length) umZaun(e, path);   // nur Vieh (wood > 1): Leute steigen über den Zaun
     const fc = cellOf(e.x, e.z), fo = fc >= 0 ? WF[navForest[fc]] : 0;
     if (fo && BALANCE.wald) speed *= Math.max(0.3, 1 - fo * (1 - BALANCE.wald.slow) * (wood || 1));
     let rem = speed * dt;
@@ -292,6 +360,7 @@ const Sim = (() => {
     }
     navFoe.set(nav);
     if (wallN) for (let c = 0; c < wallId.length; c++) if (wallId[c]) navFoe[c] = 1;
+    buildFences();
   }
 
   function canAfford(type) {
@@ -1254,7 +1323,7 @@ const Sim = (() => {
     prop, comfortOf, worth, upgrade, nextLevel, annexesOf, annexOptions, addAnnex, annexBlock, annexCost,
     hooks: HOOKS,
     // Innenleben für Erweiterungsmodule (nicht für Oberfläche/Grafik gedacht)
-    X: { PLANNERS, ACTIONS, DUTIES, DUTY_END, endDuty, NIGHT, depot, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley,
+    X: { PLANNERS, ACTIONS, DUTIES, DUTY_END, endDuty, NIGHT, depot, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley, FENCES,
       done, isNight, driveToStall, trimMilk, liveIn, rehome, isUnlocked, get navWater() { return navWater; }, cellX, cellZ, pasturePoint, freshName, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
       blocked: (x, z) => { const c = cellOf(x, z); return c < 0 || !!nav[c]; },
       // Palisaden: Wege der Feinde (null = nicht erreichbar), Weg ohne Wände (zum Durchbrechen), Wandstück an einer Stelle, Raster-Einrasten

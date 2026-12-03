@@ -607,7 +607,8 @@ test('Knechtkammer: kein Arbeitsweg – der Hirte ist morgens früher bei der He
     return { t, g, stall, a };
   };
   const far = firstMilking(false), near = firstMilking(true);
-  assert.ok(near.t < far.t - 8, `mit Kammer im Stall melkt er nach ${near.t.toFixed(0)} s, vom Dorf aus erst nach ${far.t.toFixed(0)} s`);
+  // seit die Kühe durchs Gatter auf die Weide gehen, wartet der Hirte morgens ohnehin kurz auf die Herde – der Vorsprung der Kammer ist kleiner
+  assert.ok(near.t <= far.t - 2, `mit Kammer im Stall melkt er nach ${near.t.toFixed(0)} s, vom Dorf aus erst nach ${far.t.toFixed(0)} s`);
   // Heizen: zwei Heizrunden – das Wohnhaus braucht je ein Brett, die Kammer im Stall nur ein halbes
   const burn = r => { const S = r.g.S(); S.season = 'winter'; S.res.bretter = 100; const b0 = r.g.Sim.stat('burned.bretter'); for (let i = 0; i < 2; i++) { S.heatT = 0; r.g.Sim.update(1 / 30); } return r.g.Sim.stat('burned.bretter') - b0; };
   const homes = (r, kammer) => r.g.S().buildings.filter(b => (b.type === 'kammer') === kammer && r.g.Sim.prop(b, 'housing') && r.g.S().agents.some(q => q.home === b.id && !q.arriving)).length;

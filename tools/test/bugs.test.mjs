@@ -340,3 +340,23 @@ test('Großer Trupp auf der Bergalm: steht irgendwo eine Palisade, bleibt trotzd
   const unten = S.foes.filter(f => out.includes(f) && f.z > 100);
   assert.equal(unten.length, 0, `niemand hängt im Tal (${unten.length})`);
 });
+
+test('Weidezaun: Kühe gehen nur durchs Gatter hinein und hinaus – über einen ganzen Tag mit Heimweg in den Stall (Leute steigen drüber)', () => {
+  const g = boot('sommer', 1, { missions: true }), { Sim } = g, S = Sim.S, F = Sim.X.FENCES.weide;
+  Sim.goEndless(); S.clock = 6; Sim.setWeather('clear', 1e6);
+  const W = S.buildings.filter(b => b.type === 'weide' && b.prog >= 1); assert.ok(W.length >= 1 && S.cows.length >= 2);
+  const loc = (b, x, z) => { const a = b.rot * Math.PI / 2, c = Math.cos(a), s = Math.sin(a), dx = x - b.x, dz = z - b.z; return [dx * c - dz * s, dx * s + dz * c]; };
+  const inside = P => P[0] > F.x0 && P[0] < F.x1 && P[1] > F.z0 && P[1] < F.z1;
+  const last = new Map(), quer = []; let tor = 0, kuhTor = 0;
+  const track = (kind, list) => { for (const e of list) for (const b of W) {
+    const P = loc(b, e.x, e.z), k = kind + (e.id || e.name) + ':' + b.id, q = last.get(k); last.set(k, P);
+    if (!q || Math.hypot(P[0] - q[0], P[1] - q[1]) > 3 || inside(P) === inside(q)) continue;
+    const M = [(P[0] + q[0]) / 2, (P[1] + q[1]) / 2];
+    if (Math.hypot(M[0] - F.gate[0], M[1] - F.gate[1]) < F.gw + 0.4) { tor++; if (kind === 'kuh') kuhTor++; } else quer.push(`${kind} ${e.name || e.id} bei ${M.map(v => v.toFixed(1)).join(',')} (${e.state || ''})`);
+  } };
+  for (let t = 0; t < BALANCE_DAY(g) * 1.3; t += 1 / 30) { Sim.update(1 / 30); track('kuh', S.cows); }
+  assert.ok(kuhTor >= S.cows.length * 2, `die Kühe sind durchs Gatter aus- und eingegangen (${kuhTor})`);
+  assert.deepEqual(quer, [], 'niemand quer über den Zaun');
+  assert.ok(Sim.stat('produced.milch') > 0, 'gemolken wird weiterhin');
+});
+function BALANCE_DAY(g) { return g.BALANCE.dayLength; }

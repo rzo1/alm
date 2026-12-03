@@ -371,7 +371,10 @@ test('Logik-Durchlauf: jede Mission lässt sich auf jedem Weg bis zum Sieg spiel
     assert.ok(S.schmuggel.almrecht, `${at}: Almrecht`);
     assert.ok(S.agents.length >= (id === 'ueberberge' ? 6 : 12), `${at}: zu viele Leute verloren (${S.agents.length})`);
     assert.ok(S.fed >= 0.5, `${at}: am Ende wird gehungert`);
-    if (WEGE[id] && id !== 'ueberberge') assert.equal(S.flags.k4weg, weg, `${at}: Weg`);
+    // Der Weg „List“ in „zoellner“ hängt am Würfel: Findet die Razzia doch etwas, weicht der Bot aufs Schmiergeld aus (Weg „geld“) – das ist
+    // ein gültiger Ausgang der Mission, kein Fehler. Verlangt wird der gewählte Weg deshalb nur, wenn nichts gefunden wurde.
+    const ausgewichen = id === 'zoellner' && weg === 'list' && S.flags.k4weg === 'geld' && g.Sim.stat('schmuggel.funde') > 0;
+    if (WEGE[id] && id !== 'ueberberge' && !ausgewichen) assert.equal(S.flags.k4weg, weg, `${at}: Weg`);
     if (id === 'grenze') assert.ok(sw(g, 'ware.salz') >= 12 && sw(g, 'verkauft.salz') >= 10 && sw(g, 'erwischt') === 0);
     if (id === 'salz') assert.ok(sw(g, 'verkauft.salz') >= 30 && sw(g, 'verkauft.kaffee') >= 8);
     if (id === 'versteck') assert.ok(sw(g, 'razzien') >= 1 && M.stashes().length >= 3);
