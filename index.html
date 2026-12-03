@@ -235,7 +235,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 <script>
 (function(){
 'use strict';
-const VERSION = "2026-12-03 · de737a7";
+const VERSION = "2026-12-03 · 2876de4";
 
 /* ===================== 00_core.js ===================== */
 // ---------------------------------------------------------------------------
@@ -3194,7 +3194,11 @@ Sim.kampf = (() => {
     m.rp = (m.rp || 0) - dt;
     if (!m.path || m.rp <= 0 || dist2(m.gx, m.gz, x, z) > 2.5) {
       m.gx = x; m.gz = z; m.rp = 3 + Math.random() * 2; e.pi = 0;
-      if (foe && X.wallCount()) { const p = X.pathFoe(e.x, e.z, x, z); m.stuck = !p; m.path = p || []; }
+      if (foe && X.wallCount()) {
+        const p = X.pathFoe(e.x, e.z, x, z); m.stuck = !p; m.path = p || [];
+        // Steht der Feind selbst noch außerhalb des Wegegitters (Schlange im Tal), gibt es von dort keine Wegsuche: erst den Saumpfad herauf
+        if (!p && X.blocked(e.x, e.z)) { const up = trailUp(0).filter(q => q[1] < e.z - 1).slice(0, 3); if (up.length) { m.path = up; m.stuck = false; m.rp = 1.5; } }
+      }
       else { m.path = Sim.findPath(e.x, e.z, x, z); if (foe) m.stuck = false; }
     }
     if (foe && m.stuck) return false;
@@ -3789,7 +3793,7 @@ Sim.kampf = (() => {
     if (f.state === 'come') {
       f.anim = 'walk';
       let stop = !f.in || f.hp < f.max;
-      if (!stop && X.wallCount()) { const p = f.in[f.pi]; if (p) { const d = dist2(f.x, f.z, p[0], p[1]) || 1, s = Math.min(1.8, d); stop = X.blockedFoe(f.x + (p[0] - f.x) / d * s, f.z + (p[1] - f.z) / d * s); } }   // der Saumpfad ist verbaut
+      if (!stop && X.wallCount()) { const p = f.in[f.pi]; if (p) { const d = dist2(f.x, f.z, p[0], p[1]) || 1, s = Math.min(1.8, d); stop = !!X.wallAt(f.x + (p[0] - f.x) / d * s, f.z + (p[1] - f.z) / d * s); } }   // der Saumpfad ist verbaut (nur echte Wandstücke und Tore – der Talboden vor dem Wegegitter zählt nicht)
       if (stop || X.follow(f, f.in, def.speed * 1.15, dt, 1, true)) { f.state = 'main'; f.in = null; f.path = null; f.pi = 0; }
       else return;
     }

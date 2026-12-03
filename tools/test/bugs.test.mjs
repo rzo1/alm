@@ -327,3 +327,16 @@ test('Palisade: Wanderer, Händler und Bewohner gehen durchs Tor – niemand lä
   assert.ok(gesehen.size >= 4 && inn > 0, 'es kamen Wanderer, und sie waren innerhalb des Rings');
   assert.deepEqual([...hits], [], 'niemand in einem Wandstück');
 });
+
+test('Großer Trupp auf der Bergalm: steht irgendwo eine Palisade, bleibt trotzdem niemand im Tal auf dem Saumpfad stecken', () => {
+  const g0 = boot({ clock: 8, weather: 'clear' });
+  const g = boot(Object.assign({}, g0.MISSIONS.endlos.start, { map: { size: 'gross', land: 'bergalm' } }), 3), { Sim } = g, S = Sim.S;
+  S.clock = 9; Sim.setWeather('clear', 1e6);
+  for (const [x, z] of [[41, 41], [43, 41], [45, 41]]) assert.ok(Sim.place('palisade', x, z, 0, { free: true, instant: true, ignoreAlm: true }));
+  const out = Sim.kampf.spawn('soeldner', 20, { from: 'pfad', quiet: true });
+  assert.equal(out.length, 20); assert.ok(out.every(f => f.state === 'come'), 'alle im Anmarsch');
+  out[19].hp -= 1;   // ein Angeschossener in der Schlange bricht den Anmarsch ab – auch er muss von außerhalb des Wegegitters heraufkommen
+  g.tick(60);
+  const unten = S.foes.filter(f => out.includes(f) && f.z > 100);
+  assert.equal(unten.length, 0, `niemand hängt im Tal (${unten.length})`);
+});

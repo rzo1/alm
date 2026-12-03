@@ -272,7 +272,8 @@ test('Logik-Durchlauf: jede Mission lässt sich einzeln (ohne Vorgeschichte) bis
     if (id === 'schlechtesjahr') { assert.equal(S.season, 'fruehling'); assert.ok((S.flags.k5hunger || 0) <= 150, 'ohne Hunger durch den Winter'); assert.ok(S.flags.k5bettler); }
     if (id === 'seuche') assert.ok(!g.Sim.events.sick().length && S.flags.k5w_schwaig);
     if (id === 'soldaten') assert.equal(S.flags.k5fordN, 3, 'drei Forderungen beantwortet');
-    if (id === 'palisaden') { assert.ok(g.Sim.krise.alarmplan().ring && g.Sim.builtOf('wachturm')[0].lvl >= 1 && g.Sim.kampf.patrol.list().length >= 1); assert.ok(g.toasts.some(t => /Palisade hält/.test(t)), 'die Marodeure scheitern an der Wand'); }
+    if (id === 'palisaden') { assert.ok(g.Sim.krise.alarmplan().ring && g.Sim.builtOf('wachturm')[0].lvl >= 1 && g.Sim.kampf.patrol.list().length >= 1); // seit die Marodeure wirklich bis an die Wand heraufkommen (statt im Tal „am Tor zu rütteln“), vertreibt sie oft schon der Wachturm, bevor die Palisade ihr Urteil spricht
+      assert.ok(g.toasts.some(t => /Palisade hält|Marodeure sind abgezogen/.test(t)) && !g.toasts.some(t => /Marodeure plündern/.test(t)), 'die Marodeure scheitern an Wand und Turm, geplündert wird nicht'); }
     if (id === 'nachbar') assert.ok(g.Sim.krise.buendnis().length >= 1 && g.Sim.stat('krise.aufgenommen') >= 2 && g.Sim.krise.nachbarn().some(n => n.tot));
     if (id === 'harterwinter') { assert.equal(S.season, 'fruehling'); assert.ok(g.Sim.stat('krise.daecher') >= 5); }
     if (id === 'wasbleibt') { assert.ok(S.flags.k5ende); assert.equal(v.id, S.flags.k5ende); assert.match(v.outlook, /ALMSIMULATOR/); }
