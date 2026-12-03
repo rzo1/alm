@@ -237,7 +237,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 <script>
 (function(){
 'use strict';
-const VERSION = "2026-12-03 · 20f3b8b";
+const VERSION = "2026-12-03 · 2347309";
 
 /* ===================== 00_core.js ===================== */
 // ---------------------------------------------------------------------------
@@ -16835,12 +16835,17 @@ const GfxWorld = (() => {
     else U.uSnowAmt.value = Math.max(smooth(120, 45, WU.uSnowS.value), WU.uFresh.value * 0.85);   // Neuschnee liegt auch auf Dächern und Bäumen
     seasonSnap = false;
   }
+  const GS_STEP = 1.25, GS_LOG = Math.log(GS_STEP); let gsN = 0;   // Stufe des Grasfensters (siehe update)
   function update(dt, focus, wet, camDist) {
     applySeason(dt);
     WU.uCenter.value.set(focus.x, focus.z); WU.uGFar.value = clamp((camDist - 40) / 110, 0, 1) * 0.9;
     WU.uGWide.value = clamp(camDist / 15, 1.15, 6);
     // Totale auf größeren Karten (Kamera weiter weg als auf „klein“ möglich): das Grasfenster wächst mit, statt als Fleck zu enden
-    WU.uGS.value = Math.max(1, camDist / 165); WU.uGW.value = grassW0 * WU.uGS.value;
+    // In festen Stufen (×1,25) mit Nachlauf beim Zurückzoomen: Wüchse das Fenster stufenlos mit der Entfernung, wanderten Halme und
+    // Blumen bei jedem Zoomschritt über die Wiese. So stehen sie still und setzen sich nur an wenigen Schwellen einmal neu.
+    const need = Math.max(0, Math.ceil(Math.log(Math.max(1, camDist / 165)) / GS_LOG - 1e-6));
+    if (need > gsN) gsN = need; else if (need < gsN && camDist < 165 * Math.pow(GS_STEP, gsN - 1) * 0.92) gsN = need;
+    WU.uGS.value = Math.pow(GS_STEP, gsN); WU.uGW.value = grassW0 * WU.uGS.value;
     U.uWet.value = lerp(U.uWet.value, wet, Math.min(1, dt * 0.2));
     lodT -= dt; if (lodT <= 0) { lodT = 0.3; treeLod(); }
     maskTimer -= dt;
