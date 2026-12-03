@@ -83,7 +83,7 @@ test('Einbau: Küche und Waffenkammer lassen sich ins Almhaus einbauen, die Küc
 // ---------------------------------------------------------------------------------------------------------------------
 const ALL = ['holzfaeller', 'wohnhuette', 'weide', 'stall', 'sennerei', 'kaesekeller', 'sudhuette', 'wetterhahn', 'feuerstelle', 'waffenkammer', 'wachturm', 'fischer', 'jagdhuette',
   'bruecke', 'almhuette', 'wirtshaus', 'lager_gaeste', 'huehnerstall', 'kueche', 'heuschober'];
-const big = extra => boot(Object.assign({}, ALM, { res: { taler: 5000, bretter: 5000, proviant: 9000, munition: 50 }, unlocked: ALL }, extra));
+const big = extra => boot(Object.assign({}, ALM, { res: { taler: 5000, bretter: 5000, proviant: 9000, munition: 50, stein: 500 }, unlocked: ALL }, extra));   // Stein: Steinbrücke und gemauerter Turm kosten ihn, wo es ihn gibt (#9)
 const count = (g, ev) => { const l = []; g.Bus.on(ev, (...a) => l.push(a)); return l; };
 // Ausbau anstoßen und abwarten; prüft Kosten, Umbauzeit und dass der Betrieb benutzbar bleibt
 function up(g, b) {

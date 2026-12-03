@@ -190,15 +190,15 @@ test('Steinbrecher: gehen in den Bruch, brechen, tragen den Block heim – Perso
 });
 
 // ------------------------------------------------------------------ Kosten und Reparatur
-test('Bestehende Kosten unverändert: Stein kostet nur Steinmauer und Steintor – keine Stufe wurde umsortiert', () => {
+test('Stein kostet nur Gemauertes: Steinmauer, Steintor, Steinbrücke und gemauerter Wachturm (#9) – keine Stufe wurde umsortiert', () => {
   const g = endlos(), B = g.BUILDINGS, mit = [];
   for (const t in B) {
     if (B[t].cost && 'stein' in B[t].cost) mit.push(t);
     (B[t].levels || []).forEach((l, i) => { if (l.cost && 'stein' in l.cost) mit.push(t + ':' + (i + 1)); });
   }
-  assert.deepEqual(mit.sort(), ['palisade:1', 'tor:1']);
-  assert.deepEqual(B.bruecke.cost, { bretter: 10 }); assert.deepEqual(B.bruecke.levels.map(l => [l.name, l.cost]), [['Steinbrücke', { bretter: 12, taler: 60 }]]);
-  assert.deepEqual(B.wachturm.levels.map(l => [l.name, l.cost]), [['Hoher Wachturm', { bretter: 14, taler: 15 }], ['Gemauerter Wachturm', { bretter: 18, taler: 60 }]]);
+  assert.deepEqual(mit.sort(), ['bruecke:1', 'palisade:1', 'tor:1', 'wachturm:2']);
+  assert.deepEqual(B.bruecke.cost, { bretter: 10 }); assert.deepEqual(B.bruecke.levels.map(l => [l.name, l.cost]), [['Steinbrücke', { bretter: 12, stein: 20 }]]);
+  assert.deepEqual(B.wachturm.levels.map(l => [l.name, l.cost]), [['Hoher Wachturm', { bretter: 14, taler: 15 }], ['Gemauerter Wachturm', { bretter: 18, stein: 24 }]]);
   assert.deepEqual(B.almhaus.levels.map(l => l.cost), [{ bretter: 18, taler: 30 }, { bretter: 30, taler: 80 }]);
   assert.deepEqual(B.kapelle.levels.map(l => l.cost), [{ bretter: 30, taler: 80 }]);
   assert.deepEqual([B.kaesekeller.cost, B.kaesekeller.levels[0].cost], [{ bretter: 10 }, { bretter: 14, taler: 25 }]);
@@ -411,19 +411,19 @@ test('Alt-Stand (vor Stein): lädt, kennt danach die Ware mit 0 und den Steinbru
   for (const h of Sim.hooks.migrate) h(S); assert.deepEqual(S.stein, { v: 1 }); assert.equal(S.res.stein, 0); assert.equal(S.unlocked.filter(t => t === 'steinbruch').length, 1);
 });
 
-test('Alt-Stand: alles ist ohne Stein reparierbar – zum selben Preis wie vor der Einführung', () => {
+test('Alt-Stand: alles ist ohne Stein reparierbar – nie teurer als vor der Einführung', () => {
   const saved = FIX(), g = boot(ALM, 2), { Sim } = g; Sim.load(saved.sim); const S = g.S();
   const kaputt = S.buildings.filter(b => Sim.hpOf(b) < 1); assert.ok(kaputt.length >= 5);
   assert.deepEqual(kaputt.map(b => b.type).sort(), ['bruecke', 'palisade', 'sudhuette', 'tor', 'wachturm']);
   // Preise mit der alten Formel (Baukosten samt Stufen × Schaden × 0,6, mindestens 1 je Kostenart)
-  const alt = b => { const w = Sim.worth(b), o = {}; for (const k in w) o[k] = Math.max(1, Math.ceil(w[k] * (1 - Sim.hpOf(b)) * 0.6)); return o; };
+  const alt = b => { const w = Sim.worth(b), o = {}; for (const k in w) if (k !== 'stein') o[k] = Math.max(1, Math.ceil(w[k] * (1 - Sim.hpOf(b)) * 0.6)); return o; };   // Stein zählt bei Reparaturen nie mit (seit #9 kosten Steinbrücke und gemauerter Turm Stein statt Taler – ihre Reparatur wird dadurch billiger, nie teurer)
   S.res.stein = 0;
   for (const b of kaputt) {
     const c = Sim.repairCost(b); assert.deepEqual(c, alt(b), b.type); assert.ok(!('stein' in c));
     const vor = Object.assign({}, S.res); assert.ok(Sim.repair(b.id), b.type + ' lässt sich reparieren');
     for (const k in c) assert.equal(S.res[k], vor[k] - c[k]); assert.equal(Sim.hpOf(b), 1);
   }
-  assert.deepEqual(Sim.repairCost(Object.assign({}, S.buildings.find(b => b.type === 'bruecke'), { hp: 0.56 })), { bretter: 6, taler: 16 }, 'Steinbrücke: Bretter und Taler wie zuvor');
+  assert.deepEqual(Sim.repairCost(Object.assign({}, S.buildings.find(b => b.type === 'bruecke'), { hp: 0.56 })), { bretter: 6 }, 'Steinbrücke: nur noch Bretter – billiger als zuvor (früher zusätzlich 16 Taler), nie Stein');
   assert.equal(S.res.stein, 0);
 });
 
@@ -464,4 +464,20 @@ test('Alt-Stand: erneutes Speichern und Laden, Export und Import als Datei (Sim.
   // die rohe Alt-Datei (Browserspeicher-Form { v, at, sim, cam }) wird ebenfalls als Datei angenommen
   const roh = Sim.stand.unpack(JSON.stringify(FIX())); assert.equal(roh.ok, true);
   const k = boot(ALM, 4); k.Sim.load(roh.data.save.sim); assert.equal(k.S().res.stein, 0); assert.deepEqual(k.S().stein, { v: 1 }); k.run(60);
+});
+
+test('Issue 9: Steinbrücke und gemauerter Wachturm kosten Stein statt Taler – nur wo es Stein gibt; Reparatur bleibt ohne Stein', () => {
+  const E = boot('endlos', 2), { Sim } = E, S = Sim.S, B = E.BUILDINGS;
+  assert.deepEqual(B.bruecke.levels[0].cost, { bretter: 12, stein: 20 }); assert.deepEqual(B.wachturm.levels[1].cost, { bretter: 18, stein: 24 });
+  assert.deepEqual(B.wachturm.levels[0].cost, { bretter: 14, taler: 15 }, 'der Hohe Wachturm bleibt, wie er war');
+  Sim.unlockAll(); S.res.bretter = 500; S.res.taler = 500; S.res.stein = 0;
+  const t = Sim.place('wachturm', 30, 30, 0, { free: true, instant: true, ignoreAlm: true }); assert.ok(t); t.lvl = 1;
+  const r0 = Sim.upgrade(t.id); assert.ok(!r0 || r0.ok === false || !t.up, 'ohne Stein kein gemauerter Turm – Taler helfen nicht'); assert.equal(S.res.taler, 500);
+  S.res.stein = 30; const r1 = Sim.upgrade(t.id); assert.ok(r1 === true || (r1 && r1.ok !== false)); assert.equal(S.res.stein, 6); assert.equal(S.res.taler, 500, 'Taler kostet es nicht mehr');
+  E.tick(60); assert.equal(t.lvl, 2);
+  Sim.damage(t.id, 0.5, 'test'); const rc = Sim.repairCost(t); assert.ok(rc && !('stein' in rc), 'Reparatur ohne Stein: ' + JSON.stringify(rc));
+  // in einer Mission ohne Steinbruch gelten die alten Kosten
+  const M = boot('sommer', 1, { missions: true });
+  assert.equal(M.Sim.stein.on(), false);
+  assert.deepEqual(M.BUILDINGS.bruecke.levels[0].cost, { bretter: 12, taler: 60 }); assert.deepEqual(M.BUILDINGS.wachturm.levels[1].cost, { bretter: 18, taler: 60 });
 });

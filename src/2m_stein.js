@@ -188,6 +188,15 @@ Sim.stein = (() => {
 
   // ------------------------- Spielstart und alte Stände --------------------
   Bus.on('map:build', () => cache.clear());
+  // Gemauertes kostet Stein statt Taler – aber nur, wo es Stein gibt (on()): In Missionen ohne Steinbruch bleiben die alten
+  // Kosten, sonst wären die Stufen dort unbezahlbar. Die Kosten sind deshalb ein Getter an der Stufe; alle Stellen lesen `.cost`.
+  // Was schon steht oder im Bau ist, bleibt gültig (bezahlt wird vorab), und Reparaturen kosten nie Stein (RES.stein.repair).
+  const STEINSTUFEN = [['bruecke', 0, 20], ['wachturm', 1, 24]];
+  for (const [typ, i, n] of STEINSTUFEN) {
+    const lv = BUILDINGS[typ] && BUILDINGS[typ].levels && BUILDINGS[typ].levels[i]; if (!lv || !lv.cost) continue;
+    const alt = Object.assign({}, lv.cost), neu = Object.assign({}, lv.cost, { stein: n }); delete neu.taler;
+    Object.defineProperty(lv, 'cost', { enumerable: true, configurable: true, get: () => Object.assign({}, on() ? neu : alt) });
+  }
   Sim.hooks.newGame.push(S => { cache.clear(); S.stein = { v: 1 }; });
   // Stände von vor dem Stein (S.stein fehlt): Die Ware legt der Kern mit 0 an, im Endlosspiel schaltet er den Steinbruch frei. Umzurechnen
   // ist nichts – kein bestehender Bau kostet rückwirkend Stein, Reparaturen und laufende Ausbauten bleiben, wie sie waren. Mehrfach aufrufbar.
