@@ -184,7 +184,7 @@ Sim.kampf = (() => {
       else { m.path = Sim.findPath(e.x, e.z, x, z); if (foe) m.stuck = false; }
     }
     if (foe && m.stuck) return false;
-    return X.follow(e, m.path, speed, dt);
+    return X.follow(e, m.path, speed, dt, 1, !!foe);
   }
   const foeTo = (f, x, z, speed, dt) => moveTo(f, f, x, z, speed, dt, true);
   const foePath = (ax, az, bx, bz) => (X.wallCount() && X.pathFoe(ax, az, bx, bz)) || Sim.findPath(ax, az, bx, bz);
@@ -776,7 +776,7 @@ Sim.kampf = (() => {
       f.anim = 'walk';
       let stop = !f.in || f.hp < f.max;
       if (!stop && X.wallCount()) { const p = f.in[f.pi]; if (p) { const d = dist2(f.x, f.z, p[0], p[1]) || 1, s = Math.min(1.8, d); stop = X.blockedFoe(f.x + (p[0] - f.x) / d * s, f.z + (p[1] - f.z) / d * s); } }   // der Saumpfad ist verbaut
-      if (stop || X.follow(f, f.in, def.speed * 1.15, dt)) { f.state = 'main'; f.in = null; f.path = null; f.pi = 0; }
+      if (stop || X.follow(f, f.in, def.speed * 1.15, dt, 1, true)) { f.state = 'main'; f.in = null; f.path = null; f.pi = 0; }
       else return;
     }
     if (f.state !== 'flee') {
@@ -787,7 +787,7 @@ Sim.kampf = (() => {
     if (f.state === 'flee') {
       if (!f.out) { f.out = exitPath(f); f.pi = 0; }
       f.anim = def.beast ? 'run' : 'walk';
-      if (X.follow(f, f.out, def.speed * (def.fleeK || 1), dt)) f.gone = true;
+      if (X.follow(f, f.out, def.speed * (def.fleeK || 1), dt, 1, true)) f.gone = true;
       return;
     }
     if (f.wall) {   // mitten im Durchbruch: weiterhacken, solange niemand dem Feind zu Leibe rückt

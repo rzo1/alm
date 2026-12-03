@@ -468,7 +468,7 @@ if (BALANCE.kampf) {
   function stepZug(Y, dt) {
     for (let i = Y.zug.length - 1; i >= 0; i--) {
       const f = Y.zug[i]; if (!f.path) continue;
-      if (X.follow(f, f.path, f.g === 'trupp' ? 3.1 : 2.4, dt)) { f.path = null; f.anim = f.tun || 'idle'; if (f.weg) Y.zug.splice(i, 1); }
+      if (X.follow(f, f.path, f.g === 'trupp' ? 3.1 : 2.4, dt, 1, true)) { f.path = null; f.anim = f.tun || 'idle'; if (f.weg) Y.zug.splice(i, 1); }
     }
   }
 

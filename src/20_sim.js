@@ -129,7 +129,8 @@ const Sim = (() => {
     const d = dist2(ax, az, bx, bz), n = Math.ceil(d / 0.8); let sum = 0;
     for (let i = 1; i < n; i++) {
       const t = i / n, c = cellOf(lerp(ax, bx, t), lerp(az, bz, t));
-      if (!(d * t < 1.6 || d * (1 - t) < 1.6) && (c < 0 || nav[c] || navWater[c] > 1)) return -1;
+      // an den Enden ist die Luftlinie nachsichtig (Türen, Ufer) – nur nicht bei Palisaden: durch ein Wandstück führt nie eine Abkürzung
+      if ((c < 0 || nav[c] || navWater[c] > 1) && (!(d * t < 1.6 || d * (1 - t) < 1.6) || (c >= 0 && wallId[c] && nav[c]))) return -1;
       if (c >= 0) sum += WF[navForest[c]];
     }
     return sum * d / Math.max(1, n);
@@ -194,7 +195,22 @@ const Sim = (() => {
   function pathOn(grid, ax, az, bx, bz) { const keep = nav; nav = grid; try { return findPath(ax, az, bx, bz, true); } finally { nav = keep; } }
   // wood: wie stark der Wald diesen Läufer bremst (1 = Mensch, Vieh mehr) – im dichten Wald geht es nur mit BALANCE.wald.slow voran
   const COW_WOOD = 1.4;   // Vieh tut sich im Wald schwerer als Leute
-  function follow(e, path, speed, dt, wood) {
+  // Wandstück (kein Tor) an dieser Stelle?
+  const wallCell = (x, z) => { const c = cellOf(x, z); return c >= 0 && !!wallId[c] && !!nav[c]; };
+  // Viele Wege sind feste Punktfolgen (Saumpfad, Steige, Triebe) und wissen nichts von Palisaden. Führt das nächste Wegstück durch ein
+  // Wandstück, wird hier ein Umweg durchs Tor eingefügt. Gibt es keinen (Ring ohne Tor), geht es wie bisher geradeaus.
+  function umWand(e, path) {
+    const p = path[e.pi], dx = p[0] - e.x, dz = p[1] - e.z, d = Math.hypot(dx, dz); if (d < 0.01) return;
+    let hit = false; for (let s = 0.6; s <= Math.min(d, 2.6); s += 0.6) if (wallCell(e.x + dx / d * s, e.z + dz / d * s)) { hit = true; break; }
+    if (!hit || wallCell(e.x, e.z)) return;
+    e.nw = S.t + 1.5;   // nicht in jedem Bild neu suchen
+    let j = e.pi; while (j < path.length - 1 && (wallCell(path[j][0], path[j][1]) || dist2(e.x, e.z, path[j][0], path[j][1]) < 3)) j++;
+    const um = findPath(e.x, e.z, path[j][0], path[j][1], true); if (!um || !um.length) return;
+    path.splice(e.pi, j - e.pi + 1, ...um);
+  }
+  // raw: Wegstücke nicht um Palisaden herumführen (Feinde – sie brechen durch oder haben ihr eigenes Wegegitter)
+  function follow(e, path, speed, dt, wood, raw) {
+    if (wallN && !raw && e.pi < path.length && !(e.nw > S.t)) umWand(e, path);
     const fc = cellOf(e.x, e.z), fo = fc >= 0 ? WF[navForest[fc]] : 0;
     if (fo && BALANCE.wald) speed *= Math.max(0.3, 1 - fo * (1 - BALANCE.wald.slow) * (wood || 1));
     let rem = speed * dt;

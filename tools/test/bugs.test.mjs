@@ -304,3 +304,26 @@ test('Angriffsbefehl in jedem Bild wiederholt (Dauerklicken): die Wehrleute schl
   g.tick(40, () => { if (S.foes.includes(w)) Sim.kampf.order(ids, { attack: w.id }); return !S.foes.includes(w); });
   assert.ok(!S.foes.includes(w) || w.hp < hp0, `der Wolf wurde getroffen (${w.hp} von ${hp0})`);
 });
+
+test('Palisade: Wanderer, Händler und Bewohner gehen durchs Tor – niemand läuft durch ein Wandstück, auch wenn das Tor nicht am Saumpfad steht', () => {
+  const g = boot('wirt', 1, { missions: true }), { Sim } = g, S = Sim.S, X = Sim.X, B = g.BUILDINGS;
+  Sim.goEndless(); Sim.unlockAll(); S.season = 'sommer'; S.clock = 8; Sim.setWeather('clear', 1e6); S.res.proviant = 999;
+  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const b of S.buildings) { x0 = Math.min(x0, b.x); x1 = Math.max(x1, b.x); z0 = Math.min(z0, b.z); z1 = Math.max(z1, b.z); }
+  const snap = v => Math.floor(v / 2) * 2 + 1; x0 = snap(x0 - 12); x1 = snap(x1 + 12); z0 = snap(z0 - 12); z1 = snap(z1 + 12);
+  const gate = [x0, snap((z0 + z1) / 2)];   // Tor an der Westseite, der Saumpfad kommt von Süden
+  const ring = []; for (let x = x0; x <= x1; x += 2) ring.push([x, z0], [x, z1]); for (let z = z0 + 2; z < z1; z += 2) ring.push([x0, z], [x1, z]);
+  for (const [x, z] of ring) { const tor = x === gate[0] && z === gate[1]; assert.ok(Sim.place(tor ? 'tor' : 'palisade', x, z, tor ? 1 : 0, { free: true, instant: true, ignoreAlm: true }), `Wandstück ${x},${z}`); }
+  const inWall = e => { const id = X.wallAt(e.x, e.z), b = id && Sim.getB(id); return !!b && !!B[b.type].wall && Math.abs(e.x - b.x) < 0.7 && Math.abs(e.z - b.z) < 0.7; };
+  const hits = new Set(); let n = 0, inn = 0, gesehen = new Set();
+  Sim.spawnTrader && Sim.spawnTrader();
+  for (let t = 0; t < 900; t += 1 / 30) {
+    Sim.update(1 / 30); n++;
+    if (n % 900 === 1 && (S.guests || []).length < 8) Sim.gaeste.spawn(2);
+    if (n % 3) continue;
+    for (const e of S.guests || []) { gesehen.add(e.id); if (e.state !== 'away' && inWall(e)) hits.add('Gast ' + e.name); if (e.x > x0 && e.x < x1 && e.z > z0 && e.z < z1) inn++; }
+    for (const e of S.agents) if (inWall(e)) hits.add(e.name);
+    if (S.trader && inWall(S.trader)) hits.add('Händler');
+  }
+  assert.ok(gesehen.size >= 4 && inn > 0, 'es kamen Wanderer, und sie waren innerhalb des Rings');
+  assert.deepEqual([...hits], [], 'niemand in einem Wandstück');
+});
