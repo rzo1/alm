@@ -5,7 +5,7 @@
 const Sim = (() => {
   let S = null;
   // Erweiterungspunkte für Module in eigenen Dateien (siehe src/ERWEITERN.md)
-  const HOOKS = { newGame: [], migrate: [], update: Guard.list(), demolish: [], canPlace: [], market: [], marketSkip: [], clearSite: [], endless: [], heat: [], faith: [] };
+  const HOOKS = { newGame: [], migrate: [], update: Guard.list(), demolish: [], canPlace: [], placeNote: [], market: [], marketSkip: [], clearSite: [], endless: [], heat: [], faith: [] };
   const DUTIES = {};   // Sonderaufträge: a.duty = { k, … } → DUTIES[k](a) liefert den Plan, geht Arbeit und Nachtruhe vor
   // Aufräumen je Auftragsart: DUTY_END[k](a, auftrag, grund) läuft, wenn ein Sonderauftrag über endDuty endet (Gewehr zurück, Vormerkung frei …)
   const DUTY_END = {};
@@ -375,6 +375,8 @@ const Sim = (() => {
       const n = treesIn(r.x0 - m, r.z0 - m, r.x1 + m, r.z1 + m).length;
       if (n) return Object.assign({}, v, { trees: n, note: `Bauplatz im Wald: ${n === 1 ? 'ein Baum wird' : n + ' Bäume werden'} zuerst gefällt` });
     }
+    // placeNote-Haken: Hinweis zu einem erlaubten Bauplatz (kein Verbot) – z. B. wie ergiebig ein Steinbruch an dieser Stelle wäre
+    if (v.ok) for (const h of HOOKS.placeNote) { const t = h(type, x, z, rot); if (t) return Object.assign({}, v, { note: t }); }
     return v;
   }
   const siteMargin = def => def.open || def.wall || def.gate ? 0.5 : 1.6;
@@ -438,7 +440,8 @@ const Sim = (() => {
   }
   // ---- Ausbau: Stufen (mehr Betten statt mehr Häuser) und Einbauten (Betrieb im Haus statt eigenes Gebäude) ----
   // Einbauten (b.host) lassen sich nicht ausbauen: Wer den größeren Kessel will, braucht ein eigenes Gebäude
-  const nextLevel = b => (!b.host && (BUILDINGS[b.type].levels || [])[b.lvl || 0]) || null;
+  // Eine Stufe mit when(S, b) gibt es erst, wenn die Funktion wahr liefert (z. B. Steinstufen erst mit freigeschaltetem Steinbruch)
+  const nextLevel = b => { const n = (!b.host && (BUILDINGS[b.type].levels || [])[b.lvl || 0]) || null; return n && n.when && !n.when(S, b) ? null : n; };
   const affordable = c => Object.keys(c || {}).every(k => (S.res[k] || 0) >= c[k]);
   function upgrade(id) {
     const b = getB(id), n = b && nextLevel(b);
@@ -518,7 +521,10 @@ const Sim = (() => {
   }
   function repairCost(b) {
     const c = worth(b), out = {};
-    for (const k in c) out[k] = Math.max(1, Math.ceil(c[k] * (1 - hpOf(b)) * 0.6));
+    // Waren mit RES.x.repair === false (Stein) werden bei Reparaturen nie fällig: Die Blöcke liegen noch da, gebraucht werden nur Holz und Hände.
+    // So kann kein Steinbau in eine Sackgasse führen, wenn gerade kein Stein da ist; bliebe gar nichts übrig, kostet es ein Brett.
+    for (const k in c) if (!RES[k] || RES[k].repair !== false) out[k] = Math.max(1, Math.ceil(c[k] * (1 - hpOf(b)) * 0.6));
+    if (!Object.keys(out).length) out.bretter = 1;
     return out;
   }
   function repair(id) {
@@ -1281,7 +1287,7 @@ const Sim = (() => {
         b.prog += dt / BUILDINGS[b.type].buildTime;
         if (b.prog >= 1) { b.prog = 1; Bus.emit('building:done', b); S.jobT = 0; }
       }
-      if (b.up) { b.up -= dt; if (b.up <= 0) { delete b.up; b.lvl = (b.lvl || 0) + 1; S.jobT = 0; Bus.emit('building:upgraded', b); Bus.emit('toast', `${prop(b, 'name')} ist fertig ausgebaut.`, 'good'); } }
+      if (b.up) { b.up -= dt; if (b.up <= 0) { delete b.up; b.lvl = (b.lvl || 0) + 1; S.jobT = 0; Bus.emit('building:upgraded', b); if (!BUILDINGS[b.type].wall && !BUILDINGS[b.type].gate) Bus.emit('toast', `${prop(b, 'name')} ist fertig ausgebaut.`, 'good'); } }   // Wandstücke meldet 2m_stein.js gesammelt
       if (b.busyT > 0) b.busyT -= dt;
       if (b.slots && b.prog >= 1) {
         // S.keepKaese: so viele Laibe Jungkäse bleiben für Küche, Gasthaus und Handel im Vorrat, statt in den Keller zu wandern

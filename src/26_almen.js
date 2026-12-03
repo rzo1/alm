@@ -29,6 +29,8 @@
 //   deckY(x, z)       Höhe des Brückenbelags an dieser Stelle oder null (für die Darstellung von Leuten und Vieh)
 //   SITES, SMALL, NAMES, DECK, ARCH   Daten: Standorte, Liste der Kleinbauten (erweiterbar), Almnamen, Belaghöhe über Ufer, Wölbung
 // Kleinbauten zählen nicht mit: BUILDINGS.x.small = true setzen (oder den Typ in Sim.almen.SMALL eintragen).
+// Außenposten: BUILDINGS.x.remote = true darf auch außerhalb des Einzugsradius stehen (am eigenen Ufer bzw. jenseits einer Brücke) und
+// wird der nächstgelegenen Alm zugeschlagen – gedacht für Kleinbauten, die an einen Ort gebunden sind (Steinbruch am Fels).
 // Platzierung ohne Alm-Regeln prüfen (Tests, Missionsaufbau): Sim.canPlace(typ, x, z, rot, { ignoreAlm: true }).
 //
 // Bus-Ereignisse: 'alm:founded' (alm, zumErstenMal), 'alm:orphaned' (alm), 'alm:bridge' (offen: true/false)
@@ -236,6 +238,7 @@ BUILDINGS.weide.pasture = true;
     }
     const a = ofRaw(S, x, z);
     if (!a) {
+      if (def(type).remote) return undefined;   // Außenposten (Steinbruch am Fels): darf außerhalb des Einzugsgebiets stehen, gehört zur nächsten Alm
       const lost = here.find(q => !q.hut), act = here.find(q => q.hut);
       if (act) return no(`Zu weit weg – außerhalb der ${act.name}`);
       if (lost) return no(`Die ${lost.name} hat keine Almhütte mehr – zuerst wieder eine bauen`);

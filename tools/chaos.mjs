@@ -34,9 +34,19 @@ for (const seed of SEEDS) {
     [3, () => { const b = pick(S.buildings); return b ? 'damage ' + b.type + ' ' + Sim.damage(b.id, R() * 0.8, 'test') : 'x'; }],
     [2, () => { const b = pick(S.buildings.filter(b => Sim.hpOf(b) < 1)); if (!b) return 'x'; S.res.bretter += 30; return 'repair ' + Sim.repair(b.id); }],
     [3, () => { const b = pick(S.buildings); return b ? 'staff ' + b.type + ' ' + Sim.setStaff(b.id, Math.floor(R() * 4)) : 'x'; }],
-    [2, () => { const b = pick(S.buildings); if (!b) return 'x'; S.res.bretter += 40; S.res.taler += 40; return 'upgrade ' + b.type + ' ' + Sim.upgrade(b.id); }],
+    [2, () => { const b = pick(S.buildings); if (!b) return 'x'; S.res.bretter += 40; S.res.taler += 40; S.res.stein = (S.res.stein || 0) + 4; return 'upgrade ' + b.type + ' ' + Sim.upgrade(b.id); }],
     // Ausbau (29_einbauten.js): gezielt ein ausbaubares Gebäude auf die nächste Stufe heben (alle Betriebe haben Stufen), sofort fertig
-    [3, () => { const b = pick(S.buildings.filter(b => Sim.nextLevel(b) && b.prog >= 1)); if (!b) return 'x'; if (R() < 0.5) { b.lvl = (b.lvl || 0) + 1; Bus.emit('building:upgraded', b); return 'stufe ' + b.type + ' ' + b.lvl; } S.res.bretter += 60; S.res.taler += 160; return 'ausbau ' + b.type + ' ' + Sim.upgrade(b.id); }],
+    [3, () => { const b = pick(S.buildings.filter(b => Sim.nextLevel(b) && b.prog >= 1)); if (!b) return 'x'; if (R() < 0.5) { b.lvl = (b.lvl || 0) + 1; Bus.emit('building:upgraded', b); return 'stufe ' + b.type + ' ' + b.lvl; } S.res.bretter += 60; S.res.taler += 160; S.res.stein = (S.res.stein || 0) + 6; return 'ausbau ' + b.type + ' ' + Sim.upgrade(b.id); }],
+    // Stein (2m_stein.js): Steinbruch an zufälliger Stelle (mit allen Regeln), Wandlinien samt Tor, Ausbau einzeln/als Abschnitt/als Ring – mal mit,
+    // mal ohne genug Material –, gemauerte Stücke beschädigen und ohne Stein reparieren
+    [3, () => { const ST = Sim.stein; if (!ST) return 'x'; const r = R(), bars = S.buildings.filter(b => b.type === 'palisade' || b.type === 'tor'), bar = pick(bars);
+      if (r < 0.2) { const x = Math.round((R() - 0.5) * 130), z = Math.round((R() - 0.5) * 130); S.res.bretter += 12; const v = Sim.canPlace('steinbruch', x, z, 0); return 'steinbruch ' + (v.ok ? !!Sim.place('steinbruch', x, z, 0) : v.why.slice(0, 24)) + ' ' + ST.site(x, z).art; }
+      if (r < 0.4 || !bar) { const x = (R() - 0.5) * 90, z = (R() - 0.5) * 90, h = R() < 0.5, l = Sim.kampf.buildLine('palisade', x, z, x + (h ? 8 + R() * 16 : 0), z + (h ? 0 : 8 + R() * 16), { free: true, instant: R() < 0.7 }); const m = pick(l.placed);
+        if (m && R() < 0.6) { Sim.demolish(m.id); Sim.place('tor', m.x, m.z, 0, { free: true, instant: true }); } return 'wand ' + l.placed.length; }
+      if (r < 0.5) { const q = pick(S.buildings.filter(b => b.type === 'steinbruch')); return q ? 'steinbrecher ' + Sim.setStaff(q.id, Math.floor(R() * 3)) + ' ' + ST.yieldOf(q).f.toFixed(2) : 'x'; }
+      if (r < 0.6) { const q = pick(bars.filter(ST.stone)); if (!q) return 'x'; Sim.damage(q.id, R() * 6, 'test'); const b = Sim.getB(q.id); if (!b) return 'mauer zerstört'; S.res.stein = 0; S.res.bretter += 10; return 'mauer repair ' + Sim.repair(b.id); }
+      S.res.stein = (S.res.stein || 0) + Math.floor(R() * 40); S.res.bretter += Math.floor(R() * 30);
+      return 'stein ' + JSON.stringify(ST.plan(bar.id, 'ring')).slice(0, 60) + ' ' + JSON.stringify(ST.ausbau(bar.id, pick(['stueck', 'abschnitt', 'ring', 'ring']))); }],
     [2, () => { const b = pick(S.buildings.filter(b => b.type === 'stall')); if (!b) return 'x'; S.res.taler += 60; return 'buyCow ' + Sim.buyCow(b.id); }],
     [3, () => { const b = pick(S.buildings.filter(b => b.type === 'stall')); if (!b) return 'x'; const on = R() < 0.5; Sim.setShelter(b.id, on); return 'shelter ' + on; }],
     [2, () => 'ringAll ' + JSON.stringify(Sim.komfort.ringAll && Sim.komfort.ringAll(R() < 0.5))],
@@ -151,6 +161,9 @@ for (const seed of SEEDS) {
         if (b.worker && Sim.getA(b.worker) && Sim.getA(b.worker).job !== b.id) note('b.worker.job.' + b.type, `${b.type}#${b.id}.worker=${b.worker}, aber a.job=${Sim.getA(b.worker).job} duty=${JSON.stringify(Sim.getA(b.worker).duty)}`);
         if (b.host && !Sim.getB(b.host)) note('host.gone', `${b.type} host fehlt`);
         if (!BUILDINGS[b.type]) note('b.type', b.type);
+        // Stein: Reparaturen verlangen nie Stein; ein Umbau läuft nicht ewig (auch nicht das wartende Stück eines Ring-Ausbaus)
+        if (Sim.hpOf(b) < 1 && 'stein' in Sim.repairCost(b)) note('repair.stein.' + b.type, `Reparatur von ${b.type} (Stufe ${b.lvl || 0}) verlangt Stein`);
+        if (b.up !== undefined && !(b.up > 0 && b.up < 400)) note('b.up.' + b.type, `${b.type} Umbau ${b.up}`);
       }
       for (const a of S.agents) {
         if (!Number.isFinite(a.x) || !Number.isFinite(a.z)) note('a.pos', `${a.name} ${a.x},${a.z} duty=${JSON.stringify(a.duty)} plan=${JSON.stringify(a.plan[0]).slice(0, 200)}`);

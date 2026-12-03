@@ -102,6 +102,7 @@ BALANCE.kampf = {
   eagle: { range: 38, circle: 0.14, dive: 0.4, cd: 4, hunterCd: 6 },   // Adler: Schussweite, Trefferchance kreisend / im Sturzflug, Pause der Schützen
   lureRange: 70, henEat: 5,      // so weit wittert ein Rudel Aas und Hühner; so lange frisst ein Wolf an einem Huhn
   lineMax: 60,                   // längste Wandlinie in einem Zug
+  weakSeek: 12, weakGain: 0.6,   // vor einer Steinmauer: schwächere Stelle in diesem Umkreis suchen, wenn sie höchstens diesen Anteil der Zeit kostet
   weapons: {
     knueppel: { name: 'Knüppel', dmg: 9, range: 1.8, cd: 1.1 },
     gabel:    { name: 'Mistgabel', dmg: 12, range: 2.3, cd: 1.3 },
@@ -245,7 +246,7 @@ Sim.kampf = (() => {
       if (dist2(ax, az, t.x, t.z) < 2.5) continue;   // am eigenen Baum vorbei lugt der Schütze
       if (dist2(ax + dx * u, az + dz * u, t.x, t.z) < m) k *= K.treeCover;
     }
-    if (byFoe && X.wallCount()) { const d = Math.sqrt(len2), n = Math.ceil(d); for (let i = 1; i < n; i++) if (X.wallAt(ax + dx * i / n, az + dz * i / n)) { k *= K.wallCover; break; } }
+    if (byFoe && X.wallCount()) { const d = Math.sqrt(len2), n = Math.ceil(d); for (let i = 1; i < n; i++) { const id = X.wallAt(ax + dx * i / n, az + dz * i / n); if (id) { const w = Sim.getB(id); k *= (w && Sim.prop(w, 'wcover')) || K.wallCover; break; } } }   // wcover: Deckung einer Ausbaustufe (Steinmauer mit Zinnen)
     return Math.max(K.coverMin, k);
   }
 
@@ -586,6 +587,24 @@ Sim.kampf = (() => {
       if (f.cd <= 0) { f.cd = def.cd; Bus.emit('kampf:hit', f, a); hurtAgent(a, def.dmg, f.kind); }
     }
   }
+  // Wie lange ein einzelner Feind für ein Wandstück braucht (Sekunden): Zustand, Hiebe, Zähigkeit der Ausbaustufe
+  const breachTime = w => Sim.hpOf(w) / (K.wallDmg * (Sim.prop(w, 'tough') || 1)) * K.buildCd;
+  // Schwächere Stelle im Umkreis K.weakSeek um das Wandstück w, die der Feind zu Fuß erreicht und die sich samt Weg deutlich schneller
+  // einschlagen lässt (K.weakGain). Liefert { w, x, z } (Standplatz vor dem Stück) oder null. Nur gefragt, wenn w gemauert ist.
+  function weakSpot(f, w, def) {
+    const base = breachTime(w), C = X.CELL, cand = [];
+    for (const q of Sim.S.buildings) {
+      if (q === w || q.prog < 1 || !isBar(q)) continue;
+      const d = dist2(q.x, q.z, w.x, w.z); if (d > K.weakSeek) continue;
+      const t = breachTime(q) + dist2(q.x, q.z, f.x, f.z) / def.speed; if (t < base * K.weakGain) cand.push([t, q]);
+    }
+    cand.sort((a, b) => a[0] - b[0]);
+    for (const [, q] of cand.slice(0, 4)) for (const [dx, dz] of [[C, 0], [-C, 0], [0, C], [0, -C]].sort((a, b) => dist2(q.x + a[0], q.z + a[1], f.x, f.z) - dist2(q.x + b[0], q.z + b[1], f.x, f.z))) {
+      const x = q.x + dx, z = q.z + dz; if (X.blockedFoe(x, z)) continue;
+      if (dist2(x, z, f.x, f.z) < 1 || X.pathFoe(f.x, f.z, x, z)) return { w: q, x, z };
+    }
+    return null;
+  }
   // Durchbruch: das erste Wandstück auf dem Weg zum Ziel suchen und einschlagen. Liefert true, solange der Feind damit beschäftigt ist.
   function breach(f, tx, tz, dt, def) {
     let w = f.wall && Sim.getB(f.wall);
@@ -599,6 +618,8 @@ Sim.kampf = (() => {
         px = q[0]; pz = q[1];
       }
       w = id && Sim.getB(id); if (!w) return false;
+      // Vor einer Mauer aus Stein sieht sich der Feind nach einer schwächeren Stelle um (Holzstück, Tor, schon angeschlagenes Stück)
+      if (Sim.prop(w, 'tough') < 1) { const alt = weakSpot(f, w, def); if (alt) { w = alt.w; sx = alt.x; sz = alt.z; } }
       f.wall = w.id; f.wx = sx; f.wz = sz; f.path = null;
     }
     if (dist2(f.x, f.z, w.x, w.z) > 2.6 && dist2(f.x, f.z, f.wx, f.wz) > 0.8) {

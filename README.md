@@ -101,6 +101,7 @@ Geprüft wird das Menü mit `node tools/probe-dev.mjs <bildordner>`.
 - **Wald:** Arbeitsgebiete für Holzknechte, Rodung vor dem Bauen im Wald, dichter Wald bremst, Schutzwald gegen Muren.
 - **Gefahren:** Gewitter, Hochwasser, Mure und Lawine, Steinschlag, Feuer mit Löschtrupp, Krankheit und Viehseuche, Hunger, ausbleibender Händler (ein Knecht kann den Weg freiräumen), Adler.
 - **Wehr:** Knechte aufbieten (mit Gewehr oder mit Axt, Mistgabel, Knüppel), auswählen und befehligen; Wölfe, Viehdiebe, Söldner; Wachturm, Palisade und Tor, Sturmläuten.
+- **Stein und Mauern:** Stein ist ein Baustoff, keine Handelsware (der Händler verkauft ihn, nimmt aber keinen zurück; Reparaturen kosten nie Stein). Der **Steinbruch** mit bis zu zwei Steinbrechern ist ein Kleinbau – er zählt nicht gegen die 8 Hauptgebäude der Alm und darf auch außerhalb des Einzugsgebiets am Fels stehen. Ergiebig am Geröllfeld (Hochgebirge, Hochleger der Bergalm), mäßig an Felsblöcken, karg mit Lesesteinen aus der Wiese (nur auf der gewöhnlichen Alm; ruht im Winter); die Bauvorschau nennt den Ertrag oder den Grund, warum es nicht geht. Palisade und Tor lassen sich zu **Steinmauer und Steintor** ausbauen – einzeln, als gerader Abschnitt oder als ganzer Ring auf einen Klick, Stück für Stück und soweit das Material reicht. Stein hält rund siebenmal so lange stand wie Holz; Söldner suchen sich deshalb die schwächste Stelle in Reichweite. Bestehende Baukosten und alte Spielstände bleiben unberührt; in den Kampagnen I–V gibt es Stein nicht (freigeschaltet über `steinbruch`, im Endlosspiel von selbst).
 - **Gaudi:** Tanzboden mit Musikpavillon, planbare Feste (Tanzabend, Almkirchweih, Sautanz, im Winter Stubenmusi) mit Tafel aus dem Vorrat, Musikanten aus den eigenen Reihen oder aus dem Tal, eigener Festmusik (Polka, Boarischer, Zwiefacher) und Gästen aus dem Tal; Brennerei und Schnaps; Ruf-Stufen und Sommerfrischler – und die Kehrseite: Kater, Gewöhnung und Schlendrian drücken die Arbeitsmoral.
 - **Tote** bleiben liegen, bis sie auf dem Friedhof bei der Kapelle bestattet oder verscharrt sind.
 - **Schafe:** Schäferei mit frei weidender Herde (keine Weide nötig), Schur im Frühsommer und Herbst, Spinn- und Webstube für Loden (ein Lodenjanker je Bewohner spart Brennholz), Hirtenhund mit Namen und Befehlen, Bergführer für Wanderer (er seilt seine Gäste am Joch an und führt sie als sichtbare Seilschaft über den Klettersteig auf den Gipfel und zurück) – und der Schaftrieb über den Pass oder ins Tal mit Unterstand, Wettersturz-Entscheidung, Sommerweide und Winterquartier.
@@ -145,6 +146,7 @@ Der Quelltext liegt getrennt nach Zuständigkeit in `src/` und wird von `build.m
 | `50_audio.js` | Web-Audio: Atmosphäre, Glocken, Jodler, Ländler |
 | `60_ui.js`, `style.css` | Oberfläche |
 | `21_`–`2d_` (Logik) und `61_`–`6e_` (Darstellung) | Module: Komfort, Kampf, Ereignisse, Nahrung, Kadaver, Almen, Gäste, Hof, Jahr, Schwierigkeit, Wald, Almanach – Aufbau und Erweiterungspunkte in `src/ERWEITERN.md` |
+| `2m_stein.js`, `6t_stein_view.js` | Stein: Ware, Steinbruch (Standort und Ertrag nach Gestein, Steinbrecher), Steinmauer und Steintor als Ausbaustufe von Palisade und Tor, Ausbau je Abschnitt/Ring (`Sim.stein`); Modelle, gemeinsam gezeichnete Mauer, Infofenster, Almanach-Seite |
 | `2j_krise.js`, `6l_krise_view.js` | Krise („Unsichere Zeiten“): Jahrgänge, Vorratsspeicher, Winterbericht, Obrigkeit, Nachbarn, Bettler und Marodeure, Enden; Leiste und Fenster „Lage“, Entscheidungsfenster `UI.entscheid` |
 | `6c_missionen.js` | Missionen 2–5 der Kampagne I (Daten: Startaufstellung, Schritte, Dialoge, Ziele, Zeitgeber) |
 | `6m_missionen2.js` | die fünf Missionen der Kampagne II „Speck und Gaudi“ |
@@ -174,6 +176,8 @@ node tools/schmuggel-bilanz.mjs                    # Schmuggel in Zahlen: vorsic
 node tools/probe-hochgebirge.mjs /tmp/hg high [perf] # Hochgebirge: Landschaft, Sturz und Bergung, Wegsicherung, Wettersturz, Gipfelkreuz, Wechsel Alm ↔ Hochgebirge (+ Bildrate)
 node tools/dauerlauf.mjs --land=hochgebirge        # derselbe Dauerlauf auf der Landschaft „Hochgebirge“ (ebenso: node tools/chaos.mjs --land=hochgebirge --map=mittel)
 node tools/dauerlauf.mjs --land=bergalm            # Bergalm: der „Spieler“ erschließt die Stockwerke von der Schneise bis zum Gipfelkreuz (Zufallslauf: tools/chaos.mjs --land=bergalm --map=gross)
+node tools/probe-stein.mjs /tmp/stein high         # Stein: Steinbruch trotz voller Alm (Vorschau mit Ertrag/Begründung), Steinbrecher, Ring-Ausbau über das Infofenster, Mischzustand, Hochgebirge, Hochformat/Touch
+node tools/fixture-stein.mjs /tmp/stand.json       # (nur zur Nachvollziehbarkeit) so entstand der Alt-Stand tools/test/fixtures/stand-vor-stein.json – ein Endlosspiel von vor der Einführung der Ware Stein
 node tools/probe-bergalm.mjs /tmp/ba high [perf]   # Bergalm: Stockwerke, Erschließung in Etappen, Schnee und Wetter nach Höhe, Wechsel der Landschaft (+ Bildrate, Wegsuche)
 ```
 
