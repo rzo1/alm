@@ -88,7 +88,10 @@ test('„Bleibt Wiese“: gerodete Fläche wächst nicht nach – ohne den Schal
   assert.ok(!wiese.some(i => grown.includes(i)));
   assert.ok(wa.density(A[0], A[1]) <= d0);
   // Vergleich: ohne den Schalter wächst es nach
-  wa.setArea(hut.id, A[0], A[1]);   // neues Gebiet ohne „bleibt Wiese“ über derselben Fläche: sie forstet wieder auf
+  wa.setArea(hut.id, A[0], A[1]);   // neues Gebiet über derselben Fläche: die Hütte merkt sich den Schalter, nichts forstet auf
+  assert.equal(hut.area.keep, true, 'der Schalter bleibt beim neuen Zuweisen erhalten');
+  for (const i of wiese) assert.equal(S.trees[i], -2, 'Zuweisen forstet nichts auf');
+  wa.setKeep(hut.id, false);        // erst das ausdrückliche Ausschalten forstet auf
   assert.equal(hut.area.keep, false);
   for (const i of wiese) assert.ok(S.trees[i] > 0, 'läuft wieder auf Nachwachsen');
   g.run(g.BALANCE.treeRegrow + 20);
@@ -292,4 +295,22 @@ test('Arbeitsgebiet jenseits der Brücke; Schutzwald-Warnung; große Karte: Wald
   // auf „klein“ ist das Ostufer bewaldet: eine Almhütte dort braucht Rodung
   const k = boot(start({ buildings: BASE.buildings.concat([{ type: 'bruecke', x: 59, z: 6, rot: 0 }]) }));
   const c = k.Sim.canPlace('almhuette', 80, 6, 0); assert.ok(c.ok && c.trees >= 5, 'Almhütte am Ostufer: ' + c.note);
+});
+
+test('Schneise aus mehreren Gebieten: Verschieben behält „bleibt Wiese“ und lässt die schon gerodete Fläche Wiese', () => {
+  const g = boot(start()), S = g.S(), wa = g.Sim.wald, W = g.BALANCE.wald, hut = hutOf(g);
+  // zwei überlappende Gebiete im Wald suchen, die die Hütte erreicht
+  let A = null, B = null;
+  for (let x = -110; x <= 110 && !B; x += 6) for (let z = -110; z <= 110 && !B; z += 6) {
+    if (!wa.areaCheck(hut.id, x, z).ok || !wa.areaCheck(hut.id, x + W.radius, z).ok) continue;
+    if (g.Sim.X.treesNear(x, z, W.radius).length >= 6 && g.Sim.X.treesNear(x + W.radius, z, W.radius).length >= 6) { A = [x, z]; B = [x + W.radius, z]; }
+  }
+  assert.ok(B, 'zwei überlappende Waldgebiete gefunden');
+  assert.ok(wa.setArea(hut.id, A[0], A[1]).ok); wa.setKeep(hut.id, true);
+  const erste = g.Sim.X.treesNear(A[0], A[1], W.radius); for (const i of erste) S.trees[i] = -2;   // als wäre das erste Gebiet gerodet
+  assert.ok(wa.setArea(hut.id, B[0], B[1]).ok);
+  assert.equal(hut.area.keep, true, 'der Schalter übersteht das Verschieben');
+  for (const i of erste) assert.equal(S.trees[i], -2, 'das erste Stück der Schneise bleibt Wiese');
+  g.run(g.BALANCE.treeRegrow * 1.5);
+  for (const i of erste) assert.equal(S.trees[i], -2, 'auch nach der Nachwachszeit');
 });

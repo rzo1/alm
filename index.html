@@ -235,7 +235,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 <script>
 (function(){
 'use strict';
-const VERSION = "2026-12-03 · eff53e2";
+const VERSION = "2026-12-03 · df44f43";
 
 /* ===================== 00_core.js ===================== */
 // ---------------------------------------------------------------------------
@@ -8760,8 +8760,9 @@ __MOD = '2d_wald';
 //   fällen sie nur dort; ist das Gebiet kahl, WARTEN sie (Meldung „Arbeitsgebiet ist gerodet“) und fällen nicht wieder um die Hütte:
 //   Wer ein Gebiet zuweist, will den übrigen Wald (Schutzwald, Kulisse vor der Alm) gerade schonen – wächst das Gebiet nach, geht es
 //   von selbst weiter. Alle Holzknechte einer Hütte teilen sich das Gebiet.
-//   „Roden – bleibt Wiese“ (keep): Im Gebiet gefällte Bäume wachsen nicht nach (S.trees[i] = -2). Wird der Schalter wieder
-//   ausgeschaltet (oder ein Gebiet ohne Schalter über die Fläche gelegt), forstet sie wieder auf.
+//   „Roden – bleibt Wiese“ (keep): Im Gebiet gefällte Bäume wachsen nicht nach (S.trees[i] = -2). Erst wenn der Schalter
+//   ausdrücklich ausgeschaltet wird, forstet die Fläche des Gebiets wieder auf. Beim Verschieben des Gebiets (und nach dem
+//   Aufheben, b.waldKeep) behält die Hütte ihre Einstellung; schon gerodete Wiese bleibt dabei unberührt.
 // Rodung: Stehen Bäume auf einem Bauplatz, markiert der Kern sie beim Platzieren (b.rod = { n, left: [Baum-Indizes], t }) statt sie
 //   zu löschen; der Bau beginnt erst, wenn sie gefällt sind (b.prog bleibt 0, der Platz ist so lange begehbar). Markierte Bäume gehen
 //   für alle Holzknechte in Reichweite (BALANCE.wald.reach) vor – auch vor ihrem Arbeitsgebiet – und bringen normal Bretter. Ist kein
@@ -8769,7 +8770,7 @@ __MOD = '2d_wald';
 //   Sicherung gegen Hänger fällt auch sonst spätestens alle BALANCE.wald.stall Sekunden ein Baum. Kostenlos und sofort gesetzte
 //   Gebäude (Startaufstellung, Missionen, Tests) räumen wie bisher sofort. Abriss gibt die Markierungen frei.
 //
-// Zustand (JSON in Sim.S): b.area = { x, z, keep, done, told } an Holzfällerhütten; b.rod = { n, left, t } an Bauplätzen;
+// Zustand (JSON in Sim.S): b.area = { x, z, keep, done, told } und b.waldKeep (gemerkter Schalter ohne Gebiet) an Holzfällerhütten; b.rod = { n, left, t } an Bauplätzen;
 //   S.trees[i] = -2 heißt „gerodet, bleibt Wiese“ (neben -1 = unter einem Gebäude geräumt, > 0 = wächst nach).
 //   Alte Spielstände haben weder Arbeitsgebiete noch Markierungen – nichts zu ergänzen.
 //
@@ -8861,12 +8862,15 @@ BALANCE.wald = {
   function setArea(id, x, z) {
     const c = areaCheck(id, x, z); if (!c.ok) return c;
     const b = hut(id);
-    b.area = { x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, keep: false, done: false };
-    reforest(b.area); replan(b);
+    // Verschieben ändert den Schalter nicht (eine Schneise braucht mehrere Gebiete hintereinander) und forstet nichts auf:
+    // Was „bleibt Wiese“ ist, bleibt es, bis der Schalter ausdrücklich auf „wächst nach“ gestellt wird.
+    const keep = b.area ? !!b.area.keep : !!b.waldKeep;
+    b.area = { x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, keep, done: false };
+    delete b.waldKeep; replan(b);
     Bus.emit('wald:area', b);
     return c;
   }
-  function clearArea(id) { const b = hut(id); if (!b || !b.area) return false; delete b.area; replan(b); Bus.emit('wald:area', b); return true; }
+  function clearArea(id) { const b = hut(id); if (!b || !b.area) return false; if (b.area.keep) b.waldKeep = true; delete b.area; replan(b); Bus.emit('wald:area', b); return true; }
   function setKeep(id, on) {
     const b = hut(id); if (!b || !b.area) return false;
     b.area.keep = !!on; if (!on) reforest(b.area);
@@ -24335,6 +24339,19 @@ const BergView = (() => {
   });
   // Bergkapelle: Zugang zur Übersicht (hängt sich an vorhandene Zusätze an)
   { const prev = UI.ext.info.kapelle; UI.ext.info.kapelle = (b, S) => (prev ? prev(b, S) || '' : '') + (S.berg && (S.mode !== 'menu') ? `<button class="btn wide" data-berg="open">${Terrain.floors.length ? 'Erschließung · ' : ''}Steig und Gipfel${S.berg.kreuz.st === 5 ? ' · Kreuz steht' : S.berg.kreuz.st ? ' · Kreuz im Bau' : ''}</button>` : ''); }
+  // Auf der Bergalm führt der Weg nach oben über dieses Fenster (Stufen und Leitern, Sicherungen): Es ist deshalb auch vom
+  // Almhaus und von der Holzfällerhütte aus erreichbar, dort mit dem nächsten Schritt der Erschließung als Hinweis.
+  for (const t of ['almhaus', 'holzfaeller']) {
+    const prev = UI.ext.info[t];
+    UI.ext.info[t] = (b, S) => {
+      let h = prev ? prev(b, S) || '' : '';
+      if (!S.berg || S.mode === 'menu' || !Terrain.floors.length) return h;
+      const e = Sim.berg.erschlossen().find(q => q.stufe < 3 && q.id !== 'alm');
+      h += `<button class="btn wide" data-berg="open">Erschließung · Steig und Gipfel</button>`;
+      if (e && e.hinweis) h += `<div class="hint">${esc(e.name)}: ${esc(e.hinweis)}</div>`;
+      return h;
+    };
+  }
   UI.ext.info.lawinenverbau = (b, S) => {
     const l = Terrain.slides.map(q => [q, Sim.berg.guard(q.id)]).filter(q => dist2(b.x, b.z, q[0].x - q[0].dx * q[0].len / 2, q[0].z - q[0].dz * q[0].len / 2) < q[0].len);
     return l.length ? l.map(q => `<div class="row"><span>Schutz: ${esc(q[0].name)}</span>${UI.bar(q[1] * 100)}</div>`).join('') : '<div class="status">Steht in keinem Lawinenstrich – hier hält er nichts auf.</div>';

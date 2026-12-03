@@ -297,6 +297,19 @@ const BergView = (() => {
   });
   // Bergkapelle: Zugang zur Übersicht (hängt sich an vorhandene Zusätze an)
   { const prev = UI.ext.info.kapelle; UI.ext.info.kapelle = (b, S) => (prev ? prev(b, S) || '' : '') + (S.berg && (S.mode !== 'menu') ? `<button class="btn wide" data-berg="open">${Terrain.floors.length ? 'Erschließung · ' : ''}Steig und Gipfel${S.berg.kreuz.st === 5 ? ' · Kreuz steht' : S.berg.kreuz.st ? ' · Kreuz im Bau' : ''}</button>` : ''); }
+  // Auf der Bergalm führt der Weg nach oben über dieses Fenster (Stufen und Leitern, Sicherungen): Es ist deshalb auch vom
+  // Almhaus und von der Holzfällerhütte aus erreichbar, dort mit dem nächsten Schritt der Erschließung als Hinweis.
+  for (const t of ['almhaus', 'holzfaeller']) {
+    const prev = UI.ext.info[t];
+    UI.ext.info[t] = (b, S) => {
+      let h = prev ? prev(b, S) || '' : '';
+      if (!S.berg || S.mode === 'menu' || !Terrain.floors.length) return h;
+      const e = Sim.berg.erschlossen().find(q => q.stufe < 3 && q.id !== 'alm');
+      h += `<button class="btn wide" data-berg="open">Erschließung · Steig und Gipfel</button>`;
+      if (e && e.hinweis) h += `<div class="hint">${esc(e.name)}: ${esc(e.hinweis)}</div>`;
+      return h;
+    };
+  }
   UI.ext.info.lawinenverbau = (b, S) => {
     const l = Terrain.slides.map(q => [q, Sim.berg.guard(q.id)]).filter(q => dist2(b.x, b.z, q[0].x - q[0].dx * q[0].len / 2, q[0].z - q[0].dz * q[0].len / 2) < q[0].len);
     return l.length ? l.map(q => `<div class="row"><span>Schutz: ${esc(q[0].name)}</span>${UI.bar(q[1] * 100)}</div>`).join('') : '<div class="status">Steht in keinem Lawinenstrich – hier hält er nichts auf.</div>';

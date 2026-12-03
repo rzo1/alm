@@ -7,8 +7,9 @@
 //   fällen sie nur dort; ist das Gebiet kahl, WARTEN sie (Meldung „Arbeitsgebiet ist gerodet“) und fällen nicht wieder um die Hütte:
 //   Wer ein Gebiet zuweist, will den übrigen Wald (Schutzwald, Kulisse vor der Alm) gerade schonen – wächst das Gebiet nach, geht es
 //   von selbst weiter. Alle Holzknechte einer Hütte teilen sich das Gebiet.
-//   „Roden – bleibt Wiese“ (keep): Im Gebiet gefällte Bäume wachsen nicht nach (S.trees[i] = -2). Wird der Schalter wieder
-//   ausgeschaltet (oder ein Gebiet ohne Schalter über die Fläche gelegt), forstet sie wieder auf.
+//   „Roden – bleibt Wiese“ (keep): Im Gebiet gefällte Bäume wachsen nicht nach (S.trees[i] = -2). Erst wenn der Schalter
+//   ausdrücklich ausgeschaltet wird, forstet die Fläche des Gebiets wieder auf. Beim Verschieben des Gebiets (und nach dem
+//   Aufheben, b.waldKeep) behält die Hütte ihre Einstellung; schon gerodete Wiese bleibt dabei unberührt.
 // Rodung: Stehen Bäume auf einem Bauplatz, markiert der Kern sie beim Platzieren (b.rod = { n, left: [Baum-Indizes], t }) statt sie
 //   zu löschen; der Bau beginnt erst, wenn sie gefällt sind (b.prog bleibt 0, der Platz ist so lange begehbar). Markierte Bäume gehen
 //   für alle Holzknechte in Reichweite (BALANCE.wald.reach) vor – auch vor ihrem Arbeitsgebiet – und bringen normal Bretter. Ist kein
@@ -16,7 +17,7 @@
 //   Sicherung gegen Hänger fällt auch sonst spätestens alle BALANCE.wald.stall Sekunden ein Baum. Kostenlos und sofort gesetzte
 //   Gebäude (Startaufstellung, Missionen, Tests) räumen wie bisher sofort. Abriss gibt die Markierungen frei.
 //
-// Zustand (JSON in Sim.S): b.area = { x, z, keep, done, told } an Holzfällerhütten; b.rod = { n, left, t } an Bauplätzen;
+// Zustand (JSON in Sim.S): b.area = { x, z, keep, done, told } und b.waldKeep (gemerkter Schalter ohne Gebiet) an Holzfällerhütten; b.rod = { n, left, t } an Bauplätzen;
 //   S.trees[i] = -2 heißt „gerodet, bleibt Wiese“ (neben -1 = unter einem Gebäude geräumt, > 0 = wächst nach).
 //   Alte Spielstände haben weder Arbeitsgebiete noch Markierungen – nichts zu ergänzen.
 //
@@ -108,12 +109,15 @@ BALANCE.wald = {
   function setArea(id, x, z) {
     const c = areaCheck(id, x, z); if (!c.ok) return c;
     const b = hut(id);
-    b.area = { x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, keep: false, done: false };
-    reforest(b.area); replan(b);
+    // Verschieben ändert den Schalter nicht (eine Schneise braucht mehrere Gebiete hintereinander) und forstet nichts auf:
+    // Was „bleibt Wiese“ ist, bleibt es, bis der Schalter ausdrücklich auf „wächst nach“ gestellt wird.
+    const keep = b.area ? !!b.area.keep : !!b.waldKeep;
+    b.area = { x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, keep, done: false };
+    delete b.waldKeep; replan(b);
     Bus.emit('wald:area', b);
     return c;
   }
-  function clearArea(id) { const b = hut(id); if (!b || !b.area) return false; delete b.area; replan(b); Bus.emit('wald:area', b); return true; }
+  function clearArea(id) { const b = hut(id); if (!b || !b.area) return false; if (b.area.keep) b.waldKeep = true; delete b.area; replan(b); Bus.emit('wald:area', b); return true; }
   function setKeep(id, on) {
     const b = hut(id); if (!b || !b.area) return false;
     b.area.keep = !!on; if (!on) reforest(b.area);
