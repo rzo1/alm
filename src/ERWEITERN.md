@@ -36,8 +36,10 @@ BUILD_ORDER.push('fischer');                                        // erscheint
   Haken, laufen die übrigen weiter, nach `Guard.LIMIT` Würfen wird er abgeschaltet, der Spieler bekommt eine Meldung mit Modulnamen (Bus `guard`).
   In Tests und im Dauerlauf ist `Guard.strict = true` gesetzt: Dort fliegt jeder Fehler wie gewohnt durch (`boot(…, { guard: true })` schaltet die Absicherung ein).
 - `Sim.hooks.canPlace.push((typ, x, z, rot, rect) => 'Grund' | { ok, why } | undefined)` – Platzierungsregel: ein Text verbietet den Bauplatz (erscheint in der Bauleiste), `{ ok: true }` erlaubt ihn endgültig (z. B. Brücke im Bach), `undefined`/`null` überlässt es der Standardprüfung.
+  `Sim.hooks.placeNote.push((typ, x, z, rot) => 'Hinweis' | undefined)` – Hinweis zu einem **erlaubten** Bauplatz (`canPlace(...).note`, erscheint in der Platzierleiste; z. B. der Ertrag eines Steinbruchs an dieser Stelle).
   `Sim.canPlace(typ, x, z, rot, opt)` reicht `opt` als sechstes Argument an die Hooks durch; `{ ignoreAlm: true }` prüft ohne die Alm-Regeln (Einzugsgebiet, Gebäudegrenze, Brücke) – für Tests und Missionsaufbau.
-- Almen (`26_almen.js`): Gebaut wird nur im Einzugsgebiet einer Alm, je Alm höchstens `BALANCE.alm.main` Hauptgebäude. Kleinbauten, die nicht mitzählen sollen, bekommen `BUILDINGS.x.small = true`. Abfragen über `Sim.almen` (`list()`, `of(x, z)`, `count(id)`, `bridged()`, `canFound()`).
+- Almen (`26_almen.js`): Gebaut wird nur im Einzugsgebiet einer Alm, je Alm höchstens `BALANCE.alm.main` Hauptgebäude. Kleinbauten, die nicht mitzählen sollen, bekommen `BUILDINGS.x.small = true`;
+  `BUILDINGS.x.remote = true` (Außenposten, z. B. der Steinbruch am Fels) darf zusätzlich außerhalb des Einzugsradius stehen und gehört dann zur nächstgelegenen Alm. Abfragen über `Sim.almen` (`list()`, `of(x, z)`, `count(id)`, `bridged()`, `canFound()`).
 - `Sim.hooks.market.push(S => false | undefined)` – Markttag im Endlosspiel: liefert ein Haken `false`, kommt der Händler an diesem Markttag nicht
   (der nächste Termin `S.nextMarket` ist dann schon gesetzt; wer ihn vorziehen will, setzt `S.nextMarket = S.day + 1`).
 - `Sim.X.PLANNERS[typ] = (a, b) => [Schritte]` – Arbeitsablauf für den Arbeiter eines Gebäudes mit `worker`.
@@ -53,6 +55,8 @@ BUILD_ORDER.push('fischer');                                        // erscheint
 - Bruchholz (`2d_bruchholz.js`): Ohne benutzbare Holzfällerhütte und ohne Bretter für eine neue sammelt ein Bewohner langsam Holz (`a.duty.k = 'bruchholz'`).
 - Gebäudeschaden: `Sim.damage(id, anteil, ursache)` (0…1; unter 0.5 steht der Betrieb still, bei 0 zerstört → `building:destroyed`),
   `Sim.repair(id)`, `Sim.hpOf(b)`, `Sim.usable(b)`. Die Oberfläche zeigt Zustand und „Reparieren“ schon an.
+  `Sim.repairCost(b)` rechnet aus den Baukosten samt Stufen; Waren mit `RES.x.repair = false` (Stein) werden dabei **nie** fällig – wer Stein als
+  Kosten einführt, kann so keine Reparatur-Sackgasse bauen (bliebe nichts übrig, kostet die Reparatur ein Brett).
 - Wege: `Sim.findPath(ax, az, bx, bz)`, `X.follow(e, path, speed, dt)` (braucht `e.pi`), `X.blocked(x, z)`, `X.trailFromValley(tx, tz)`; Tal-Eingang `X.VALLEY`.
 - Nachtarbeit: `Sim.X.NIGHT[typ] = (a, b) => true|false` – liefert der Haken `true`, plant der Arbeiter dieses Gebäudes auch nachts wie am Tag (Jäger bei Wolfsalarm).
 - Lagerstelle: `Sim.depot(x, z)` (auch `X.depot`) liefert den nächstgelegenen fertigen Almmittelpunkt (`BUILDINGS.x.almCenter`, das eigene Bachufer geht vor). Wer Ware „aus dem Lager“ holt
@@ -101,6 +105,8 @@ Sim.ausbau.PERKS.pigs = (neu, alt) => `${neu} statt ${alt} Schweine`;   // Wortl
 und überall im Modul `Sim.prop(b, 'pigs')` statt `BUILDINGS.saustall.pigs`. Mehr braucht es nicht: Knopf, Kosten, Umbauzeit, Gerüst, Modelltausch,
 Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach und das ▲ in der Bauleiste kommen von selbst.
 - Der Betrieb läuft während des Umbaus weiter (`b.up` = Restzeit); danach `b.lvl + 1`, Bus `building:upgraded`. Alte Stände: Stufe 0.
+- **Stufen nur anhängen**, nie umsortieren (Spielstände merken sich `b.lvl`). Eine Stufe mit `when: (S, b) => bool` gibt es erst, wenn die Funktion wahr
+  liefert (`Sim.nextLevel` liefert sonst `null`, Knopf und ▲ fehlen) – so stören neue Stufen keine frühere Mission (Beispiel: Steinmauer, `2m_stein.js`).
 - Kennwerte, die der Kern für **jedes** Gebäude versteht: `speed` (Faktor auf alle Arbeitsschritte mit `busy: b.id`), `maxWorkers`, `staff` (Kopfzahl ohne
   eigene Zuteilung), `tough` (Faktor auf jeden Schaden über `Sim.damage`), `housing`, `comfort`, `faith`, `hay`, `annexSlots`, `annexNoise`.
   Ein Kennwert darf eine Funktion des Gebäudes sein (`speed: b => Sim.ausbau.nearWater(b) ? 2 : 1.4`).
@@ -395,6 +401,25 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
 `node --test "tools/test/*.test.mjs"` muss grün sein, ebenso `node tools/simtest.mjs` und – nach `node build.mjs` –
 `node tools/play.mjs <ordner> low` (Tutorial im Browser). Missionstests: `boot('missionsId', seed, { missions: true })` lädt zusätzlich
 `6c_missionen.js` und `70_tutorial.js` mit Attrappen für Oberfläche und Grafik; `g.tick(sek)` spielt Simulation und Missionssteuerung weiter.
+
+## Stein, Steinbruch, Steinmauer – `Sim.stein` (`2m_stein.js`, `6t_stein_view.js`; vollständige Liste im Dateikopf)
+
+- **Ware** `stein`: beim Händler zu kaufen (`BALANCE.buy.stein`), **kein** Verkaufspreis (nicht verkäuflich, nichts für Diebe), verdirbt nicht,
+  `RES.stein.repair = false`. Wer Stein als Kosten verwendet, tut das nur für **Neues** (neue Gebäude, angehängte Stufen) – bestehende Kosten bleiben.
+- **Gibt es Stein auf dieser Alm?** `Sim.stein.on()` – im Endlosspiel immer, in Missionen erst mit `unlock: ['steinbruch']` (bzw. `start.unlocked`).
+  Vorher fehlen Ware (Vorrats- und Handelsfenster: `RES.stein.when`), Steinbruch und Steinstufen (`levels[i].when`). Die Kampagnen I–V schalten ihn nicht frei.
+- **Steinbruch** (`BUILDINGS.steinbruch`, `small` + `remote`, bis zu zwei Steinbrecher): `site(x, z)` → `{ art: 'geroell' | 'fels' | 'lese' | 'nichts', q, text, spots }`,
+  `yieldOf(b)` → `{ art, q, f, name, proTag }`. Zahlen in `BALANCE.stein` (Umkreis, Brechzeit, Ergiebigkeit je Gestein, Jahreszeit, Abstand zweier Brüche).
+  Im Hochgebirge und auf der Bergalm braucht er Geröll oder Felsblöcke im Umkreis (sonst nennt `canPlace` den Grund), auf der gewöhnlichen Alm geht er überall.
+- **Steinmauer/Steintor**: angehängte Stufe von `palisade`/`tor` (Typ bleibt – Ring, Wegegitter, `Sim.kampf.enclosed`, Zählungen gelten weiter). Kennwerte
+  `tough` (Kern: Faktor auf jeden Schaden) und `wcover` (Deckung gegen Schüsse der Feinde, `22_kampf.js`). `ring(id)`, `section(id)`,
+  `plan(id, 'stueck' | 'abschnitt' | 'ring')` → `{ n, stein, busy, todo, cost, can, canCost, fehlt }`, `ausbau(id, art)` → `{ started, short, cost }` (Teilausbau,
+  soweit das Material reicht; wartende Stücke tragen ein längeres `b.up`), `stone(b)`, `breachTime(b, n)`. Bus `stein:ausbau (stücke, art)`; Statistik
+  `produced.stein`, `stein.gemauert` – als Missionsziel z. B. `{ type: 'stat', key: 'stein.gemauert', n: 20 }`.
+- **Feinde:** Vor einem gemauerten Stück sucht ein Feind mit `wall: 'break'` im Umkreis `BALANCE.kampf.weakSeek` eine schwächere Stelle (Holz, Tor, angeschlagen),
+  wenn sie samt Weg höchstens `weakGain` der Zeit kostet. Reine Holzringe verhalten sich wie bisher.
+- Darstellung: `63_kampf_view.js` zeichnet die hölzernen Wandstücke, `6t_stein_view.js` die gemauerten (zwei `InstancedMesh`, Arme zu jedem Nachbarn) und den
+  wachsenden Stein während des Umbaus; `Models.LV.palisade` / `.tor` sind Einzelmodell bzw. Torbau.
 
 ## Krise – `Sim.krise` (`2j_krise.js`, vollständige Liste im Dateikopf)
 

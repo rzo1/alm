@@ -591,7 +591,7 @@ const KampfView = (() => {
   }
   function rebuildWalls(S) {
     wallsDirty = false; wallsBusy = false;
-    const walls = S.buildings.filter(b => BUILDINGS[b.type].wall), need = walls.length * 9;
+    const walls = S.buildings.filter(b => BUILDINGS[b.type].wall && !(b.lvl > 0)), need = walls.length * 9;   // gemauerte Stücke (Ausbaustufe) zeichnet 6t_stein_view.js
     if (!walls.length) { if (logs) logs.count = 0; return; }
     if (!logs || logCap < need) { if (logs) { Gfx.scene.remove(logs); logs.dispose(); } logCap = Math.ceil(need / 512) * 512 + 512; logs = logMesh(logCap); }
     const X = Sim.X, C = X.CELL; let n = 0;
@@ -613,7 +613,7 @@ const KampfView = (() => {
     }
     logs.count = n; logs.instanceMatrix.needsUpdate = true; if (logs.instanceColor) logs.instanceColor.needsUpdate = true;
   }
-  for (const ev of ['building:add', 'building:remove', 'building:done', 'building:damaged', 'building:repaired']) Bus.on(ev, b => { if (b && BUILDINGS[b.type] && (BUILDINGS[b.type].wall || BUILDINGS[b.type].gate)) wallsDirty = true; });
+  for (const ev of ['building:add', 'building:remove', 'building:done', 'building:damaged', 'building:repaired', 'building:upgraded']) Bus.on(ev, b => { if (b && BUILDINGS[b.type] && (BUILDINGS[b.type].wall || BUILDINGS[b.type].gate)) wallsDirty = true; });
   Bus.on('kampf:gate', g => { const o = ready && Gfx.buildingObj(g.id); if (o) o.g.rotation.y = g.rot * Math.PI / 2; wallsDirty = true; });
   Gfx.hooks.reset.push(() => { wallsDirty = true; if (logs) logs.count = 0; hideLine(); });
   Gfx.hooks.update.push((S, dt) => {

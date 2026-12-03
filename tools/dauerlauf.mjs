@@ -13,7 +13,8 @@
 //                          Am Ende muss alles erschlossen sein (sonst Verstoß „erschliessung“).
 //
 // Aufbau: eine ordentlich ausgebaute Heimalm (alle Betriebe, Einbauten in Almhaus und Gasthaus), dazu Brücke und zweite Alm
-// am Ostufer. Ein einfacher „Spieler“ handelt am Markttag, repariert, bietet bei Überfällen auf, schickt bei Wegsperre einen
+// am Ostufer, ein Palisadenring mit Tor. Ein einfacher „Spieler“ handelt am Markttag, repariert, bietet bei Überfällen auf, baut am
+// zweiten Tag einen Steinbruch (regulär, trotz voller Heimalm) und mauert den Ring nach und nach aus Stein, schickt bei Wegsperre einen
 // Knecht ins Tal, treibt im ersten Herbst die Herde ab und speichert/lädt alle paar Tage.
 //
 // Geprüft wird jede Spielsekunde (siehe check()): Waren (negativ, NaN, unbegrenzt), Bewohner (Plan, Stelle, Sonderaufträge mit
@@ -111,6 +112,29 @@ const R = { alm: ref(alm), inn: ref(inn), hut: ref(hut), bridge: ref(bridge), hs
 const fold = () => S.buildings.find(b => b.type === 'schaeferei' && b.prog >= 1);
 if (Sim.schafe && fold()) { Sim.schafe.add(14, { f: fold().id }); Sim.schafe.addDog(fold().id); }
 const relink = () => { alm = R.alm.b; inn = R.inn.b; hut = R.hut.b; bridge = R.bridge.b; hs = R.hs.b; };
+// Stein (2m_stein.js): ein Palisadenring mit Tor – um den Wachturm, sonst um einen freien Fleck der Heimalm. Der „Spieler“ baut später
+// einen Steinbruch und mauert den Ring Stück für Stück aus (steinSpieler).
+const STEIN = { ring: 0, gestartet: 0, gekauft: 0, art: '', tage: 0 };
+if (Sim.stein && Sim.kampf && have('palisade') && have('tor')) {
+  const o = { free: true, instant: true, ignoreAlm: true }, key = p => p[0] + '|' + p[1];
+  const tw = S.buildings.find(b => b.type === 'wachturm'), cands = tw ? [[tw.x, tw.z]] : [];
+  for (let r = 14; r <= 46; r += 8) for (let a = 0; a < 6.28; a += 0.6) cands.push([Math.round(-8 + Math.cos(a) * r), Math.round(-3 + Math.sin(a) * r)]);
+  for (const [cx, cz] of cands) {
+    const h = 7, x0 = cx - h, x1 = cx + h, z0 = cz - h, z1 = cz + h, pts = new Map();
+    for (const [a, b, c, d] of [[x0, z0, x1, z0], [x1, z0, x1, z1], [x1, z1, x0, z1], [x0, z1, x0, z0]]) for (const p of Sim.kampf.wallLine(a, b, c, d)) pts.set(key(p), p);
+    const l = [...pts.values()];
+    if (!l.every(p => Sim.canPlace('palisade', p[0], p[1], 0, o).ok)) continue;
+    // nichts außer dem Turm darf im Ring stehen (sonst sperrt er einen Betrieb ein oder zerschneidet eine Weide)
+    if (S.buildings.some(b => b !== tw && !b.host && Math.abs(b.x - cx) < h + 6 && Math.abs(b.z - cz) < h + 6)) continue;
+    const walls = l.map(p => Sim.place('palisade', p[0], p[1], 0, o)).filter(Boolean);
+    const m = walls.filter(b => Math.abs(b.z - Sim.X.snap(z1)) < 0.1).sort((p, q) => Math.abs(p.x - cx) - Math.abs(q.x - cx))[0];
+    Sim.demolish(m.id); const tor = Sim.place('tor', m.x, m.z, 0, o);
+    Sim.update(0.05);
+    if (tor && walls.length === l.length && !Sim.kampf.enclosed().n) { STEIN.ring = walls.length; break; }
+    for (const b of S.buildings.slice()) if (b.type === 'palisade' || b.type === 'tor') Sim.demolish(b.id);
+  }
+  if (!STEIN.ring) console.log('  (kein Platz für einen Palisadenring gefunden)');
+}
 // Bauplan: Was Brand, Lawine, Hochwasser oder Söldner zerstören, baut der „Spieler“ am nächsten Morgen wieder auf (samt Einbauten)
 const PLAN = S.buildings.filter(b => !BUILDINGS[b.type].fixed).map(b => ({ type: b.type, x: b.x, z: b.z, rot: b.rot, lvl: b.lvl || 0, id: b.id, host: b.host || 0 }));
 let rebuilt = 0;
@@ -152,7 +176,13 @@ function player() {
     for (const [k, keep] of [['schnaps', 10], ['sirup', 6], ['kaese', 8], ['forelle', 10], ['wildbret', 10], ['ei', 12], ['bretter', 250], ['heu', 400]]) if (S.res[k] > keep) Sim.sell(k, Math.floor(S.res[k] - keep));
     for (const [k, min, to] of [['proviant', 150 * HGK, 320 * HGK], ['mehl', 10, 30], ['munition', 20, 50], ['medizin', 2, 4], ['bretter', 40 * HGK * 2, 80 * HGK * 2]].map(q => LAND === 'alm' && q[0] === 'bretter' ? ['bretter', 40, 80] : q)) if (BALANCE.buy[k] && S.res[k] < min) Sim.buy(k, to - Math.floor(S.res[k]));
   }
-  if (Math.floor(S.t) % 10 === 0) for (const b of S.buildings) if (Sim.hpOf(b) < 1 && !(b.fire > 0)) Sim.repair(b.id);
+  // Stein (2m_stein.js): beim Händler ein paar Blöcke zukaufen, solange der eigene Bruch noch wenig liefert
+  if (Sim.stein && t && t.state === 'waiting' && S.res.stein < 8 && S.res.taler > 250) STEIN.gekauft += Sim.buy('stein', 8);
+  if (Sim.stein && S.clock > 8 && S.clock < 8.4 && STEIN.tage !== S.day) { STEIN.tage = S.day; steinSpieler(); }
+  if (Math.floor(S.t) % 10 === 0) for (const b of S.buildings) if (Sim.hpOf(b) < 1 && !(b.fire > 0)) {
+    if ('stein' in Sim.repairCost(b)) fail('reparatur-stein', `Die Reparatur von „${Sim.prop(b, 'name')}“ verlangt Stein`, Sim.repairCost(b));
+    Sim.repair(b.id);
+  }
   if (E && E.blockade) { const bl = E.blockade(); if (bl && bl.fix && !bl.sent && !bl.cleared) E.dispatch(); }
   if (E && E.sickCows && S.res.medizin >= 1) for (const c of E.sickCows()) E.treatCow(c.id);
   // im ersten Herbst (letzter Tag) Almabtrieb – die Herde überwintert im Tal und kommt im Frühling zurück
@@ -199,6 +229,32 @@ function player() {
   }
 }
 // Bergalm: die Stockwerke von unten nach oben erschließen, wie es ein Spieler täte
+// Stein: am zweiten Tag ein Steinbruch am besten Platz im Umkreis der Heimalm – regulär gebaut und bezahlt, auch wenn die Alm voll ist;
+// zwei Steinbrecher; jeden Morgen wird der Ring ausgebaut, soweit Stein und Bretter reichen (Teilausbau, Mischzustand über Tage).
+function steinSpieler() {
+  const ST = Sim.stein;
+  let q = S.buildings.find(b => b.type === 'steinbruch');
+  if (!q && S.day >= 2) {
+    let best = null;
+    for (let z = -66; z <= 60; z += 3) for (let x = -66; x <= 52; x += 3) {
+      const v = Sim.canPlace('steinbruch', x, z, 0); if (!v.ok || v.trees) continue;
+      const s = ST.site(x, z), d = Math.hypot(x + 8, z + 3); if (!best || s.q > best.q || (s.q === best.q && d < best.d)) best = { x, z, q: s.q, d, art: s.art };
+    }
+    if (!best) { fail('steinbruch-platz', 'Kein Bauplatz für einen Steinbruch im Umkreis der Heimalm'); return; }
+    const vor = Sim.almen.list().map(a => a.name + ' ' + a.main + '/' + a.mainMax).join(', ');
+    S.res.bretter = Math.max(S.res.bretter, BUILDINGS.steinbruch.cost.bretter + 5);
+    q = Sim.place('steinbruch', best.x, best.z, 0);
+    if (!q) { fail('steinbruch-bau', `Der Steinbruch lässt sich bei ${best.x}, ${best.z} nicht bauen (Almen: ${vor})`); return; }
+    const nach = Sim.almen.list().map(a => a.name + ' ' + a.main + '/' + a.mainMax).join(', ');
+    if (vor !== nach) fail('steinbruch-zaehlt', `Der Steinbruch hat die Zählung der Hauptgebäude verändert: ${vor} → ${nach}`);
+    if (Sim.almen.kindOf('steinbruch') !== 'klein') fail('steinbruch-zaehlt', 'Der Steinbruch ist kein Kleinbau');
+    STEIN.art = best.art; PLAN.push({ type: 'steinbruch', x: q.x, z: q.z, rot: 0, lvl: 0, id: q.id, host: 0 });
+    if (!QUIET) console.log(`  Steinbruch bei ${best.x}, ${best.z} (${ST.site(best.x, best.z).name}, Ergiebigkeit ${best.q.toFixed(2)}) – Almen: ${nach}`);
+  }
+  if (q && q.prog >= 1 && Sim.staffOf(q) < 2) Sim.setStaff(q.id, 2);
+  const bar = S.buildings.find(b => b.type === 'tor') || S.buildings.find(b => b.type === 'palisade');
+  if (bar && S.res.stein >= 2 && S.res.bretter > 30) { const r = ST.ausbau(bar.id, 'ring'); STEIN.gestartet += r.started; if (r.started && !QUIET) console.log(`  Mauer: ${r.started} Stück im Bau${r.short ? ', für ' + r.short + ' fehlt das Material' : ''}`); }
+}
 const ERSCH = { cut: 0, area: '', hut: 0, fold: 0, max: {} };
 Bus.on('berg:erschlossen', (id, z) => { if (!QUIET) console.log(`  Erschließung: ${id} → ${z} (Tag ${S.day})`); });
 function erschliessen(B) {
@@ -562,5 +618,13 @@ if (Terrain.floors.length) {   // Bergalm: die Erschließung muss von unten bis 
 // Gipfel (alle Landschaften): Der Berg-Spieler muss den Klettersteig gebaut, Bergzeug gekauft und das Kreuz geweiht haben – und am Ende ist kein Bergzeug verschollen
 { const B = Sim.berg, z = B.zeug(); console.log(`Gipfel: Kreuz ${B.kreuz().stage}, Klettersteig ${B.offen('gipfel') ? 'gangbar' : 'gesperrt (' + B.sperre().name + ')'}, Bergzeug ${z.gesamt} (${z.unterwegs} unterwegs), verloren ${Sim.stat('berg.zeugVerloren')}`);
   if (YEARS >= 2 && !(Sim.stat('berg.kreuz') >= 1)) fail('gipfelkreuz', `Das Gipfelkreuz wurde nicht geweiht (Stand: ${B.kreuz().stage}, Klettersteig ${B.offen('gipfel') ? 'gangbar' : 'gesperrt'}, Bergzeug ${z.gesamt})`); }
+// Stein: Der Spieler muss einen Steinbruch gebaut, Stein gebrochen und am Ring gemauert haben; gemauerte Stücke bleiben Palisade/Tor
+if (Sim.stein) {
+  const bars = S.buildings.filter(b => b.type === 'palisade' || b.type === 'tor'), q = S.buildings.find(b => b.type === 'steinbruch');
+  console.log(`Stein: Bruch ${q ? Sim.stein.yieldOf(q).name + ' (' + Math.round(Sim.stein.yieldOf(q).q * 100) + ' %)' : 'fehlt'}, gebrochen ${Sim.stat('produced.stein')}, gekauft ${STEIN.gekauft}, Vorrat ${Math.floor(S.res.stein)} · Mauer ${bars.filter(Sim.stein.stone).length}/${bars.length} aus Stein (insgesamt ${Sim.stat('stein.gemauert')} Stück gemauert, Ring ${STEIN.ring})`);
+  if (!(Sim.stat('produced.stein') > 0)) fail('stein-bruch', 'Im ganzen Lauf wurde kein Stein gebrochen');
+  if (STEIN.ring && !(Sim.stat('stein.gemauert') > 0)) fail('stein-mauer', 'Am Ring wurde kein einziges Stück gemauert');
+  for (const b of bars) if ((b.lvl || 0) > 1 || (b.up !== undefined && !(b.up > 0 && b.up < 300))) fail('stein-stufe', `Wandstück ${b.id}: Stufe ${b.lvl}, Umbau ${b.up}`);
+}
 if (found.size) { console.log('\nVerstöße:'); for (const [k, e] of found) console.log(`  [${k}] ×${e.n} – zuerst ${e.first}`); process.exit(1); }
 console.log('\nKeine Verstöße gegen die Invarianten.');
