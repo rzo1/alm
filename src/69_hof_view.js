@@ -256,6 +256,12 @@
     let h = `<div class="row"><span>${ic('huhn')} Hühner</span><b>${hens.length} / ${cap}</b></div>`;
     if (hens.length) h += `<div class="status">${b.shut ? 'Eingesperrt – sicher vor dem Adler, aber sie legen weniger.' : out ? `${out} ${out === 1 ? 'scharrt' : 'scharren'} draußen` : 'Alle im Stall'}</div>`;
     h += `<div class="row"><span>${ic('ei')} Eier im Nest</span><b>${b.eggs || 0} / ${Sim.prop(b, 'nests') || BALANCE.hof.eggCap}</b></div>`;
+    // Gedränge und Geflügelpest
+    const cr = Sim.hof.crowd(b), HB = BALANCE.hof;
+    if (cr.pest) h += `<div class="status bad">Geflügelpest – noch ${cr.pest} ${cr.pest === 1 ? 'Tag' : 'Tage'}. Der Stall legt nicht, jeden Tag verenden Hennen.</div>`;
+    else if (cr.quar) h += `<div class="status">Lüftet nach der Geflügelpest aus (noch ${cr.quar} ${cr.quar === 1 ? 'Tag' : 'Tage'}).</div>`;
+    if (cr.n > cr.ok && !cr.pest) h += `<div class="row"><span>Gedränge</span><b class="bad">${cr.n} Hennen im Umkreis</b></div><div class="status bad">Zu viele auf engem Raum (verträglich: ${cr.ok} im Umkreis von ${HB.crowdR} m): Legeleistung ${Math.round(cr.lay * 100)} %, Pestgefahr ${Math.round(cr.risk * 100)} % je Tag.</div>`;
+    else if (hens.length && !cr.pest) h += `<div class="row sm"><span>Hennen im Umkreis</span><b>${cr.n} / ${cr.ok}</b></div>`;
     if (S.eagle) h += `<div class="status bad">Ein Adler ist über der Alm!</div>`;
     h += `<button class="btn gold wide" data-act="buyhen" ${block ? 'disabled' : ''}>Huhn kaufen (${ic('taler')} ${BALANCE.hof.henPrice})</button>`;
     if (block) h += `<div class="status bad">${block}</div>`;

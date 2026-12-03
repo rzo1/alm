@@ -13,6 +13,8 @@
 //   hurtEagle(punkte, von) → 'down' | 'fled' | null   Treffer: holt ihn herunter (ab H.eagleHp Punkten) oder vertreibt ihn für lange Zeit
 //   scareEagle(von) → bool          Fehlschuss/Lärm: er dreht für dieses Mal ab
 //   eagle(opt) → Adler              Adler sofort auslösen; opt: { x, z, warn (Sek. Kreisen vor dem Sturzflug), target (Huhn-Id) }
+//   crowd(stall) → { n, ok, lay (Legefaktor 0…1), risk (Pestgefahr je Tag 0…1), pest (Tage, die die Pest noch dauert), quar (Tage Sperre) }
+//   pest(stallId)                   Geflügelpest in diesem Stall ausbrechen lassen (Missionen, Tests) → bool
 //   recipes()                       Rezeptliste (RECIPES)
 //   setRecipe(buildingId, recipe, on)   Rezeptschalter einer Almküche
 //   recipeOn(building, recipe) → bool
@@ -25,7 +27,8 @@
 //   Hühner, wenn keine Kuh draußen ist; die Hennen flüchten vor ihnen in den Stall.
 //
 // Bus-Ereignisse:
-//   'hen:add' (huhn) · 'hen:lost' (huhn, ursache: 'adler' | 'abriss' | 'wolf') · 'hen:cluck' (huhn) · 'hen:wolf' (huhn, wolf)
+//   'hen:pest' (stall, 'aus' | 'über' | 'vorbei') – Geflügelpest bricht aus, springt über, ist überstanden
+//   'hen:add' (huhn) · 'hen:lost' (huhn, ursache: 'adler' | 'abriss' | 'wolf' | 'pest') · 'hen:cluck' (huhn) · 'hen:wolf' (huhn, wolf)
 //   'eagle:warn' (adler) · 'eagle:cry' (adler) · 'eagle:strike' (adler, huhn) · 'eagle:scared' (adler, bewohner) · 'eagle:gone' (hatBeute)
 //   'cooked' (rezeptId, gebäude, bewohner) · 'dish:eaten' (anzahl) · 'produced' ('ei' | Gericht, n, bewohner) wie im Kern
 //
@@ -33,7 +36,8 @@
 //   S.hens  = [{ id, stall, x, z, hd, st: 'in' | 'out' | 'home', t, e (Legefortschritt 0…1), mv, tx, tz, path?, pi?, hue }]
 //   S.eagle = null | { st: 'circle' | 'dive' | 'leave', x, y, z, hd, t, cx, cz, a, r, age, cryT, tries, hen, want, got }
 //   S.eagleT  Sekunden bis zum nächsten zufälligen Adler (läuft nur im Endlosspiel) · S.hofT  Takt fürs Eiersammeln
-//   Hühnerstall: b.eggs (Eier im Nest), b.shut (eingesperrt), b.col (Id des Bewohners, der gerade sammelt)
+//   Hühnerstall: b.eggs (Eier im Nest), b.shut (eingesperrt), b.col (Id des Bewohners, der gerade sammelt),
+//                b.pest (Tage, die die Geflügelpest noch dauert), b.quar (Tag, bis zu dem der Stall danach gesperrt ist); S.hofEng (Tag der letzten Gedränge-Warnung)
 //   Almküche:    b.rec ({ rezept: false } = abgeschaltet; fehlt = alles erlaubt), b.ri (Zeiger fürs Reihum)
 //   Eiersammeln läuft als Sonderauftrag a.duty = { k: 'eier', stall, s, n }
 //
@@ -58,6 +62,11 @@ BALANCE.hof = {
   eagleEvery: [700, 1500], eagleWarn: 14, eagleGuard: 6,  // Adler: Abstand in Sekunden, Vorwarnzeit, Schutzradius eines Bewohners
   dishFest: 6, dishFestMax: 12,                          // Schmankerl auf dem Tisch heben die Stimmung ein wenig
   dishStock: 6,                                          // liegt von einem Gericht so viel im Vorrat, kocht die Köchin es nicht weiter (es verdürbe nur) – außer das Gasthaus fragt danach
+  // Gedränge: Zählen im Umkreis crowdR um einen Stall mehr als crowdOk Hennen (alle Ställe zusammen), legt jede schlechter
+  // (Faktor (crowdOk / n) ^ crowdPow – mehr Hennen bringen dann insgesamt WENIGER Eier) und die Geflügelpest droht:
+  // je Tag pestP je Henne über dem Maß (höchstens pestMax). Die Pest dauert pestDays Tage, rafft je Tag pestKill der Hennen
+  // dahin, verdirbt die Eier, springt mit pestSpread auf Nachbarställe über und sperrt den Stall danach pestQuar Tage.
+  crowdR: 32, crowdOk: 12, crowdPow: 1.4, pestP: 0.04, pestMax: 0.7, pestDays: 3, pestKill: 0.4, pestSpread: 0.5, pestQuar: 2,
   wolfScare: 16, wolfSnap: 3.2, wolfBite: 0.5,           // Wölfe: ab dieser Nähe flüchten die Hennen in den Stall; so nah schnappt ein Wolf zu (Chance je Sekunde)
 };
 // Legeleistung je Jahreszeit (im Winter kaum)
@@ -88,6 +97,51 @@ const RECIPES = [
   const dusk = () => !S().frozenClock && (S().clock >= H.dusk || S().clock < H.dawn);
   const hensOf = b => S().hens.filter(h => h.stall === b.id);
   const room = b => Sim.prop(b, 'hens') - hensOf(b).length;
+  // ------------------------------- Gedränge --------------------------------
+  // Hennen aller Ställe im Umkreis (für jeden Stall einmal je zwei Sekunden gezählt)
+  let crowdC = new Map(), crowdT = -1e9;
+  function crowdN(b) {
+    const s = S();
+    if (Math.abs(s.t - crowdT) > 2) {
+      crowdT = s.t; crowdC = new Map(); const st = s.buildings.filter(q => q.type === 'huehnerstall'), cnt = {};
+      for (const h of s.hens) cnt[h.stall] = (cnt[h.stall] || 0) + 1;
+      for (const q of st) { let n = 0; for (const o of st) if (dist2(q.x, q.z, o.x, o.z) <= H.crowdR) n += cnt[o.id] || 0; crowdC.set(q.id, n); }
+    }
+    return crowdC.get(b.id) || 0;
+  }
+  const layK = n => n > H.crowdOk ? Math.pow(H.crowdOk / n, H.crowdPow) : 1;
+  const riskOf = n => clamp((n - H.crowdOk) * H.pestP, 0, H.pestMax);
+  function crowd(b) { const n = crowdN(b); return { n, ok: H.crowdOk, lay: b.pest ? 0 : layK(n), risk: riskOf(n), pest: b.pest || 0, quar: Math.max(0, (b.quar || 0) - S().day) }; }
+  const stalls = () => S().buildings.filter(q => q.type === 'huehnerstall' && X.done(q));
+  function pest(stallId, how) {
+    const b = Sim.getB(stallId); if (!b || b.type !== 'huehnerstall' || b.pest || !hensOf(b).length) return false;
+    b.pest = H.pestDays; Bus.emit('hen:pest', b, how || 'aus');
+    Bus.emit('toast', how === 'über' ? 'Die Geflügelpest ist auf einen weiteren Hühnerstall übergesprungen.' : 'Geflügelpest! Die Hennen sitzen aufgeplustert im Stall – zu viele auf engem Raum. Der Stall legt nicht mehr.', 'warn');
+    return true;
+  }
+  // einmal je Tag: laufende Pest, Übersprung, neue Ausbrüche (nur im Endlosspiel – Missionen bleiben berechenbar), Warnung
+  function pestDay() {
+    const s = S(), st = stalls(); crowdT = -1e9;
+    for (const b of st.filter(q => q.pest > 0)) {
+      const hs = hensOf(b), tot = Math.max(1, Math.ceil(hs.length * H.pestKill));
+      for (const h of hs.slice(0, tot)) removeHen(h, 'pest');
+      b.eggs = 0;
+      for (const o of st) if (o !== b && !o.pest && !(o.quar > s.day) && dist2(b.x, b.z, o.x, o.z) <= H.crowdR && Math.random() < H.pestSpread) pest(o.id, 'über');
+      if (--b.pest <= 0 || !hensOf(b).length) { delete b.pest; b.quar = s.day + H.pestQuar; Bus.emit('hen:pest', b, 'vorbei'); Bus.emit('toast', `Die Geflügelpest im Hühnerstall ist überstanden – ${hensOf(b).length ? hensOf(b).length + ' Hennen haben überlebt' : 'keine Henne hat überlebt'}. Der Stall muss ${H.pestQuar} Tage auslüften.`, hensOf(b).length ? '' : 'warn'); }
+    }
+    crowdT = -1e9;
+    if (s.mode !== 'endless') return;
+    let warn = 0;
+    for (const b of st) {
+      if (b.pest || !hensOf(b).length) continue;
+      const n = crowdN(b); if (n <= H.crowdOk) continue;
+      warn = Math.max(warn, n);
+      if (!st.some(o => o.pest && dist2(b.x, b.z, o.x, o.z) <= H.crowdR) && Math.random() < riskOf(n)) pest(b.id);
+    }
+    if (warn && !st.some(q => q.pest) && !(s.day - (s.hofEng || -9) < 3)) { s.hofEng = s.day; Bus.emit('toast', `Im Hühnerhof drängen sich ${warn} Hennen auf engem Raum: Sie hacken aufeinander, legen schlechter – und die Geflügelpest droht. Mehr als ${H.crowdOk} im Umkreis verträgt es nicht.`, 'warn'); }
+  }
+  Bus.on('newday', () => { if (S() && S().mode !== 'menu' && S().hens) pestDay(); });
+  Bus.on('state:new', () => { crowdT = -1e9; });
 
   // ------------------------------- Hühner ----------------------------------
   function addHen(stallId) {
@@ -99,6 +153,8 @@ const RECIPES = [
   function henBlock(stallId) {
     const b = Sim.getB(stallId);
     if (!b || b.type !== 'huehnerstall' || !X.done(b)) return 'Der Hühnerstall ist noch nicht fertig.';
+    if (b.pest) return 'Im Stall geht die Geflügelpest um – jetzt keine neuen Hennen.';
+    if (b.quar > S().day) return `Der Stall lüftet nach der Geflügelpest aus (noch ${b.quar - S().day} ${b.quar - S().day === 1 ? 'Tag' : 'Tage'}).`;
     if (room(b) <= 0) return `Der Stall ist voll (${Sim.prop(b, 'hens')} Hühner) – ${Sim.nextLevel(b) ? 'baue ihn aus oder ' : ''}baue einen weiteren Hühnerstall.`;
     if (S().res.taler < H.henPrice) return `Zu wenig Taler (${Math.floor(S().res.taler)} von ${H.henPrice}).`;
     return '';
@@ -124,7 +180,7 @@ const RECIPES = [
     // Legen: nur am Tag; draußen beim Scharren am besten, eingesperrt deutlich weniger, im Winter kaum
     if (!night && Sim.usable(b) && (b.eggs || 0) < (Sim.prop(b, 'nests') || H.eggCap)) {
       const lay = SEASONS[S().season].lay;
-      h.e += dt / H.eggTime * (lay === undefined ? 1 : lay) * (h.st === 'in' ? H.shutLay : 1);
+      h.e += dt / H.eggTime * (lay === undefined ? 1 : lay) * (h.st === 'in' ? H.shutLay : 1) * (b.pest ? 0 : layK(crowdN(b)));   // Gedränge und Pest
       if (h.e >= 1) { h.e = 0; b.eggs = (b.eggs || 0) + 1; Bus.emit('hen:cluck', h); }
     }
     if (h.st === 'in') {
@@ -431,5 +487,5 @@ const RECIPES = [
   // Wölfe: frei laufende Hennen sind Ausweichbeute, wenn kein Vieh zu holen ist (Öffnung Sim.kampf.lures)
   if (Sim.kampf && Sim.kampf.lures) Sim.kampf.lures.push(s => (s.hens || []).filter(h => h.st === 'out' && !guardOf(h)).map(h => ({ x: h.x, z: h.z, kind: 'huhn',
     take: f => { if (!s.hens.includes(h) || h.st === 'in') return false; removeHen(h, 'wolf'); Sim.addStat('hof.wolfHens', 1); Bus.emit('hen:wolf', h, f); return true; } })));
-  Sim.hof = { hens: () => S().hens, buyHen, henBlock, addHen, setShut, eagle, eagleState, hurtEagle, scareEagle, recipes: () => RECIPES.filter(r => known(r.id)), setRecipe, recipeOn, missing, wanted: nextRecipe, RECIPES };
+  Sim.hof = { crowd, pest, hens: () => S().hens, buyHen, henBlock, addHen, setShut, eagle, eagleState, hurtEagle, scareEagle, recipes: () => RECIPES.filter(r => known(r.id)), setRecipe, recipeOn, missing, wanted: nextRecipe, RECIPES };
 })();
