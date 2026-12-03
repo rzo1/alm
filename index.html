@@ -237,7 +237,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 <script>
 (function(){
 'use strict';
-const VERSION = "2026-12-03 · 6cb20d9";
+const VERSION = "2026-12-03 · cfd5bb0";
 
 /* ===================== 00_core.js ===================== */
 // ---------------------------------------------------------------------------
@@ -1502,7 +1502,7 @@ __MOD = '20_sim';
 const Sim = (() => {
   let S = null;
   // Erweiterungspunkte für Module in eigenen Dateien (siehe src/ERWEITERN.md)
-  const HOOKS = { newGame: [], migrate: [], update: Guard.list(), demolish: [], canPlace: [], market: [], marketSkip: [], clearSite: [], endless: [], heat: [], faith: [] };
+  const HOOKS = { newGame: [], migrate: [], update: Guard.list(), demolish: [], canPlace: [], placeNote: [], market: [], marketSkip: [], clearSite: [], endless: [], heat: [], faith: [] };
   const DUTIES = {};   // Sonderaufträge: a.duty = { k, … } → DUTIES[k](a) liefert den Plan, geht Arbeit und Nachtruhe vor
   // Aufräumen je Auftragsart: DUTY_END[k](a, auftrag, grund) läuft, wenn ein Sonderauftrag über endDuty endet (Gewehr zurück, Vormerkung frei …)
   const DUTY_END = {};
@@ -1872,6 +1872,8 @@ const Sim = (() => {
       const n = treesIn(r.x0 - m, r.z0 - m, r.x1 + m, r.z1 + m).length;
       if (n) return Object.assign({}, v, { trees: n, note: `Bauplatz im Wald: ${n === 1 ? 'ein Baum wird' : n + ' Bäume werden'} zuerst gefällt` });
     }
+    // placeNote-Haken: Hinweis zu einem erlaubten Bauplatz (kein Verbot) – z. B. wie ergiebig ein Steinbruch an dieser Stelle wäre
+    if (v.ok) for (const h of HOOKS.placeNote) { const t = h(type, x, z, rot); if (t) return Object.assign({}, v, { note: t }); }
     return v;
   }
   const siteMargin = def => def.open || def.wall || def.gate ? 0.5 : 1.6;
@@ -1935,7 +1937,8 @@ const Sim = (() => {
   }
   // ---- Ausbau: Stufen (mehr Betten statt mehr Häuser) und Einbauten (Betrieb im Haus statt eigenes Gebäude) ----
   // Einbauten (b.host) lassen sich nicht ausbauen: Wer den größeren Kessel will, braucht ein eigenes Gebäude
-  const nextLevel = b => (!b.host && (BUILDINGS[b.type].levels || [])[b.lvl || 0]) || null;
+  // Eine Stufe mit when(S, b) gibt es erst, wenn die Funktion wahr liefert (z. B. Steinstufen erst mit freigeschaltetem Steinbruch)
+  const nextLevel = b => { const n = (!b.host && (BUILDINGS[b.type].levels || [])[b.lvl || 0]) || null; return n && n.when && !n.when(S, b) ? null : n; };
   const affordable = c => Object.keys(c || {}).every(k => (S.res[k] || 0) >= c[k]);
   function upgrade(id) {
     const b = getB(id), n = b && nextLevel(b);
@@ -2015,7 +2018,10 @@ const Sim = (() => {
   }
   function repairCost(b) {
     const c = worth(b), out = {};
-    for (const k in c) out[k] = Math.max(1, Math.ceil(c[k] * (1 - hpOf(b)) * 0.6));
+    // Waren mit RES.x.repair === false (Stein) werden bei Reparaturen nie fällig: Die Blöcke liegen noch da, gebraucht werden nur Holz und Hände.
+    // So kann kein Steinbau in eine Sackgasse führen, wenn gerade kein Stein da ist; bliebe gar nichts übrig, kostet es ein Brett.
+    for (const k in c) if (!RES[k] || RES[k].repair !== false) out[k] = Math.max(1, Math.ceil(c[k] * (1 - hpOf(b)) * 0.6));
+    if (!Object.keys(out).length) out.bretter = 1;
     return out;
   }
   function repair(id) {
@@ -2778,7 +2784,7 @@ const Sim = (() => {
         b.prog += dt / BUILDINGS[b.type].buildTime;
         if (b.prog >= 1) { b.prog = 1; Bus.emit('building:done', b); S.jobT = 0; }
       }
-      if (b.up) { b.up -= dt; if (b.up <= 0) { delete b.up; b.lvl = (b.lvl || 0) + 1; S.jobT = 0; Bus.emit('building:upgraded', b); Bus.emit('toast', `${prop(b, 'name')} ist fertig ausgebaut.`, 'good'); } }
+      if (b.up) { b.up -= dt; if (b.up <= 0) { delete b.up; b.lvl = (b.lvl || 0) + 1; S.jobT = 0; Bus.emit('building:upgraded', b); if (!BUILDINGS[b.type].wall && !BUILDINGS[b.type].gate) Bus.emit('toast', `${prop(b, 'name')} ist fertig ausgebaut.`, 'good'); } }   // Wandstücke meldet 2m_stein.js gesammelt
       if (b.busyT > 0) b.busyT -= dt;
       if (b.slots && b.prog >= 1) {
         // S.keepKaese: so viele Laibe Jungkäse bleiben für Küche, Gasthaus und Handel im Vorrat, statt in den Keller zu wandern
@@ -3187,6 +3193,7 @@ BALANCE.kampf = {
   eagle: { range: 38, circle: 0.14, dive: 0.4, cd: 4, hunterCd: 6 },   // Adler: Schussweite, Trefferchance kreisend / im Sturzflug, Pause der Schützen
   lureRange: 70, henEat: 5,      // so weit wittert ein Rudel Aas und Hühner; so lange frisst ein Wolf an einem Huhn
   lineMax: 60,                   // längste Wandlinie in einem Zug
+  weakSeek: 12, weakGain: 0.6,   // vor einer Steinmauer: schwächere Stelle in diesem Umkreis suchen, wenn sie höchstens diesen Anteil der Zeit kostet
   weapons: {
     knueppel: { name: 'Knüppel', dmg: 9, range: 1.8, cd: 1.1 },
     gabel:    { name: 'Mistgabel', dmg: 12, range: 2.3, cd: 1.3 },
@@ -3330,7 +3337,7 @@ Sim.kampf = (() => {
       if (dist2(ax, az, t.x, t.z) < 2.5) continue;   // am eigenen Baum vorbei lugt der Schütze
       if (dist2(ax + dx * u, az + dz * u, t.x, t.z) < m) k *= K.treeCover;
     }
-    if (byFoe && X.wallCount()) { const d = Math.sqrt(len2), n = Math.ceil(d); for (let i = 1; i < n; i++) if (X.wallAt(ax + dx * i / n, az + dz * i / n)) { k *= K.wallCover; break; } }
+    if (byFoe && X.wallCount()) { const d = Math.sqrt(len2), n = Math.ceil(d); for (let i = 1; i < n; i++) { const id = X.wallAt(ax + dx * i / n, az + dz * i / n); if (id) { const w = Sim.getB(id); k *= (w && Sim.prop(w, 'wcover')) || K.wallCover; break; } } }   // wcover: Deckung einer Ausbaustufe (Steinmauer mit Zinnen)
     return Math.max(K.coverMin, k);
   }
 
@@ -3671,6 +3678,24 @@ Sim.kampf = (() => {
       if (f.cd <= 0) { f.cd = def.cd; Bus.emit('kampf:hit', f, a); hurtAgent(a, def.dmg, f.kind); }
     }
   }
+  // Wie lange ein einzelner Feind für ein Wandstück braucht (Sekunden): Zustand, Hiebe, Zähigkeit der Ausbaustufe
+  const breachTime = w => Sim.hpOf(w) / (K.wallDmg * (Sim.prop(w, 'tough') || 1)) * K.buildCd;
+  // Schwächere Stelle im Umkreis K.weakSeek um das Wandstück w, die der Feind zu Fuß erreicht und die sich samt Weg deutlich schneller
+  // einschlagen lässt (K.weakGain). Liefert { w, x, z } (Standplatz vor dem Stück) oder null. Nur gefragt, wenn w gemauert ist.
+  function weakSpot(f, w, def) {
+    const base = breachTime(w), C = X.CELL, cand = [];
+    for (const q of Sim.S.buildings) {
+      if (q === w || q.prog < 1 || !isBar(q)) continue;
+      const d = dist2(q.x, q.z, w.x, w.z); if (d > K.weakSeek) continue;
+      const t = breachTime(q) + dist2(q.x, q.z, f.x, f.z) / def.speed; if (t < base * K.weakGain) cand.push([t, q]);
+    }
+    cand.sort((a, b) => a[0] - b[0]);
+    for (const [, q] of cand.slice(0, 4)) for (const [dx, dz] of [[C, 0], [-C, 0], [0, C], [0, -C]].sort((a, b) => dist2(q.x + a[0], q.z + a[1], f.x, f.z) - dist2(q.x + b[0], q.z + b[1], f.x, f.z))) {
+      const x = q.x + dx, z = q.z + dz; if (X.blockedFoe(x, z)) continue;
+      if (dist2(x, z, f.x, f.z) < 1 || X.pathFoe(f.x, f.z, x, z)) return { w: q, x, z };
+    }
+    return null;
+  }
   // Durchbruch: das erste Wandstück auf dem Weg zum Ziel suchen und einschlagen. Liefert true, solange der Feind damit beschäftigt ist.
   function breach(f, tx, tz, dt, def) {
     let w = f.wall && Sim.getB(f.wall);
@@ -3684,6 +3709,8 @@ Sim.kampf = (() => {
         px = q[0]; pz = q[1];
       }
       w = id && Sim.getB(id); if (!w) return false;
+      // Vor einer Mauer aus Stein sieht sich der Feind nach einer schwächeren Stelle um (Holzstück, Tor, schon angeschlagenes Stück)
+      if (Sim.prop(w, 'tough') < 1) { const alt = weakSpot(f, w, def); if (alt) { w = alt.w; sx = alt.x; sz = alt.z; } }
       f.wall = w.id; f.wx = sx; f.wz = sz; f.path = null;
     }
     if (dist2(f.x, f.z, w.x, w.z) > 2.6 && dist2(f.x, f.z, f.wx, f.wz) > 0.8) {
@@ -6260,6 +6287,8 @@ __MOD = '26_almen';
 //   deckY(x, z)       Höhe des Brückenbelags an dieser Stelle oder null (für die Darstellung von Leuten und Vieh)
 //   SITES, SMALL, NAMES, DECK, ARCH   Daten: Standorte, Liste der Kleinbauten (erweiterbar), Almnamen, Belaghöhe über Ufer, Wölbung
 // Kleinbauten zählen nicht mit: BUILDINGS.x.small = true setzen (oder den Typ in Sim.almen.SMALL eintragen).
+// Außenposten: BUILDINGS.x.remote = true darf auch außerhalb des Einzugsradius stehen (am eigenen Ufer bzw. jenseits einer Brücke) und
+// wird der nächstgelegenen Alm zugeschlagen – gedacht für Kleinbauten, die an einen Ort gebunden sind (Steinbruch am Fels).
 // Platzierung ohne Alm-Regeln prüfen (Tests, Missionsaufbau): Sim.canPlace(typ, x, z, rot, { ignoreAlm: true }).
 //
 // Bus-Ereignisse: 'alm:founded' (alm, zumErstenMal), 'alm:orphaned' (alm), 'alm:bridge' (offen: true/false)
@@ -6467,6 +6496,7 @@ BUILDINGS.weide.pasture = true;
     }
     const a = ofRaw(S, x, z);
     if (!a) {
+      if (def(type).remote) return undefined;   // Außenposten (Steinbruch am Fels): darf außerhalb des Einzugsgebiets stehen, gehört zur nächsten Alm
       const lost = here.find(q => !q.hut), act = here.find(q => q.hut);
       if (act) return no(`Zu weit weg – außerhalb der ${act.name}`);
       if (lost) return no(`Die ${lost.name} hat keine Almhütte mehr – zuerst wieder eine bauen`);
@@ -15165,6 +15195,213 @@ Sim.stand = (() => {
 })();
 
 
+/* ===================== 2m_stein.js ===================== */
+__MOD = '2m_stein';
+// ---------------------------------------------------------------------------
+// STEIN (Logik): Ware „Stein“, Steinbruch mit Steinbrechern, Steinmauer und Steintor als Ausbaustufe von Palisade und Tor,
+// Ausbau eines ganzen Abschnitts oder Rings auf einen Klick. Kein DOM, kein three.js – Darstellung in 6t_stein_view.js.
+//
+// Grundsätze (Issue #3):
+//   · Stein kostet nur NEUES: keine bestehende Baukosten- oder Stufenzeile wurde geändert (Steinbrücke und gemauerter Wachturm bleiben
+//     bei Brettern und Talern). Reparaturen kosten nie Stein (RES.stein.repair = false, ausgewertet in Sim.repairCost).
+//   · Der Steinbruch ist ein Kleinbau (small: true): Er zählt nicht gegen die Gebäudegrenze der Alm – und als Außenposten (remote: true)
+//     darf er auch außerhalb des Einzugsgebiets am Fels stehen; er gehört dann zur nächstgelegenen Alm.
+//   · Kampagnen bleiben unberührt: Stein, Steinbruch und Steinstufen gibt es, sobald „steinbruch“ freigeschaltet ist – im Endlosspiel
+//     von selbst (Sim.unlockAll), in Missionen nur über unlock: ['steinbruch']. Vorher fehlen die Ware im Vorrats- und Handelsfenster
+//     und die Stufe am Wandstück (BUILDINGS.x.levels[i].when).
+//
+// Standort und Ertrag: Gestein im Umkreis BALANCE.stein.radius um den Bruch bestimmt die Ergiebigkeit (0…1):
+//   'geroell'  Geröllfeld (Terrain.scree) – ergiebig; der Bruch selbst steht am Rand, im Geröll hält kein Fundament
+//   'fels'     Felsblöcke (World.rocks ab BALANCE.stein.rockMin) – mäßig
+//   'lese'     nur auf der gewöhnlichen Alm: Lesesteine aus der Wiese – karg, ruht im Winter unter dem Schnee
+//   'nichts'   Hochgebirge und Bergalm ohne Geröll und Fels in der Nähe: kein Bauplatz (canPlace nennt den Grund)
+// Die Ergiebigkeit teilt die Brechzeit je Block; im Winter läuft der Bruch langsamer (BALANCE.stein.season).
+//
+// Öffentliche API  Sim.stein
+//   on()                    gibt es Stein auf dieser Alm (Endlosspiel oder „steinbruch“ freigeschaltet)?
+//   site(x, z)              Standort prüfen → { art, q, text, spots: [[x, z], …], rocks, share }
+//   yieldOf(b)              Ertrag eines Steinbruchs → { art, q, f (mit Jahreszeit), name, text, proTag (Blöcke je Kopf und Tag, grob) }
+//   stone(b)                ist das Wandstück/Tor gemauert?
+//   ring(id)                alle zusammenhängenden Wandstücke und Tore (Reihenfolge: vom gewählten Stück aus nach außen)
+//   section(id)             der gerade Abschnitt durch das gewählte Stück (bis zur nächsten Ecke oder Lücke)
+//   plan(id, art)           art: 'stueck' | 'abschnitt' | 'ring' → { n, stein, busy, todo, cost, can, canCost, fehlt }
+//   ausbau(id, art)         baut aus, soweit das Material reicht – vom gewählten Stück aus, Stück für Stück → { started, short, cost }
+//   breachTime(b, n?)       Sekunden, die n Feinde (Vorgabe 1) für das Wandstück brauchen (Holz gegen Stein)
+// Bus: 'stein:ausbau' (stücke, art). Statistik: produced.stein (über die Kern-Aktion deliver), stein.gemauert (fertige Steinstücke).
+// Zustand: S.stein = { v: 1 } (Marke der Migration); gemauert = b.lvl >= 1 an palisade/tor, im Bau = b.up (wie jeder Ausbau des Kerns –
+//   wartende Stücke eines Rings tragen ein längeres b.up, so wächst die Mauer Stück für Stück).
+// ---------------------------------------------------------------------------
+RES.stein = { name: 'Stein', group: 'rohstoff', repair: false,   // repair: false = wird bei Reparaturen nie fällig (Sim.repairCost)
+  use: 'Baustoff für Steinmauer und Steintor. Verdirbt nicht; Reparaturen brauchen nie Stein.', from: 'Steinbruch; beim Händler zu kaufen (er nimmt keinen zurück).',
+  when: S => Sim.stein.on() || S.res.stein > 0 };
+RES_ORDER.push('stein');
+BALANCE.buy.stein = 4;   // der Händler verkauft Stein – als Ausweg; kein Verkaufspreis: nicht verkäuflich und damit auch nichts für Diebe
+BALANCE.stein = {
+  radius: 18,                    // so weit um den Bruch wird Gestein gesucht und gebrochen (m)
+  abstand: 24,                   // Mindestabstand zweier Steinbrüche – sie teilen sich sonst denselben Fels
+  breakTime: 30, dress: 4,       // Sekunden je Block bei Ergiebigkeit 1; Behauen am Bruch
+  geroell: [0.75, 1], share: 0.3,   // Geröllfeld: Ergiebigkeit von – bis; voll ab diesem Anteil Geröll im Umkreis
+  fels: [0.45, 0.7], felsPer: 0.06, rockMin: 0.8,   // Felsblöcke: von – bis, Zuwachs je Meter Blockgröße; kleinere Brocken zählen nicht
+  lese: 0.3,                     // Lesesteine aus der Wiese (nur gewöhnliche Alm)
+  season: { winter: { bruch: 0.5, lese: 0 } },   // Jahreszeit: Faktor für Bruch (Geröll, Fels) und Lesesteine
+  takt: 0.8,                     // Ring-Ausbau: so viele Sekunden später beginnt jeweils das nächste Stück
+};
+BUILDINGS.steinbruch = { name: 'Steinbruch', size: [7, 6], h: 3.6, cost: { bretter: 10 }, buildTime: 10, worker: 'Steinbrecher', look: 'knecht', maxWorkers: 2,
+  small: true, remote: true, cat: 'handwerk', noSnow: true,
+  desc: 'Steinbrecher brechen Blöcke aus Geröll und Fels und behauen sie am Bruch. Am Geröllfeld ist er ergiebig, an Felsblöcken mäßig – auf der Wiese klauben sie nur Lesesteine. Kleinbau: braucht keinen Platz der Alm und darf auch draußen am Fels stehen.' };
+BUILD_ORDER.push('steinbruch');
+// Steinmauer und Steintor: Ausbaustufe von Palisade und Tor – der Gebäudetyp bleibt (Ring, Wegegitter, Missionszählung gelten weiter)
+BUILDINGS.palisade.levels = (BUILDINGS.palisade.levels || []).concat([{ name: 'Steinmauer', cost: { stein: 2, bretter: 1 }, time: 6, tough: 0.15, wcover: 0.4,
+  when: () => Sim.stein.on(), notes: ['Feinde suchen sich lieber eine schwächere Stelle – Holzstücke und das Tor'],
+  desc: 'Gemauert aus behauenen Blöcken, mit Zinnen. Hält ein Vielfaches aus; hinter den Zinnen stehen deine Leute besser gedeckt. Wölfe und Diebe kommen nicht hinüber, Söldner suchen sich die schwächste Stelle der Mauer.' }]);
+BUILDINGS.tor.levels = (BUILDINGS.tor.levels || []).concat([{ name: 'Steintor', cost: { stein: 4, bretter: 3 }, time: 10, tough: 0.18, wcover: 0.4,
+  when: () => Sim.stein.on(), notes: ['Torbogen aus Stein, beschlagene Flügel'],
+  desc: 'Ein Torbau aus Stein mit beschlagenen Flügeln: Deine Leute, das Vieh und der Händler gehen hindurch, Feinde müssen es erst einschlagen – und das dauert.' }]);
+
+Sim.stein = (() => {
+  const X = Sim.X, C = BALANCE.stein, K = BALANCE.kampf;
+  const st = () => Sim.S;
+  const on = () => { const S = st(); return !!S && (S.mode === 'endless' || (Array.isArray(S.unlocked) && S.unlocked.includes('steinbruch'))); };
+  const isBar = b => { const d = b && BUILDINGS[b.type]; return !!(d && (d.wall || d.gate)); };
+  const stone = b => isBar(b) && (b.lvl || 0) >= 1;
+
+  // ------------------------------- Standort --------------------------------
+  const NAMES = { geroell: 'Geröllfeld', fels: 'Felsblöcke', lese: 'Lesesteine', nichts: 'kein Gestein' };
+  const cache = new Map();
+  const pct = q => Math.round(q * 100) + ' %';
+  function site(x, z) {
+    const key = Math.round(x * 2) + '|' + Math.round(z * 2); let s = cache.get(key); if (s) return s;
+    const R = C.radius, gs = [], fs = []; let hit = 0, n = 0, sum = 0, rocks = 0;
+    for (let i = 1; i <= 3; i++) for (let k = 0; k < 16; k++) {
+      const a = k / 16 * TAU + i * 0.2, px = x + Math.sin(a) * R * i / 3, pz = z + Math.cos(a) * R * i / 3; n++;
+      if (!Terrain.inPlay(px, pz) || !(Terrain.scree(px, pz) > 0.5)) continue;
+      hit++; if (!X.blocked(px, pz) && !Terrain.isWater(px, pz)) gs.push([px, pz]);
+    }
+    for (const r of World.rocks) {
+      if (r.s < C.rockMin || !Terrain.inPlay(r.x, r.z)) continue;
+      const d = dist2(r.x, r.z, x, z); if (d > R || d < 0.01) continue;
+      rocks++; sum += r.s;
+      const m = 0.9 + r.s * 0.5, px = r.x + (x - r.x) / d * m, pz = r.z + (z - r.z) / d * m;   // Standplatz vor dem Block, auf der Seite des Bruchs
+      if (!Terrain.isWater(px, pz)) fs.push([px, pz, r.x, r.z]);
+    }
+    const share = hit / n, qg = gs.length >= 2 ? lerp(C.geroell[0], C.geroell[1], clamp(share / C.share, 0, 1)) : 0;
+    const qf = fs.length ? clamp(C.fels[0] + C.felsPer * sum, C.fels[0], C.fels[1]) : 0;
+    if (qg > 0 && qg >= qf) s = { art: 'geroell', q: qg, spots: gs, text: `Am Geröllfeld: ergiebiger Bruch (${pct(qg)})` };
+    else if (qf > 0) s = { art: 'fels', q: qf, spots: fs, text: `${rocks === 1 ? 'Ein Felsblock' : rocks + ' Felsblöcke'} in der Nähe: mäßiger Ertrag (${pct(qf)})${Terrain.map.land === 'alm' ? '' : ' – am Geröllfeld wäre mehr zu holen'}` };
+    else if (Terrain.map.land === 'alm') {
+      const ls = []; for (let k = 0; k < 10; k++) { const a = k / 10 * TAU + 0.3, r = 7 + (k % 3) * 4, px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r; if (Terrain.inPlay(px, pz) && !Terrain.isWater(px, pz)) ls.push([px, pz]); }
+      s = { art: 'lese', q: C.lese, spots: ls, text: `Kein Fels in der Nähe: nur Lesesteine aus der Wiese (${pct(C.lese)}, ruht im Winter) – an Felsblöcken wäre mehr zu holen` };
+    } else s = { art: 'nichts', q: 0, spots: [], text: `Kein Gestein in der Nähe – der Steinbruch braucht ein Geröllfeld oder Felsblöcke im Umkreis von ${R} m` };
+    s.share = share; s.rocks = rocks; s.name = NAMES[s.art];
+    if (cache.size > 4000) cache.clear();
+    cache.set(key, s); return s;
+  }
+  const seasonF = art => { const S = st(), t = S.seasons && C.season[S.season]; return t ? (art === 'lese' ? t.lese : t.bruch) : 1; };
+  // Ein Block braucht: Hinweg + Brechen + Rückweg + Behauen. Für die Anzeige grob gerechnet (Wege: einmal der Umkreis hin und zurück).
+  function yieldOf(b) {
+    const s = site(b.x, b.z), f = s.q * seasonF(s.art), S = st();
+    const day = BALANCE.dayLength * clamp(((Sim.nightFrom() - Sim.nightTo() + 24) % 24) / 24, 0.3, 1);   // Arbeitszeit eines Tages in Sekunden (die Nacht vergeht schneller, gearbeitet wird am Tag)
+    const trip = f > 0 ? (C.breakTime / f + C.dress) / Math.max(0.3, S.workSpeed || 1) + 2 * C.radius / BALANCE.walkSpeed : Infinity;
+    return { art: s.art, q: s.q, f, name: s.name, text: s.text, proTag: f > 0 ? Math.round(day / trip) : 0 };
+  }
+
+  // Bauplatz: an Gestein gebunden (außer auf der gewöhnlichen Alm), mit Abstand zum nächsten Steinbruch
+  Sim.hooks.canPlace.push((type, x, z) => {
+    if (type !== 'steinbruch') return undefined;
+    for (const b of st().buildings) if (b.type === 'steinbruch' && dist2(b.x, b.z, x, z) < C.abstand) return 'Zu nah am nächsten Steinbruch – beide brächen denselben Fels';
+    const s = site(x, z);
+    return s.art === 'nichts' ? s.text : undefined;
+  });
+  Sim.hooks.placeNote.push((type, x, z) => type === 'steinbruch' ? site(x, z).text : undefined);
+
+  // ----------------------------- Steinbrecher ------------------------------
+  // Wie die Holzknechte: hingehen, brechen, Block heimtragen, am Bruch behauen – dann liegt ein Stein im Vorrat.
+  X.PLANNERS.steinbruch = (a, b) => {
+    const d = Sim.doorOf(b), s = site(b.x, b.z), f = s.q * seasonF(s.art);
+    if (!(f > 0)) return dist2(a.x, a.z, d[0], d[1]) > 2.5 ? [X.go(d[0], d[1], 'Geht zum Steinbruch')] : [X.wait(5, s.art === 'lese' ? 'Wartet aufs Frühjahr – unter dem Schnee findet sich kein Lesestein' : 'Findet kein Gestein')];
+    const free = s.spots.filter(p => !X.blocked(p[0], p[1]));
+    const p = free.length ? free[Math.floor(Math.random() * free.length)] : [d[0], d[1]];
+    const lese = s.art === 'lese', fx = p[2] !== undefined ? p[2] : p[0] + (p[0] - b.x) * 0.1, fz = p[3] !== undefined ? p[3] : p[1] + (p[1] - b.z) * 0.1;
+    return [X.go(p[0], p[1], lese ? 'Sucht Lesesteine' : 'Geht in den Bruch'),
+      X.anim(lese ? 'gather' : 'chop', C.breakTime / f, lese ? 'Klaubt Lesesteine aus der Wiese' : s.art === 'fels' ? 'Spaltet einen Felsblock' : 'Bricht Stein aus dem Geröll', { fx, fz, snd: lese ? 'rustle' : 'pickel' }),
+      X.act('carry', { what: 'stein' }), X.go(d[0], d[1], 'Trägt einen Block zum Bruch'),
+      X.anim('work', C.dress, 'Behaut den Block', { busy: b.id, fx: b.x, fz: b.z, snd: 'meissel' }), X.act('deliver', { res: 'stein', n: 1 })];
+  };
+
+  // ------------------------- Steinmauer: Abschnitt, Ring -------------------
+  const at = (x, z) => { const id = X.wallAt(x, z), b = id && Sim.getB(id); return b && isBar(b) ? b : null; };
+  const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  // Alle zusammenhängenden Wandstücke und Tore, in der Reihenfolge der Entfernung entlang der Mauer (Breitensuche)
+  function ring(id) {
+    const b = Sim.getB(id); if (!isBar(b)) return [];
+    const out = [b], seen = new Set([b.id]), CL = X.CELL;
+    for (let h = 0; h < out.length; h++) for (const [dx, dz] of DIRS) { const q = at(out[h].x + dx * CL, out[h].z + dz * CL); if (q && !seen.has(q.id)) { seen.add(q.id); out.push(q); } }
+    return out;
+  }
+  // Der gerade Abschnitt durch das Stück: die längere der beiden Geraden (Ost–West, Nord–Süd), vom Stück aus abwechselnd nach beiden Seiten
+  function section(id) {
+    const b = Sim.getB(id); if (!isBar(b)) return [];
+    const CL = X.CELL, run = (dx, dz) => { const l = []; for (let k = 1; k < 400; k++) { const q = at(b.x + dx * k * CL, b.z + dz * k * CL); if (!q) break; l.push(q); } return l; };
+    const mix = (p, q) => { const o = [b]; for (let i = 0; i < Math.max(p.length, q.length); i++) { if (p[i]) o.push(p[i]); if (q[i]) o.push(q[i]); } return o; };
+    const h = mix(run(1, 0), run(-1, 0)), v = mix(run(0, 1), run(0, -1));
+    return h.length >= v.length ? h : v;
+  }
+  const listOf = (id, art) => art === 'ring' ? ring(id) : art === 'abschnitt' ? section(id) : [Sim.getB(id)].filter(isBar);
+  const ready = q => q.prog >= 1 && !q.up && !!Sim.nextLevel(q);
+  function plan(id, art) {
+    const S = st(), l = listOf(id, art), todo = l.filter(ready), have = Object.assign({}, S.res), cost = {}, canCost = {}, fehlt = {}; let can = 0;
+    for (const q of todo) {
+      const c = Sim.nextLevel(q).cost; for (const k in c) cost[k] = (cost[k] || 0) + c[k];
+      if (Object.keys(c).every(k => (have[k] || 0) >= c[k])) { can++; for (const k in c) { have[k] -= c[k]; canCost[k] = (canCost[k] || 0) + c[k]; } }
+    }
+    for (const k in cost) if (cost[k] > Math.floor(S.res[k] || 0)) fehlt[k] = cost[k] - Math.floor(S.res[k] || 0);
+    return { n: l.length, stein: l.filter(stone).length, busy: l.filter(q => q.up > 0).length, todo: todo.length, cost, can, canCost, fehlt };
+  }
+  // Baut aus, soweit das Material reicht. Bezahlt wird je Stück sofort (Kern: Sim.upgrade); damit die Mauer sichtbar Stück für Stück
+  // wächst, wartet jedes weitere Stück C.takt Sekunden länger (b.up) – auch hinter einem Ausbau, der an dieser Mauer schon läuft.
+  function ausbau(id, art) {
+    const l = listOf(id, art), res = { started: 0, short: 0, cost: {} }, ok = [];
+    let wait = 0; for (const q of l) if (q.up > 0) wait = Math.max(wait, q.up - (Sim.nextLevel(q) || { time: 0 }).time + C.takt);
+    for (const q of l) {
+      if (!ready(q)) continue;
+      const c = Sim.nextLevel(q).cost;
+      if (!Sim.upgrade(q.id)) { res.short++; continue; }
+      q.up += Math.max(0, wait); wait += C.takt; res.started++; ok.push(q);
+      for (const k in c) res.cost[k] = (res.cost[k] || 0) + c[k];
+    }
+    if (ok.length) Bus.emit('stein:ausbau', ok, art || 'stueck');
+    return res;
+  }
+  const breachTime = (b, n) => Sim.hpOf(b) / (K.wallDmg * (Sim.prop(b, 'tough') || 1)) * K.buildCd / Math.max(1, n || 1);
+  // Fertig gemauert: ein Wandstück meldet sich nicht einzeln (Kern) – gemeldet wird, wenn an der ganzen Mauer nichts mehr im Bau ist
+  Bus.on('building:upgraded', b => {
+    if (!stone(b)) return;
+    Sim.addStat('stein.gemauert', 1);
+    const l = ring(b.id); if (l.some(q => q.up > 0)) return;
+    const n = l.filter(stone).length;
+    if (st().mode !== 'menu') Bus.emit('toast', l.length === 1 ? `${Sim.prop(b, 'name')} ist fertig gemauert.` : n === l.length ? `Die Mauer ist fertig: alle ${n} Stücke sind aus Stein.` : `Fertig gemauert: ${n} von ${l.length} Stücken der Mauer sind aus Stein.`, 'good');
+  });
+
+  // Stichpunkte der Stufe im Infofenster (29_einbauten.js)
+  if (Sim.ausbau) Sim.ausbau.PERKS.wcover = n => `Zinnen: Schüsse der Feinde treffen dahinter nur zu ${pct(n)} (Palisade ${pct(K.wallCover)})`;
+
+  // ------------------------- Spielstart und alte Stände --------------------
+  Bus.on('map:build', () => cache.clear());
+  Sim.hooks.newGame.push(S => { cache.clear(); S.stein = { v: 1 }; });
+  // Stände von vor dem Stein (S.stein fehlt): Die Ware legt der Kern mit 0 an, im Endlosspiel schaltet er den Steinbruch frei. Umzurechnen
+  // ist nichts – kein bestehender Bau kostet rückwirkend Stein, Reparaturen und laufende Ausbauten bleiben, wie sie waren. Mehrfach aufrufbar.
+  Sim.hooks.migrate.push(S => {
+    cache.clear();
+    if (!S.stein || typeof S.stein !== 'object') S.stein = { v: 0 };
+    if (!(S.stein.v >= 1)) S.stein.v = 1;
+    if (!(S.res.stein >= 0)) S.res.stein = 0;
+    if (S.mode === 'endless' && Array.isArray(S.unlocked) && !S.unlocked.includes('steinbruch')) S.unlocked.push('steinbruch');
+  });
+
+  return { on, site, yieldOf, stone, ring, section, plan, ausbau, breachTime, NAMES };
+})();
+
+
 /* ===================== 30_gfx_core.js ===================== */
 __MOD = '30_gfx_core';
 // ---------------------------------------------------------------------------
@@ -18884,7 +19121,7 @@ const UI = (() => {
   const buildCats = () => { const l = buildTypes(), g = Oberflaeche.groups(l); return l.length > Oberflaeche.FLAT_MAX && g.length > 1 ? g : null; };
   function renderBuild() {
     const bb = $('#buildbar'), list = buildTypes(), cats = buildCats(), placing = (bb.querySelector('.bbtn.active') || { dataset: {} }).dataset.build;
-    const btn = t => { const d = BUILDINGS[t]; return `<button class="bbtn${t === placing ? ' active' : ''}${d.levels ? ' up' : ''}" data-build="${t}" title="${d.desc}${d.levels ? ' – Ausbaubar: ' + d.levels.map(l => l.name).join(' → ') : ''}"><img src="${thumb(t)}"><span>${d.name}</span><em>${Object.keys(d.cost).map(k => `${ic(k)}${d.cost[k]}`).join(' ')}</em></button>`; };
+    const btn = t => { const d = BUILDINGS[t], lv = (d.levels || []).filter(l => !l.when || l.when(Sim.S)); return `<button class="bbtn${t === placing ? ' active' : ''}${lv.length ? ' up' : ''}" data-build="${t}" title="${d.desc}${lv.length ? ' – Ausbaubar: ' + lv.map(l => l.name).join(' → ') : ''}"><img src="${thumb(t)}"><span>${d.name}</span><em>${Object.keys(d.cost).map(k => `${ic(k)}${d.cost[k]}`).join(' ')}</em></button>`; };
     let h;
     if (!cats) h = `<div class="bb-list"><div class="bb-title">Bauen</div>${list.map(btn).join('')}<div class="bbtn soon" title="Räucherkammer, Sägewerk, Brennerei, Markt, Lager – in späteren Kampagnen">${ic('lock')}<span>Weitere</span><em>Demnächst</em></div></div>`;
     else {
@@ -18989,7 +19226,7 @@ const UI = (() => {
     if (sel.kind === 'trader') return `<h3>Händler Xaver</h3><div class="sub">Fahrender Händler aus dem Tal</div><div class="status">${sel.ref.state === 'waiting' ? 'Wartet am Almhaus auf Kundschaft' : sel.ref.state === 'coming' ? 'Steigt den Saumpfad herauf' : 'Zieht zurück ins Tal'}</div>${sel.ref.state === 'waiting' ? `<button class="btn gold wide" data-act="trade">${ic('taler')} Handeln</button>` : ''}`;
     if (EXT.sel[sel.kind]) return EXT.sel[sel.kind](sel, S);
     const b = sel.ref; if (!S.buildings.includes(b)) return null;
-    const d = BUILDINGS[b.type], host = b.host && Sim.getB(b.host); let h = `<h3>${Sim.prop(b, 'name')}</h3>${host ? `<div class="sub">Eingebaut: <a data-act="goto:${host.id}">${Sim.prop(host, 'name')}</a></div>` : ''}<div class="desc">${d.desc}</div>`;
+    const d = BUILDINGS[b.type], host = b.host && Sim.getB(b.host); let h = `<h3>${Sim.prop(b, 'name')}</h3>${host ? `<div class="sub">Eingebaut: <a data-act="goto:${host.id}">${Sim.prop(host, 'name')}</a></div>` : ''}<div class="desc">${Sim.prop(b, 'desc') || d.desc}</div>`;   // eine Ausbaustufe darf ihre eigene Beschreibung mitbringen
     if (b.prog < 1 && b.rod && b.rod.left.length) return h + `<div class="row"><span>Bauplatz wird gerodet …</span><b>${b.rod.n - b.rod.left.length} von ${b.rod.n} Bäumen</b></div>${bar((b.rod.n - b.rod.left.length) / b.rod.n * 100)}<div class="hint">Der Bau beginnt, sobald die Bäume gefällt sind. Holzknechte in der Nähe roden zuerst hier – sonst greifen die Bauleute selbst zur Axt (langsam, ohne Bretter).</div>`;
     if (b.prog < 1) return h + `<div class="row"><span>Im Bau …</span>${bar(b.prog * 100)}</div>`;
     if (Sim.hpOf(b) < 1) {
@@ -19165,7 +19402,7 @@ const UI = (() => {
       <div class="tb">${[1, 5, 20].map(n => `<button class="btn" data-buy="${k}:${n}" ${S.res.taler >= Sim.buyPrice(k) ? '' : 'disabled'}>${n}</button>`).join('')}</div></div>`;
     return `<button class="close">✕</button><div class="t-head"><img src="${Portraits('xaver')}"><div><h2>Händler Xaver</h2><p>„Griaß di! Was host heit Guats für mi?“</p></div><div class="t-gold">${ic('taler', 'lg')}<b>${Math.floor(S.res.taler)}</b></div></div>
       <h4>Verkaufen</h4>${row('bergkaese', goal('bergkaese'))}${row('sirup', goal('sirup'))}${RES_ORDER.filter(k => t.prices[k] > 0 && k !== 'bergkaese' && k !== 'sirup' && (!RES[k].when || RES[k].when(S))).map(k => row(k, goal(k))).join('')}
-      <h4>Kaufen</h4>${RES_ORDER.filter(k => BALANCE.buy[k] > 0).map(brow).join('')}`;
+      <h4>Kaufen</h4>${RES_ORDER.filter(k => BALANCE.buy[k] > 0 && (!RES[k].when || RES[k].when(S))).map(brow).join('')}`;
   }
   function openTrade() {
     const h = tradeHTML(); if (!h) { toast('Der Händler ist noch nicht da.'); return; }
@@ -20188,7 +20425,7 @@ const KampfView = (() => {
   }
   function rebuildWalls(S) {
     wallsDirty = false; wallsBusy = false;
-    const walls = S.buildings.filter(b => BUILDINGS[b.type].wall), need = walls.length * 9;
+    const walls = S.buildings.filter(b => BUILDINGS[b.type].wall && !(b.lvl > 0)), need = walls.length * 9;   // gemauerte Stücke (Ausbaustufe) zeichnet 6t_stein_view.js
     if (!walls.length) { if (logs) logs.count = 0; return; }
     if (!logs || logCap < need) { if (logs) { Gfx.scene.remove(logs); logs.dispose(); } logCap = Math.ceil(need / 512) * 512 + 512; logs = logMesh(logCap); }
     const X = Sim.X, C = X.CELL; let n = 0;
@@ -20210,7 +20447,7 @@ const KampfView = (() => {
     }
     logs.count = n; logs.instanceMatrix.needsUpdate = true; if (logs.instanceColor) logs.instanceColor.needsUpdate = true;
   }
-  for (const ev of ['building:add', 'building:remove', 'building:done', 'building:damaged', 'building:repaired']) Bus.on(ev, b => { if (b && BUILDINGS[b.type] && (BUILDINGS[b.type].wall || BUILDINGS[b.type].gate)) wallsDirty = true; });
+  for (const ev of ['building:add', 'building:remove', 'building:done', 'building:damaged', 'building:repaired', 'building:upgraded']) Bus.on(ev, b => { if (b && BUILDINGS[b.type] && (BUILDINGS[b.type].wall || BUILDINGS[b.type].gate)) wallsDirty = true; });
   Bus.on('kampf:gate', g => { const o = ready && Gfx.buildingObj(g.id); if (o) o.g.rotation.y = g.rot * Math.PI / 2; wallsDirty = true; });
   Gfx.hooks.reset.push(() => { wallsDirty = true; if (logs) logs.count = 0; hideLine(); });
   Gfx.hooks.update.push((S, dt) => {
@@ -29354,6 +29591,229 @@ const Dev = (() => {
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else setTimeout(init, 0);
   return { on: true, go, toggle, VARIANTEN };
+})();
+
+
+/* ===================== 6t_stein_view.js ===================== */
+__MOD = '6t_stein_view';
+// ---------------------------------------------------------------------------
+// STEIN (Darstellung): Modell des Steinbruchs, Steinmauer und Steintor, Block und Pickel der Steinbrecher, Symbol der Ware,
+// Infofenster (Steinbruch; Wandstück: Abschnitt/Ring ausbauen), Almanach-Seite, Klänge. Logik: 2m_stein.js.
+//
+// Steinmauern zeichnet diese Datei gemeinsam (zwei InstancedMesh: Mauerarme mit Zinne, Pfeiler) – je Wandstück ein Pfeiler in der
+// Zellenmitte und ein Arm zu jedem Nachbarn (Wand oder Tor, Holz oder Stein); so schließen Linien und Ecken lückenlos, und der
+// Mischzustand stößt sauber an die Stämme der Palisade (63_kampf_view.js zeichnet nur noch die hölzernen Stücke). Während des
+// Ausbaus wächst der Stein zwischen den Stämmen hoch; ist das Stück fertig, verschwinden die Stämme.
+// ---------------------------------------------------------------------------
+(() => {
+  const C = BALANCE.stein, st = Sim.stein;
+  const GREY = 0xa9a49a, DARK = 0x8a857c, LITE = 0xc3beb3, WOODC = 0x7a5a3c, WOODD = 0x5a4330;
+  const WALL_H = 2.45, WALL_T = 0.78, MERLON = 0.5;   // Mauerhöhe bis zum Wehrgang, Dicke, Höhe der Zinnen
+
+  // ------------------------------ Steinbruch --------------------------------
+  // Hinten die angebrochene Felswand mit Abbaustufen, links ein Schutzdach fürs Werkzeug, davor Dreibein mit Flaschenzug,
+  // behauene Blöcke auf dem Stapel und der Werkstein auf dem Bock. Eingang (Lagerplatz) vorn.
+  // Fels ist glatter, kantiger Stein ohne Mauerfugen (Material 'plain' wie die Felsblöcke der Landschaft); behauene Blöcke sind heller.
+  const ROCK = [0x74726d, 0x807d77, 0x6a6863, 0x8a8780], CUT = [0xa8a398, 0xb3aea2, 0x9c978c];
+  const lump = (b, r, x, y, z, s, sy, sz) => b.ball('plain', s, x, y, z, { sx: 1, sy, sz: sz || 1, c: ROCK[Math.floor(r() * ROCK.length)], detail: 1, ry: r() * 3, rx: (r() - 0.5) * 0.5 });
+  const block = (b, x, y, z, w, h, d, c, ry) => b.box('plain', w, h, d, x, y, z, { c, ry: ry || 0 });
+  Models.B.steinbruch = (b, hAt) => {
+    const r = mulberry32(41); hAt(0, 0);   // folgt dem Gelände selbst: keine gemauerte Terrasse unter dem Bruch
+    // Felsnase hinten: große Brocken, in der Mitte am höchsten
+    for (const [x, z, s, sy] of [[-2.6, -1.9, 1.25, 1.2], [-1.3, -2.2, 1.5, 1.45], [0.2, -2.3, 1.7, 1.6], [1.7, -2.1, 1.45, 1.35], [2.8, -1.7, 1.1, 1.1], [-0.6, -1.3, 1.1, 0.9], [1.0, -1.25, 1.0, 0.8], [-3.1, -0.8, 0.8, 0.8], [3.2, -0.6, 0.7, 0.75]])
+      lump(b, r, x, s * sy * 0.35, z, s, sy, 0.85 + r() * 0.3);
+    // Abbaustufen: kantig herausgebrochene Bänke mit heller, frischer Bruchfläche
+    for (const [x, y, z, w, h, d, ry] of [[-0.9, -0.5, -0.75, 2.3, 1.2, 1.1, 0.04], [1.25, -0.5, -0.8, 1.9, 0.95, 1.0, -0.06], [-0.2, 0.7, -1.35, 2.0, 0.85, 0.9, -0.03], [1.5, 0.45, -1.4, 1.3, 0.8, 0.8, 0.08], [0.5, 1.5, -1.9, 1.5, 0.7, 0.7, 0.05]])
+      block(b, x, y, z, w, h, d, CUT[Math.floor(r() * 3)], ry);
+    for (const x of [-0.5, -0.1, 0.3]) b.box('metal', 0.05, 0.24, 0.05, x, 1.5, -1.2, { c: 0x4a4c50, rz: 0.2 });   // Keile in der Bank
+    // Schutzdach links vorn: vier Pfosten, Pultdach, Werkzeug an der Rückwand, Werkbank
+    b.at(-2.25, 0, 1.6, 0, () => {
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box('wood', 0.16, sz < 0 ? 2.9 : 2.4, 0.16, sx * 1.0, -0.6, sz * 0.85, { c: WOODD });
+      b.add('roof', new THREE.BoxGeometry(2.6, 0.12, 2.5), { x: 0, y: 2.0, z: 0, rx: 0.2, c: 0x5f564d });
+      b.box('wood', 2.1, 1.3, 0.08, 0, 0.5, -0.86, { c: WOODC });
+      b.beam('wood', [-0.6, 0.0, -0.7], [-0.45, 1.5, -0.8], 0.05, { c: 0x8a6a48 }); b.box('metal', 0.5, 0.07, 0.07, -0.45, 1.46, -0.78, { c: 0x55585d, rz: 0.15 });   // Pickel
+      b.beam('wood', [0.2, 0.0, -0.7], [0.3, 1.3, -0.8], 0.05, { c: 0x8a6a48 }); b.box('metal', 0.2, 0.26, 0.2, 0.3, 1.2, -0.78, { c: 0x55585d });                 // Schlägel
+      b.box('wood', 1.3, 0.08, 0.5, 0.2, 0.7, 0.1, { c: 0x8a6a48 }); for (const x of [-0.3, 0.7]) b.box('wood', 0.1, 1.2, 0.4, x, -0.5, 0.1, { c: WOODD });
+    });
+    // Dreibein mit Flaschenzug und hängendem Block
+    b.at(0.75, 0, 1.0, 0, () => {
+      const top = [0, 3.1, 0];
+      for (const [x, z] of [[-0.95, 0.75], [0.95, 0.75], [0, -1.0]]) b.beam('wood', [x, -0.6, z], top, 0.13, { c: WOODC });
+      b.box('metal', 0.14, 0.2, 0.14, 0, 2.86, 0, { c: 0x3a3c40 }); b.box('plain', 0.03, 1.55, 0.03, 0, 1.3, 0, { c: 0xcbbf9c });
+      block(b, 0, 0.78, 0, 0.72, 0.5, 0.5, CUT[1], 0.35); b.box('plain', 0.76, 0.04, 0.05, 0, 1.0, 0, { c: 0x7a6a4a, ry: 0.35 });
+    });
+    // Stapel behauener Blöcke rechts vorn, Werkstein auf dem Bock
+    b.at(2.45, 0, 1.8, 0.08, () => { for (let row = 0; row < 3; row++) for (let i = 0; i < 3 - row; i++) block(b, (i - (2 - row) / 2) * 0.74, row ? row * 0.44 : -0.5, (row % 2) * 0.05, 0.7, row ? 0.42 : 0.92, 0.52, CUT[(i + row) % 3]); });
+    b.at(0.9, 0, 2.6, -0.2, () => { for (const x of [-0.3, 0.3]) b.box('wood', 0.12, 0.85, 0.5, x, -0.5, 0, { c: WOODD }); block(b, 0, 0.35, 0, 0.8, 0.4, 0.5, CUT[1]); b.box('metal', 0.04, 0.2, 0.04, 0.15, 0.75, 0.05, { c: 0x4a4c50, rz: 0.5 }); });
+    // Bruchschutt am Boden
+    for (let i = 0; i < 14; i++) b.ball('plain', 0.13 + r() * 0.16, -3.0 + r() * 6.0, 0.02, -0.5 + r() * 2.2, { sy: 0.6, c: r() < 0.4 ? CUT[0] : ROCK[Math.floor(r() * 4)], detail: 0, ry: r() * 3 });
+  };
+
+  // ------------------------- Steinmauer und Steintor ------------------------
+  // Einzelmodelle (Rückfall und Tor): ein gerades Mauerstück mit Zinnen; das Tor mit zwei Pfeilern, Sturz und beschlagenen Flügeln.
+  const wallArm = b => { b.box('stone', 1.0, WALL_H + 0.9, WALL_T, 0.5, -0.9, 0, { c: GREY }); b.box('stone', 0.5, MERLON, WALL_T, 0.75, WALL_H, 0, { c: LITE }); };
+  Models.LV.palisade = [b => { wallArm(b); b.at(0, 0, 0, Math.PI, () => wallArm(b)); }];
+  Models.LV.tor = [b => {
+    // Torbau: zwei kräftige Pfeiler, Sturz mit Schlussstein, Zinnen darüber – höher als die Mauer, damit das Tor von weitem zu erkennen ist
+    for (const x of [-0.8, 0.8]) { b.box('stone', 0.42, 4.5, 1.0, x, -0.9, 0, { c: GREY }); b.box('stone', 0.5, 0.18, 1.08, x, 0.0, 0, { c: DARK }); b.box('stone', 0.5, 0.14, 1.08, x, 2.62, 0, { c: DARK }); }
+    b.box('stone', 2.02, 0.6, 1.0, 0, 2.76, 0, { c: LITE }); b.box('stone', 0.4, 0.72, 1.06, 0, 2.72, 0, { c: DARK });
+    b.box('stone', 2.1, 0.14, 1.1, 0, 3.36, 0, { c: DARK });
+    for (const x of [-0.78, 0, 0.78]) b.box('stone', 0.46, 0.46, 1.0, x, 3.5, 0, { c: LITE });
+    for (const sx of [-1, 1]) b.at(sx * 0.6, 0, 0, sx * 0.5, () => {   // zwei beschlagene Flügel, einen Spalt offen
+      b.box('wood', 0.6, 2.5, 0.1, -sx * 0.3, 0.1, 0, { c: 0x9a7650 });
+      for (const y of [0.45, 1.3, 2.15]) b.box('metal', 0.6, 0.1, 0.13, -sx * 0.3, y, 0, { c: 0x2c2e32 });
+      b.box('metal', 0.07, 0.07, 0.16, -sx * 0.52, 1.3, 0, { c: 0x2c2e32 });
+    });
+  }];
+
+  let arms = null, cores = null, cap = 0, dirty = true, busy = false, tick = 0, ready = false;
+  const dummy = new THREE.Object3D(), tint = new THREE.Color();
+  function inst(fn, n) {
+    const g = Models.partMesh(fn); let m = null; g.traverse(o => { if (o.isMesh) m = o; });
+    const im = new THREE.InstancedMesh(m.geometry, m.material, n);
+    im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false; im.count = 0; Gfx.scene.add(im);
+    return im;
+  }
+  const free = im => { if (im) { Gfx.scene.remove(im); im.geometry.dispose(); im.dispose(); } };
+  function rebuild(S) {
+    dirty = false; busy = false;
+    const X = Sim.X, CL = X.CELL, list = [];
+    for (const b of S.buildings) { const d = BUILDINGS[b.type]; if (d.wall && ((b.lvl || 0) >= 1 || b.up > 0)) list.push(b); if ((d.wall || d.gate) && b.up > 0) busy = true; }
+    if (!list.length) { if (arms) arms.count = cores.count = 0; return; }
+    if (!arms || cap < list.length) { free(arms); free(cores); cap = Math.ceil(list.length / 128) * 128 + 128; arms = inst(wallArm, cap * 4); cores = inst(b => b.box('stone', WALL_T + 0.08, WALL_H + 0.94, WALL_T + 0.08, 0, -0.9, 0, { c: DARK }), cap); }
+    let na = 0, nc = 0;
+    for (const b of list) {
+      const lv = BUILDINGS[b.type].levels[0], isStone = (b.lvl || 0) >= 1;
+      // im Bau: der Stein wächst hoch, sobald das Stück an der Reihe ist (wartende Stücke eines Rings bleiben Holz)
+      const pr = isStone ? 1 : clamp(1 - b.up / (lv.time || 6), 0, 1); if (pr <= 0) continue;
+      if (isStone) { const o = Gfx.buildingObj(b.id); if (o && o.g.visible) o.g.visible = false; }   // das Einzelmodell dient nur als Rückfall
+      const hp = Sim.hpOf(b), y = Terrain.h(b.x, b.z), sy = (0.08 + 0.92 * pr) * (0.72 + 0.28 * hp);
+      const h = Math.abs(Math.sin(b.x * 12.9898 + b.z * 78.233) * 43758.5453) % 1, col = (0.9 + 0.2 * h) * (0.6 + 0.4 * hp);
+      const nb = (dx, dz) => { const id = X.wallAt(b.x + dx, b.z + dz); return !!id && id !== b.id; };
+      let dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(d => nb(d[0] * CL, d[1] * CL));
+      if (!dirs.length) dirs = b.rot & 1 ? [[0, 1], [0, -1]] : [[1, 0], [-1, 0]];
+      else if (dirs.length === 1) dirs.push([-dirs[0][0], -dirs[0][1]]);   // Endstück: füllt seine Zelle ganz
+      for (const d of dirs) {
+        dummy.position.set(b.x, y, b.z); dummy.rotation.set(0, Math.atan2(-d[1], d[0]), 0); dummy.scale.set(1, sy, 1); dummy.updateMatrix();
+        arms.setMatrixAt(na, dummy.matrix); arms.setColorAt(na, tint.setHex(0xffffff).multiplyScalar(col)); na++;
+      }
+      dummy.position.set(b.x, y, b.z); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, sy, 1); dummy.updateMatrix();
+      cores.setMatrixAt(nc, dummy.matrix); cores.setColorAt(nc, tint.setHex(0xffffff).multiplyScalar(col * 0.96)); nc++;
+    }
+    arms.count = na; cores.count = nc;
+    arms.instanceMatrix.needsUpdate = cores.instanceMatrix.needsUpdate = true;
+    if (arms.instanceColor) arms.instanceColor.needsUpdate = true; if (cores.instanceColor) cores.instanceColor.needsUpdate = true;
+  }
+  for (const ev of ['building:add', 'building:remove', 'building:done', 'building:damaged', 'building:repaired', 'building:upgraded', 'building:upgrading', 'kampf:gate'])
+    Bus.on(ev, b => { if (b && BUILDINGS[b.type] && (BUILDINGS[b.type].wall || BUILDINGS[b.type].gate)) dirty = true; });
+  Bus.on('building:upgraded', b => { if (ready && st.stone(b) && Sim.S.mode !== 'menu') Sound.playAt('meissel', b.x, b.z, 80); });
+  Gfx.hooks.reset.push(() => { ready = true; dirty = true; if (arms) arms.count = cores.count = 0; });
+
+  // ------------------------- Steinbrecher: Block und Pickel -----------------
+  function extras(h) {
+    if (h.sx) return h.sx;
+    const put = (parent, fn, x, y, z) => { const g = Models.partMesh(fn); g.position.set(x, y, z); g.visible = false; parent.add(g); return g; };
+    return (h.sx = {
+      block: put(h.body, b => { b.box('stone', 0.46, 0.3, 0.32, 0, 0, 0, { c: LITE }); b.box('stone', 0.2, 0.05, 0.33, 0.06, 0.3, 0, { c: 0xd9d4c8 }); }, 0, 0.84, 0.4),
+      pick: put(h.armR, b => { b.box('wood', 0.04, 0.04, 0.8, 0, -0.02, 0.32, { c: 0x7d6044 }); b.box('metal', 0.05, 0.46, 0.06, 0, -0.25, 0.68, { c: 0x6a6d72 }); b.box('metal', 0.05, 0.1, 0.1, 0, -0.07, 0.68, { c: 0x55585d }); }, 0, -0.56, 0),
+    });
+  }
+  Gfx.hooks.update.push((S, dt) => {
+    if (!ready) return;
+    tick -= dt;
+    if (dirty || (busy && tick <= 0)) { tick = 0.1; rebuild(S); }
+    for (const a of S.agents) {
+      const h = Gfx.agentObj(a.id); if (!h) continue;
+      const jb = a.job && Sim.getB(a.job), mine = !!jb && jb.type === 'steinbruch';
+      if (!mine && !h.sx) continue;
+      const sx = extras(h), hack = mine && a.anim === 'chop' && !a.asleep;
+      sx.block.visible = a.carry === 'stein';
+      sx.pick.visible = hack; if (hack) h.props.axe.visible = false;   // Pickel statt Axt
+      if (hack && (h.t * 1.05) % 1 > 0.7 && (h.t * 1.05) % 1 < 0.7 + dt * 1.2) { const s = a.plan[0]; if (s && s.fx !== undefined) Gfx.dust(s.fx, Terrain.h(s.fx, s.fz) + 0.5, s.fz, 2, 0.5); }
+    }
+  });
+
+  // --------------------------------- Klänge ---------------------------------
+  Sound.FX.pickel = (k = 1) => {
+    const { tone, noise, now } = Sound.kit, t = now(), f = 1500 + Math.random() * 500;
+    noise(t, 0.05, 'highpass', 3200, 0.7, 0.32 * k); tone('triangle', f, t, 0.002, 0.11, 0.2 * k, undefined, { to: f * 0.82 });
+    noise(t + 0.03, 0.2, 'bandpass', 700, 0.9, 0.14 * k, undefined, { to: 260 });   // Brocken fallen
+  };
+  Sound.FX.meissel = (k = 1) => {
+    const { tone, noise, now } = Sound.kit, t = now();
+    for (const d of [0, 0.28]) { tone('square', 2300 + Math.random() * 300, t + d, 0.001, 0.05, 0.07 * k); noise(t + d, 0.03, 'highpass', 4200, 0.6, 0.16 * k); }
+  };
+
+  // --------------------------------- Symbol ---------------------------------
+  Icons.D.stein = g => {
+    const q = (x, y, w, h, c1, c2) => {
+      const gr = g.createLinearGradient(x, y, x, y + h); gr.addColorStop(0, c1); gr.addColorStop(1, c2);
+      g.fillStyle = gr; g.beginPath(); g.moveTo(x + 3, y); g.lineTo(x + w - 2, y + 1); g.lineTo(x + w, y + h - 3); g.lineTo(x + w - 3, y + h); g.lineTo(x + 2, y + h - 1); g.lineTo(x, y + 4); g.closePath(); g.fill();
+      g.strokeStyle = '#4d4a44'; g.lineWidth = 2; g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,.45)'; g.lineWidth = 2; g.beginPath(); g.moveTo(x + 5, y + 4); g.lineTo(x + w - 6, y + 4.5); g.stroke();
+    };
+    q(5, 35, 27, 19, '#b9b4a8', '#8d887e'); q(33, 36, 26, 18, '#aaa59a', '#7f7a71'); q(18, 14, 29, 20, '#cdc8bc', '#9a958a');
+    g.strokeStyle = 'rgba(60,56,50,.55)'; g.lineWidth = 1.4; g.beginPath(); g.moveTo(26, 22); g.lineTo(31, 27); g.lineTo(29, 31); g.moveTo(12, 44); g.lineTo(18, 47); g.moveTo(44, 43); g.lineTo(50, 49); g.stroke();
+  };
+
+  // ------------------------------- Oberfläche -------------------------------
+  const cost = c => Object.keys(c).map(k => `${UI.ic(k)} ${c[k]}`).join(' ');
+  const bruchInfo = (b, S) => {
+    const y = st.yieldOf(b), winter = S.seasons && C.season[S.season];
+    return `<div class="row"><span>Gestein</span><b>${y.name}</b></div>
+      <div class="row"><span>Ergiebigkeit</span>${UI.bar(y.f * 100, y.f < 0.4 ? 'low' : '')}</div>
+      ${winter ? `<div class="status${y.f > 0 ? '' : ' bad'}">${y.f > 0 ? `${SEASONS[S.season].name}: Der Fels ist gefroren – der Bruch läuft mit halber Kraft.` : `${SEASONS[S.season].name}: Unter dem Schnee findet sich kein Lesestein – der Bruch ruht bis zum Frühjahr.`}</div>` : ''}
+      <div class="row"><span>${UI.ic('stein')} Stein im Vorrat</span><b>${Math.floor(S.res.stein || 0)}</b></div>
+      <div class="hint">${y.proTag ? `Rund ${y.proTag} ${y.proTag === 1 ? 'Block' : 'Blöcke'} je Steinbrecher und Tag. ` : ''}${y.art === 'lese' ? 'Hier gibt es nur Lesesteine aus der Wiese – an Felsblöcken wäre mehr zu holen. ' : y.art === 'fels' ? 'Die Steinbrecher spalten die Felsblöcke in der Nähe' + (Terrain.map.land === 'alm' ? '. ' : ' – am Geröllfeld wäre mehr zu holen. ') : 'Das Geröllfeld gibt reichlich her. '}Kleinbau: zählt nicht gegen die Gebäudegrenze der Alm. Stein braucht es für Steinmauer und Steintor (Palisade anwählen) – für Reparaturen nie.</div>`;
+  };
+  // Wandstück und Tor: Abschnitt oder ganzen Ring ausbauen (der Knopf fürs einzelne Stück kommt vom Kern: „Ausbauen: Steinmauer“)
+  function wallInfo(b, S) {
+    if (!st.on() || b.prog < 1) return '';
+    const ring = st.plan(b.id, 'ring'), sec = st.plan(b.id, 'abschnitt');
+    let h = `<div class="row"><span>Mauerwerk</span><b>${st.stone(b) ? 'Stein' : b.up > 0 ? 'wird gemauert …' : 'Holz'}</b></div>`;
+    if (ring.n > 1) h += `<div class="row"><span>Ganze Mauer</span><b>${ring.stein} von ${ring.n} aus Stein${ring.busy ? `, ${ring.busy} im Bau` : ''}</b></div>${UI.bar(ring.stein / ring.n * 100)}`;
+    const knopf = (act, name, p) => {
+      if (!p.todo) return '';
+      const teil = p.can < p.todo;
+      return `<button class="btn ${p.can ? 'gold ' : ''}wide" data-act="${act}" ${p.can ? '' : 'disabled'}>${name}: ${teil && p.can ? `${p.can} von ${p.todo}` : p.todo} Stück (${cost(teil && p.can ? p.canCost : p.cost)})</button>` +
+        (teil ? `<div class="anote${p.can ? '' : ' bad'}">${p.can ? 'Das Material reicht nur für einen Teil' : 'Zu wenig Material'} – es fehlen ${Object.keys(p.fehlt).map(k => `${p.fehlt[k]} ${RES[k].name}`).join(', ')}.</div>` : '');
+    };
+    if (sec.todo > 1) h += knopf('steinAbschnitt', 'Diesen Abschnitt ausbauen', sec);
+    if (ring.todo > Math.max(1, sec.todo)) h += knopf('steinRing', ring.todo === ring.n ? 'Ganzen Ring ausbauen' : 'Rest des Rings ausbauen', ring);
+    if (ring.todo) h += `<div class="hint">Stein statt Holz: Ein Söldner braucht für ein Wandstück rund ${Math.round(BALANCE.kampf.buildCd / (BALANCE.kampf.wallDmg * BUILDINGS.palisade.levels[0].tough))} statt ${Math.round(BALANCE.kampf.buildCd / BALANCE.kampf.wallDmg)} Sekunden. Gebaut wird Stück für Stück vom gewählten aus – reicht das Material nicht, bleibt der Rest aus Holz. Feinde suchen sich die schwächste Stelle.</div>`;
+    else if (ring.busy) h += `<div class="hint">Die Maurer arbeiten sich Stück für Stück die Mauer entlang.</div>`;
+    return h;
+  }
+  // andere Module hängen eigene Zeilen an dieselben Fenster (Brand, Schneelast …): anketten statt ersetzen
+  const chain = (type, fn) => { const prev = UI.ext.info[type]; UI.ext.info[type] = (b, S) => (prev ? prev(b, S) || '' : '') + (fn(b, S) || ''); };
+  chain('palisade', wallInfo); chain('tor', wallInfo); chain('steinbruch', bruchInfo);
+  const act = art => sel => {
+    const r = st.ausbau(sel.ref.id, art);
+    if (!r.started) { Sound.play('error'); UI.toast('Dafür reicht das Material nicht.'); return; }
+    Sound.play('place');
+    UI.toast(`${r.started} ${r.started === 1 ? 'Wandstück wird' : 'Wandstücke werden'} gemauert${r.short ? ` – für ${r.short} weitere fehlt das Material` : ''}.`, r.short ? undefined : 'good');
+  };
+  UI.ext.act.steinAbschnitt = act('abschnitt'); UI.ext.act.steinRing = act('ring');
+
+  // -------------------------------- Almanach --------------------------------
+  UI.ext.almanach.push({ id: 'stein', title: 'Stein und Mauern', html: () => {
+    const F = Almanach.fmt, K = BALANCE.kampf, W = BUILDINGS.palisade.levels[0], T = BUILDINGS.tor.levels[0], zeit = t => Math.round(K.buildCd / (K.wallDmg * t));
+    return `<h3>Stein und Mauern</h3>${st.on() ? "" : "<p><small>(In dieser Mission noch nicht freigeschaltet – im Endlosspiel steht alles zur Verfügung.)</small></p>"}
+      <p>${UI.ic('stein')} <b>Stein</b> ist ein Baustoff, keine Handelsware: Der Händler verkauft ihn für ${BALANCE.buy.stein} Taler das Stück, nimmt aber keinen zurück. Stein verdirbt nicht, kein Dieb trägt ihn fort – und <b>Reparaturen kosten nie Stein</b>, auch nicht an Steinbrücke, gemauertem Turm oder Steinmauer.</p>
+      <h3>Steinbruch</h3>
+      <p>${BUILDINGS.steinbruch.desc} Kosten: ${F.kosten(BUILDINGS.steinbruch.cost)}; bis zu ${BUILDINGS.steinbruch.maxWorkers} Steinbrecher. Zwei Brüche brauchen ${C.abstand} m Abstand.</p>
+      ${F.tabelle(['Gestein im Umkreis von ' + C.radius + ' m', 'Ergiebigkeit', 'Wo'], [
+        ['Geröllfeld', `${F.pct(C.geroell[0])} – ${F.pct(C.geroell[1])}`, 'Hochgebirge, Hochleger der Bergalm – der Bruch steht am Rand, im Geröll hält kein Fundament'],
+        ['Felsblöcke', `${F.pct(C.fels[0])} – ${F.pct(C.fels[1])}`, 'überall, wo größere Blöcke in der Wiese liegen'],
+        ['Lesesteine', F.pct(C.lese), 'nur auf der gewöhnlichen Alm: frei platzierbar, aber karg']])}
+      <p>Ein Block braucht bei voller Ergiebigkeit ${F.sek(C.breakTime)} Brechen und ${F.sek(C.dress)} Behauen, dazu die Wege. Im Winter ist der Fels gefroren (${F.pct(C.season.winter.bruch)} Leistung), Lesesteine liegen unter dem Schnee. Im Hochgebirge und auf der Bergalm braucht der Bruch Geröll oder Fels in der Nähe; die Platzier-Vorschau nennt den Ertrag oder den Grund, warum es nicht geht.</p>
+      <h3>Steinmauer und Steintor</h3>
+      <p>Palisade und Tor lassen sich ausbauen – einzeln, als gerader <b>Abschnitt</b> oder als ganzer <b>Ring</b> (Wandstück anwählen). Gebaut wird Stück für Stück vom gewählten aus; reicht das Material nicht, bleibt der Rest aus Holz und lässt sich später nachholen.</p>
+      ${F.tabelle(['Stufe', 'Kosten', 'Umbau', 'Ein Söldner bricht durch in'], [
+        ['Palisade', F.kosten(BUILDINGS.palisade.cost), '–', zeit(1) + ' s'], [W.name, F.kosten(W.cost), F.sek(W.time), zeit(W.tough) + ' s'],
+        ['Palisadentor', F.kosten(BUILDINGS.tor.cost), '–', zeit(1) + ' s'], [T.name, F.kosten(T.cost), F.sek(T.time), zeit(T.tough) + ' s']])}
+      <p>Hinter den Zinnen treffen Schüsse der Feinde nur noch zu ${F.pct(W.wcover)} statt ${F.pct(K.wallCover)}. Wölfe überwinden keine Wand, Diebe suchen eine Lücke. Söldner, die vor Stein stehen, sehen sich im Umkreis von ${K.weakSeek} m nach einer schwächeren Stelle um – einem Holzstück, dem Tor, einem angeschlagenen Stück. Ein halb gemauerter Ring ist also nur so stark wie sein schwächstes Stück in Reichweite. Palisaden und Mauern brennen nicht.</p>`;
+  } });
 })();
 
 
