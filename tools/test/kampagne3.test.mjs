@@ -390,3 +390,32 @@ test('Logik-Durchlauf: jede Mission lässt sich bis zum Sieg spielen – in vern
     g.restoreRandom();
   }
 });
+
+// Issue #1: Die Führung ist eine sichtbare Seilschaft – die Gipfeltour dauert jetzt so lange wie der Weg (ein ganzer Tag).
+test('Steinschlag: sichtbare Seilschaft am Eiskogel – Tagestour mit Rückkehr vor der Nacht; der Einzelgänger sitzt abseits des Steigs fest und kommt am Seil herunter', () => {
+  const g = mboot('steinschlag'), S = g.S(), T = g.Terrain, G = g.Sim.gaeste;
+  const A = playTo(g, 'steinschlag', 'gaeste'), tag = S.day, t0 = S.t;
+  const R = T.routes.gipfel.pts, neben = (x, z) => { let m = 1e9; for (let i = 1; i < R.length; i++) { const a = R[i - 1], b = R[i], dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1))); m = Math.min(m, Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t)); } return m; };
+  const seen = { seil: 0, gipfel: 0, abseits: 0, bergung: false, daneben: 0, nachts: 0 }; let zurueck = 0;
+  g.Bus.on('guest:summit', (q, top) => { if (top && q.seil) seen.gipfel++; });
+  const dt = botRun(g, 'steinschlag', A, 3000, () => {
+    const tour = g.Sim.schafe.tour(), f = g.Sim.schafe.guide();
+    for (const q of S.guests) {
+      const k = G.steig(q); if (!k) continue;
+      if (q.seil && tour && tour.st === 'oben') { seen.seil = Math.max(seen.seil, S.guests.filter(o => o.seil && o.gf === tour.id).length); if (k.d > 0 && (neben(q.x, q.z) > 0.3 || (f && neben(f.x, f.z) > 0.3))) seen.daneben++; }   // (beim Anseilen stehen sie nebeneinander)
+      if (k.halt) seen.abseits = Math.max(seen.abseits, neben(q.x, q.z));
+      if (q.seil && tour && tour.st === 'bergung' && tour.s === 2) seen.bergung = true;
+      if (g.Sim.isNight() && S.clock > g.Sim.nightFrom() + 0.5 && q.seil && tour && tour.st === 'oben') seen.nachts++;
+    }
+    if (!zurueck && g.Sim.stat('schafe.gefuehrt') >= 3) zurueck = S.day * 24 + S.clock;
+    return g.ui.won || !!g.ui.lost;
+  });
+  assert.ok(dt >= 0 && g.ui.won, 'gewonnen: ' + JSON.stringify(S.tut.done));
+  assert.equal(seen.seil, 3, 'drei Gäste gehen am Seil'); assert.equal(seen.gipfel, 3, 'alle drei stehen oben'); assert.equal(seen.daneben, 0, 'die Seilschaft bleibt auf dem Steig');
+  assert.ok(seen.abseits > 1.5 && seen.abseits < 4, `der Einzelgänger sitzt abseits des Steigs fest (${seen.abseits.toFixed(1)} m)`); assert.ok(seen.bergung, 'und kommt am Seil des Führers herunter');
+  assert.equal(seen.nachts, 0, 'nachts ist keine Seilschaft am Berg');
+  assert.ok(zurueck > 0 && zurueck < tag * 24 + g.Sim.nightFrom(), `die Gruppe ist am selben Tag vor der Nacht zurück (Tag ${Math.floor(zurueck / 24)}, ${(zurueck % 24).toFixed(1)} Uhr)`);
+  assert.ok(S.t - t0 < 1.2 * g.BALANCE.dayLength, `der Schritt dauert rund einen Spieltag (${(S.t - t0).toFixed(0)} s)`);
+  assert.equal(g.Sim.stat('schafe.gefuehrt'), 3); assert.equal(g.Sim.stat('schafe.gerettet'), 1); assert.equal(dead(g), 0);
+  g.restoreRandom();
+});

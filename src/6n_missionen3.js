@@ -553,7 +553,7 @@ Sim.hooks.endless.push(S => {
         },
         timers: [
           // Während der Führer mit der Gruppe am Eis ist, steigt ein Einzelgänger auf eigene Faust hinterher – und versteigt sich
-          { id: 'einzel', when: S => { const t = Sim.schafe.tour(); return !!t && t.st === 'oben'; }, do: [{ do: 'guests', n: 1, opt: { goal: 'gipfel', arrived: true }, name: 'Herr Praxmarer', flag: 'k3einzel' },
+          { id: 'einzel', when: S => { const t = Sim.schafe.tour(); return !!t && t.st === 'oben'; }, do: [{ do: 'guests', n: 1, opt: { goal: 'gipfel', arrived: true, stur: true }, name: 'Herr Praxmarer', flag: 'k3einzel' },
             { do: 'call', fn: S => { if (S.flags.k3einzel === -1) S.flags.k3weg = true; } }, { do: 'toast', text: 'Ein Herr mit Spazierstock fragt im Gasthaus nach dem Weg zum Eiskogel – und wartet nicht auf den Führer.', kind: 'warn' }] },
           { id: 'verstiegen', when: S => { const g = einzel(S); return !!g && g.state === 'away'; }, do: [{ do: 'call', fn: S => { if (!Sim.schafe.accident(S.flags.k3einzel)) S.flags.k3weg = true; } }] },
           { id: 'fort', when: S => S.flags.k3einzel > 0 && !einzel(S), do: [{ do: 'flag', key: 'k3weg' }] },
@@ -561,7 +561,7 @@ Sim.hooks.endless.push(S => {
         intro: [
           { who: 'vroni', text: 'Die ersten drei sitzen schon beim Frühstück: zwei Herren aus der Stadt und eine Dame mit Schleier am Hut. Sie wollen auf den Eiskogel, alle drei.' },
           { who: 'korbinian', text: 'Am Seil. Hinter mir. Koana geht alloa. Bergzeug kriag\'n s\' von mir – kost\' extra.' },
-          { who: 'sepp', text: 'Lass eahm Zeit, Madl – bis z\'Mittag san s\' drob\'n, am Nachmittag wieder herunt. Und pass auf, dass derweil koa anderer auf eigne Faust losrennt.' },
+          { who: 'sepp', text: 'Lass eahm Zeit, Madl – des is a ganzer Tag: am Joch seilt er s\' o, z\'Mittag san s\' drob\'n beim Gipfel, auf\'n Abend wieder herunt. Schau eahna ruhig nach, ma siagt s\' am Grat. Und pass auf, dass derweil koa anderer auf eigne Faust losrennt.' },
         ],
         goals: [
           { id: 'f', type: 'stat', key: 'schafe.gefuehrt', n: GEFUEHRT, text: `Korbinian führt ${GEFUEHRT} Gäste über den Klettersteig auf den Eiskogel und bringt sie heil zurück`, mark: markKori },

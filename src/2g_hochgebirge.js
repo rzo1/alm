@@ -80,8 +80,10 @@
 //     (zeug.slow). Bei einem Spaltensturz bleibt es mit Wahrscheinlichkeit zeug.lose im Eis.
 //   · Andere Module: 2h_schafe.js – danger().crevasse × zeug.herd, wenn am Trupp kein Bergzeug greifbar ist; geführte Wanderer gehen mit
 //     Leihzeug des Führers (Bus 'guide:tour' → zeug.leih Taler Aufschlag je Gast, Statistik earned.leihzeug). 27_gaeste.js – Gipfelgeher auf
-//     Gletscherkarten bleiben ohne Klettersteig beim Gasthaus (Ziel wird 'einkehr') und sind sonst zeug.gipfelZeit länger aus.
-//     2i_schmuggel.js – gefahr(). Auf der Alm bleiben Gäste zum Hausberg unberührt (ihr Ziel liegt jenseits des Nordrands).
+//     Gletscherkarten bleiben ohne Klettersteig beim Gasthaus (Ziel wird 'einkehr'); mit ihm gehen sie den Anstieg sichtbar (g.kl, am Seil
+//     des Führers g.seil) – der Eintrag ins Gipfelbuch fällt, sobald sie oben stehen (g.top). zeug.gipfelZeit gilt nur noch für Gäste alter
+//     Spielstände, die ohne g.kl „fort“ sind.
+//     2i_schmuggel.js – gefahr(). Auf der Alm werden Gäste zum Hausberg nicht abgewiesen: ohne Klettersteig steigen sie bis unter die Schrofen.
 //   · Alte Spielstände (S.berg.zeugV fehlt): zeug.gift Bergzeug, wenn schon ein Steig gesichert oder ein Kreuz begonnen war; steht das Kreuz
 //     oder ist es im Bau, bekommen die Felsabschnitte ihr Drahtseil geschenkt.
 // Daten: BALANCE.berg; neue Waren „eisen“ und „bergzeug“; Kleinbau „lawinenverbau“; Wetterlage WEATHER.wettersturz; Kern-Haken Sim.hooks.heat / .faith.
@@ -431,7 +433,7 @@ BALANCE.berg = {
     if (!v) return;
     Sim.addStat('berg.gerettet', 1);
     if (f.kind === 'agent') { v.duty = null; hurt(v, 'spalte'); if (S0().agents.includes(v) && !v.duty) ropeDown(v); toast(`${a.name} hat ${v.name} ${f.what === 'lawine' ? 'aus dem Schnee gegraben' : 'aus der Spalte gezogen'}!`, 'good'); }
-    else { v.t = 0; v.mood = (v.mood || 0) - 20; delete v.berg; if (Sim.gaeste) Sim.gaeste.setReputation(Sim.gaeste.reputation() + 3); toast(`${a.name} hat den Wanderer aus der Spalte gezogen. Der erzählt es im Tal weiter.`, 'good'); }
+    else { v.t = 0; v.top = 0; v.seilT = a.seilT; v.mood = (v.mood || 0) - 20; delete v.berg;   /* geht am Seil des Retters vom Gletscher (wie ein geretteter Bewohner) */ if (Sim.gaeste) Sim.gaeste.setReputation(Sim.gaeste.reputation() + 3); toast(`${a.name} hat den Wanderer aus der Spalte gezogen. Der erzählt es im Tal weiter.`, 'good'); }
     Bus.emit('berg:rescued', f, a);
   };
 
@@ -745,12 +747,13 @@ BALANCE.berg = {
     // länger unterwegs als früher (der Weg ist weit)
     if (hg()) for (const g of S.guests || []) {
       if (g.cos || g.goal !== 'gipfel' || g.summited) continue;
-      if (g.state === 'away') { if (!g.bz) { g.bz = 1; g.t += ZG.gipfelZeit; } continue; }
+      if (g.state === 'away') { if (!g.bz && !g.kl) { g.bz = 1; g.t += ZG.gipfelZeit; } continue; }
       const zu = sperre(); if (!zu) continue;
       g.goal = 'einkehr'; Sim.addStat('berg.abgewiesen', 1);
       tell('gast', `Wanderer wollten auf den ${Terrain.summit.name} – aber ${sperreText(zu)}. Sie bleiben beim Gasthaus.`);
     }
-    if (k.st === 5) for (const g of S.guests || []) if (g.summited && !g.buch) { g.buch = 1; k.buch++; Sim.addStat('berg.gipfel', 1); }
+    // Gipfelbuch: wer oben am Kreuz steht, trägt sich ein (g.top; alte Spielstände kennen nur g.summited = zurück vom Gipfel)
+    if (k.st === 5) for (const g of S.guests || []) if ((g.top === 1 || (g.summited && g.top === undefined)) && !g.buch) { g.buch = 1; k.buch++; Sim.addStat('berg.gipfel', 1); }
     passUpdate(S, B); trackErschlossen(S, B);
   }
 

@@ -329,6 +329,7 @@ const COW_STATES = ['path', 'graze', 'wait', 'panic', 'inStall', 'gone', 'tal', 
 const HEN_STATES = ['in', 'out', 'home'];
 const SHEEP_STATES = ['g', 's', 'd'];
 const GUEST_STATES = ['walk', 'eat', 'rest', 'away', 'sleep'];
+const bergSeit = new Map(), tourSeit = { id: 0, t: 0, leer: 0 };   // Gast-Id → seit wann am Berg; laufende Führung; Führer ohne Führung am Berg
 // Höchstdauer eines Sonderauftrags in Spielsekunden (ein Spieltag = 720 s Tag + kurze Nacht)
 const DUTY_MAX = { eier: 500, kadaver: 1200, feuer: 900, loeschen: 1200, krank: 4 * 720, leave: 600, wegbau: 2200, down: 300, wehr: 1e9, turm: 1e9, mahd: 1e9, fest: 700, kater: 200, fuehrer: 1e9, trieb: 3600, schwarz: 6 * 720, dach: 600, weg: 600, bote: 1500, heimzug: 900, ruhe: 1e9, spalte: (BALANCE.berg ? BALANCE.berg.fall.freeze : 300) + 60, bergung: 700, steigbau: 4 * 720, kreuz: 8 * 720 };
 const fin = v => typeof v === 'number' && Number.isFinite(v);
@@ -450,10 +451,29 @@ function check() {
     const T = S.schafe.trieb;
     if (T && (!fin(T.d) || !fin(T.x) || !fin(T.z) || T.d < -1 || T.d > T.len + 1)) fail('trieb-nan', 'Trieb mit ungültigen Zahlen', { d: T.d, len: T.len, phase: T.phase });
     if (T && S.t - T.t0 > 4000) fail('trieb-endlos', `Der Trieb ist seit ${(S.t - T.t0).toFixed(0)} s unterwegs (Phase ${T.phase})`, { d: T.d, len: T.len, dec: T.dec, crew: T.crew });
-    for (const a of S.agents) { if (a.duty && a.duty.k === 'trieb' && !(T && T.crew.includes(a.id))) fail('trieb-auftrag', `${a.name} hat den Auftrag „trieb“ ohne Trieb`); if (a.roped && !T) fail('seil-ohne-trieb', `${a.name} hängt am Seil ohne Trieb`); }
+    for (const a of S.agents) { if (a.duty && a.duty.k === 'trieb' && !(T && T.crew.includes(a.id))) fail('trieb-auftrag', `${a.name} hat den Auftrag „trieb“ ohne Trieb`); if (a.roped && !T && !(S.schafe.tour && S.schafe.guide === a.id)) fail('seil-ohne-trieb', `${a.name} hängt am Seil ohne Trieb und ohne Führung`); }
     // Bergzeug: der Vorrat ist nie negativ (geliehen wird nur, was da ist)
     if (!(S.res.bergzeug >= 0)) note('bergzeug-vorrat', `Bergzeug im Vorrat: ${S.res.bergzeug}`);
     if (S.schafe.guide && !(Sim.getA(S.schafe.guide) && Sim.getA(S.schafe.guide).duty && (Sim.getA(S.schafe.guide).duty.k === 'fuehrer' || (Sim.getA(S.schafe.guide).duty.back || {}).k === 'fuehrer'))) note('fuehrer-verweis',   /* duty.back: an Bergung/Bautrupp/Kreuzbau ausgeliehen (2g_hochgebirge.js) */ 'S.schafe.guide zeigt auf jemanden ohne Führer-Auftrag');
+  }
+  // Seilschaft (Issue #1): kein Gast länger als nötig auf Gipfeltour, jeder am Anstieg steht auf der Route, kein Seil ohne Führung,
+  // keine Führung ohne Ende, kein Führer ohne Führung auf dem Berg
+  if (S.schafe && S.guests) {
+    const R = Terrain.routes.gipfel, GA = BALANCE.gaeste, ZG = BALANCE.schafe.guide, tour = S.schafe.tour; let len = 0;
+    for (let i = (R.n0 || 0) + 1; i < R.pts.length; i++) len += Math.hypot(R.pts[i][0] - R.pts[i - 1][0], R.pts[i][1] - R.pts[i - 1][1]);
+    const routeD = (x, z) => { let m = 1e9; for (let i = 1; i < R.pts.length; i++) { const a = R.pts[i - 1], b = R.pts[i], dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1))); m = Math.min(m, Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t)); } return m; };
+    const gang = 2 * len / GA.climb + GA.awayTime * 1.2 + GA.seilWait + 60;   // Aufstieg, Rast, Abstieg, Warten aufs Anseilen
+    for (const q of S.guests) {
+      if (q.state !== 'away') { bergSeit.delete(q.id); if (q.kl) fail('gast-steig', `Gast ${q.name} hat einen Anstieg (g.kl), ist aber nicht am Berg (Zustand ${q.state})`, q); if (q.seil) fail('gast-seil', `Gast ${q.name} ist unten und hängt noch am Seil`, q); continue; }
+      if (!bergSeit.has(q.id)) bergSeit.set(q.id, S.t);
+      const dauer = S.t - bergSeit.get(q.id), max = q.kl ? gang + (q.vs ? ZG.lost + ZG.rescue + 120 : 0) : 900;
+      if (dauer > max) fail('gast-berg', `Gast ${q.name} ist seit ${dauer.toFixed(0)} s am Berg (höchstens ${max.toFixed(0)} s; ${q.kl ? 'Phase ' + q.kl.ph + ', Strecke ' + q.kl.d.toFixed(0) : 'ohne Anstieg'}, „${q.status}“)`, q);
+      if (q.kl) { const d = routeD(q.x, q.z); if (!fin(q.kl.d) || d > (q.kl.halt > 0 ? GA.abseits + 0.6 : q.kl.ph === 'seil' || q.kl.d <= 0 ? 2.4 : 0.5)) fail('gast-route', `Gast ${q.name} steht ${d.toFixed(1)} m neben dem Gipfelanstieg (Phase ${q.kl.ph})`, q); }
+      if (q.seil && !(tour && q.gf === tour.id && (tour.st === 'oben' || tour.s === 2))) fail('gast-seil', `Gast ${q.name} hängt am Seil, aber niemand führt (Führung: ${tour ? tour.st : 'keine'})`, q);
+    }
+    if (tour) { if (tourSeit.id !== tour.id) { tourSeit.id = tour.id; tourSeit.t = S.t; } else if (S.t - tourSeit.t > gang + ZG.lost + ZG.rescue + 1200) fail('tour-endlos', `Die Führung ${tour.st} läuft seit ${(S.t - tourSeit.t).toFixed(0)} s`, tour); } else tourSeit.id = 0;
+    const f = S.schafe.guide ? Sim.getA(S.schafe.guide) : null;
+    if (f && f.duty && f.duty.k === 'fuehrer' && !tour && !Terrain.inPlay(f.x, f.z) && !(S.schafe.trieb && S.schafe.trieb.crew.includes(f.id))) { if (!tourSeit.leer) tourSeit.leer = S.t; else if (S.t - tourSeit.leer > 240) fail('fuehrer-berg', `Der Bergführer ${f.name} ist seit ${(S.t - tourSeit.leer).toFixed(0)} s ohne Führung jenseits der Spielfläche („${f.status}“)`); } else tourSeit.leer = 0;
   }
   // Gäste
   for (const q of S.guests || []) {

@@ -110,14 +110,14 @@
     const list = S.guests || [];
     for (const g of list) {
       const o = objs.get(g.id) || add(g), h = o.h;
-      h.root.visible = !(g.asleep || g.inside || g.state === 'away');
+      h.root.visible = !(g.asleep || g.inside || (g.state === 'away' && !g.kl));   // am Gipfelanstieg (g.kl) sieht man sie – auch jenseits der Spielfläche
       if (!h.root.visible) { o.y = null; continue; }
       const inn = g.inn && Sim.getB(g.inn), sit = g.sit && g.state !== 'walk';
       const y = Math.max(Terrain.h(g.x, g.z), inn ? terraceY(inn, g.x, g.z) : -1e9) - (sit ? 0.47 : 0);
-      o.y = o.y === null ? y : lerp(o.y, y, Math.min(1, dt * 9));
+      o.y = o.y === null || g.kl ? y : lerp(o.y, y, Math.min(1, dt * 9));   // am steilen Gipfelanstieg ohne Nachziehen: sonst sänken sie bergauf in den Fels
       h.root.position.set(g.x, o.y, g.z);
       h.root.rotation.y = angLerp(h.root.rotation.y, g.hd, Math.min(1, dt * 9));
-      const walking = g.state === 'walk';
+      const walking = g.state === 'walk' || (!!g.kl && g.anim === 'walk');
       Models.animateHuman(h, walking ? 'walk' : 'idle', dt, null, g.run ? 1.5 : 0.85);
       if (o.stick) o.stick.visible = walking;
       if (walking && o.stick) h.armR.rotation.x = -0.45 + Math.sin(h.t * 9.5) * 0.25;
@@ -168,7 +168,7 @@
   };
   for (const k of Sim.gaeste.MENU) UI.ext.act['ausschank_' + k] = () => Sim.gaeste.setServe(k, !Sim.gaeste.serves(k));
   UI.ext.sel.guest = (sel, S) => {
-    const g = sel.ref; if (!S.guests || !S.guests.includes(g) || g.state === 'away') return null;
+    const g = sel.ref; if (!S.guests || !S.guests.includes(g) || (g.state === 'away' && !g.kl)) return null;
     const plain = g.cos || g.goal === 'durch';
     return `<h3>${esc(g.name)}</h3><div class="sub">${plain ? 'Wanderer' : 'Gast'} aus ${g.from}</div><div class="status">${g.status || 'Ist unterwegs'}</div>
       <div class="row"><span>Vorhaben</span><b style="text-align:right">${Sim.gaeste.goalText(g)}</b></div>

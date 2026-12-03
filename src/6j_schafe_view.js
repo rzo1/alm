@@ -192,7 +192,35 @@
     axe.position.set(0, -0.56, 0); h.armR.add(axe);
   }
 
+  // Seilschaft: ein dünnes Seil vom Bergführer zum ersten Gast und von Gast zu Gast (Stücke werden wiederverwendet)
+  const ropes = [], ROPE_UP = new THREE.Vector3(0, 1, 0), ropeV = new THREE.Vector3();
+  let ropeGeo = null, ropeMat = null;
+  function ropeSeg(i, x0, z0, x1, z1) {
+    let m = ropes[i];
+    if (!m) {
+      ropeGeo = ropeGeo || Gfx.share(new THREE.CylinderGeometry(0.028, 0.028, 1, 5)); ropeMat = ropeMat || new THREE.MeshLambertMaterial({ color: 0xe2cf9c });
+      m = ropes[i] = new THREE.Mesh(ropeGeo, ropeMat); Gfx.scene.add(m);
+    }
+    const y0 = Terrain.h(x0, z0) + 0.92, y1 = Terrain.h(x1, z1) + 0.92, dx = x1 - x0, dy = y1 - y0, dz = z1 - z0, len = Math.hypot(dx, dy, dz);
+    m.visible = len > 0.25 && len < 9; if (!m.visible) return;
+    m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); m.scale.set(1, len, 1);
+    m.quaternion.setFromUnitVectors(ROPE_UP, ropeV.set(dx / len, dy / len, dz / len));
+  }
+  function updateRope(S) {
+    const t = S.schafe.tour, a = t && (t.st === 'oben' || t.s === 2) && S.schafe.guide ? Sim.getA(S.schafe.guide) : null; let n = 0;
+    if (a && S.guests) {
+      let px = a.x, pz = a.z, slot = 0;
+      for (;;) {   // der Reihe nach: Platz 1, 2, … am Seil
+        let nx = null; for (const g of S.guests) if (g.gf === t.id && g.seil && g.kl && g.kl.slot > slot && (!nx || g.kl.slot < nx.kl.slot)) nx = g;
+        if (!nx) break;
+        ropeSeg(n++, px, pz, nx.x, nx.z); px = nx.x; pz = nx.z; slot = nx.kl.slot;
+      }
+    }
+    for (let i = n; i < ropes.length; i++) ropes[i].visible = false;
+  }
+
   Gfx.hooks.reset.push(() => {
+    for (const m of ropes) Gfx.drop(m); ropes.length = 0;
     if (!wool) makeFlock(96);
     wool.count = 0; bare.count = 0;
     for (const o of dogObj.values()) Gfx.drop(o.root); dogObj.clear();
@@ -200,6 +228,7 @@
   let slow = 0;
   Gfx.hooks.update.push((S, dt) => {
     if (!wool || !S.sheep) return;
+    if (S.schafe.tour || ropes.length) updateRope(S);
     if (S.sheep.length || wool.count || bare.count) updateSheep(S, dt);
     if (S.dogs.length || dogObj.size) updateDogs(S, dt);
     slow -= dt; if (slow <= 0) { slow = 0.4; if (S.schafe.guide) guideProps(S); updateHud(S); }
@@ -401,7 +430,7 @@
       <h4>Der Hirtenhund</h4>
       <p>Zu jeder Schäferei gehört höchstens ein Hund (${Z.dog.price} Taler). Er hält die Herde enger beisammen, holt Streuner zurück, bevor sie verloren gehen, treibt schneller ein und schlägt an, sobald er Wölfe oder Diebe auf ${Z.dog.sense} m wittert – die Herde drängt dann von selbst zum Pferch. Wölfen und Dieben stellt er sich; wird er dabei verletzt, zieht er sich zurück und erholt sich. Mit „Zum Hof“ wacht er an der Schäferei. Auch die Kühe sind mit ihm abends schneller im Stall.</p>
       <h4>Der Bergführer</h4>
-      <p>Einen Bewohner machst du in seinem Fenster zum Bergführer (Seil und Pickel). Er begleitet Wanderer, die zum Gipfel wollen: Jeder zahlt ${ZG.fee} Taler extra, kommt sicher zurück und hebt den Ruf der Alm. Im Hochgebirge versteigt sich ohne Führer gelegentlich ein Wanderer – der Führer holt ihn, sonst leidet der Ruf. Beim Trieb geht der Führer voran und nimmt die Hirten auf dem Eis ans Seil.</p>
+      <p>Einen Bewohner machst du in seinem Fenster zum Bergführer (Seil und Pickel). Er führt Wanderer, die zum Gipfel wollen: Er geht ihnen voraus zum Einstieg, seilt dort bis zu ${ZG.max} Gäste an und steigt als Seilschaft mit ihnen auf und wieder ab – die ganze Tour ist zu sehen, auch jenseits der Spielfläche. Jeder zahlt ${ZG.fee} Taler extra, kommt sicher zurück und hebt den Ruf der Alm. Im Hochgebirge versteigt sich ohne Führer gelegentlich ein Wanderer und sitzt dann abseits des Steigs fest – der Führer steigt auf und bringt ihn am Seil herunter, sonst leidet der Ruf. Beim Trieb geht der Führer voran und nimmt die Hirten auf dem Eis ans Seil.</p>
       <h4>Der Schaftrieb</h4>
       <p>An der Schäferei planst du den Trieb: <b>über den Pass</b> (wo ein markierter Steig hinaufführt) oder über den Saumpfad <b>ins Tal</b>. Schäfer, Hund, Bergführer und bis zu zwei freie Helfer ziehen mit der Herde los; das dauert Stunden. Am Ziel wird verkauft – jenseits des Jochs für ${ZT.passPrice}, am Markt im Tal für ${ZT.talPrice} Taler je Schaf –, oder die Herde bleibt drüben auf der <b>Sommerweide</b> (zurück kommt sie mit Lämmern und vollem Vlies) bzw. im <b>Winterquartier</b> im Tal (${ZT.winterFee} Taler je Tier, dafür kein Heu). Geholt wird sie mit einem zweiten Trieb.</p>
       <p>Unterwegs drohen Gletscherspalten, Steinschlag, Wölfe und das Wetter. Mit Führer oder Hund am Steig gilt der Trupp als gesichert (Spalten sind dann kaum eine Gefahr), mit Hund verläuft sich nur ein Viertel so oft ein Tier, und beide machen den Trieb schneller (Hund ×${num(ZT.dog)}, Führer ×${num(ZT.guide)}). Schlägt das Wetter um, entscheidest du: <b>umkehren</b>, <b>abwarten</b> – ohne Verluste, wenn ein <b>Unterstand</b> in ${ZT.shelter} m Nähe steht – oder <b>weiterziehen</b> und Tiere im Schneetreiben verlieren.</p>`;

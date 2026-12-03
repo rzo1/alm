@@ -119,7 +119,7 @@ const Almanach = (() => {
       ${tabelle(['Ware', 'Gast zahlt', 'Händler zahlt'], Object.keys(G.prices).filter(k => RES[k]).map(k => [`${ic(k)} ${ware(k)}`, `${num(G.prices[k])} Taler`, `${num(B.prices[k] || 0)} Taler`]))}
       <p>Alles andere, was sich ausschenken lässt, geht zum ${num(G.markup)}fachen des Händlerpreises über den Tresen. Im Gasthaus legst du fest, was ausgeschenkt wird.</p>
       <h4>Betten</h4>
-      <p>Manche Wanderer wollen zum Hausberg und übernachten. Das Gasthaus hat ${W.beds} Betten${L && built('lager_gaeste') ? `, ein <b>${L.name}</b> (${kosten(L.cost)}) bringt ${L.beds} weitere` : ''}; eine Nacht kostet ${G.bedPrice} Taler.</p>
+      <p>Manche Wanderer wollen auf den Gipfel und übernachten. Sie gehen den Anstieg wirklich – du siehst sie hinaufsteigen, oben rasten und wieder herunterkommen. Ist der Weg zu weit für den Rest des Tages, bleiben sie über Nacht und brechen in aller Früh auf; bei Gewitter, Wettersturz und vor der Nacht kehren sie um. Das Gasthaus hat ${W.beds} Betten${L && built('lager_gaeste') ? `, ein <b>${L.name}</b> (${kosten(L.cost)}) bringt ${L.beds} weitere` : ''}; eine Nacht kostet ${G.bedPrice} Taler.</p>
       <h4>Ruf</h4>
       <p>Der Ruf der Alm beginnt bei ${G.repStart} von 100. Satte Gäste mit Auswahl und Bett heben ihn; wer nichts bekommt, zu lange wartet (${sek(G.patience)}) oder kein Bett findet, erzählt es im Tal herum. Vom Ruf hängt ab, wie viele kommen.</p>
       ${tabelle(['Jahreszeit', 'Zustrom'], SEASON_ORDER.map(k => [SEASONS[k].name, G.season[k] ? pct(G.season[k]) : 'niemand']))}

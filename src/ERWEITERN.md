@@ -290,6 +290,15 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
 - Gasthaus (`27_gaeste.js`): `Sim.gaeste.addMenu(ware, getränk?)` setzt eine Ware auf die Karte, `Sim.gaeste.mods.push(S => faktor)` verändert den Zustrom,
   `spawn(n, { stay: nächte, rich: faktor })` erzeugt Sommerfrischler (Bus `guest:morning (g)` an jedem Morgen ihres Aufenthalts, `Sim.gaeste.mood(g, ±)`).
 - Schwierigkeit: Schlüssel `kater` (Stärke des Katers) und `gaudi` (Tempo der Gewöhnung) – eingetragen in `2f_gaudi.js`, gelesen über `Sim.diff`.
+- Gipfelgeher (`27_gaeste.js`, Issue #1): Gäste mit `goal: 'gipfel'` gehen den Gipfelanstieg sichtbar. Am Einstieg (`Terrain.routes.gipfel`, Index `n0`:
+  Joch bzw. Nordrand) werden sie `state: 'away'` **mit** `g.kl = { ph: 'seil' | 'auf' | 'oben' | 'ab', d, D, top, slot, … }` (nur Zahlen; `d` = Meter über
+  dem Einstieg). `'away'` ohne `g.kl` gibt es nur noch für alte Spielstände und für Verunglückte in der Spalte. Abfragen/Auslöser: `Sim.gaeste.steig(g)`,
+  `steigPos(d)`, `seilschaft(gäste, ab?)` (anseilen: `g.seil`, Plätze hinter dem Führer), `umkehr(g, grund)`, `halt(g, sek, anteil?)` (sitzt fest),
+  `tourZeit(g)`; `spawn(n, { stur: true })` = bricht auf, auch wenn der Tag nicht mehr reicht. Bus `guest:steig (g)`, `guest:summit (g, amGipfel)`,
+  `guest:umkehr (g, grund)`. Regeln: ohne Klettersteig nur bis an den Fuß des ersten Felsabschnitts (Gletscherkarten: `Sim.berg` weist schon unten ab);
+  Umkehr bei Gewitter/Wettersturz, vor der Nacht und wenn der Klettersteig verfällt; reicht der Tag nicht, bleiben sie über Nacht (`g.morgen`) und gehen
+  in aller Früh. `g.top = 1` heißt „stand am Gipfel“ (Gipfelbuch), `g.summited` weiterhin „zurück vom Berg“. Wer eigene Figuren auf den Anstieg
+  schickt, nimmt `Sim.berg.pathTo(x, z, 'gipfel', i)` (die Punkte jenseits der Spielfläche liegen außerhalb des Wegegitters).
 ## Schafe, Hund, Bergführer, Trieb – `Sim.schafe` (`2h_schafe.js`, vollständige Liste im Dateikopf)
 
 - Zustand: `S.sheep` (einzelne Tiere, günstig simuliert: jedes läuft nur seinem Bezugspunkt nach – Herde `s.f`, Trupp/Trieb `s.c`), `S.dogs`, `S.schafe`
@@ -307,6 +316,11 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
   `Terrain.ice`, `Terrain.map.land`, `Sim.berg.danger(x, z)` (`crevasse`/`rockfall` 0…1 = Verlustrate am Ort), `passOpen()`, `snow()`, Bus `berg:wettersturz`
   (`{ dur }` | Sekunden | `false` = vorbei). Für das Bergmodul: `Sim.schafe.secured(x, z)` (Trupp mit Führer oder Hund am Steig, Führung), `a.roped`,
   `Sim.schafe.rescueFactor()` (Hund und Führer verkürzen eine Bergung).
+- Führung als Seilschaft (Issue #1): `tour().st` = `'auf'` (Führer geht voraus zum Einstieg) → `'seil'` (seilt an, wartet bis `guide.sammeln` s auf
+  Nachzügler) → `'oben'` (Seilschaft am Berg bis zurück am Einstieg; den Platz des Führers eine Seillänge über dem ersten Gast setzt `stepSeil` in jedem
+  Schritt) bzw. `'bergung'` (`s: 1` versorgt den Verstiegenen, `s: 2` bringt ihn am Seil herunter). Bis `guide.max` Gäste an einem Seil; gezahlt wird
+  unten (`guide:tour`), bei einer Bergung nichts. Fällt der Führer aus (Auftrag beendet, fortgezogen, tot), endet die Führung: Angeseilte kehren um
+  (`Sim.gaeste.umkehr(g, 'fuehrer')`), am Einstieg Wartende gehen allein. Darstellung des Seils: `6j_schafe_view.js` (`updateRope`).
 - Heu: weitere Heufresser melden ihren Bedarf je Wintertag mit `Sim.jahr.eaters.push(S => menge)` (Vorschau `Sim.jahr.hay()`); verbraucht wird im eigenen Modul.
 ## Schmuggel – `Sim.schmuggel` (`2i_schmuggel.js`, vollständige Liste im Dateikopf)
 

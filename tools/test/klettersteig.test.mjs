@@ -225,7 +225,7 @@ test('Auf der Alm gilt dasselbe: Schrofen und Grat brauchen das Drahtseil, die T
   assert.equal(B.secure('grat', 'seil').ok, true); assert.ok(g.run(6000, () => seg(g, 'grat').arten.seil === 1) >= 0);
   assert.ok(g.run(40000, () => B.kreuz().st === 4) >= 0, 'Kreuz am Hausberg'); assert.equal(B.kreuzWeihe(), true);
   assert.ok(g.run(4000, () => duty(g, 'kreuz').length === 0 && S.agents.every(a => T.inPlay(a.x, a.z) && !a.zeug)) >= 0); assert.equal(S.res.bergzeug, 4);
-  // Gäste zum Hausberg sind auf der Alm nicht betroffen (ihr Ziel liegt jenseits des Nordrands, nicht am Vorgipfel)
+  // Gäste zum Hausberg werden auf der Alm nicht abgewiesen (sie steigen dann nur bis unter den ungesicherten Fels – siehe seilschaft.test.mjs)
   setSeil(g, 'grat', 0.1); g.put('wirtshaus', -6, 30); S.clock = 9; const w = g.Sim.gaeste.spawn(1, { goal: 'gipfel', arrived: true })[0]; g.run(5); assert.equal(w.goal, 'gipfel');
 });
 
