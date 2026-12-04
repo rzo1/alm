@@ -265,6 +265,88 @@ test('Der Zöllner: kaufen, bloßstellen oder den Posten ausheben – drei Wege,
   });
 });
 
+test('Der Zöllner, Weg List: Wer sauber spielt, scheitert nicht am Würfel – wer Ware offen liegen lässt, wird gefunden und gewarnt', () => withWeg('list', () => {
+  // (1) Die Durchsuchung nach der Falschmeldung ist „blind“: Verstecke bleiben unentdeckt, bei jeder Saat
+  for (let seed = 1; seed <= 12; seed++) {
+    const g = mboot('zoellner', seed), S = g.Sim.S, M = g.Sim.schmuggel;
+    playTo(g, 'zoellner', 'wahl');
+    const voll = M.stashes().reduce((n, s) => n + s.used, 0); assert.ok(voll >= 6, 'in den Verstecken liegt Ware');
+    assert.equal(M.WAREN.reduce((n, k) => n + Math.floor(S.res[k] || 0), 0), 0, 'nichts liegt offen');
+    assert.ok(M.informant(), `Saat ${seed}: die Zollwache hört zu (Verdacht ${M.suspicion().toFixed(0)})`);
+    // steigt der Trupp der ersten Durchsuchung gerade erst ab, wartet der Tipp, bis er im Tal ist – er verfällt nicht
+    for (let t = 0; t < 300 && !(S.schmuggel.razzia && S.schmuggel.razzia.st === 'warn'); t++) g.tick(1);
+    const rz = S.schmuggel.razzia; assert.ok(rz && rz.blind && rz.streng && rz.st === 'warn', 'Griesbacher rückt an – auf falscher Fährte');
+    const f0 = sw(g, 'funde');
+    for (let t = 0; t < 1500 && !S.flags.k4weg; t += 2) g.tick(2);   // ohne weiteres Zutun
+    assert.equal(sw(g, 'funde'), f0, `Saat ${seed}: nichts gefunden`);
+    assert.equal(M.stashes().reduce((n, s) => n + s.used, 0), voll, `Saat ${seed}: die Verstecke sind unberührt`);
+    assert.equal(S.flags.k4weg, 'list', `Saat ${seed}: Griesbacher wird versetzt`);
+    g.restoreRandom();
+  }
+  // (2) Wer schlampt: offene Ware wird sicher gefunden, der Tipp ist verpufft – mit Vorwarnung und Erklärung
+  const g = mboot('zoellner', 3), S = g.Sim.S, M = g.Sim.schmuggel, toasts = [];
+  g.Bus.on('toast', t => toasts.push(t));
+  playTo(g, 'zoellner', 'wahl');
+  const goal = stepOf(g, 'zoellner', 'wahl').goals[0];
+  assert.match(goal.text, /nichts offen liegen/); assert.match(goal.text, /kein Gang unterwegs/);
+  assert.ok(stepOf(g, 'zoellner', 'wahl').intro.some(l => /offen/.test(l.text) && /Visier/.test(l.text)), 'der Sepp sagt, was „sauber“ heißt');
+  S.res.tabak = 5;
+  assert.equal(goal.test(S)[1], '5 Stück offen', 'die Aufgabenzeile zeigt offene Ware schon vor dem Tipp');
+  assert.ok(M.informant()); for (let t = 0; t < 300 && !(S.schmuggel.razzia && S.schmuggel.razzia.st === 'warn'); t++) g.tick(1);
+  assert.ok(toasts.some(t => /5 Stück Ware liegen noch offen/.test(t)), 'Vorwarnung bei der Falschmeldung');
+  assert.equal(goal.test(S)[1], 'Durchsuchung: 5 Stück offen!');
+  const voll = M.stashes().reduce((n, s) => n + s.used, 0);
+  for (let t = 0; t < 900 && S.schmuggel.razzia; t += 2) g.tick(2);
+  assert.equal(sw(g, 'funde'), 1, 'die offene Ware ist gefunden'); assert.equal(Math.floor(S.res.tabak), 0);
+  assert.equal(M.stashes().reduce((n, s) => n + s.used, 0), voll, 'die Verstecke bleiben trotzdem unentdeckt');
+  assert.ok(toasts.some(t => /schon am Saumweg/.test(t)), 'zweite Warnung, als die Finanzer heraufsteigen');
+  assert.ok(toasts.some(t => /Der Tipp war umsonst/.test(t)), 'Erklärung nach dem Fund');
+  assert.equal(g.MISSIONS.zoellner.steps[S.tut.step].id, 'wahl', 'Griesbacher bleibt'); assert.ok(!S.flags.k4weg); assert.ok(!g.ui.lost);
+  // die anderen Wege stehen weiter offen
+  for (let i = 0; i < 4; i++) M.bribe(50); g.tick(2);
+  playTo(g, 'zoellner', 'folgen'); assert.equal(S.flags.k4weg, 'geld');
+  g.restoreRandom();
+}));
+
+test('Der Zöllner: alle drei Wege sind mit den Saaten 1 bis 6 gewinnbar – und es bleibt beim gewählten Weg', () => {
+  for (const weg of WEGE.zoellner) for (let seed = 1; seed <= 6; seed++) withWeg(weg, () => {
+    const g = mboot('zoellner', seed), S = g.Sim.S, r = playHeadless(g, 'zoellner', 6000);
+    assert.ok(r.won, `zoellner/${weg} (Saat ${seed}): ${r.lost ? 'verloren – ' + r.lost.text : 'hängt in ' + r.steps[r.steps.length - 1][0]}`);
+    assert.equal(S.flags.k4weg, weg, `zoellner/${weg} (Saat ${seed}): Weg`);
+    assert.ok(S.schmuggel.almrecht);
+    g.restoreRandom();
+  });
+});
+
+test('Blinde Durchsuchung (Sim.schmuggel.raid({ blind })): findet Offenes und das verratene Versteck, sonst kein Versteck – ohne Würfel', () => {
+  const g = mboot('doppelspiel', 4), S = g.Sim.S, M = g.Sim.schmuggel;
+  for (const k of M.WAREN) S.res[k] = 0;
+  const st = M.stashes().filter(s => !s.fern); for (const s of st) { S.res.tabak = 3; assert.equal(M.hide(s.id, 'tabak', 3), 3); }
+  S.schmuggel.razzia = null;
+  for (let i = 0; i < 300; i++) { const rz = M.raid({ sofort: true, streng: true, blind: true }); assert.deepEqual(rz.fund, {}, 'Durchgang ' + i); }
+  const tip = st[0].id, rz = M.raid({ sofort: true, blind: true, tip }); assert.deepEqual(rz.fund, { tabak: 3 }, 'nur das verratene Versteck'); assert.equal(M.stash(tip).used, 0);
+  S.res.kaffee = 2; assert.deepEqual(M.raid({ sofort: true, blind: true }).fund, { kaffee: 2 }, 'offene Ware wird sicher gefunden');
+  // eine schon angekündigte Razzia lässt sich „blind“ machen (Hinhalten, Falschmeldung)
+  assert.ok(M.raid({ warn: 60 })); assert.ok(!S.schmuggel.razzia.blind); assert.equal(M.raid({ warn: 5 }), null, 'eine zweite Razzia gibt es nicht');
+  assert.equal(M.raid({ blind: true }), S.schmuggel.razzia); assert.equal(S.schmuggel.razzia.blind, true); assert.ok(S.schmuggel.razzia.t > 30, 'die Frist bleibt');
+  // ohne „blind“ würfelt die strenge Durchsuchung weiter nach Güte
+  S.schmuggel.razzia = null; let funde = 0; for (let i = 0; i < 300; i++) { const r = M.raid({ sofort: true, streng: true }); if (Object.keys(r.fund).length) { funde++; for (const s of st) if (!M.stash(s.id).used) { S.res.tabak = 3; M.hide(s.id, 'tabak', 3); } } }
+  assert.ok(funde >= 5, 'gewöhnliche Durchsuchungen finden weiterhin gelegentlich ein Versteck (' + funde + ')');
+  g.restoreRandom();
+});
+
+test('Doppeltes Spiel: Die hingehaltene Durchsuchung und die Rache der Brandner hängen nicht am Würfel', () => {
+  for (let seed = 1; seed <= 6; seed++) withWeg('verrat', () => {
+    const g = mboot('doppelspiel', seed), S = g.Sim.S, M = g.Sim.schmuggel;
+    playTo(g, 'doppelspiel', 'wahl'); assert.ok(S.schmuggel.razzia.hin && S.schmuggel.razzia.blind, 'hingehalten: Sie suchen nur noch obenhin');
+    playTo(g, 'doppelspiel', 'folgen'); g.tick(2);
+    const rz = S.schmuggel.razzia; assert.ok(rz && rz.tip && rz.blind, 'die Rache gilt dem verratenen Versteck');
+    playTo(g, 'doppelspiel', 'liefern');
+    assert.equal(sw(g, 'funde'), 0, `Saat ${seed}: Wer das verratene Versteck räumt, dem finden sie nichts`);
+    g.restoreRandom();
+  });
+});
+
 test('Über alle Berge: Wettersturz am Pass, eingeschneiter Posten – und drei Schlüsse mit eigenem Sieg-Text', () => {
   for (const [weg, ende, re] of [['list', 'rein', /reingewaschen/], ['gewalt', 'bande', /Jochwirtin/], ['flucht', 'fort', /über alle Berge/]]) withWeg(weg, () => {
     const g = mboot('ueberberge', 3), S = g.Sim.S, M = g.Sim.schmuggel;
@@ -371,10 +453,8 @@ test('Logik-Durchlauf: jede Mission lässt sich auf jedem Weg bis zum Sieg spiel
     assert.ok(S.schmuggel.almrecht, `${at}: Almrecht`);
     assert.ok(S.agents.length >= (id === 'ueberberge' ? 6 : 12), `${at}: zu viele Leute verloren (${S.agents.length})`);
     assert.ok(S.fed >= 0.5, `${at}: am Ende wird gehungert`);
-    // Der Weg „List“ in „zoellner“ hängt am Würfel: Findet die Razzia doch etwas, weicht der Bot aufs Schmiergeld aus (Weg „geld“) – das ist
-    // ein gültiger Ausgang der Mission, kein Fehler. Verlangt wird der gewählte Weg deshalb nur, wenn nichts gefunden wurde.
-    const ausgewichen = id === 'zoellner' && weg === 'list' && S.flags.k4weg === 'geld' && g.Sim.stat('schmuggel.funde') > 0;
-    if (WEGE[id] && id !== 'ueberberge' && !ausgewichen) assert.equal(S.flags.k4weg, weg, `${at}: Weg`);
+    if (WEGE[id] && id !== 'ueberberge') assert.equal(S.flags.k4weg, weg, `${at}: Weg`);
+    if (id === 'zoellner' && weg === 'list') assert.equal(sw(g, 'bestochen'), 0, `${at}: List kommt ohne Schmiergeld aus`);
     if (id === 'grenze') assert.ok(sw(g, 'ware.salz') >= 12 && sw(g, 'verkauft.salz') >= 10 && sw(g, 'erwischt') === 0);
     if (id === 'salz') assert.ok(sw(g, 'verkauft.salz') >= 30 && sw(g, 'verkauft.kaffee') >= 8);
     if (id === 'versteck') assert.ok(sw(g, 'razzien') >= 1 && M.stashes().length >= 3);

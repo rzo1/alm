@@ -17,7 +17,10 @@
 // Missionszustand in S.flags (Vorsatz k4): k4tausch, k4helfer, k4dunkel (Gang bei schlechter Sicht), k4depot (Gang in die Felsnische), k4etappe (aus der Nische
 //   geholt), k4lock (gefilzte Lockvögel), k4ablenk, k4razzia (beendete Hausdurchsuchungen), k4fund (davon mit Fund), k4mil (letzte Phase des Militärs),
 //   k4posten, k4weg (gewählter Weg: 'verrat' | 'geld' | 'list' | 'gewalt'), k4ende ('rein' | 'bande' | 'fort'), k4falle, k4best (Stand „bestochen“),
-//   k4raz (Stand „Razzien ohne Fund“), k4n (Zähler der Wiederholungsrazzia), k4t (Zeitmarke des Drehbuchs)
+//   k4raz (Stand „Razzien ohne Fund“), k4n (Zähler der Wiederholungsrazzia), k4t (Zeitmarke des Drehbuchs), k4warn (Vorwarnung „Ware liegt offen“ je Durchsuchung), k4faehrte (1 = Falschmeldung liegt vor, 2 = Griesbacher ist ihr gefolgt)
+// Durchsuchungen, die das Drehbuch als Teil eines Lösungswegs schickt (Falschmeldung beim Zöllner, hingehaltene Razzia und Rache der Brandner im
+//   „Doppelten Spiel“), laufen „blind“ (Sim.schmuggel.raid({ blind: true })): Sie finden sicher, was offen liegt, aber kein Versteck – wer sauber spielt,
+//   scheitert nicht am Würfel. Alle übrigen Razzien (Griesbachers Antrittsbesuch, „Das Versteck“) würfeln wie im freien Spiel nach Güte des Verstecks.
 // Wo sich Wege trennen, sind Einleitung, Zieltext und Abschluss eines Schritts Getter: Sie lesen S.flags.k4weg zur Laufzeit.
 // ---------------------------------------------------------------------------
 PORTRAITS.griesbacher = 'Oberaufseher Griesbacher';
@@ -55,7 +58,11 @@ PORTRAITS.griesbacher = 'Oberaufseher Griesbacher';
       }
     }
   });
-  Bus.on('schmuggel:raidEnd', (rz, found) => { const S = Sim.S; if (!mine(S)) return; S.flags.k4razzia = (S.flags.k4razzia || 0) + 1; if (found) S.flags.k4fund = (S.flags.k4fund || 0) + 1; });
+  Bus.on('schmuggel:raidEnd', (rz, found) => {
+    const S = Sim.S; if (!mine(S)) return; S.flags.k4razzia = (S.flags.k4razzia || 0) + 1; if (found) S.flags.k4fund = (S.flags.k4fund || 0) + 1;
+    // „Der Zöllner“, Weg List: Der falsche Tipp ist verpufft, weil etwas offen lag – sagen, woran es lag und wie es weitergeht
+    if (found && S.mission === 'zoellner' && rz && rz.blind && !S.flags.k4weg) toast('Griesbacher hat etwas gefunden – weil es offen im Lager lag oder ein Gang mitten in die Durchsuchung hineinlief. Der Tipp war umsonst. In zwei Tagen hört er dir noch einmal zu; oder du nimmst einen der anderen Wege.', 'warn');
+  });
   Bus.on('schmuggel:militaer', phase => { const S = Sim.S; if (mine(S)) S.flags.k4mil = phase; });
   Bus.on('schmuggel:posten', () => { const S = Sim.S; if (mine(S)) S.flags.k4posten = true; });
 
@@ -149,6 +156,7 @@ PORTRAITS.griesbacher = 'Oberaufseher Griesbacher';
   const steig = id => () => { const p = M.paths().find(q => q.id === id); return p && { x: p.x, z: p.z, h: 6 }; };
   const stashHas = type => !!Sim.S.buildings.find(b => b.type === type && b.prog >= 1);
   const pending = () => { const st = M.status(); return !!st && !!st.razzia; };
+  const unterwegs = () => M.runs().some(r => r.art !== 'lock');   // ein Gang (oder eine Etappe) ist draußen und kann mit Ware heimkommen
   // Niederlagen (für alle Missionen gleich und nicht kleinlich): Almrecht verwirkt · fast alle im Arrest oder tot
   const lostRight = { test: S => !!S.schmuggel && S.schmuggel.almrecht === false, text: 'Dreimal haben die Finanzer Schmuggelware im Haus gefunden. Der Bezirkshauptmann zieht das Almrecht ein – im Frühjahr treibt ein anderer sein Vieh herauf.' };
   const lostCrew = { test: S => S.agents.filter(a => a.base !== 'vroni' && !(a.duty && a.duty.k === 'schwarz' && a.duty.role === 'arrest')).length < 4,
@@ -416,7 +424,7 @@ PORTRAITS.griesbacher = 'Oberaufseher Griesbacher';
     verrat: {
       intro: [{ who: 'xaver', text: 'Vroni, d\'Brandner san wieder frei – oana hat g\'redt und is dafür auskemma. Und der woaß, wo dei War liegt. Da Briafträger sagt: D\'Finanzer kemman, und de wiss\'n genau, wo s\' hilanga müass\'n.' },
         { who: 'sepp', text: 'Verrat\'n und verrat\'n werd\'n, des is oa Paar Stiefel. Ramm des Versteck aus, des s\' kenna – ois in a anders, g\'schwind!' }],
-      text: 'Die Brandner haben verraten, wo deine Ware liegt: Räum das verratene Versteck (Verstecke → „heraus“, dann in ein anderes „hinein“) und überstehe die Durchsuchung',
+      text: 'Die Brandner haben verraten, wo deine Ware liegt: Räum das verratene Versteck (Verstecke → „heraus“, dann in ein anderes „hinein“) und überstehe die Durchsuchung – die Finanzer greifen nur dorthin und nach dem, was offen liegt',
       outro: [{ who: 'sepp', text: 'Guat is ganga. Aber im Tal schaug\'n s\' uns jetzt anders o, Vroni. Wer oan verpfeift, dem tragt so schnell koana mehr a Krax\'n.' }] },
     geld: {
       intro: [{ who: 'xaver', text: 'Schlechte Post, Vroni: Dei Finanzer hat\'s seine Kamerad\'n derzählt. Jetzt steht er wieder da und halt d\'Hand auf – vierzg Taler, „damit er si ned verredt“.' },
@@ -459,7 +467,9 @@ PORTRAITS.griesbacher = 'Oberaufseher Griesbacher';
         goals: [
           { id: 'h', type: 'fn', test: S => { const st = M.status(); return (st.razzia && st.razzia.hin) || !st.razzia; }, text: 'Halte den Zöllner hin (Schwärzerbuch → Verdacht → „Den Zöllner hinhalten“)', hl: BUCH + ',[data-s="tab:verdacht"],[data-s="hinhalten"]', mark: 'building:kraxenkammer' },
         ],
-        outro: [{ who: 'sepp', text: 'Bis auf d\'Nacht hamma a Ruah vor eahna. Und jetzt, Vroni: Wia kriag\'n ma den Verdacht owi?' }],
+        // Wer hinhält, weiß nicht nur, wann sie kommen: Mit schwerem Kopf klopft keiner Böden ab. Die verschobene Durchsuchung findet nur, was offen liegt.
+        onComplete: [call(() => { if (pending() && M.raid({ blind: true })) toast('Hingehalten: Wenn die Finanzer am Abend kommen, suchen sie nur noch obenhin. Was im Versteck liegt, ist sicher – was offen im Lager liegt, finden sie.', 'good'); })],
+        outro: [{ who: 'sepp', text: 'Bis auf d\'Nacht hamma a Ruah vor eahna – und mit dem Schnaps im Schädl klopft koana mehr an Bod\'n ab. Bloß offen derf nix lieg\'n. Und jetzt, Vroni: Wia kriag\'n ma den Verdacht owi?' }],
       },
       { id: 'wahl', chapter: 3, title: 'Drei Wege',
         onStart: [call(S => { S.flags.k4best = sw('bestochen'); })],
@@ -491,7 +501,7 @@ PORTRAITS.griesbacher = 'Oberaufseher Griesbacher';
       { id: 'folgen', chapter: 5, title: 'Was man sät',
         onStart: [{ do: 'clock', to: 9, when: [18.5, 9], nextDay: true, fade: true, text: 'Am nächsten Vormittag …' },
           call(S => { const f = S.flags; f.k4best = sw('bestochen'); f.k4raz = f.k4razzia || 0; f.k4t = S.t; f.k4falle = 0;
-            if (f.k4weg === 'verrat') { if (pending()) S.schmuggel.razzia = null; M.trigger('rache'); } })],
+            if (f.k4weg === 'verrat') { if (pending()) S.schmuggel.razzia = null; M.trigger('rache'); M.raid({ blind: true }); } })],   // sie wissen, wo sie hinlangen müssen – und suchen nur dort (und nach Offenem)
         get intro() { return weg4().intro; },
         tick: S => {
           const f = S.flags, dt = S.t - (f.k4t || 0);
@@ -695,14 +705,36 @@ PORTRAITS.griesbacher = 'Oberaufseher Griesbacher';
         intro: [
           { who: 'xaver', text: `Kaffa. A jeder hat sein Preis, aa a Oberaufseher – und seit er am Post\'n wohnt, kimmt ma leicht an eahm hi. ${KAUF} Taler, schätz i, in a paar Portiona. Dann g\'hört er dir. Oder du eahm.` },
           { who: 'vroni', text: 'Oder wir stellen ihn bloß. Ein falscher Tipp, „bei der Vroni liegt ein Zentner Tabak“ – er stellt die Alm auf den Kopf und findet nichts. Zum zweiten Mal. Einen solchen Eiferer versetzt man.' },
+          { who: 'sepp', text: 'Dann aber sauber, Madl: koa Stückl offen im Lager, koa Krax\'n unterwegs. Der suacht an Zentner Tabak, der klopft koane Böd\'n ab – was versteckt is, bleibt versteckt. Was offen liegt, des find\'t er. Und zuahör\'n tuat er uns bloß, solang mir im Visier san.' },
           { who: 'sepp', text: 'Und oan Weg gibt\'s no, den sag i ned gern: Sechs Gwehr liegen in da Kammer. Wenn da Post\'n aushob\'n is, is aa da Griesbacher weg. Aber dann, Madl, kimmt as Militär. G\'wiss.' },
         ],
         // Der falsche Tipp: Griesbacher rückt sofort zur strengen Durchsuchung an
-        tick: S => { const f = S.flags; if ((S.schmuggel.spitzel || 0) !== (f.k4tipp || 0)) { f.k4tipp = S.schmuggel.spitzel || 0; if (!pending()) { M.raid({ warn: 90, streng: true, q: 0.4 }); toast('Griesbacher hat angebissen: Er glaubt dem Tipp und rückt mit fünf Mann zur Durchsuchung an. Jetzt darf er nichts finden!', 'warn'); } } },
+        // Er jagt dem „Zentner Tabak“ nach (blind: true): Verstecke bleiben unentdeckt, offene Ware findet er sicher – kein Würfel entscheidet.
+        tick: S => {
+          const f = S.flags;
+          if ((S.schmuggel.spitzel || 0) !== (f.k4tipp || 0)) { f.k4tipp = S.schmuggel.spitzel || 0; f.k4faehrte = 1; }
+          // steigt der Trupp der letzten Durchsuchung gerade erst ab, wartet der Tipp, bis er im Tal ist – er verfällt nicht
+          if (f.k4faehrte === 1) {
+            if (M.raid({ warn: 90, streng: true, blind: true })) {
+              f.k4faehrte = 2;
+              toast('Griesbacher hat angebissen: Er glaubt dem Tipp und rückt mit fünf Mann zur Durchsuchung an. Er sucht einen Zentner Tabak – Verstecke klopft er nicht ab. Aber nichts darf offen liegen!', 'warn');
+              const n = offen(S), g = unterwegs();
+              if (n > 0) toast(`Achtung: ${n} Stück Ware liegen noch offen im Lager – ab in die Verstecke, bevor Griesbacher im Haus steht!`, 'warn');
+              if (g) toast('Achtung: Ein Gang ist noch unterwegs. Kommt er mit Ware heim, während durchsucht wird, läuft er Griesbacher in die Arme – brich ihn ab oder lass die Ware gleich in ein Versteck tragen.', 'warn');
+            }
+          }
+          // einmal je Durchsuchung, wenn die Finanzer schon heraufsteigen und noch immer etwas offen liegt
+          const rz = M.status().razzia;
+          if (rz && rz.st === 'kommt' && f.k4warn !== sw('razzien') + sw('funde') + 1 && offen(S) > 0) { f.k4warn = sw('razzien') + sw('funde') + 1; toast(`Die Finanzer sind schon am Saumweg, und ${offen(S)} Stück liegen offen im Lager! Verstecken – sonst war der Tipp umsonst.`, 'warn'); }
+        },
         goals: [
           { id: 'w', type: 'fn',
-            test: S => { const f = S.flags, b = sw('bestochen') - (f.k4best || 0); return [b >= KAUF || sw('razzien') > (f.k4raz || 0) || !!f.k4posten, b > 0 ? `${Math.min(b, KAUF)} / ${KAUF} Taler` : '']; },
-            text: `Werde den Griesbacher los: ${KAUF} Taler Schmiergeld (Verdacht → Schmieren) · ein falscher Tipp und eine Durchsuchung ohne Fund (Verdacht → „Falschmeldung liefern“) · oder Wehrleute aufbieten und den Grenzposten ausheben (Posten anwählen)`,
+            test: S => {
+              const f = S.flags, b = sw('bestochen') - (f.k4best || 0), n = offen(S), q = M.status().razzia, rz = !!q && q.st !== 'ab';
+              const lage = rz ? (n > 0 ? `Durchsuchung: ${n} Stück offen!` : unterwegs() ? 'Durchsuchung: ein Gang ist unterwegs!' : 'Durchsuchung: alles versteckt') : b > 0 ? `${Math.min(b, KAUF)} / ${KAUF} Taler` : n > 0 ? `${n} Stück offen` : '';
+              return [b >= KAUF || sw('razzien') > (f.k4raz || 0) || !!f.k4posten, lage];
+            },
+            text: `Werde den Griesbacher los: ${KAUF} Taler Schmiergeld (Verdacht → Schmieren) · ein falscher Tipp und eine Durchsuchung ohne Fund (Verdacht → „Falschmeldung liefern“, solange die Alm im Visier ist; dabei darf nichts offen liegen und kein Gang unterwegs sein – Verstecktes findet er nicht) · oder Wehrleute aufbieten und den Grenzposten ausheben (Posten anwählen)`,
             hl: BUCH + ',[data-s="tab:verdacht"],[data-s^="bribe:"],[data-s="spitzel"],[data-s="sturm"],[data-act="swStorm"],[data-act="kMuster"]', mark: () => { const p = M.border().post; return { x: p.x, z: p.z, h: 7 }; } },
         ],
         onComplete: [call(S => {
