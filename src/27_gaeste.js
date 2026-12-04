@@ -17,6 +17,7 @@
 //                      2 = ist nach der Nacht aufgebrochen, 3 = zurück), g.heim (zügig auf dem Rückweg vom Berg)
 //             goal:  'einkehr' | 'gipfel' (will zum Hausberg und übernachtet) | 'durch' (Durchwanderer, bringt nichts ein)
 //             g.asleep / g.inside (Schutz vor dem Gewitter) = nicht sichtbar; g.cos = nur Belebung (Titelbild)
+//             g.wt (wartet im Gehen noch so viele Sekunden, z. B. am Sammelpunkt g.wx/g.wz auf den Bergführer), g.wn (danach Weg neu suchen)
 //           S.inn = { on, rep, t, today, last, total, day, serve: { ware: false = gesperrt }, warned }
 //             on: null = Zustrom nur im Endlosspiel, true/false = von der Mission geschaltet
 //
@@ -44,6 +45,10 @@
 //   umkehr(g, grund)      Gast (und wer mit ihm am Seil geht) kehrt um: 'wetter' | 'nacht' | 'zu' | 'fuehrer' | 'bergung' | … → bool
 //   halt(g, sek, anteil?) Gast am Berg sitzt fest (hat sich verstiegen; ab dem Anteil des Anstiegs, sonst sofort) – nach sek steigt er allein ab
 //   tourZeit(g)           geschätzte Dauer der Gipfeltour vom Gasthaus und zurück (s)
+//   warte(g, sek, x?, z?, status?)  ein gehender Gast wartet (am Sammelpunkt x/z) – nach sek geht er allein weiter; sek = 0 hebt das Warten auf
+//   aufbruch(gäste)       gemeinsamer Aufbruch zum Einstieg: der Erste voraus, die anderen auf demselben Weg in kurzem Abstand dahinter → Anzahl
+//   voraus(g, m)          Punkt m Meter voraus auf dem Weg eines gehenden Gastes ([x, z]) – dort geht der Bergführer vor seiner Gruppe
+//   absage(g, status?)    ein Gipfelgeher im Aufbruch bleibt doch im Gasthaus (Wetter) · wartet(g)
 //   addMenu(ware, getränk?)   weitere Ware auf die Karte setzen (z. B. Schnaps aus 2f_gaudi.js); mods: Faktoren auf den Zustrom (mods.push(S => zahl))
 //   spawn(n, { stay: nächte, rich: faktor })   Sommerfrischler: bleiben mehrere Nächte (g.stay), zahlen je Nacht bedPrice × rich; jeden Morgen kommt
 //                         Bus 'guest:morning' (g) – wer sie verwöhnt oder vergrault, ändert ihre Stimmung mit mood(g, änderung)
@@ -84,6 +89,7 @@ BALANCE.gaeste = {
   // Gipfelanstieg: Tempo der Gipfelgeher (Bergschritt, auch am Seil), Mindestrast am Gipfel (s), Abstand am Seil und vor dem Kreuz (m), so lange
   // warten Geführte am Einstieg aufs Anseilen (s), so viele Stunden vor Feierabend will man zurück sein, so weit abseits sitzt ein Verstiegener (m)
   climb: 3.6, gipfelRast: 15, seilGap: 1.6, kreuzGap: 2.6, seilWait: 90, backBy: 0.5, abseits: 2.5,
+  marschGap: 1.8,            // Abstand der Geführten hintereinander auf dem Weg zum Einstieg (m)
   lateFrom: 15.5, bedtime: 20.3, wakeFrom: 6,
   choice: 3, choiceRich: 6,  // ab so vielen verschiedenen Waren im Ausschank gilt die Karte als reichhaltig bzw. als üppig (halber Bonus obendrauf)
   mood: { full: 25, half: 10, nothing: -30, unserved: -30, choice: 8, dish: 10, bed: 12, noBed: -35, chapel: 5, fire: 8, summit: 5, shelter: 5, trouble: -25, closed: -15 },
@@ -231,7 +237,56 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     if (!p.length) p.push([Terrain.pathX(X.VALLEY.z + 2), X.VALLEY.z + 2]);
     return p;
   }
-  function go(g, path, then, status) { g.state = 'walk'; g.path = path; g.pi = 0; g.then = then; g.anim = 'walk'; g.sit = 0; if (status) g.status = status; }
+  function go(g, path, then, status) { g.state = 'walk'; g.path = path; g.pi = 0; g.then = then; g.anim = 'walk'; g.sit = 0; if (status) g.status = status; wartFrei(g); }
+  // Warten im Gehen (g.wt = Sekunden): Der Gast bleibt stehen bzw. stellt sich an den Sammelpunkt (g.wx/g.wz) – so sammelt der Bergführer seine
+  // Gäste am Gasthaus (2h_schafe.js). Läuft die Zeit ab, geht er allein weiter; g.wn = der Weg wird danach vom Standort aus neu gesucht.
+  function wartFrei(g) { delete g.wt; delete g.wx; delete g.wz; delete g.wn; }
+  function warte(g, sek, x, z, status) {
+    if (!g || g.state !== 'walk') return false;
+    if (!(sek > 0)) { if (g.wt > 0) wartEnde(g); return true; }
+    g.wt = +sek; g.wn = 1; if (x !== undefined) { g.wx = +x.toFixed(2); g.wz = +z.toFixed(2); } if (status) g.status = status;
+    return true;
+  }
+  function wartEnde(g) {
+    const neu = g.wn; wartFrei(g); g.anim = 'walk';
+    if (neu && g.then === 'exitN' && g.goal === 'gipfel') { const p = tourPlan(g); g.path = p.path; g.pi = 0; g.sh = +(p.L / G.climb).toFixed(1); g.status = `Steigt zum ${gipfelName()} auf`; }
+    else if (neu) { const l = g.path[g.path.length - 1]; if (l) { g.path = Sim.findPath(g.x, g.z, l[0], l[1]); g.pi = 0; } }
+  }
+  // Gemeinsamer Aufbruch: Der Erste geht seinen Weg zum Einstieg, die anderen folgen auf demselben Weg in kurzem Abstand (G.marschGap) → Anzahl
+  function aufbruch(gs) {
+    const l = gs.filter(g => g && g.state === 'walk' && g.then === 'exitN'); if (!l.length) return 0;
+    const lead = l[0]; wartFrei(lead);
+    const p = tourPlan(lead), sh = +(p.L / G.climb).toFixed(1);
+    lead.path = p.path; lead.pi = 0; lead.sh = sh; lead.anim = 'walk'; lead.status = `Bricht mit dem Bergführer zum ${gipfelName()} auf`;
+    for (let i = 1; i < l.length; i++) {
+      const g = l[i]; wartFrei(g);
+      g.path = [[lead.x, lead.z]].concat(p.path.map(q => [q[0], q[1]])); g.pi = 0; g.sh = sh; g.wt = +(i * G.marschGap / Math.max(G.speed, G.climb)).toFixed(2);
+      g.status = `Bricht mit dem Bergführer zum ${gipfelName()} auf`;
+    }
+    return l.length;
+  }
+  // Punkt m Meter voraus auf dem Weg eines gehenden Gastes → [x, z] (am Wegende: der letzte Punkt) oder null
+  function voraus(g, m) {
+    if (!g || g.state !== 'walk' || !g.path) return null;
+    let x = g.x, z = g.z;
+    for (let i = g.pi; i < g.path.length && m > 0; i++) {
+      const q = g.path[i], d = dist2(x, z, q[0], q[1]);
+      if (d >= m) { const t = m / d; return [lerp(x, q[0], t), lerp(z, q[1], t)]; }
+      m -= d; x = q[0]; z = q[1];
+    }
+    return [x, z];
+  }
+  // geradewegs zurück ins Gasthaus (ohne den Umweg über den Steig, den heim() vom Joch herunter nimmt)
+  function zurueck(g, status) {
+    const b = (isInn(Sim.getB(g.inn)) && Sim.usable(Sim.getB(g.inn)) && Sim.getB(g.inn)) || pickInn();
+    if (b) { toInn(g, b); g.status = status; } else leave(g, 'Findet kein Gasthaus – steigt wieder ab');
+  }
+  // Die Tour fällt aus (Wetter): Der Gast bleibt heute im Gasthaus
+  function absage(g, status) {
+    if (!g || g.state !== 'walk' || g.then !== 'exitN') return false;
+    g.goal = 'einkehr'; zurueck(g, status || 'Bleibt bei dem Wetter lieber im Gasthaus');
+    return true;
+  }
   // via: Wegstück, das zuerst gegangen wird (der Steig vom Joch herunter) – von seinem Ende geht es wie gewohnt zum Haus
   function toInn(g, b, trail, via) {
     const i = freeSeat(b), d = Sim.doorOf(b), o = via && via.length ? via[via.length - 1] : [g.x, g.z];
@@ -395,6 +450,36 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     }
     g.state = 'rest'; g.evening = false; g.t = G.restTime * (0.6 + 0.8 * Math.random()); g.anim = 'idle'; g.status = 'Rastet und schaut ins Tal';
   }
+  const b0 = g => (g.inn && Sim.getB(g.inn)) || null;
+  // Ring ohne Tor: Steht der Gast am Ende seines Wegs vor einer Wand, statt am Ziel zu sein? (Das Ziel je Wegart; geprüft wird die Lage, nicht
+  // der Weg – so gilt es auch nach dem Laden.)
+  function vorWand(g) {
+    if (!X.wallCount || !X.wallCount()) return false;
+    if (g.then === 'inn') { const b = b0(g); if (!b) return false; const d = Sim.doorOf(b); return X.wandTrennt(g.x, g.z, d[0], d[1]); }
+    if (g.then === 'exitS') return g.z < X.VALLEY.z - 8 && X.wandTrennt(g.x, g.z, Terrain.pathX(X.VALLEY.z - 6), X.VALLEY.z - 6);
+    if (g.then === 'exitN') { const C = steig(), n = C ? C.pts[0] : northExit(); return dist2(g.x, g.z, n[0], n[1]) > 6 && X.wandTrennt(g.x, g.z, n[0], n[1]); }
+    return !!(g.path && g.path.cut);
+  }
+  // … dann kehrt er um (Rufverlust wie vor einem geschlossenen Gasthaus); wer eingeschlossen ist, wartet auf der Alm, bis es ein Tor gibt
+  function wandUmkehr(g) {
+    const S = st(), real = !g.cos && g.goal !== 'durch';
+    if (g.then === 'exitS') {   // eingeschlossen: kommt nicht mehr ins Tal
+      if (!g.fest) { g.fest = 1; if (real) { mood(g, G.mood.closed); warnOnce('fest', 'Wanderer sind auf der Alm eingeschlossen: Der Ring hat kein Tor – sie kommen nicht mehr ins Tal.'); } }
+      g.state = 'rest'; g.evening = false; g.t = 20; g.anim = 'idle'; g.sit = 0; g.seat = null; g.status = 'Eingeschlossen – wartet auf ein Tor in der Palisade';
+      Bus.emit('wand:halt', g, 'gast'); return;
+    }
+    if (g.then === 'exitN') {   // kommt nicht aus dem Ring hinaus zum Berg
+      Bus.emit('wand:halt', g, 'gast');
+      if (!real) { leave(g, 'Kommt nicht weiter – kehrt um'); return; }
+      g.goal = 'einkehr'; if (g.gf) delete g.gf;
+      warnOnce('wandN', `Gipfelgeher kommen nicht hinaus zum ${gipfelName()}: Der Ring hat kein Tor.`);
+      zurueck(g, 'Kommt nicht durch die Palisade – bleibt im Gasthaus'); return;
+    }
+    // auf dem Weg herein (Gasthaus, Rundgang): vor der Wand umkehren
+    Bus.emit('wand:halt', g, 'gast');
+    if (real && !g.fest) { g.fest = 1; mood(g, G.mood.closed); Sim.addStat('guests.abgewiesen', 1); warnOnce('wand', 'Wanderer stehen vor der Palisade und kehren um: Der Ring hat kein Tor – ohne Tor kommt kein Gast herein.'); }
+    leave(g, 'Steht vor der Palisade – kehrt um');
+  }
   const ARRIVE = {
     inn(g) {
       const S = st(), b = Sim.getB(g.inn);
@@ -454,9 +539,16 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     }
     switch (g.state) {
       case 'walk':
+        if (g.wt > 0) {   // wartet am Sammelpunkt auf den Bergführer bzw. lässt dem Vordermann den Vortritt
+          g.wt -= dt;
+          if (g.wx !== undefined && dist2(g.x, g.z, g.wx, g.wz) > 0.25) { const pi = g.pi; g.pi = 0; g.anim = 'walk'; X.follow(g, [[g.wx, g.wz]], G.speed, dt); g.pi = pi; }
+          else { g.anim = 'idle'; if (g.wx !== undefined && b0(g)) g.hd = Math.atan2(g.x - b0(g).x, g.z - b0(g).z); }
+          if (g.wt <= 0) wartEnde(g);
+          break;
+        }
         g.anim = 'walk';
         // Gipfelgeher gehen im Bergschritt (zum Einstieg und von dort zurück ins Gasthaus)
-        if (X.follow(g, g.path, (g.goal === 'gipfel' && g.then === 'exitN') || (g.heim && g.then === 'inn') ? Math.max(G.speed, G.climb) : G.speed * (g.run ? 1.7 : 1), dt)) ARRIVE[g.then](g);
+        if (X.follow(g, g.path, (g.goal === 'gipfel' && g.then === 'exitN') || (g.heim && g.then === 'inn') ? Math.max(G.speed, G.climb) : G.speed * (g.run ? 1.7 : 1), dt)) { if (vorWand(g)) wandUmkehr(g); else ARRIVE[g.then](g); }
         break;
       case 'eat': case 'rest': {
         const b = g.inn && Sim.getB(g.inn);
@@ -648,6 +740,7 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     seatOf, open, guestsAt, addMenu, mods: MODS, mood,
     steig: g => { const k = g && g.kl; return k ? { ph: k.ph, d: k.d, len: k.D, frac: k.D > 0 ? clamp(k.d / k.D, 0, 1) : 1, slot: k.slot || 0, halt: k.halt > 0, top: !!k.top, x: g.x, z: g.z } : null; },
     steigPos: d => (steig() ? steigPos(d, [0, 0, 0]) : null), seilschaft, umkehr, halt, tourZeit: g => tourPlan(g).sek,
+    warte, aufbruch, voraus, absage, wartet: g => !!g && g.state === 'walk' && g.wt > 0,
     goalText: g => g.stay ? `Sommerfrische – bleibt noch ${g.stay} ${g.stay === 1 ? 'Nacht' : 'Nächte'}` : g.cos || g.goal === 'durch' ? 'Wandert nur durch' : g.goal === 'gipfel' ? (g.summited ? `War auf dem ${gipfelName()}${g.top === 0 ? ' unterwegs' : ''}, bleibt über Nacht` : g.morgen === 1 ? `Will morgen früh auf den ${gipfelName()}` : `Will auf den ${gipfelName()} und über Nacht bleiben`) : g.bed ? 'Bleibt über Nacht' : 'Will einkehren und wieder absteigen',
     get MENU() { return syncMenu(); },
   };

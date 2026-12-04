@@ -403,6 +403,20 @@ const KampfView = (() => {
       <div class="row sm"><span>Bei Gefahr selbst Sturm läuten</span><div class="seg"><button class="${b.sturm ? '' : 'on'}" data-act="kSturmOff">Aus</button><button class="${b.sturm ? 'on' : ''}" data-act="kSturmOn">An</button></div></div>
       <div class="hint">${b.sturm ? 'Der Wächter weckt bei Gefahr alle Wehrfähigen und gibt danach Entwarnung.' : 'Der Wächter meldet die Gefahr nur – ob Sturm geläutet wird, entscheidest du.'}</div>${alarmBlock(S)}`;
   };
+  // Palisade: Ring ohne Tor (niemand geht durch die Wand) – Hinweis und „Hier ein Tor einsetzen“ (baut das angewählte Wandstück zum Tor um)
+  const torCost = () => Object.keys(BUILDINGS.tor.cost || {}).map(k => `${UI.ic(k)} ${BUILDINGS.tor.cost[k]}`).join(' ');
+  const lockNote = S => (S.kampf && S.kampf.locked ? '<div class="status bad">Der Ring hat kein Tor – niemand kommt hinein oder hinaus.</div>' : '');
+  UI.ext.info.palisade = (b, S) => {
+    const why = kf.gateBlock(b.id);
+    return lockNote(S) + `<button class="btn ${S.kampf && S.kampf.locked ? 'gold ' : ''}wide" data-act="kTor" ${why ? 'disabled' : ''}>Hier ein Tor einsetzen (${torCost()})</button>` +
+      `<div class="hint">${why && why !== 'Das ist kein Wandstück.' ? esc(why) + ' ' : ''}Durch ein Tor gehen deine Leute, das Vieh, der Händler und die Gäste – Feinde müssen es erst einschlagen. Ohne Tor geht niemand durch die Wand.</div>`;
+  };
+  UI.ext.info.tor = (b, S) => lockNote(S);
+  UI.ext.act.kTor = sel => {
+    const why = kf.gateBlock(sel.ref.id), g = why ? null : kf.toGate(sel.ref.id);
+    if (!g) { Sound.play('error'); UI.toast(why || 'Hier lässt sich kein Tor einsetzen.'); return; }
+    Sound.play('place'); UI.toast('Das Wandstück wird zum Tor umgebaut – der Durchgang ist sofort offen.', 'good'); UI.select({ kind: 'building', ref: g });
+  };
   UI.ext.act.kMuster = sel => { const a = sel.ref; if (kf.muster(a.id)) { Sound.play('place'); UI.select(wehrSel([a.id])); } };
   UI.ext.act.kDismiss = sel => { kf.dismiss(sel.ref.id); };
   UI.ext.act.kDismissSel = sel => { for (const id of sel.ref.ids.slice()) kf.dismiss(id); UI.select(null); };
