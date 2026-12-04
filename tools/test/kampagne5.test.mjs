@@ -255,6 +255,100 @@ test('Speichern und Laden mitten in jeder Mission – auch mit offener Forderung
   }
 });
 
+test('Fieber: Schwere Fälle sterben nach Pflege, nicht nach Würfel – Medizin zuerst für die Schwersten, üppige Kost rettet, normale nie', () => {
+  // (1) derselbe schwere Fall, acht Saaten: bei normaler Kost stirbt er immer, bei üppiger nie, mit Medizin nie
+  const fall = (seed, ration, med, sev = true) => {
+    const g = mboot('schlechtesjahr', seed), S = g.Sim.S, P = g.BALANCE.events.plague; P.house = 0; P.close = 0;
+    g.Sim.setRation(ration); S.res.medizin = med; S.res.proviant = 900;
+    const a = S.agents.find(q => q.base === 'knecht');
+    g.Sim.events.trigger('plague', { warn: 0, ids: [a.id], severe: sev }); g.tick(2);
+    const c0 = g.Sim.events.care(a);
+    g.tick(700, () => !g.Sim.events.sick().length);
+    const out = { tot: !S.agents.includes(a), c0, toasts: g.toasts.slice(), med: S.res.medizin };
+    g.restoreRandom(); return out;
+  };
+  for (let seed = 1; seed <= 8; seed++) {
+    const normal = fall(seed, 1, 0), ueppig = fall(seed, 2, 0), karg = fall(seed, 0, 0), medizin = fall(seed, 0, 1), gefahr = fall(seed, 2, 0, 2), gefahrMed = fall(seed, 1, 1, 2);
+    assert.ok(normal.tot, `Saat ${seed}: schwer krank bei normaler Kost und ohne Medizin – stirbt`);
+    assert.ok(karg.tot, `Saat ${seed}: karge Kost – stirbt`);
+    assert.ok(!ueppig.tot, `Saat ${seed}: durchgehend üppige Kost bringt ihn durch`);
+    assert.ok(!medizin.tot && medizin.med === 0, `Saat ${seed}: Medizin rettet, auch bei karger Kost`);
+    assert.ok(gefahr.tot, `Saat ${seed}: bei Lebensgefahr (Stufe 2) hilft üppige Kost nicht mehr`);
+    assert.ok(!gefahrMed.tot, `Saat ${seed}: bei Lebensgefahr rettet Medizin`);
+    if (seed === 1) {
+      // Vorwarnung mit Frist und dem Hinweis, was hilft
+      assert.equal(normal.c0.sev, 1); assert.equal(normal.c0.safe, false); assert.ok(normal.c0.left > 100 && normal.c0.left <= 130, 'bei normaler Kost bleiben gut zwei Minuten: ' + normal.c0.left);
+      assert.match(normal.c0.text, /braucht Medizin oder üppige Kost/);
+      assert.ok(normal.toasts.some(t => /ist schwer krank! Ohne Medizin oder üppige Kost bleiben etwa/.test(t)), 'Warnung gleich zu Beginn');
+      assert.ok(normal.toasts.some(t => /geht es sehr schlecht/.test(t)), 'zweite Warnung');
+      assert.equal(ueppig.c0.safe, true); assert.match(ueppig.c0.text, /üppiger Kost kommt er durch/);
+      assert.ok(karg.c0.left < normal.c0.left, 'karge Kost verkürzt die Frist');
+      assert.equal(gefahr.c0.sev, 2); assert.match(gefahr.c0.text, /nur noch Medizin/); assert.ok(gefahr.toasts.some(t => /Lebensgefahr! Jetzt hilft nur noch Medizin/.test(t)));
+    }
+  }
+  // (2) wer mittendrin auf üppig umstellt, rettet ihn noch – wer zu spät kommt, nicht
+  for (const [nach, lebt] of [[40, true], [120, false]]) {
+    const g = mboot('schlechtesjahr', 3), S = g.Sim.S, P = g.BALANCE.events.plague; P.house = 0; P.close = 0; S.res.proviant = 900; S.res.medizin = 0;
+    const a = S.agents.find(q => q.base === 'knecht'); g.Sim.events.trigger('plague', { warn: 0, ids: [a.id], severe: true });
+    g.tick(2); assert.equal(a.sev, 1); a.sick = 240; g.tick(nach - 2); g.Sim.setRation(2); g.tick(600, () => !g.Sim.events.sick().length);
+    assert.equal(S.agents.includes(a), lebt, `üppig nach ${nach} s`);
+    g.restoreRandom();
+  }
+  // (3) gezielte Zuteilung: eine Flasche, zwei Kranke – der schwere Fall bekommt sie, gleich wo er in der Liste steht
+  const g = mboot('schlechtesjahr', 2), S = g.Sim.S, P = g.BALANCE.events.plague; P.house = 0; P.close = 0;
+  const kn = S.agents.filter(q => q.base === 'knecht'), leicht = kn[0], schwer = kn[kn.length - 1];
+  S.res.medizin = 0;
+  g.Sim.events.trigger('plague', { warn: 0, ids: [leicht.id], severe: false }); g.Sim.events.trigger('plague', { warn: 0, ids: [schwer.id], severe: true });
+  g.tick(5); assert.ok(!leicht.med && !schwer.med);
+  S.res.medizin = 1; g.tick(2);
+  assert.ok(schwer.med && !schwer.sev, 'der schwere Fall bekommt die Medizin'); assert.ok(!leicht.med, 'der leichte wartet'); assert.equal(S.res.medizin, 0);
+  assert.ok(g.toasts.some(t => t.includes(schwer.name) && /Schlimmste ist überstanden/.test(t)));
+  assert.equal(g.Sim.events.care(schwer).safe, true); assert.equal(g.Sim.events.care(g.Sim.S.agents.find(q => !(q.sick > 0))), null);
+  g.restoreRandom();
+});
+
+test('Die Seuche: Bei gutem Spiel stirbt niemand (alle Profile, Saaten 1–6); Tote sind die Folge von Entscheidungen', () => {
+  const tote = S => (S.flags.k5tote || []).length;
+  for (const profil of ['hilfsbereit', 'eigennuetzig', 'gehorsam']) for (let seed = 1; seed <= 6; seed++) {
+    const g = mboot('seuche', seed, { profil }), S = g.Sim.S, r = playHeadless(g, 'seuche', 9000);
+    assert.ok(r.won, `${profil} (Saat ${seed}): ${why(r)}`);
+    assert.equal(tote(S), 0, `${profil} (Saat ${seed}): gestorben ${(S.flags.k5tote || []).join(', ')}`);
+    assert.equal(S.flags.k5w_schwaig, profil === 'hilfsbereit' ? 'alles' : profil === 'gehorsam' ? 'essen' : 'nichts');
+    assert.equal(S.flags.k5rueck, 1, 'der Rückfall ist gekommen – und versorgt worden');
+    g.restoreRandom();
+  }
+  // Wer bei normaler Kost bleibt, verliert die schweren Fälle, für die keine Medizin da ist
+  let summe = 0;
+  for (let seed = 1; seed <= 6; seed++) {
+    const g = mboot('seuche', seed, { profil: 'eigennuetzig' }), S = g.Sim.S, A = makeApi(g, false);
+    for (let t = 0; t < 9000 && !g.ui.won && !g.ui.lost; t += 2) { BOTS.seuche(A); if (S.tut.step > 0) g.Sim.setRation(1); g.tick(2); }
+    summe += tote(S); assert.ok(tote(S) <= 3);
+    g.restoreRandom();
+  }
+  assert.ok(summe >= 3, `normale Kost kostet über sechs Saaten Leben (${summe})`);
+  // Die Bitte der Schwaiger: Wer alle Medizin hinüberschickt und beim Rückfall keine nachkauft, verliert den Kranken – wer nachkauft, nicht
+  for (const kauft of [false, true]) {
+    const g = mboot('seuche', 2, { profil: 'hilfsbereit' }), S = g.Sim.S, A = playTo(g, 'seuche', 'bitte');
+    g.tick(40, () => { if (!S.flags.k5w_schwaig) BOTS.seuche(A); return !!S.flags.k5w_schwaig; });
+    assert.equal(S.flags.k5w_schwaig, 'alles'); S.res.medizin = 0;
+    g.tick(40, () => !!S.flags.k5rueck); assert.equal(S.flags.k5rueck, 1); g.tick(2);
+    const a = g.Sim.events.sick().find(q => q.sev === 2); assert.ok(a, 'ein Rückfall in Lebensgefahr');
+    assert.ok(g.toasts.some(t => /flackert noch einmal auf/.test(t) && /kein Tropfen Medizin/.test(t) && /Xaver/.test(t)), 'die Meldung sagt, was fehlt und wo es das gibt');
+    const goal = g.MISSIONS.seuche.steps.find(s => s.id === 'bitte').goals[1];
+    assert.match(goal.test(S)[1], new RegExp(a.name + ': braucht Medizin – noch \\d:\\d\\d'), 'die Aufgabenzeile nennt den Kranken und die Frist');
+    assert.ok(S.trader && S.trader.state === 'waiting', 'der Xaver steht noch da');
+    if (kauft) { g.tick(60); assert.equal(g.Sim.buy('medizin', 1), 1); }
+    g.tick(200);
+    assert.equal(S.agents.includes(a), kauft, kauft ? 'mit nachgekaufter Medizin überlebt er' : 'ohne Medizin stirbt er');
+    assert.equal(tote(S), kauft ? 0 : 1); assert.ok(!g.ui.lost);
+    g.restoreRandom();
+  }
+  // Wer gar nichts tut, verliert den Lenz
+  const g = mboot('seuche', 1), S = g.Sim.S; g.tick(260);
+  assert.ok(!S.agents.some(a => a.name === 'Lenz') && tote(S) >= 1, 'ohne Medizin und bei normaler Kost stirbt der Lenz');
+  g.restoreRandom();
+});
+
 test('Logik-Durchlauf: jede Mission lässt sich einzeln (ohne Vorgeschichte) bis zum Sieg spielen – zwei Saaten, vernünftige Zeit, Zahlen für den Sieg-Bildschirm', () => {
   for (const id of IDS) for (const seed of [1, 5]) {
     const g = mboot(id, seed), m = g.MISSIONS[id], S = g.Sim.S;

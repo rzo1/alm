@@ -1,7 +1,8 @@
 // Kampagne III „Schafe und Gletscher“: Datenprüfung der sechs Missionen, Startaufstellungen auf der Hochgebirgskarte, neue Zielarten und
 // Aktionen, Besonderheiten (Herde jenseits des Jochs, Korbinian zieht ein, Wettersturz mit und ohne Pferch, Streife, versprengte Herde,
 // Steinschlag am Drahtseil, Einzelgänger, Entscheidung beim Trieb, Blitz ins halbfertige Kreuz), Niederlagen, Speichern/Laden mitten in
-// jeder Mission (die Landschaft muss wiederhergestellt sein) und ein Logik-Durchlauf je Mission mit zwei Saaten.
+// jeder Mission (die Landschaft muss wiederhergestellt sein) und ein Logik-Durchlauf je Mission mit zwei Saaten. Dazu: Der alte Sepp bleibt auf
+// der Alm (Sonderauftrag 'altenteil' der Missionsdatei) – über ganze Bot-Läufe mit den Saaten 1–5 geprüft.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { boot } from './harness.mjs';
@@ -23,6 +24,31 @@ function botRun(g, id, A, max, until) {
 // Tote zählen über die Statistik, nicht über S.agents.length – freie Betten füllt der Kern mit Zuzüglern wieder auf
 const dead = g => g.Sim.stat('kampf.gefallen') + g.Sim.stat('berg.tote') + g.Sim.stat('ev.deaths');
 const fold = g => g.Sim.builtOf('schaeferei')[0];
+// Schaut dem Sepp (und dem Korbinian) über den ganzen Lauf zu – in jedem Rechenschritt: Stelle, Auftrag, Ort, Verletzungen
+function wacht(g) {
+  const S = g.Sim.S, T = g.Terrain, out = { sepp: [], n: 0, tun: {}, max: 0, koriJob: {}, koriSteig: 0 };
+  const BERG = ['steigbau', 'kreuz', 'bergung', 'trieb', 'wehr', 'fuehrer', 'spalte', 'down', 'schwarz', 'turm'];
+  const amSteig = a => ['pass', 'gipfel'].some(rn => { const r = T.routes && T.routes[rn]; if (!r || !r.pts.length) return false; let bi = 0, bd = 1e9; r.pts.forEach((p, i) => { const d = Math.hypot(p[0] - a.x, p[1] - a.z); if (d < bd) { bd = d; bi = i; } }); return bd < 14 && bi > 0; });
+  const note = t => { if (!out.sepp.includes(t)) out.sepp.push(t); };
+  g.Bus.on('agent:hurt', (a, why) => { if (a.base === 'sepp') note('verletzt: ' + why); });
+  g.Bus.on('berg:fall', (f, w) => { if (w && w.base === 'sepp') note('gestürzt'); });
+  g.Sim.hooks.update.push(() => {
+    if (S.mode !== 'tutorial') return;
+    const a = S.agents.find(q => q.base === 'sepp'), k = S.agents.find(q => q.name === 'Korbinian'), alm = S.buildings.find(b => b.type === 'almhaus');
+    if (a) {
+      out.n++;
+      if (a.job) note('Stelle: ' + g.Sim.getB(a.job).type);
+      if (a.duty && BERG.includes(a.duty.k)) note('Auftrag: ' + a.duty.k);
+      if (!a.duty && !a.arriving) note('ohne Auftrag');
+      if (T.ice(a.x, a.z) > 0.2) note('auf dem Eis');
+      if (amSteig(a)) note('am Steig');
+      const d = Math.hypot(a.x - alm.x, a.z - alm.z); out.max = Math.max(out.max, d); if (d > 60) note('weit vom Almhaus');
+      if (a.duty && a.duty.k === 'altenteil' && a.status) out.tun[a.status] = (out.tun[a.status] || 0) + 1;
+    }
+    if (k) { if (k.job) out.koriJob[g.Sim.getB(k.job).type] = 1; if (amSteig(k)) out.koriSteig++; }
+  });
+  return out;
+}
 const seg = (g, id) => g.Sim.berg.segments().find(s => s.id === id);
 
 test('Kampagne III: alle sechs Missionen sind eingetragen, vorhanden und haben ein Drehbuch', () => {
@@ -361,8 +387,10 @@ test('Logik-Durchlauf: jede Mission lässt sich bis zum Sieg spielen – in vern
   for (const id of IDS) for (const seed of [1, 5]) {
     const g = mboot(id, seed), m = g.MISSIONS[id], S = g.Sim.S, n0 = S.agents.length;
     let deaths = 0; g.Bus.on('agent:dead', () => deaths++); g.Bus.on('berg:tot', () => deaths++);
+    const w = wacht(g);
     const r = playHeadless(g, id, 6000);
     assert.ok(r.won, `${id} (Saat ${seed}): ${r.lost ? 'verloren – ' + r.lost.text : 'nicht fertig, hängt in ' + r.steps[r.steps.length - 1][0]}`);
+    seppDaheim(g, w, `${id} (Saat ${seed})`);
     assert.equal(S.tut.step, m.steps.length, `${id}: nicht alle Schritte durchlaufen`);
     assert.ok(r.t >= 7.5 * 60 && r.t <= 30 * 60, `${id}: der Bot braucht ${(r.t / 60).toFixed(1)} min – ein Mensch soll bei 20 bis 40 min landen`);
     if (m.deadline) {
@@ -389,6 +417,56 @@ test('Logik-Durchlauf: jede Mission lässt sich bis zum Sieg spielen – in vern
     if (id === 'eis') assert.ok(g.Sim.berg.kreuz().st === 5 && S.sheep.length >= 12 && S.flags.k3blitz);
     g.restoreRandom();
   }
+});
+
+// Der alte Sepp bleibt in dieser Kampagne auf der Alm: keine Stelle, kein Steigbau, kein Kreuztragen, kein Trieb, keine Bergung, keine Wehr
+function seppDaheim(g, w, at) {
+  assert.ok(w.n > 1000, `${at}: der Sepp ist da`);
+  assert.deepEqual(w.sepp, [], `${at}: der Sepp – ${w.sepp.join(' · ')}`);
+  assert.ok(w.max <= 60, `${at}: der Sepp entfernt sich ${w.max.toFixed(0)} vom Almhaus`);
+  assert.ok(Object.keys(w.tun).length >= 3, `${at}: er tut am Hof Verschiedenes (${Object.keys(w.tun).join(', ')})`);
+  assert.ok(!w.koriJob.holzfaeller, `${at}: Korbinian endet nicht als Holzknecht`);
+  if (['steinschlag', 'trieb', 'eis'].includes(g.Sim.S.mission)) { assert.deepEqual(Object.keys(w.koriJob), [], `${at}: der Bergführer tritt keine Stelle an`); assert.ok(w.koriSteig > 500, `${at}: Korbinian ist am Berg`); }
+}
+test('Sepp bleibt auf der Alm: in allen sechs Missionen nie am Berg, nie mit Bergdienst, nie verletzt – und die Missionen bleiben gewinnbar (Saaten 2–4; 1 und 5 im Logik-Durchlauf)', () => {
+  for (const id of IDS) for (const seed of [2, 3, 4]) {
+    const g = mboot(id, seed), w = wacht(g), r = playHeadless(g, id, 6000);
+    assert.ok(r.won, `${id} (Saat ${seed}): ${r.lost ? 'verloren – ' + r.lost.text : 'nicht fertig, hängt in ' + r.steps[r.steps.length - 1][0]}`);
+    seppDaheim(g, w, `${id} (Saat ${seed})`);
+    assert.equal(dead(g), 0, `${id} (Saat ${seed}): Tote`);
+    g.restoreRandom();
+  }
+});
+
+test('Sepp bleibt auf der Alm: Die Module übergehen ihn (Bautrupp, Kreuz, Bergung, Trieb, Bergführer, Wehr, Stellen) – auch nach Fieber; im Endlosspiel ist er wieder frei', () => {
+  const g = mboot('eis'), S = g.Sim.S, B = g.Sim.berg, K = g.Sim.kampf, sepp = S.agents.find(a => a.base === 'sepp');
+  assert.equal(sepp.duty.k, 'altenteil', 'von Beginn an'); assert.equal(sepp.job, null);
+  // alle anderen sind beschäftigt oder fort: Trotzdem holt ihn niemand
+  assert.match(g.Sim.schafe.guideBlock(sepp.id), /anderen Auftrag/, 'kein Bergführer');
+  K.muster('all'); assert.ok(K.wehr().length >= 3 && !K.isWehr(sepp), 'beim Aufbieten bleibt er daheim'); K.muster(sepp.id); assert.ok(!K.isWehr(sepp), 'auch einzeln nicht');
+  assert.ok(!K.roster().find(q => q.id === sepp.id).can, 'die Wehrliste zeigt ihn als nicht abkömmlich');
+  K.dismiss('all'); g.tick(2);
+  for (const b of S.buildings) if (g.BUILDINGS[b.type].worker && b.worker) { const a = g.Sim.getA(b.worker); g.Sim.X.freeAgent(a); }
+  g.tick(3); assert.equal(sepp.job, null, 'freie Stellen besetzen die Knechte'); assert.equal(sepp.duty.k, 'altenteil');
+  S.res.eisen = 9; S.res.bretter = 99; const o = B.options('vorfeld').find(q => q.ok); assert.ok(o && B.secure('vorfeld', o.art).ok); g.tick(20);
+  assert.ok(S.agents.some(a => a.duty && a.duty.k === 'steigbau'), 'ein Bautrupp ist unterwegs'); assert.equal(sepp.duty.k, 'altenteil', 'ohne den Sepp');
+  // Fieber nimmt ihm den Auftrag – nach der Genesung hat er ihn sofort wieder
+  g.Sim.events.trigger('plague', { warn: 0, ids: [sepp.id], severe: false }); g.tick(3); assert.equal(sepp.duty.k, 'krank');
+  S.res.medizin = 1; g.BALANCE.events.plague.house = 0; g.BALANCE.events.plague.close = 0;
+  let frei = false; g.Bus.on('agent:cured', a => { if (a === sepp && !a.duty) frei = true; });
+  assert.ok(g.tick(400, () => !(sepp.sick > 0)) >= 0); assert.equal(sepp.duty.k, 'altenteil'); assert.equal(frei, false, 'kein Augenblick ohne Auftrag');
+  // Gefahr: Bei Wölfen sitzt er in der Stube
+  K.spawn('wolf', 2, { warn: 0, x: -70, z: -40 }); g.tick(40); assert.ok(sepp.asleep && /Stube|Haus/.test(sepp.status), 'bei Wölfen im Haus: ' + sepp.status);
+  for (const f of S.foes.slice()) K.hurtFoe(f, 999); g.tick(5);
+  // Speichern/Laden: der Auftrag bleibt
+  g.Sim.load(JSON.parse(g.Sim.serialize())); g.tick(3); assert.equal(g.Sim.S.agents.find(a => a.base === 'sepp').duty.k, 'altenteil');
+  // „Hier weiterspielen“: im Endlosspiel ist er ein Bewohner wie jeder andere
+  const S2 = g.Sim.S; S2.mode = 'endless'; for (const f of g.Sim.hooks.endless) f(S2); g.tick(5);
+  const s2 = S2.agents.find(a => a.base === 'sepp'); assert.ok(!s2.duty || s2.duty.k !== 'altenteil', 'im Endlosspiel ohne Altenteil');
+  g.restoreRandom();
+  // andere Kampagnen bleiben unberührt: Im Tutorial kämpft der Sepp gegen den Wolf
+  const t = boot('tutorial', 1, { missions: true }); t.tick(5); const s = t.Sim.S.agents.find(a => a.base === 'sepp'); assert.ok(!s.duty || s.duty.k !== 'altenteil');
+  t.restoreRandom();
 });
 
 // Issue #1: Die Führung ist eine sichtbare Seilschaft – die Gipfeltour dauert jetzt so lange wie der Weg (ein ganzer Tag).

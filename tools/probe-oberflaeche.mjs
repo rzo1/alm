@@ -223,7 +223,7 @@ for (const size of Object.keys(SIZES)) {
   const al = await ev(() => ({ modal: ALM.UI.modal, t: ALM.Sim.S.t, pages: [...document.querySelectorAll('[data-alm]')].map(e => e.dataset.alm) }));
   check(al.modal === 'almanach', 'Almanach öffnet nicht'); check(al.t === t0, 'Almanach pausiert das Spiel nicht'); check(al.pages.length >= 13, 'Almanach: Seiten fehlen ' + al.pages);
   for (const id of al.pages) {
-    await ev(id => ALM.UI.zeige(`[data-alm="${id}"]`), id); await press(`[data-alm="${id}"]`);   // das Inhaltsverzeichnis blättert await wait(id === 'gebaeude' ? 900 : 120);
+    await ev(id => ALM.UI.zeige(`[data-alm="${id}"]`), id); await press(`[data-alm="${id}"]`); await wait(id === 'gebaeude' ? 900 : 120);   // (das Inhaltsverzeichnis blättert)
     const m = await ev(() => { const b = document.querySelector('.alm-body'), box = document.querySelector('#modal-box').getBoundingClientRect(), img = [...b.querySelectorAll('img')]; return { over: b.scrollWidth - b.clientWidth, len: b.textContent.length, box: [box.left, box.top, box.right, box.bottom].map(Math.round), broken: img.filter(i => !i.complete || !i.naturalWidth).length, imgs: img.length, on: document.querySelector('.alm-nav .on').dataset.alm, bad: /undefined|NaN/.test(b.textContent) }; });
     check(m.on === id, `Almanach: Seite ${id} lässt sich nicht aufschlagen`); check(m.over <= 1, `Almanach/${id}: läuft quer über (${m.over}px)`); check(!m.bad && m.len > 200, `Almanach/${id}: Inhalt fehlerhaft`);
     check(m.broken === 0, `Almanach/${id}: ${m.broken} Bilder fehlen`); check(m.box[0] >= 0 && m.box[1] >= 0 && m.box[2] <= W && m.box[3] <= H, `Almanach/${id}: Fenster ragt aus dem Bild ${m.box}`);

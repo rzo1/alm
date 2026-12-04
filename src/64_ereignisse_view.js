@@ -133,7 +133,7 @@
       }
     }
     const ill = S.agents.filter(a => a.sick > 0 && a.home === b.id);
-    if (ill.length) h += `<div class="status bad">${UI.ic('ev_plague')} Krank im Bett: ${ill.map(a => a.name + (a.sev && a.crisis >= E.plague.crisisWarn ? ' (schwer)' : '')).join(', ')}</div>`;
+    if (ill.length) h += `<div class="status bad">${UI.ic('ev_plague')} Krank im Bett: ${ill.map(a => a.name + (a.sev === 2 ? ' (Lebensgefahr)' : a.sev ? ' (schwer)' : '')).join(', ')}</div>`;
     if (b.type === 'stall') { const cs = S.cows.filter(c => c.stall === b.id && c.sick > 0); if (cs.length) h += `<div class="status bad">${UI.ic('ev_cattlePlague')} Viehseuche im Stall – kranke Kühe geben keine Milch und stecken die anderen an.</div>` + cs.map(c => cowRow(c, S)).join(''); }
     if (b.type === 'almhaus') { const k = Sim.events.active('blockade')[0]; if (k) h += `<div class="status bad">${UI.ic('ev_blockade')} Der Händler bleibt aus. ${k.text}</div>${sendBtn(S)}`; }
     if (b.type === 'almhaus' && (S.res.medizin >= 1 || Sim.events.sick().length)) h += `<div class="row"><span>${UI.ic('medizin')} Medizin</span><b>${Math.floor(S.res.medizin)}</b></div>`;
@@ -148,7 +148,7 @@
     }
   }
   UI.ext.agent.push((a, S) => {
-    if (a.sick > 0) return `<div class="status bad">${UI.ic('ev_plague')} ${a.sev && a.crisis >= E.plague.crisisWarn ? 'Schwer krank – braucht Medizin oder kräftiges Essen!' : 'Krank – arbeitet nicht und steckt Mitbewohner an.'}${a.med ? ' Hat Medizin bekommen.' : ''}</div>`;
+    if (a.sick > 0) return `<div class="status bad">${UI.ic('ev_plague')} ${a.sev ? esc(Sim.events.care(a).text) + (a.sev === 2 ? '!' : '') : 'Krank – arbeitet nicht und steckt Mitbewohner an.'}${a.med ? ' Hat Medizin bekommen.' : ''}</div>`;
     if (a.duty && a.duty.k === 'loeschen') return `<div class="status bad">${UI.ic('ev_fire')} Hilft in der Eimerkette.</div>`;
     if (a.duty && a.duty.k === 'leave') return '<div class="status bad">Hat genug vom Hungern und verlässt die Alm.</div>';
     if (a.duty && a.duty.k === 'wegbau') return `<div class="status">${UI.ic('ev_blockade')} Macht im Tal den Weg für den Händler frei.</div>`;

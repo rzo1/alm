@@ -106,7 +106,7 @@ const UI = (() => {
   // act[Name](sel, S) → Klick auf data-act="Name"; agent(a, S) → HTML-Zusatz im Bewohnerfenster; cow(c, S) → Zusatz im Kuhfenster;
   // settings: [{ key, label, hint, type: 'toggle' }] → zusätzliche Schalter ganz unten im Einstellungsdialog (Wert in settings[key], Bus 'settings')
   // almanach: [{ id, title, html: S => '…' }] → eigene Seiten im Almanach (6d_almanach.js)
-  const EXT = { info: {}, sel: {}, act: {}, agent: [], cow: [], settings: [], almanach: [] };
+  const EXT = { info: {}, sel: {}, act: {}, agent: [], cow: [], settings: [], almanach: [], bau: [] };
   // Bauleiste (Kategorien), Vorratsfenster, Meldungsprotokoll, Andockbereiche
   let bbUnlocked = [], bbCat = '', bbOpen = false, bbHTML = '', almHTML = '', chips = {}, pop = '', popHTML = '', log = [], unread = 0, lastToast = '', lastToastT = 0, layT = '', nowT = 0;
   const DOCK = { 'ev-panel': 'dock-left', 'kampf-hud': 'dock-left', 'zombie-hud': 'dock-top' };   // Leisten der Module → Andockbereich
@@ -343,6 +343,7 @@ const UI = (() => {
     if (EXT.sel[sel.kind]) return EXT.sel[sel.kind](sel, S);
     const b = sel.ref; if (!S.buildings.includes(b)) return null;
     const d = BUILDINGS[b.type], host = b.host && Sim.getB(b.host); let h = `<h3>${Sim.prop(b, 'name')}</h3>${host ? `<div class="sub">Eingebaut: <a data-act="goto:${host.id}">${Sim.prop(host, 'name')}</a></div>` : ''}<div class="desc">${Sim.prop(b, 'desc') || d.desc}</div>`;   // eine Ausbaustufe darf ihre eigene Beschreibung mitbringen
+    for (const f of EXT.bau) h += f(b, S) || '';   // Zusatz unter der Beschreibung – in jedem Zustand, auch auf der Baustelle (z. B. „Wartet auf Material“)
     if (b.prog < 1 && b.rod && b.rod.left.length) return h + `<div class="row"><span>Bauplatz wird gerodet …</span><b>${b.rod.n - b.rod.left.length} von ${b.rod.n} Bäumen</b></div>${bar((b.rod.n - b.rod.left.length) / b.rod.n * 100)}<div class="hint">Der Bau beginnt, sobald die Bäume gefällt sind. Holzknechte in der Nähe roden zuerst hier – sonst greifen die Bauleute selbst zur Axt (langsam, ohne Bretter).</div>`;
     if (b.prog < 1) return h + `<div class="row"><span>Im Bau …</span>${bar(b.prog * 100)}</div>`;
     if (Sim.hpOf(b) < 1) {

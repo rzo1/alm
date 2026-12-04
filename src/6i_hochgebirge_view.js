@@ -237,7 +237,7 @@ const BergView = (() => {
   function overview(S) {
     const bg = Sim.berg, segsL = bg.segments(), ws = bg.storm(), falls = bg.falls(), P = Terrain.pass;
     let h = `<h3>Steig und Gipfel</h3><div class="sub">${Terrain.floors.length ? 'Bergalm – vom Tal zum Gipfel' : hg() ? 'Hochgebirge' : 'Gipfelanstieg auf den ' + esc(Terrain.summit.name)}</div>`;
-    const kopf = h; h = '';   // Seiten des Fensters (erst wenn es zu lang wird, werden Reiter daraus): Übersicht · Erschließung · Gipfelkreuz · Abschnitte
+    const kopf = h; h = '';   // Seiten des Fensters (erst wenn es zu lang wird, werden Reiter daraus): Übersicht · Erschließung · Saumzug · Gipfelkreuz · Abschnitte
     if (ws) h += `<div class="status bad">${ws.phase === 'warn' ? 'Ein Wettersturz zieht auf!' : 'Wettersturz – wer oben ist, kehrt um.'}</div>`;
     if (P) h += `<div class="row"><span>${esc(P.name)}</span><b class="${bg.passOpen() ? '' : 'bad'}">${bg.passOpen() ? 'offen' : 'geschlossen'}</b></div>`;
     if (bg.snow() > 0.02) h += `<div class="row"><span>Neuschnee</span>${UI.bar(bg.snow() * 100)}</div>`;
@@ -250,9 +250,10 @@ const BergView = (() => {
     const t0 = h; h = '';
     if (er.length > 1) h += '<div class="row"><span>Erschließung</span><b></b></div>' + er.map(e => `<div class="row sm"><span>${esc(e.name)}</span><b class="${e.stufe ? '' : 'bad'}">${esc(e.zustand)}</b></div>${UI.bar(e.stufe / 3 * 100, e.stufe ? '' : 'low')}`).join('') + (er.find(e => e.hinweis) ? `<div class="hint"><b>Nächster Schritt:</b> ${esc(er.find(e => e.hinweis).hinweis)}</div>` : '');
     if (fl.length) { const so = bg.soemmerung(); if (so.oben + so.platzOben > 0) h += `<div class="row"><span>Vieh am Hochleger</span><b>${so.oben} oben · ${so.unten} unten</b></div><div class="row"><button class="btn" style="flex:1" data-berg="auf" ${so.unten && so.platzOben ? '' : 'disabled'}>Auftrieb</button><button class="btn" style="flex:1" data-berg="ab" ${so.oben && so.platzUnten ? '' : 'disabled'}>Abtrieb</button></div><div class="hint">${so.bonus ? `Sommerweide: oben geben die Kühe jetzt ${Math.round(so.bonus * 100)} % mehr Milch.` : 'Die Sommerweide oben lohnt im Frühling und Sommer; im Herbst gehört das Vieh herunter.'}</div>`; }
-    const t1 = h, t2 = kreuzBlock(S), segBtns = []; h = '<div class="row"><span>Abschnitte</span><b>Sicherung</b></div>';
-    for (const s of segsL) segBtns.push(`<button class="btn wide" data-berg="seg:${s.id}" style="display:flex;justify-content:space-between;gap:8px"><span>${s.klettern ? '🧗 ' : ''}${esc(s.name)} <small>· ${K.seg[s.gefahr].name}</small></span><b class="${s.klettern && !s.offen ? 'bad' : ''}">${s.job ? 'Bau …' : s.klettern && !s.offen ? 'gesperrt' : pct(s.sicher)}</b></button>`);
-    return kopf + UI.seite('uebersicht', t0, 'Übersicht') + UI.seite('erschliessung', t1, 'Erschließung') + UI.seite('kreuz', t2, 'Gipfelkreuz') + UI.seite('abschnitte', h + UI.seiten.liste('steig-abschnitte', segBtns, [6, 5, 4]) + `<div class="hint">Abschnitt wählen (hier oder am Steig), um ihn zu sichern. Gesicherte Abschnitte sind bei Nebel und Neuschnee weniger gefährlich – Winter, Lawinen und Steinschlag setzen den Sicherungen zu. <b>Felsabschnitte</b> (🧗) sind erst mit „${K.secure.seil.name}“ gangbar; wer über Gletscher und Fels geht, nimmt sich ein <b>Bergzeug</b> aus dem Vorrat und bringt es wieder.</div>`, 'Abschnitte');
+    const t1 = h, t2 = kreuzBlock(S), segBtns = [], tS = fl.length && typeof SaumView !== 'undefined' ? SaumView.block(S) : '';   // Bergalm: Saumzug zum Hochleger (6u_saumzug_view.js) – eigene Seite
+    h = '<div class="row"><span>Abschnitte</span><b>Sicherung</b></div>';
+    for (const s of segsL) segBtns.push(`<button class="btn wide" data-berg="seg:${s.id}" style="display:flex;justify-content:space-between;gap:8px"><span>${s.klettern ? '🧗 ' : ''}${esc(s.name)} <small>· ${K.seg[s.gefahr].name}</small></span><b class="${s.klettern && !s.offen ? 'bad' : ''}">${s.job ? (s.job.wartet ? 'wartet auf Material' : 'Bau …') : s.klettern && !s.offen ? 'gesperrt' : pct(s.sicher)}</b></button>`);
+    return kopf + UI.seite('uebersicht', t0, 'Übersicht') + UI.seite('erschliessung', t1, 'Erschließung') + UI.seite('saumzug', tS, 'Saumzug') + UI.seite('kreuz', t2, 'Gipfelkreuz') + UI.seite('abschnitte', h + UI.seiten.liste('steig-abschnitte', segBtns, [6, 5, 4]) + `<div class="hint">Abschnitt wählen (hier oder am Steig), um ihn zu sichern. Gesicherte Abschnitte sind bei Nebel und Neuschnee weniger gefährlich – Winter, Lawinen und Steinschlag setzen den Sicherungen zu. <b>Felsabschnitte</b> (🧗) sind erst mit „${K.secure.seil.name}“ gangbar; wer über Gletscher und Fels geht, nimmt sich ein <b>Bergzeug</b> aus dem Vorrat und bringt es wieder.</div>`, 'Abschnitte');
   }
   UI.ext.sel.steig = (sel, S) => {
     if (!S.berg || !Sim.berg) return null;
@@ -263,7 +264,8 @@ const BergView = (() => {
       <div class="row"><span>Sicherung</span>${UI.bar(s.sicher * 100, s.sicher < 0.3 ? 'low' : '')}</div>
       <div class="row"><span>Gefahr gerade</span><b class="${s.risk > 0.001 ? 'bad' : ''}">${s.risk <= 0 ? 'keine' : s.risk < 0.001 ? 'gering' : s.risk < 0.003 ? 'erhöht' : 'hoch'}</b></div>`;
     if (s.klettern) h += `<div class="status ${s.offen ? '' : 'bad'}">${s.offen ? 'Klettersteig – gangbar (mit Bergzeug).' : `Klettersteig – <b>gesperrt</b>: Ohne „${K.secure.seil.name}“ (Zustand mindestens ${pct(K.zeug.seil)}) kommt hier niemand hinauf.`} Steigung bis ${Math.round(Math.atan(s.steil) * 180 / Math.PI)}°.</div>`;
-    if (s.job) h += `<div class="status">Bautrupp am Werk: ${K.secure[s.job.art].name}</div>${UI.bar((1 - s.job.left) * 100)}`;
+    if (s.job && s.job.wartet) h += `<div class="status bad">${K.secure[s.job.art].name}: ${esc(Sim.saum.fehltText(Sim.saum.segFehlt(s.id) || {}))}. Der Bautrupp rückt aus, sobald die Träger es ${s.id === 'stufe' ? 'an den Stufenfuß' : 'über die Stufe'} gebracht haben.</div>`;
+    else if (s.job) h += `<div class="status">Bautrupp am Werk: ${K.secure[s.job.art].name}</div>${UI.bar((1 - s.job.left) * 100)}`;
     if (s.gefahr === 'wald') h += `<div class="hint">Hier hilft kein Bautrupp: Leg das <b>Arbeitsgebiet einer Holzfällerhütte</b> auf den Steig und stell „Bleibt Wiese“ ein – die Holzknechte schlagen die Schneise. Die Sicherung oben zeigt, wie frei der Weg schon ist.</div>`;
     for (const o of Sim.berg.options(s.id)) {
       h += `<div class="row sm"><span>${o.repair && o.zustand >= 0.999 ? '✔ ' : ''}${o.name}</span><b>${o.repair ? pct(o.zustand) : ''}</b></div>`;
@@ -288,7 +290,7 @@ const BergView = (() => {
     if (cmd === 'open') { Sound.play('click'); open(''); return; }
     if (cmd === 'jump') { if (jump(a1)) Sound.play('click'); return; }
     if (cmd === 'sec') r = Sim.berg.secure(a1, a2);
-    else if (cmd === 'auf') r = { ok: Sim.berg.auftrieb() > 0, why: 'Oben ist kein Platz frei' };
+    else if (cmd === 'auf') r = { ok: Sim.berg.auftrieb() > 0, why: Sim.berg.schneiseFrei() ? 'Oben ist kein Platz frei' : '' };   // zugewachsene Schneise: die Logik meldet es selbst
     else if (cmd === 'ab') r = { ok: Sim.berg.abtrieb() > 0, why: 'Unten ist kein Platz frei' };
     else if (cmd === 'kreuz') r = Sim.berg.kreuzStart();
     else if (cmd === 'fix') r = Sim.berg.kreuzRepair();
@@ -358,7 +360,7 @@ const BergView = (() => {
   } });
 
   UI.ext.almanach.push({ id: 'bergalm', title: 'Bergalm: vom Tal zum Gipfel', html: () => {
-    const f = F(), SE = K.secure.stufen, L = Terrain.LANDS.bergalm, A = K.alp;
+    const f = F(), SE = K.secure.stufen, L = Terrain.LANDS.bergalm, A = K.alp, SZ = BALANCE.saum;
     return `<h3>Bergalm: vom Tal zum Gipfel</h3>
       ${f.zitat ? f.zitat('Aufi kimmst ned von alloa – an Weg muaßt da scho selber macha.', 'Sepp') : ''}
       <p>Die dritte Landschaft (im Endlosspiel wählbar) legt Alm und Hochgebirge übereinander – eine Karte, höher als breit, in <b>Stockwerken</b>: unten das Tal mit dem Saumpfad, darüber die vertraute Alm, dann der <b>Bannwald</b> an der <b>Geländestufe</b>, der <b>Hochleger</b> an der Baumgrenze mit dem Bergsee, das Kar mit dem <b>Gletscher</b> und ganz oben <b>Joch</b> und <b>Gipfel</b>. Der Bergbach entspringt am Gletschertor und stürzt an der Stufe als Wasserfall herab.</p>
@@ -370,6 +372,15 @@ const BergView = (() => {
         '<b>Gletscher und Joch:</b> Steig markieren (Stangen), dann sichern (Stege, Lawinenverbau, Drahtseil, Biwak) – siehe „Hochgebirge“. Über das Joch gehen Schaftrieb und Wanderer.',
         '<b>Klettersteig:</b> Vom Joch hinüber zum Eiskogel ist Fels – Drahtseil und Klammern erst in die Felsstufe, dann an den Gipfelgrat; dazu Bergzeug für jeden, der hinaufsoll.',
         '<b>Gipfelkreuz</b> auf dem Eiskogel als Krönung.',
+      ])}
+      <h4>Saumzug: Das Material muss hinauf</h4>
+      <p>Der Vorrat ist einer – aber was <b>über der Geländestufe</b> verbaut wird (Neubau, Einbau, Ausbau, Reparatur, Sicherungen am Steig), muss erst hinaufgetragen werden. Bis zu ${SZ.traeger} Träger (einstellbar, höchstens ${SZ.traegerMax}) laden am Almhaus auf und tragen die Last über den Steig: ${Object.keys(SZ.last).map(k => `${SZ.last[k]} ${RES[k].name}`).join(', ')} je Gang. Eine Baustelle oben wächst nur so weit, wie Material da ist – ihr Fenster nennt, was fehlt.</p>
+      ${f.liste([
+        `<b>Im dichten Bannwald</b> kommt ein Lastträger kaum voran: ${pct(SZ.wald)} des Tempos (ohne Last ${pct(BALANCE.wald.slow)}). Die <b>Schneise</b> macht den Weg frei, <b>Stufen und Leitern</b> machen ihn schnell – und ohne Stufen kommt gar keine Last über die Stufe (ihr eigenes Material wird an den Stufenfuß getragen).`,
+        'Wächst die Schneise wieder zu, bleibt der Hochleger offen – aber jeder Gang dauert ein Mehrfaches, und <b>Vieh lässt sich nur durch eine freie Schneise auftreiben</b>.',
+        `<b>Lager am Hochleger:</b> Mit einer Almhütte oben lässt sich ein <b>Sollbestand</b> einstellen (Vorgabe ${SZ.soll.bretter} Bretter). Die Träger füllen ihn auf Vorrat auf; dann beginnt oben jeder Bau sofort, und Reparaturen gehen aus dem Lager.`,
+        `Nachts wird nicht aufgeladen, bei Wettersturz trägt niemand über die Stufe, im Winter geht es mit Last nur mit ${pct(SZ.winter)} des Tempos. Stürzt ein Träger oder wird er abgezogen, bleibt die Last liegen und wird später geholt.`,
+        'Hinunter wird nichts getragen: Milch, Käse, Wolle und Stein vom Hochleger landen wie gewohnt im gemeinsamen Vorrat. Das Gipfelkreuz hat seine eigenen Balkenträger.',
       ])}
       <p>Den Stand zeigt das Fenster <b>„Erschließung · Steig und Gipfel“</b> (Knopf in der Bergkapelle) mit dem nächsten sinnvollen Schritt; dort springst du auch von Stockwerk zu Stockwerk.</p>
       <h4>Niederleger und Hochleger</h4>

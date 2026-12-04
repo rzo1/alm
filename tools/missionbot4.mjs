@@ -191,9 +191,9 @@ const SCRIPTS = {
     if (id === 'gast') { H.hideAll(); M.setHouse('kaffee', false); M.setHouse('tabak', false); }
     if (id === 'wahl') {
       H.hideAll();
-      const found = (f.k4fund || 0) > 0 && H.sw('razzien') <= (f.k4raz || 0) && !M.status().razzia && (S.schmuggel.spitzel || 0) > 0;   // der Tipp ging schief: dann eben kaufen
-      if (weg === 'geld' || (weg === 'list' && found && (f.k4razzia || 0) >= 2)) M.bribe(50);
-      else if (weg === 'list') { if (!M.status().razzia && !(S.schmuggel.spitzel > 0)) M.informant(); }
+      if (weg === 'geld') M.bribe(50);
+      // sauber spielen: erst alles verstecken und keinen Gang draußen haben, dann die Falschmeldung – die Durchsuchung findet dann sicher nichts
+      else if (weg === 'list') { if (!M.status().razzia && H.offen() === 0 && !H.running() && M.status().spitzel) M.informant(); }
       else if (!f.k4posten) {
         if (S.foes.length) H.fight();
         else { H.muster(6); const p = M.border().post, w = K.wehr(); if (w.length >= 5) { if (w.every(a => Math.hypot(a.x - p.x, a.z - (p.z - 24)) < 12)) M.stormPost(); else K.order(w.map(a => a.id), { move: [p.x + 2, p.z - 24] }); } }

@@ -25,7 +25,7 @@
 //
 // Missionszustand in S.flags (alles mit Vorsatz k5): k5frage (offene Frage), k5w_<id> (Antwort), k5bettler, k5ford (Ausgang der letzten Forderung),
 //   k5fordN (Zahl der beantworteten Forderungen), k5flucht, k5weg (Saumpfad frei), k5tote / k5fort (Namen), k5hunger (Sekunden mit leerem Tisch),
-//   k5nacht (übersprungene Nacht), k5ende (Id des erreichten Endes), k5start (Bestand zu Beginn eines Schritts)
+//   k5rueck / k5rueckT (Rückfall in „Die Seuche“ ausgelöst / fällig), k5nacht (übersprungene Nacht), k5ende (Id des erreichten Endes), k5start (Bestand zu Beginn eines Schritts)
 // Öffentlich (für Drehbücher und Tests): Sim.k5 = { IDS, frage(), antworten(id), antwort(id, wahl), vorgeschichte(), merken(patch), abspann() }
 // ---------------------------------------------------------------------------
 PORTRAITS.hauptmann = 'Hauptmann von Rechberg'; PORTRAITS.notburga = 'Witwe Notburga vom Sonnberg';
@@ -339,12 +339,19 @@ PORTRAITS.hauptmann = 'Hauptmann von Rechberg'; PORTRAITS.notburga = 'Witwe Notb
   const gesund = S => seucheDa(S) && !kranke() && !Sim.events.active('plague').length;
   const viehVorbei = () => Sim.stat('ev.cattlePlague') > 0 && !Sim.events.active('cattlePlague').length;
   const tote = S => (S.flags.k5tote || []).length;
+  // Fortschrittszeile zur Pflege: Wer ist in Gefahr, und wie lange noch?
+  const pflege = S => {
+    let worst = null; for (const a of Sim.events.sick()) { const c = Sim.events.care(a); if (c && c.sev && !c.safe && (!worst || c.left < worst.c.left)) worst = { a, c }; }
+    if (!worst) return Sim.events.sick().some(a => a.sev) ? 'Schwerkranke: üppige Kost halten!' : '';
+    const t = Math.max(0, Math.ceil(worst.c.left));
+    return `${worst.a.name}: ${worst.c.sev === 2 ? 'braucht Medizin' : 'braucht Medizin oder üppige Kost'} – noch ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+  };
   const bote = (id, anl, opt) => K.bote(id, anl, opt) ? undefined : false;
   FRAGEN.schwaig = {
     titel: 'Der Bub vom Schwaighof', wer: 'Ein Kind, barfuß, außer Atem',
     text: '„D\'Muatta schickt mi. Bei uns lieg\'n fünfe im Fieber, und d\'Kloane kriagt schier koa Luft mehr. Habts a Medizin? Und a weng was zum Ess\'n – es kocht ja koana mehr.“',
     antworten: [
-      { id: 'alles', label: 'Medizin und Essen schicken', hint: '2 Medizin und 12 Proviant. Ein Knecht trägt es hinüber – und was drüben hilft, fehlt hier.', gold: true, aus: S => S.res.medizin < 2 || S.res.proviant < 12, tun: () => bote('schwaig', 'hilfe', { gib: { medizin: 2, proviant: 12 } }) },
+      { id: 'alles', label: 'Medizin und Essen schicken', hint: '2 Medizin und 12 Proviant. Ein Knecht trägt es hinüber – und was drüben hilft, fehlt hier: Flackert das Fieber noch einmal auf, muss neue Medizin her.', gold: true, aus: S => S.res.medizin < 2 || S.res.proviant < 12, tun: () => bote('schwaig', 'hilfe', { gib: { medizin: 2, proviant: 12 } }) },
       { id: 'essen', label: 'Nur Essen schicken', hint: '12 Proviant. Die Medizin bleibt bei den eigenen Kranken.', aus: S => S.res.proviant < 12, tun: () => bote('schwaig', 'hilfe', { gib: { proviant: 12 } }) },
       { id: 'nichts', label: '„Mir ham selber Kranke.“', hint: 'Der Bub geht mit leeren Händen heim. Am Schwaighof wird man es nicht vergessen.' },
     ],
@@ -368,11 +375,12 @@ PORTRAITS.hauptmann = 'Hauptmann von Rechberg'; PORTRAITS.notburga = 'Witwe Notb
         { who: 'sepp', text: 'Da Xaver hat gestern g\'huast\' wia a alter Hund, und heit in da Fruah steht da Lenz ned auf. Glüahhoaß is er, Vroni. Mei Bua.' },
         { who: 'vroni', text: 'Das Talfieber. Sepp, setz dich hin – du hilfst ihm nicht, wenn du selber umfällst. Im Speicher liegen noch zwei Fläschchen Medizin, die holen wir heraus.' },
         { who: 'sepp', text: 'Und kochts was G\'scheits! A Kranker mit laarm Mag\'n steht nimmer auf. Üppig auftisch\'n, solang oana liegt – des is jetzt koa Verschwendung.' },
+        { who: 'vroni', text: 'Merk dir\'s, Sepp: Wen es schwer erwischt, den bringt nur Medizin durch – oder üppige Kost, vom ersten bis zum letzten Fiebertag. Bei normaler Kost bleiben einem Schwerkranken keine drei Stunden.' },
       ],
       timers: [{ id: 'f1', at: 3, do: [{ do: 'event', ev: 'plague', warn: 0, n: 2, severe: false }, { do: 'call', fn: S => { const a = lenz(S) || S.agents.find(q => q.base === 'knecht' && !(q.sick > 0)); if (a) Sim.events.trigger('plague', { warn: 0, ids: [a.id], severe: true }); } }] }],
       goals: [
-        { id: 'r', type: 'ration', n: 2, text: 'Stelle auf üppige Rationen um (Almhaus anwählen → Rationen)', mark: 'building:almhaus', hl: '[data-act="ration2"]' },
-        { id: 'm', type: 'fn', test: S => seucheDa(S) && (S.agents.some(a => a.med) || !kranke()), text: 'Hole die Medizin aus dem Vorratsspeicher (anwählen → „−5“ bei der Medizin) – wer krank ist, bekommt sie von selbst', mark: 'building:speicher', hl: '[data-act="krOut_medizin"]' },
+        { id: 'r', type: 'ration', n: 2, text: 'Stelle auf üppige Rationen um (Almhaus anwählen → Rationen) – Schwerkranke überstehen das Fieber nur mit Medizin oder durchgehend üppiger Kost', mark: 'building:almhaus', hl: '[data-act="ration2"]' },
+        { id: 'm', type: 'fn', test: S => [seucheDa(S) && (S.agents.some(a => a.med) || !kranke()), pflege(S)], text: 'Hole die Medizin aus dem Vorratsspeicher (anwählen → „−5“ bei der Medizin) – die schwersten Fälle bekommen sie von selbst zuerst', mark: 'building:speicher', hl: '[data-act="krOut_medizin"]' },
       ],
       outro: [{ who: 'vroni', text: 'Zwei Fläschchen für drei Kranke. Und der Xaver müsste längst wieder heroben sein mit Nachschub … Sepp, da stimmt etwas nicht.' }],
     },
@@ -386,7 +394,7 @@ PORTRAITS.hauptmann = 'Hauptmann von Rechberg'; PORTRAITS.notburga = 'Witwe Notb
       timers: [{ id: 'f3', after: 's', do: [{ do: 'event', ev: 'plague', warn: 25, n: 2, severe: false }] }],
       goals: [
         { id: 's', type: 'fn', test: S => !!S.flags.k5weg || !!(Sim.events.blockade() || {}).sent, text: 'Schicke einen Knecht ins Tal, der den Saumpfad frei macht (Almhaus anwählen)', mark: 'building:almhaus', hl: '[data-ev="send"]' },
-        { id: 'w', type: 'fn', test: S => !!S.flags.k5weg, text: 'Halte durch, bis der Weg frei ist – das Fieber greift weiter um sich', after: 's' },
+        { id: 'w', type: 'fn', test: S => [!!S.flags.k5weg, pflege(S)], text: 'Halte durch, bis der Weg frei ist – das Fieber greift weiter um sich (üppige Kost bringt Schwerkranke durch; Medizin tauscht die Notburga gegen Bretter)', after: 's' },
       ],
       onComplete: [{ do: 'trader' }],
       outro: [{ who: 'xaver', text: 'Da bin i, grad no. Drunt lieg\'n s\' reihenweis. Medizin hab i, aber billig is s\' ned – und, Vroni: Bei meim Muli hat\'s aa scho o\'g\'fangt. As Viech kriagt\'s aa.' }],
@@ -411,8 +419,21 @@ PORTRAITS.hauptmann = 'Hauptmann von Rechberg'; PORTRAITS.notburga = 'Witwe Notb
       ],
       goals: [
         { id: 'q', type: 'frage', q: 'schwaig', text: 'Entscheide, was der Bub vom Schwaighof mit heimnimmt' },
-        { id: 'g', type: 'fn', test: S => [gesund(S), kranke() ? `${kranke()} krank` : ''], text: 'Pflege die eigenen Kranken gesund (Medizin, üppige Rationen)' },
+        { id: 'g', type: 'fn', test: S => [!!S.flags.k5rueck && gesund(S), pflege(S) || (kranke() ? `${kranke()} krank` : '')], text: 'Pflege die eigenen Kranken gesund (Medizin, üppige Rationen) – bei Lebensgefahr hilft nur Medizin: beim Xaver kaufen oder bei der Notburga tauschen', mark: S => { const a = Sim.events.sick().find(q => q.sev); return a ? { x: a.x, z: a.z, h: 4 } : null; }, after: 'q' },
       ],
+      // Der Rückfall: Kurz nachdem der Bub fort ist, flackert das Fieber noch einmal auf – ein Fall, den nur Medizin rettet. Wer ein Fläschchen behalten
+      // hat (oder gleich eines nachkauft – der Xaver steht noch da), verliert niemanden; wer alles weggegeben hat und nicht nachkaufen kann, zahlt dafür.
+      tick: S => {
+        const f = S.flags; if (!f.k5w_schwaig || f.k5rueck) return;
+        if (!f.k5rueckT) { f.k5rueckT = S.t + 25; return; }
+        if (S.t < f.k5rueckT) return;
+        f.k5rueck = 1;
+        const a = S.agents.find(q => q.base === 'knecht' && !q.gast && !q.arriving && !q.duty && !(q.sick > 0) && q.name !== 'Lenz') || S.agents.find(q => q.base === 'knecht' && !q.gast && !q.arriving && !(q.sick > 0) && !(q.duty && (q.duty.k === 'bote' || q.duty.k === 'wegbau')));
+        if (!a) return;
+        const med = Math.floor(S.res.medizin || 0);
+        Sim.events.trigger('plague', { warn: 0, ids: [a.id], severe: 2 });
+        Bus.emit('toast', med >= 1 ? `Das Fieber flackert noch einmal auf: ${a.name} liegt im hohen Fieber. Gut, dass noch Medizin im Haus ist.` : `Das Fieber flackert noch einmal auf: ${a.name} liegt im hohen Fieber, und im Haus ist kein Tropfen Medizin mehr. Der Xaver hat welche (12 Taler), die Notburga tauscht sie gegen Bretter – aber es eilt!`, med >= 1 ? 'good' : 'warn');
+      },
       outro: [{ who: 'sepp', get text() { const w = Sim.S.flags.k5w_schwaig; return w === 'alles' ? 'Er is g\'rennt, als hätt er Flügel. Ob\'s drent no reicht, woaß da Herrgott. Aber mir ham\'s eahna ned verwehrt.' : w === 'essen' ? 'A Sackl Mehl hat er trag\'n, da Bua, und z\'ruckg\'schaut hat er zwoamoi. Wega da Medizin. I hab weggschaut.' : 'Er hat ned bettelt und ned g\'woant. Bloß g\'nickt und is ganga. Des vergiss i schwerer, ois wenn er g\'schrian hätt.'; } }],
     },
     { id: 'danach', chapter: 5, title: 'Hinter der Kapelle',

@@ -188,8 +188,11 @@ await ev(() => localStorage.removeItem('almsim.progress.v1'));
   await start('hirtenhund');
   await sel('schaeferei'); await has('Schäferei ohne Hund', '[data-act="sfDog"]'); await has('Schäferei', '[data-act="sfBuy5"]');
   await click('[data-act="sfDog"]'); check('Hirtenhund gekauft', await ev(() => ALM.Sim.S.dogs.length === 1));
-  await ev(() => { const S = ALM.Sim.S; S.flags.wehr = true; ALM.UI.select({ kind: 'agent', ref: S.agents.find(a => a.base === 'sepp') }); }); await has('Sepp', '[data-act="kMuster"]');
-  await click('[data-act="kMuster"]'); await has('aufgebotener Sepp', '[data-act="kPre_alm"]'); await has('aufgebotener Sepp', '[data-act="kPatrol"]');
+  // Der alte Sepp bleibt in dieser Kampagne auf der Alm (Sonderauftrag 'altenteil'): Er lässt sich nicht aufbieten – ein Knecht schon
+  await ev(() => { const S = ALM.Sim.S; S.flags.wehr = true; ALM.UI.select({ kind: 'agent', ref: S.agents.find(a => a.base === 'sepp') }); }); await page.waitForTimeout(300);
+  check('Sepp bleibt daheim: kein „Aufbieten“', !(await visible('[data-act="kMuster"]')) && await ev(() => ALM.Sim.S.agents.find(a => a.base === 'sepp').duty.k === 'altenteil'));
+  await ev(() => { const S = ALM.Sim.S; ALM.UI.select({ kind: 'agent', ref: S.agents.find(a => a.base === 'knecht' && !a.duty && ALM.Sim.kampf.eligible(a)) }); }); await has('Knecht', '[data-act="kMuster"]');
+  await click('[data-act="kMuster"]'); await has('aufgebotener Knecht', '[data-act="kPre_alm"]'); await has('aufgebotener Knecht', '[data-act="kPatrol"]');
   await click('[data-act="kPre_alm"]'); check('Streife „Um die Alm“ eingerichtet', await ev(() => ALM.Sim.stat('kampf.streifen') >= 1));
   await ev(() => ALM.Sim.kampf.dismiss('all')); await page.screenshot({ path: `${out}/probe-hirtenhund.png` });
 

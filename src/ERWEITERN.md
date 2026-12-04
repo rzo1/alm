@@ -227,6 +227,34 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
 - Darstellung: `GfxWorld.WU.uLand` ist hier 2, `uFreshY` die Höhe, ab der Neuschnee liegt; Nebel und Schneetreiben richten sich danach, ob die
   Kamera über `Terrain.highZ` schaut. `BergView.jump(stockwerkId)` setzt die Kamera auf ein Stockwerk (Sprungleiste im Fenster „Steig und Gipfel“).
 
+## Saumzug – Warentransport über die Geländestufe (`Sim.saum`, `2n_saumzug.js`, `6u_saumzug_view.js`; nur Bergalm)
+
+- Gilt nur, wo es Stockwerke gibt (`Terrain.floors.length`): Dort – und nur dort – gibt es `S.saum`. Auf „Alm“, „Hochgebirge“ und in allen
+  Missionen legt das Modul nichts an und greift in nichts ein (`Sim.saum.aktiv() === false`, `stand() === null`).
+- Der Vorrat bleibt **ein Konto** (`S.res`): bezahlt wird beim Bestellen wie überall, keine Kostenprüfung ändert sich. Neu ist der Ort der
+  Baustoffe: Was über der Stufe verbaut wird (`Terrain.region` `'hoch'`/`'kar'`), wird zur **Lieferung** – `b.mat = { need, got, t, up?, rep? }`
+  an Neubau, Einbau, Ausbau (`up`) und Reparatur (`rep`), `S.berg.seg[id].job.mat` an Sicherungen. Träger (`a.duty = { k: 'saum', load:
+  { res, n } | null, to }`, höchstens `S.saum.n`) laden am Almmittelpunkt unten auf und tragen über die Route `'pass'` hinauf; `b.wartet`
+  hält Bau und Ausbau im Kern an (`20_sim.js`, zwei Stellen in `update`). Wer ein eigenes Vorhaben oben mit Material versorgen will,
+  gibt ihm ein `mat` nach diesem Muster oder ruft `Sim.saum.sicherung(segId, kosten)`.
+- **Lager oben** `S.saum.lager` (Almhütte am Hochleger, vorher Stapelplatz am Stufenkopf) ist der Teil des Vorrats, der schon oben liegt
+  (zählt in `S.res` mit, nie mehr als `S.res`); `S.saum.soll` lässt auf Vorrat tragen. Eine Last existiert nur als Auftrag ihres Trägers
+  (`a.duty.load`) – endet der Auftrag (Sturz, `endDuty`, Tod), zählt sie wieder als „unten“.
+- API: `aktiv()`, `stand()` (`{ lager, soll, sollAn, unterwegs, traeger, n, max, offen: [{ key, name, fehlt, seit }], platz, lade, weg }`),
+  `weg()` (`{ leer, voll, frei, dichte, schneise, stufen, offen }` – Wegzeiten Ladeplatz → Stufenkopf), `setSoll(ware, n)`, `setTraeger(n)`,
+  `fehlt(b)`, `text(b)` („Wartet auf Material (3 Bretter fehlen)“), `segFehlt(segId)`, `WAREN`. Bus `saum:bestellt (key)`,
+  `saum:lieferung (ware, n, ziel)`, `saum:fertig (key)`; Statistik `saum.gaenge`, `saum.getragen`, `saum.bestellt`. Kennwerte `BALANCE.saum`
+  (Traglast je Ware, Trägerzahl, Soll, Tempo mit Last im Bannwald `wald`, im Winter `winter`).
+- Tempo mit Last: `BALANCE.wald.slow/cost` gelten unverändert für alle. Nur wer auf der Bergalm nördlich des Steig-Einstiegs eine Last trägt
+  (`a.duty.load`: Saumzug, Kreuzbalken), wird im dichten Wald auf `BALANCE.saum.wald` zurückgenommen (wie `hurry()` in `2g_hochgebirge.js`).
+  `Sim.berg.schneiseFrei()` sagt, ob die Schneise frei ist – `auftrieb()` verlangt sie. `Sim.berg.X` reicht dem Saumzug die Wegfunktionen des
+  Steigs (`segById`, `pathTo`, `pathDown`, `walk`, `stormy`, `tell`, `dichte`).
+- Oberfläche: `SaumView.block(S)` (Block im Fenster „Erschließung · Steig und Gipfel“ und in der Almhütte am Hochleger). Der Hinweis an
+  Baustellen hängt an `Sim.prop(b, 'desc')` – `60_ui.js` hat für Gebäude im Bau keinen Erweiterungspunkt.
+- Alte Stände (kein `S.saum`): laufende Baustellen oben haben kein `b.mat` und werden wie früher fertig; steht oben schon eine Almhütte,
+  bekommt das Lager `BALANCE.saum.gift` als Anfangsbestand. Prüfung: `tools/test/saumzug.test.mjs` (Alt-Stand `fixtures/stand-vor-saumzug.json`),
+  `tools/probe-saumzug.mjs`, Invarianten in `tools/dauerlauf.mjs` (`saumCheck`) und `tools/chaos.mjs`.
+
 ## Wald und Rodung – `Sim.wald` (`2d_wald.js`), Waldraster im Kern
 
 - **Dichter Wald bremst** – zentral in den Kern-Wegfunktionen: `Sim.findPath` rechnet Waldzellen teurer (`BALANCE.wald.cost`), die Glättung kürzt nicht
@@ -267,7 +295,7 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
   'plague' | 'cattlePlague' | 'famine' | 'blockade'`; `opt.warn` = Vorwarnzeit in Sekunden (0 = sofort). Liefert das Ereignis oder `null`.
   Brand legen: `Sim.events.ignite(gebäudeId, ursache)` (`b.fire > 0` = brennt), löschen: `extinguish(id)`.
 - Abfragen: `active(k?)` (laufende Ereignisse mit `name`, `text`, `phase: 'warn'|'run'`, Ort `x/z`), `is(k)`, `busy()` (Katastrophe läuft oder droht –
-  eigene Zufallsgefahren sollten dann warten), `burning()`, `sick()`, `sickCows()`, `hunger()`, `hazard(id)`, `flooded(x, z)`, `blockade()`.
+  eigene Zufallsgefahren sollten dann warten), `burning()`, `sick()`, `care(bewohner)` (Pflegezustand: schwere Fälle sterben nach Pflege statt nach Würfel – Medizin rettet sofort und geht zuerst an sie, durchgehend üppige Kost rettet Stufe 1, `trigger('plague', { severe: 2 })` = Lebensgefahr, da hilft nur Medizin), `sickCows()`, `hunger()`, `hazard(id)`, `flooded(x, z)`, `blockade()`.
 - Spieleraktionen: `shore(id)` (Uferverbau), `isolate/cull/treatCow(kuhId)`, `dispatch(bewohnerId?)` (Knecht ins Tal schicken, wenn der Händler ausbleibt).
 - Bus: `event:warn` / `event:start` / `event:end` (Ereignis), `fire:start` / `fire:douse` / `fire:out`, `avalanche:hit`, `rockfall:hit`, `bridge:hit`,
   `flood:loss`, `agent:sick|cured|died|left`, `cow:sick|cured|died`, `trader:blocked`, `dispatch:start|back`, `hunger:stage`.
@@ -335,7 +363,7 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
   (`kraxenkammer`, `versteck_*`) nicht in `BUILD_ORDER` und tragen `future: true` – wer über `RES`/`BUILDINGS` läuft, prüft wie üblich `future` bzw. nimmt `RES_ORDER`.
   Freischalten in Missionen: `unlock: ['kraxenkammer', 'versteck_kreuz']`; Einbau-Verstecke und Felsnischen entstehen über `buildStash(typ, wirtId)` / `dig(pfadId)`.
 - Auslöser und Abfragen für Missionen: `reveal(pfadId | 'alle')`, `scout`, `watch`, `send({ pfad, traeger, ware, tausch, ziel, modus, alarm, bedeckung, um })`, `abort`, `order`, `fetch`, `decoy`, `distract`,
-  `addSuspicion(n)`, `suspicion()`, `level()`, `raid({ warn, streng, tip, sofort })`, `fenceCome(sek)`, `sellFence`, `bribe`, `stall`, `informant`, `attack(zollId, wehrIds)`, `stormPost()`,
+  `addSuspicion(n)`, `suspicion()`, `level()`, `raid({ warn, streng, tip, sofort, blind })` (`blind`: findet nur offene Ware und das verratene Versteck – für Durchsuchungen, die zu einem Lösungsweg gehören und nicht am Würfel hängen sollen), `fenceCome(sek)`, `sellFence`, `bribe`, `stall`, `informant`, `attack(zollId, wehrIds)`, `stormPost()`,
   `military()`, `blood()`, `atone()`, `surrender(id)`, `setBlood(n)`, `milFrist(sek, { stufe, n, still })` (Frist bis zum Ausrücken des Militärs stellen), `arrest(bewohnerId, tage, text)`, `trigger('helfer' | 'konkurrenz' | 'verraeter' | 'rache' | 'zollgast' | 'hehler' | 'nebel' | 'streife' | 'militaer')`, `status()`.
 - Bus: `schmuggel:enable | scouted | observed | run | alarm | drop | caught | released | home (gang, ertrag) | lost | raid | found (ware, wo) | raidEnd (razzia, gefunden) | suspicion (stufe, wert) |`
   `fence | gefecht (feinde, grund) | militaer (phase, info) | posten | almrecht | event | signal`. Phasen des Militärs: `warnung → trommel → da → stillgehalten | abgezogen | abgewehrt`, sonst `abgesagt`.
@@ -375,7 +403,7 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
   Puffer in der Grafikkarte liegen). Geometrien, die sich mehrere Objekte teilen (ein Vorrat, eine gemeinsame Form), vorher mit `Gfx.share(geo)` kennzeichnen.
   Zugriff: `Gfx.scene`, `Gfx.camera`, `Gfx.buildingObj(id)` (`.g` = Gruppe, `.y0`), `Gfx.agentObj(id)`, `Gfx.cowObj(id)`, Partikel `Gfx.emit/smoke/dust`.
 - Namen und Statuszeilen stammen aus dem Spielstand: in HTML-Vorlagen immer `${esc(a.name)}` (Helfer `esc` aus `00_core.js`); Meldungen (`UI.toast`) sind reiner Text.
-- Oberfläche: `UI.ext.info.typ = (b, S) => html` (Zusatz im Gebäudefenster), `UI.ext.sel.art = (sel, S) => html|null` (eigene Auswahl-Art),
+- Oberfläche: `UI.ext.info.typ = (b, S) => html` (Zusatz im Gebäudefenster), `UI.ext.bau.push((b, S) => html)` (Zusatz gleich unter der Beschreibung, in **jedem** Zustand – auch auf der Baustelle, wo `ext.info` nicht gefragt wird; z. B. „Wartet auf Material“), `UI.ext.sel.art = (sel, S) => html|null` (eigene Auswahl-Art),
   `UI.ext.act.name = (sel, S) => …` (Klick auf `data-act="name"`), `UI.ext.agent.push((a, S) => html)`, `UI.ext.cow.push((c, S) => html)` (Zusatz im Kuhfenster). Helfer `UI.ic(ware)`, `UI.bar(prozent)`, `UI.toast`, `UI.openModal`.
 - Einstellungen: `UI.ext.settings.push({ key, label, hint, type: 'toggle' })` – zusätzlicher Schalter ganz unten im Einstellungsdialog. Der Wert liegt in den
   gespeicherten Einstellungen (`almsim.settings.v1`); Module erfahren ihn beim Start und bei jeder Änderung über `Bus.on('settings', (key, wert) => …)`.

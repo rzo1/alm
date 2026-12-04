@@ -143,6 +143,19 @@ for (const seed of SEEDS) {
       if (r < 0.93 && T.floors.length && Sim.wald) return 'schneise ' + Sim.wald.clearing(-12, R() < 0.5 ? -72 : -98, 8 + R() * 10) + JSON.stringify(B.erschlossen().map(e => e.stufe));
       if (r < 0.95) { B.autoRescue(R() < 0.7); return 'auto'; }
       return 'rescue ' + !!B.rescue(); }],
+    // Saumzug (2n_saumzug.js, nur Bergalm): Hochleger öffnen/sperren, oben bauen, ausbauen, beschädigen und reparieren, Soll und Trägerzahl
+    // verstellen, Träger mit Last abziehen oder verschwinden lassen
+    [3, () => { const Z = Sim.saum, T = g.Terrain, B = Sim.berg, r = R(); if (!Z || !Z.aktiv()) return 'x'; S.res.bretter += 10;
+      const hoch = S.buildings.filter(b => T.region(b.x, b.z) === 'hoch'), tr = S.agents.filter(a => a.duty && a.duty.k === 'saum');
+      if (r < 0.15) { Sim.wald.clearing(-12, -70, 14); Sim.wald.clearing(-12, -92, 14); Sim.wald.clearing(-12, -108, 12); S.berg.seg.stufe = { s: { stufen: R() < 0.85 ? 1 : 0.3 }, job: null }; return 'saum oeffnen ' + B.offen('hochleger'); }
+      if (r < 0.4) { const t = pick(['almhuette', 'wohnhuette', 'schaeferei', 'stall', 'weide', 'unterstand', 'palisade', 'lawinenverbau']), sp = T.spots.hoch[0], x = Math.round(sp[0] + (R() - 0.5) * 70), z = Math.round(sp[1] + (R() - 0.5) * 50); if (!BUILDINGS[t]) return 'x'; const v = Sim.canPlace(t, x, z, 0); return 'saum bau ' + t + ' ' + (v.ok ? !!Sim.place(t, x, z, 0) : v.why.slice(0, 20)); }
+      if (r < 0.5) { const b = pick(hoch); if (!b) return 'x'; S.res.taler += 30; return 'saum ausbau ' + b.type + ' ' + Sim.upgrade(b.id); }
+      if (r < 0.62) { const b = pick(hoch); if (!b) return 'x'; Sim.damage(b.id, R() * 0.7, 'test'); const q = Sim.getB(b.id); return 'saum repair ' + (q ? Sim.repair(q.id) : 'zerstört'); }
+      if (r < 0.7) { const b = pick(hoch.filter(q => !BUILDINGS[q.type].fixed)); if (!b) return 'x'; return 'saum abriss ' + b.type + ' ' + Sim.demolish(b.id); }
+      if (r < 0.8) return 'saum soll ' + Z.setSoll(pick(Z.WAREN), Math.floor(R() * 30)) + ' traeger ' + Z.setTraeger(Math.floor(R() * 5));
+      if (r < 0.88) { const a = pick(tr); if (!a) return 'x'; Sim.X.endDuty(a, 'test'); a.plan = []; return 'saum abgezogen ' + a.name; }
+      if (r < 0.94) { const a = pick(tr.filter(q => q.base !== 'vroni' && q.base !== 'sepp')); if (!a) return 'x'; Sim.X.endDuty(a, 'tod'); Sim.X.freeAgent(a); S.agents.splice(S.agents.indexOf(a), 1); Bus.emit('agent:remove', a); return 'saum traeger weg ' + a.name; }
+      S.res.bretter = Math.floor(R() * 6); return 'saum vorrat leer'; }],
     [2, () => { if (NOLOAD) return 'x'; const j = JSON.stringify(S); const b = bad(S); if (b.length) note('json:' + b[0].replace(/\d+/g, '#'), 'nicht serialisierbar: ' + b.slice(0, 4)); Sim.load(JSON.parse(j)); S = Sim.S; return 'saveload'; }],
   ];
   const total = ACT.reduce((s, a) => s + a[0], 0);
@@ -164,8 +177,14 @@ for (const seed of SEEDS) {
         // Stein: Reparaturen verlangen nie Stein; ein Umbau läuft nicht ewig (auch nicht das wartende Stück eines Ring-Ausbaus)
         if (Sim.hpOf(b) < 1 && 'stein' in Sim.repairCost(b)) note('repair.stein.' + b.type, `Reparatur von ${b.type} (Stufe ${b.lvl || 0}) verlangt Stein`);
         if (b.up !== undefined && !(b.up > 0 && b.up < 400)) note('b.up.' + b.type, `${b.type} Umbau ${b.up}`);
+        // Saumzug: Lieferdaten nur auf der Bergalm und nur über der Stufe; nichts bleibt ohne Lieferung angehalten
+        if ((b.mat || b.wartet) && !(Sim.saum && Sim.saum.aktiv())) note('saum.fremd', `${b.type} trägt Lieferdaten auf einer Karte ohne Stockwerke`);
+        if (b.mat) { if (!['hoch', 'kar'].includes(g.Terrain.region(b.x, b.z))) note('saum.unten', `${b.type} wartet unterhalb der Stufe`); for (const k in b.mat.got) if (!(b.mat.got[k] >= 0 && b.mat.got[k] <= b.mat.need[k])) note('saum.got', `${b.type}: ${k} ${b.mat.got[k]}/${b.mat.need[k]}`); }
+        if (b.wartet && !b.mat) { const k = 'sw' + b.id; if (!evSince.has(k)) evSince.set(k, S.t); else if (S.t - evSince.get(k) > 5) note('saum.haelt', `${b.type} ist angehalten ohne offene Lieferung`); } else evSince.delete('sw' + b.id);
       }
+      if (S.saum) { for (const k in S.saum.lager) if (!(S.saum.lager[k] >= 0) || S.saum.lager[k] !== Math.floor(S.saum.lager[k])) note('saum.lager', `Lager oben ${k} = ${S.saum.lager[k]}`); if (!g.Terrain.floors.length) note('saum.fremd', 'S.saum auf einer Karte ohne Stockwerke'); }
       for (const a of S.agents) {
+        if (a.duty && a.duty.k === 'saum' && !a.duty.load && (a.carry === 'stamm' || a.carry === 'korb')) note('saum.luft', `${a.name} trägt sichtbar eine Last ohne Ladung`);
         if (!Number.isFinite(a.x) || !Number.isFinite(a.z)) note('a.pos', `${a.name} ${a.x},${a.z} duty=${JSON.stringify(a.duty)} plan=${JSON.stringify(a.plan[0]).slice(0, 200)}`);
         if (a.job) { const b = Sim.getB(a.job); if (!b) note('a.job.gone', `${a.name} job ${a.job} fehlt`); else if (!Sim.crewOf(b).includes(a)) note('a.job.notcrew.' + b.type, `${a.name} job=${b.type}#${b.id} aber nicht in crew (worker=${b.worker}, crew=${JSON.stringify(b.crew)}) duty=${JSON.stringify(a.duty)}`); }
         if (a.onTower && !(a.duty && a.duty.k === 'turm')) note('a.onTower', `${a.name} onTower ohne Turmdienst, duty=${JSON.stringify(a.duty)}`);

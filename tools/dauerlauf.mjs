@@ -226,6 +226,8 @@ function player() {
     if (B.kreuz().st === 5 && B.kreuz().hp < 1 && !B.kreuz().fix) B.kreuzRepair();
     if (S.res.bretter > 70 && !B.storm() && !B.segments().some(s => s.job)) { const s = B.segments().find(q => B.options(q.id).some(o => o.ok)); if (s) B.secure(s.id, B.options(s.id).find(o => o.ok).art); }
     if (Terrain.floors.length) erschliessen(B);
+    // Saumzug: ab dem zwölften Tag hält der Spieler oben mehr auf Vorrat und stellt einen dritten Träger ab
+    if (Sim.saum && Sim.saum.aktiv() && S.day >= 12 && Sim.saum.stand().soll.bretter < 12) { Sim.saum.setSoll('bretter', 12); Sim.saum.setSoll('eisen', 3); Sim.saum.setTraeger(3); }
   }
 }
 // Bergalm: die Stockwerke von unten nach oben erschließen, wie es ein Spieler täte
@@ -387,7 +389,7 @@ const SHEEP_STATES = ['g', 's', 'd'];
 const GUEST_STATES = ['walk', 'eat', 'rest', 'away', 'sleep'];
 const bergSeit = new Map(), tourSeit = { id: 0, t: 0, leer: 0 };   // Gast-Id → seit wann am Berg; laufende Führung; Führer ohne Führung am Berg
 // Höchstdauer eines Sonderauftrags in Spielsekunden (ein Spieltag = 720 s Tag + kurze Nacht)
-const DUTY_MAX = { eier: 500, kadaver: 1200, feuer: 900, loeschen: 1200, krank: 4 * 720, leave: 600, wegbau: 2200, down: 300, wehr: 1e9, turm: 1e9, mahd: 1e9, fest: 700, kater: 200, fuehrer: 1e9, trieb: 3600, schwarz: 6 * 720, dach: 600, weg: 600, bote: 1500, heimzug: 900, ruhe: 1e9, spalte: (BALANCE.berg ? BALANCE.berg.fall.freeze : 300) + 60, bergung: 700, steigbau: 4 * 720, kreuz: 8 * 720 };
+const DUTY_MAX = { eier: 500, kadaver: 1200, feuer: 900, loeschen: 1200, krank: 4 * 720, leave: 600, wegbau: 2200, down: 300, wehr: 1e9, turm: 1e9, mahd: 1e9, fest: 700, kater: 200, fuehrer: 1e9, trieb: 3600, schwarz: 6 * 720, dach: 600, weg: 600, bote: 1500, heimzug: 900, ruhe: 1e9, spalte: (BALANCE.berg ? BALANCE.berg.fall.freeze : 300) + 60, bergung: 700, steigbau: 4 * 720, kreuz: 8 * 720, saum: 1500 };
 const fin = v => typeof v === 'number' && Number.isFinite(v);
 const STATUS = flag('status'), statusT = new Map();
 const track = new Map();      // Bewohner-Id → { duty, dutyT, step, stepT, empty, pos, posT }
@@ -401,8 +403,44 @@ function badJSON(o, path, out) {
   for (const k in o) badJSON(o[k], path + '.' + k, out);
 }
 const busyMid = new Set(); let mid = false;
+// Saumzug (2n_saumzug.js, nur Bergalm): Lieferungen, Lager oben und Lasten bleiben stimmig; keine Baustelle oben wartet länger als
+// BALANCE.saum.frist Tage auf Material, das unten liegt und getragen werden könnte; keine Last ohne Träger; nichts davon auf anderen Karten
+const saumSeit = new Map();
+function saumCheck() {
+  const M = S.saum, SZ = Sim.saum;
+  if (!Terrain.floors.length) {
+    if (M !== undefined || (SZ && SZ.aktiv())) fail('saum-fremd', 'Der Saumzug hat auf dieser Landschaft einen Zustand angelegt');
+    for (const b of S.buildings) if (b.mat || b.wartet) fail('saum-fremd', `Gebäude ${b.type}#${b.id} trägt Lieferdaten des Saumzugs`);
+    for (const a of S.agents) if (a.duty && a.duty.k === 'saum') fail('saum-fremd', `${a.name} trägt im Saumzug – auf einer Karte ohne Stockwerke`);
+    return;
+  }
+  if (!M || !SZ.aktiv()) { fail('saum-fehlt', 'Auf der Bergalm fehlt der Zustand des Saumzugs (S.saum)'); return; }
+  for (const k in M.lager) { const n = M.lager[k]; if (!fin(n) || n < 0 || n !== Math.floor(n)) fail('saum-lager', `Lager oben: ${k} = ${n}`); else if (n > Math.floor(S.res[k] || 0) + BALANCE.saum.traegerMax * 4) fail('saum-lager-mehr', `Im Lager oben liegt mehr ${k} (${n}), als es im Vorrat gibt (${S.res[k]})`); }
+  for (const k in M.soll) if (!fin(M.soll[k]) || M.soll[k] < 0 || M.soll[k] > BALANCE.saum.sollMax) fail('saum-soll', `Sollbestand ${k} = ${M.soll[k]}`);
+  const st = SZ.stand(), tr = S.agents.filter(a => a.duty && a.duty.k === 'saum');
+  if (tr.length > BALANCE.saum.traegerMax) fail('saum-traeger', `${tr.length} Träger gleichzeitig (höchstens ${BALANCE.saum.traegerMax})`);
+  for (const a of tr) { const l = a.duty.load; if (l && !(l.n >= 1 && l.n <= (BALANCE.saum.last[l.res] || BALANCE.saum.lastStd) && S.res[l.res] !== undefined)) fail('saum-last', `${a.name} trägt eine unmögliche Last`, l); }
+  // keine Last „in der Luft“: Wer keine Traglast (mehr) hat, trägt auch nichts auf der Schulter – und umgekehrt
+  for (const a of S.agents) if ((a.carry === 'stamm' || a.carry === 'korb') && a.duty && a.duty.k === 'saum' && !a.duty.load) fail('saum-luft', `${a.name} trägt sichtbar eine Last (${a.carry}), hat aber keine geladen`, { duty: a.duty, plan: a.plan.slice(0, 2) });
+  for (const b of S.buildings) {
+    if (b.wartet && !b.mat) { if (!seen.has('sw' + b.id)) seen.set('sw' + b.id, S.t); else if (S.t - seen.get('sw' + b.id) > 5) fail('saum-haelt', `${b.type}#${b.id} ist angehalten (b.wartet), obwohl keine Lieferung offen ist`); } else seen.delete('sw' + b.id);
+    if (!b.mat) continue;
+    if (Terrain.region(b.x, b.z) !== 'hoch' && Terrain.region(b.x, b.z) !== 'kar') fail('saum-unten', `${b.type}#${b.id} wartet unterhalb der Stufe auf eine Lieferung`);
+    for (const k in b.mat.got) if (!fin(b.mat.got[k]) || b.mat.got[k] < 0 || b.mat.got[k] > (b.mat.need[k] || 0)) fail('saum-got', `${b.type}#${b.id}: geliefert ${k} ${b.mat.got[k]} von ${b.mat.need[k]}`);
+  }
+  // Wartezeit je Lieferung: Die Uhr läuft nur, solange getragen werden kann (Stufen stehen bzw. es geht um die Stufen selbst)
+  const offen = Sim.berg.offen('hochleger'), keys = new Set();
+  for (const o of st.offen) {
+    keys.add(o.key);
+    if (!offen && o.key !== 'seg:stufe') { saumSeit.delete(o.key); continue; }
+    if (!saumSeit.has(o.key)) saumSeit.set(o.key, S.t);
+    else if (S.t - saumSeit.get(o.key) > BALANCE.saum.frist * BALANCE.dayLength) fail('saum-wartet', `„${o.name}“ wartet seit ${((S.t - saumSeit.get(o.key)) / BALANCE.dayLength).toFixed(1)} Tagen auf Material, das unten liegt (${JSON.stringify(o.fehlt)}; Träger ${st.traeger.length}/${st.n})`, { offen: st.offen.length, traeger: st.traeger, weg: st.weg });
+  }
+  for (const k of [...saumSeit.keys()]) if (!keys.has(k)) saumSeit.delete(k);
+}
 function check() {
   const X = Sim.X, ids = new Set(S.buildings.map(b => b.id)), agentIds = new Set(S.agents.map(a => a.id));
+  saumCheck();
   // Waren
   for (const k of RES_ORDER) {
     const v = S.res[k];
@@ -615,6 +653,8 @@ if (Terrain.floors.length) {   // Bergalm: die Erschließung muss von unten bis 
   console.log('Erschließung (höchster Stand): ' + Object.keys(ERSCH.max).map(k => `${k}=${ERSCH.max[k]}/3`).join(' ') + ` · Gebäude am Hochleger: ${S.buildings.filter(b => Terrain.region(b.x, b.z) === 'hoch').map(b => b.type).join(', ') || '–'}`);
   for (const k of ['hochleger', 'joch', 'gipfel']) if (!(ERSCH.max[k] >= 3)) fail('erschliessung', `Stockwerk „${k}“ wurde nicht vollständig erschlossen (Stand ${ERSCH.max[k] || 0}/3)`);
 }
+if (Terrain.floors.length) { const st = Sim.saum.stand(); console.log(`Saumzug: ${Sim.stat('saum.gaenge')} Gänge, ${Sim.stat('saum.getragen')} Stück getragen, ${Sim.stat('saum.bestellt')} Lieferungen · Lager oben ${JSON.stringify(st.lager)}, Soll ${JSON.stringify(st.soll)}, offen ${st.offen.length} · Weg mit Last ${st.weg.voll} s (frei ${st.weg.frei} s)`);
+  if (!(Sim.stat('saum.gaenge') > 0)) fail('saum-nie', 'Im ganzen Lauf wurde keine Last über den Steig getragen'); }
 // Gipfel (alle Landschaften): Der Berg-Spieler muss den Klettersteig gebaut, Bergzeug gekauft und das Kreuz geweiht haben – und am Ende ist kein Bergzeug verschollen
 { const B = Sim.berg, z = B.zeug(); console.log(`Gipfel: Kreuz ${B.kreuz().stage}, Klettersteig ${B.offen('gipfel') ? 'gangbar' : 'gesperrt (' + B.sperre().name + ')'}, Bergzeug ${z.gesamt} (${z.unterwegs} unterwegs), verloren ${Sim.stat('berg.zeugVerloren')}`);
   if (YEARS >= 2 && !(Sim.stat('berg.kreuz') >= 1)) fail('gipfelkreuz', `Das Gipfelkreuz wurde nicht geweiht (Stand: ${B.kreuz().stage}, Klettersteig ${B.offen('gipfel') ? 'gangbar' : 'gesperrt'}, Bergzeug ${z.gesamt})`); }

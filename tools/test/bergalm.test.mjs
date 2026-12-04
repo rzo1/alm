@@ -123,7 +123,9 @@ test('Erschließung in Etappen: Schneise, Stufen, zweite Alm am Hochleger mit ei
   const t1 = wegzeit(g, von, bis);
   // 2. Stufen und Leitern: ein Bautrupp baut sie
   const b0 = S.res.bretter; assert.equal(B.secure('stufe', 'stufen').ok, true); assert.equal(S.res.bretter, b0 - g.BALANCE.berg.secure.stufen.cost.bretter);
-  g.run(6); assert.ok(duty(g, 'steigbau').length >= 1);
+  // erst tragen Träger das Material an den Stufenfuß (Saumzug, 2n_saumzug.js), dann rückt der Bautrupp aus
+  g.run(6); assert.ok(duty(g, 'saum').length >= 1); assert.equal(duty(g, 'steigbau').length, 0); assert.equal(seg(g, 'stufe').job.wartet, true);
+  assert.ok(g.run(900, () => duty(g, 'steigbau').length >= 1) >= 0, 'Bautrupp rückt aus, sobald das Material am Stufenfuß liegt'); assert.equal(seg(g, 'stufe').job.wartet, false);
   assert.ok(g.run(3000, () => seg(g, 'stufe').arten.stufen === 1) >= 0, 'Stufen gebaut'); g.run(3);
   assert.equal(ersch(g, 'hochleger').zustand, 'steig'); assert.equal(B.offen('hochleger'), true); assert.match(ersch(g, 'hochleger').hinweis, /Almhütte/);
   const t2 = wegzeit(g, von, bis);

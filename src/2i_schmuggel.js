@@ -34,6 +34,8 @@
 //   bribe(taler) · stall() · informant()             bestechen · Razzia hinhalten · doppeltes Spiel (Falschmeldung)
 //   stashes() · stash(id) · hide(id, ware, n) · take(id, ware, n) · buildStash(typ, wirtId) · dig(pfadId)   Verstecke
 //   raid(opt)                           Razzia auslösen: { warn: s, streng, tip: verstecksId, sofort: true (ohne Figuren, liefert das Ergebnis) }
+//                                       blind: true – die Finanzer suchen nur nach offener Ware (und im verratenen Versteck `tip`): gute Verstecke halten
+//                                       sicher, wer schlampt, wird gefunden. Läuft schon eine Razzia, wird diese „blind“ (für Missionen: Falschmeldung, Hinhalten)
 //   fence() · fenceCome(sek) · sellFence(ware, n) · price(ware) · cost(ware)   Hehler
 //   setHouse(ware, an) · house()        Gasthaus-Ausschank unter der Hand / Eigenverbrauch (Salz in der Käserei, Kaffee für die Leute)
 //   attack(zollId, wehrIds?)            Angriffsbefehl: Die Streife wird zum Gegner (S.zoll → S.foes) → Feinde
@@ -890,6 +892,7 @@ Sim.schmuggel = (() => {
       const h = sb.host && Sim.getB(sb.host);
       if (sb.id !== b.id && sb.host !== b.id && !(h && h.host === b.id)) continue;
       const w = s.lager[sb.id]; if (!w || !anyW(w)) continue;
+      if (rz.blind && rz.tip !== sb.id) continue;   // falsche Fährte / hingehalten: Sie klopfen keine Böden ab – nur Offenes (und das verratene Versteck) fällt ihnen in die Hand
       const p = rz.tip === sb.id ? 1 : clamp(q * (1 - BUILDINGS[sb.type].versteck.guete), 0.02, 0.95);
       if (rnd() >= p) continue;
       for (const k in w) if (w[k] > 0) nimm(k, w[k], sb, rz);
@@ -920,8 +923,11 @@ Sim.schmuggel = (() => {
     return found;
   }
   function raid(opt) {
-    const S = st(), s = M(), o = opt || {}; if (!on() || (s.razzia && !o.sofort)) return null;
+    const S = st(), s = M(), o = opt || {};
+    if (on() && s.razzia && s.razzia.st !== 'ab' && !o.sofort && o.blind) { s.razzia.blind = true; return s.razzia; }   // ('ab': schon vorbei, der Trupp steigt nur noch ab)
+    if (!on() || (s.razzia && !o.sofort)) return null;
     const rz = { st: 'warn', t: o.warn || 0, streng: !!o.streng, q: (o.streng ? C.razzia.streng : C.razzia.q) * (o.q || 1), tip: o.tip || 0, fund: {}, strafe: 0, gr: 0 };
+    if (o.blind) rz.blind = true;
     if (o.sofort) { for (const b of razziaListe(rz)) durchsuche(b, rz.q, rz); razziaEnde(rz); return rz; }
     s.razzia = rz;
     if (rz.t > 0 && S.mode !== 'menu') toast('Der Briefträger hat es gezwitschert: Die Zollwache kommt zur Hausdurchsuchung herauf. Schaff die Ware in die Verstecke!', 'warn');
