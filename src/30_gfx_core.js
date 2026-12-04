@@ -44,7 +44,7 @@ const GfxCore = (() => {
     uSnowAmt: { value: 0 },                                // Winter 0…1: Schnee auf Dächern, Bäumen und Felsen
   };
   // env.fog = zusätzlicher Nebel 0…1 (setzen Module, z. B. Wettersturz); im Hochgebirge ist die Luft klarer, der Himmel tiefer blau
-  const env = { sunDir: new THREE.Vector3(), elev: 1, night: 0, flash: 0, fogCol: new THREE.Color(), zen: new THREE.Color(), hor: new THREE.Color(), exposure: 1, fog: 0, fogHi: 0, hiK: 0, hiZ: null, hiW: 24 };   // fogHi/hiK/hiZ/hiW: Wetter nach dem Ort (Bergalm) – Nebel 0…1 und Anteil Schnee statt Regen nördlich von z = hiZ, Übergang ± hiW
+  const env = { sunDir: new THREE.Vector3(), elev: 1, night: 0, flash: 0, fogCol: new THREE.Color(), zen: new THREE.Color(), hor: new THREE.Color(), exposure: 1, fog: 0, fogHi: 0, hiK: 0, hiZ: null, hiW: 24, hiY: 0, hiR: 200 };   // fogHi/hiK/hiZ/hiW: Wetter nach dem Ort (Bergalm) – Nebel 0…1 und Anteil Schnee statt Regen nördlich von z = hiZ, Übergang ± hiW; hiY/hiR = Geländehöhe am Kameraziel und größte Sichtweite dafür (Regen/Schnee richten sich nach dem Boden, vor dem sie im Bild stehen)
   let sun, hemi, sky, skyMat;
   // --- Post ---
   let rtScene, rtAO, rtComp, rtLDR, bloomRT = [], quadScene, quadCam, quad;

@@ -213,6 +213,9 @@ const GfxWorld = (() => {
     // Landschaftsart: uLand = 1 im Hochgebirge, uLandTex = R Eis · G Spaltenrisse · B Geröll · A Firn/Schneeflecken (2 Bildpunkte je Meter),
     // uTL = Obergrenze des Bergwalds an den fernen Hängen, uFresh = Neuschnee 0…1 (Wettersturz; setzt 6i_hochgebirge_view.js)
     uLand: { value: 0 }, uLandTex: { value: null }, uTL: { value: 120 }, uFresh: { value: 0 },
+    // uBackTex (Hochgebirge/Bergalm, 1 Bildpunkt je 4 m): R = Kulisse innerhalb des Detailgitters (außerhalb der Spielfläche: Relief, Felsinseln
+    // im Schnee wie im Panorama), G = Abbruchkante dort (der Schnee weicht unregelmäßig von der Kante zurück)
+    uBackTex: { value: null },
     uFreshY: { value: -1000 },   // Neuschnee liegt erst ab dieser Höhe (Bergalm: nur über der Stufe; sonst überall); uLand = 2 auf der Bergalm
     uWet: U.uWet, uSkyRefl: U.uSkyRefl };
 
@@ -267,13 +270,26 @@ const GfxWorld = (() => {
   }
   // Landschaftstextur des Hochgebirges: Eis, Spaltenrisse, Geröll (auch Steinschlagrinnen), Firn und Schneeflecken (auch Lawinenstriche).
   // Auf der Alm eine leere 1×1-Textur – der Shader rechnet dann nichts davon ein.
-  let landT = null, landZero = null;
+  let landT = null, landZero = null, backT = null;
   function buildLand() {
     if (landT && landT !== landZero) landT.dispose();
     const hgl = !!Terrain.glacier, hz = Terrain.highZ;
     WU.uLand.value = hgl ? (hz !== null ? 2 : 1) : 0; WU.uTL.value = Terrain.treeline - 30;
     WU.uFreshY.value = hz !== null ? Terrain.treeline - 8 : -1000;
-    if (!hgl) { landZero = landZero || new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat); landZero.needsUpdate = true; landT = WU.uLandTex.value = landZero; return; }
+    if (backT) backT.dispose(); backT = null;
+    if (!hgl) { landZero = landZero || new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat); landZero.needsUpdate = true; landT = WU.uLandTex.value = WU.uBackTex.value = landZero; return; }
+    {   // Kulissenanteil und Abbruchkanten außerhalb der Spielfläche (nur gelesen aus dem Gelände – die Geländedaten bleiben, wie sie sind)
+      const BS = MW / 4, b = new Uint8Array(BS * BS * 4), R = Terrain.PLAY_R, xw = Terrain.xLimit, pz = Terrain.playZ;
+      for (let j = 0; j < BS; j++) for (let i = 0; i < BS; i++) {
+        const x = (i + 0.5) / BS * MW - MW / 2, z = (j + 0.5) / BS * MW - MW / 2, out = smooth(6, 30, Math.max(Math.hypot(x, z) - R, Math.abs(x) - xw, z - pz));
+        if (out <= 0) continue;
+        const h = Terrain.h(x, z); let lo = h, e = 0;   // e: 1 unmittelbar an einer Kante (≥ 8 m Abbruch), läuft über 30 m ins Flache aus
+        for (const r of [6, 12, 18, 24, 30]) { for (let a = 0; a < 8; a++) lo = Math.min(lo, Terrain.h(x + Math.cos(a * Math.PI / 4) * r, z + Math.sin(a * Math.PI / 4) * r)); e = Math.max(e, smooth(8, 16, h - lo) * (1 - (r - 6) / 30)); }
+        const flat = smooth(0.6, 0.3, Math.max(Math.abs(Terrain.h(x + 3, z) - Terrain.h(x - 3, z)), Math.abs(Terrain.h(x, z + 3) - Terrain.h(x, z - 3))) / 6);   // nur auf ebenen Flächen – ein Hang ist keine Kante
+        b[(j * BS + i) * 4] = out * 255; b[(j * BS + i) * 4 + 1] = out * e * flat * 255;
+      }
+      backT = new THREE.DataTexture(b, BS, BS, THREE.RGBAFormat); backT.minFilter = backT.magFilter = THREE.LinearFilter; backT.needsUpdate = true; WU.uBackTex.value = backT;
+    }
     const d = new Uint8Array(MS * MS * 4), N = Terrain.noise, G = Terrain.glacier, strips = (l, x, z, soft) => { let m = 0; for (const q of l) { const t = clamp((x - q.x) * -q.dx + (z - q.z) * -q.dz, -4, q.len), dd = Math.hypot(x - (q.x - q.dx * t), z - (q.z - q.dz * t)), w = q.w * (0.35 + 0.65 * (1 - Math.max(0, t) / q.len)); m = Math.max(m, (1 - smooth(w * 0.5, w * 0.5 + soft, dd)) * (1 - smooth(q.len * 0.7, q.len, t))); } return m; };
     for (let j = 0; j < MS; j++) for (let i = 0; i < MS; i++) {
       const x = (i + 0.5) / MS * MW - MW / 2, z = (j + 0.5) / MS * MW - MW / 2, o = (j * MS + i) * 4;
@@ -325,7 +341,7 @@ const GfxWorld = (() => {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix*vec4(transformed,1.)).xyz; vWN = normalize(mat3(modelMatrix)*objectNormal);');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vWP; varying vec3 vWN; uniform sampler2D uNoiseTex, uMaskTex, uLandTex; uniform float uSnowS, uWet, uMapW, uMapH, uLand, uTL, uFresh, uFreshY; uniform vec3 uSkyRefl, uSeasonT; float tRough, tHgt, tSky;
+        varying vec3 vWP; varying vec3 vWN; uniform sampler2D uNoiseTex, uMaskTex, uLandTex, uBackTex; uniform float uSnowS, uWet, uMapW, uMapH, uLand, uTL, uFresh, uFreshY; uniform vec3 uSkyRefl, uSeasonT; float tRough, tHgt, tSky;
         ${GLSL_MEADOW}
         vec3 bumpN(vec3 sp, vec3 N, float h){
           vec3 sx = dFdx(sp), sy = dFdy(sp); vec3 r1 = cross(sy, N), r2 = cross(N, sx); float det = dot(sx, r1);
@@ -426,7 +442,7 @@ const GfxWorld = (() => {
           }
           float snowAlt = smoothstep(uSnowS-12., uSnowS+26., wp.y + (n1-0.5)*90. + (n2-0.5)*26.), snow = snowAlt * smoothstep(0.82, 0.5, slope);
           vec3 sc = mix(vec3(0.86,0.92,1.0), vec3(0.62,0.80,0.93), smoothstep(0.55,0.9,n2)*smoothstep(0.25,0.05,slope));   // Gletschereis
-          float back = 0.;
+          float back = 0., backIn = 0.;
           if (uLand > 0.5) {
             // Hochgebirge/Bergalm: Schnee hält nur, wo es nicht zu steil ist – in den Felsbändern (folgen den Höhenlinien) nur auf Absätzen;
             // an Flanken ist er blau verschattet, auf Rücken vom Wind verharscht. Das gibt dem Gipfel und der Kulisse dahinter Kontur.
@@ -434,18 +450,25 @@ const GfxWorld = (() => {
             float sl = slope + (n3-0.5)*0.10 + (n2-0.5)*0.10;
             float fb = smoothstep(0.50, 0.66, texture2D(uNoiseTex, vec2(wp.y*0.017 + n1*0.5, n4*0.6 + 0.21)).r);
             float hold = mix(smoothstep(0.60, 0.36, sl), smoothstep(0.34, 0.15, sl), fb);
+            // Kulisse innerhalb des Detailgitters (Schneeflächen jenseits der Spielfläche, z. B. hinter dem Gipfel der Bergalm): dieselbe Gliederung
+            vec2 bk = texture2D(uBackTex, muv).rg;   // (am Rand des Gitters setzt sich der Randwert fort – kein Sprung zum Zwischenring)
+            backIn = bk.r; float bb = max(back, backIn);
             // abgeblasene Rücken und Felsinseln in der flachen Kulisse
-            hold *= 1. - back*smoothstep(0.56, 0.68, n1*0.55 + n2*0.45)*smoothstep(0.02, 0.10, slope + n3*0.05)*0.85;
+            hold *= 1. - bb*smoothstep(0.56, 0.68, n1*0.55 + n2*0.45)*smoothstep(0.02, 0.10, slope + n3*0.05)*0.85;
+            // an Abbruchkanten weicht der Schnee in Buchten zurück – die schnurgerade Kante einer Geländestufe wird so gebrochen
+            hold *= 1. - smoothstep(0.40, 0.60, bk.g + texture2D(uNoiseTex, wp.xz*0.011 + 0.31).r*0.75 + n3*0.25 - 0.5)*smoothstep(0., 0.15, bk.g)*smoothstep(0.22, 0.10, slope);   // (nur im Flachen – am Gipfel selbst entscheidet die Steilheit)
             snow = snowAlt*hold;
+            // Mulden und Windgangeln: großflächige blaugraue Schattierung, damit die Fläche nicht ausbrennt (wirkt auch ohne Detailnormalen)
+            sc = mix(sc, vec3(0.55,0.66,0.86), backIn*smoothstep(0.38, 0.62, texture2D(uNoiseTex, wp.xz*0.0037 + 0.63).g*0.7 + n2*0.3)*0.55);
             sc = mix(sc, vec3(0.66,0.76,0.92), smoothstep(0.08, 0.45, slope)*0.55);
             sc = mix(sc, vec3(0.74,0.82,0.93), smoothstep(0.45, 0.75, n4*0.55 + n2*0.45)*0.45);
             sc *= 0.93 + 0.07*n3;
           }
           col = mix(col, sc, snow);
           tRough = mix(tRough, 0.55, snow); tHgt *= 1.-snow*0.85;
-          if (back > 0.) {
+          if (back + backIn > 0.) {
             // Kulisse: gröberes Relief aus dem Rauschen (Rippen, Mulden) und eine Dunststaffelung nach der Entfernung
-            tHgt += back*(n2*2.2 + n1*7.);
+            tHgt += max(back, backIn*snowAlt)*(n2*2.2 + n1*7.);
             col = mix(col, vec3(0.42,0.52,0.70), back*smoothstep(uMapH, uMapH+420., max(abs(wp.x), abs(wp.z)))*0.32);
           }
           col *= 1. - uWet*0.32*(1.-snow); tRough = mix(tRough, 0.45, uWet*(1.-snow)); tSky = max(tSky, uWet*0.1*(1.-snow));

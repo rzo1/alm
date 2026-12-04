@@ -16,8 +16,12 @@ const BergView = (() => {
   // Früher schaltete das hart um (Kameraziel nördlich der Stufe oder nicht). Jetzt hängt es am Ort: Nördlich von HI_Z() fällt Schnee und
   // steht der Nebel, südlich regnet es – dazwischen ein Band von ± HI_W m, in dem beides ineinander übergeht (GfxCore.env.hiZ/hiK/fogHi;
   // Regen: 36_gfx.js, Nebel: 30_gfx_core.js, Schneetreiben: hier). hiAt(z) = Anteil „oben“ an einer Stelle (für Anzeige und Prüfskripte).
+  // Regenstreifen und Flocken schweben nah vor der Kamera: Ob einer gezeichnet wird, entscheidet deshalb der Boden, vor dem er im Bild
+  // steht (Sehstrahl bis zur Höhe des Kameraziels, env.hiY, höchstens env.hiR weit) – so stimmt das Bild auch in der Totale. Der Regen setzt erst talwärts des
+  // Schneebands ein (HI_Z … HI_Z + 2·HI_W, rainAt), damit über der Stufe keine Streifen ins Bild ragen.
   const HI_W = 20, HI_Z = () => Terrain.highZ + 22;
   const hiAt = z => Terrain.highZ === null ? 1 : 1 - smooth(HI_Z() - HI_W, HI_Z() + HI_W, z);
+  const rainAt = z => Terrain.highZ === null ? 1 : smooth(HI_Z(), HI_Z() + 2 * HI_W, z);
 
   // -------------------------------- Symbole --------------------------------
   Icons.D.eisen = g => {
@@ -180,16 +184,18 @@ const BergView = (() => {
     const n = Math.round(q.rain * 1.4), base = new Float32Array(n * 3); for (let i = 0; i < n * 3; i++) base[i] = Math.random();
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(base, 3));
     snowMat = snowMat || new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms: { uTime: GfxCore.U.uTime, uC: { value: new THREE.Vector3() }, uSnow: { value: 0 }, uAmbCol: GfxCore.U.uAmbCol, uWind: GfxCore.U.uWind, uPx: { value: 300 }, uHi: { value: new THREE.Vector2(0, 0) } },
-      vertexShader: `uniform float uTime, uSnow, uWind, uPx; uniform vec3 uC; uniform vec2 uHi; varying float vA;
+      transparent: true, depthWrite: false, uniforms: { uTime: GfxCore.U.uTime, uC: { value: new THREE.Vector3() }, uSnow: { value: 0 }, uAmbCol: GfxCore.U.uAmbCol, uWind: GfxCore.U.uWind, uPx: { value: 300 }, uHi: { value: new THREE.Vector3(0, 0, 0) }, uHiR: { value: 200 }, uFar: { value: 0 } },
+      vertexShader: `uniform float uTime, uSnow, uWind, uPx; uniform vec3 uC, uHi; uniform float uHiR; varying float vA;
         void main(){ vec3 b = position, p; float sp = 3.2 + b.x*2.4;
           p.y = mod(b.y*46. - uTime*sp, 46.) - 18.;
           p.xz = mod(b.xz*76. + vec2(uTime*uWind*3.4 + sin(uTime*0.9 + b.y*40.)*1.2, uTime*uWind*1.3 + cos(uTime*0.7 + b.x*40.)*1.2) - uC.xz, 76.) - 38.;
           vec4 mv = viewMatrix*vec4(uC + p, 1.);
           vA = step(fract(b.z*17.37 + b.x*3.1), uSnow) * (0.55 + 0.4*b.y);
-          if (uHi.y > 0.) vA *= 1. - smoothstep(uHi.x - uHi.y, uHi.x + uHi.y, uC.z + p.z);   // Bergalm: Schnee nur über der Stufe, zum Tal hin dünnt er aus
+          if (uHi.y > 0.) {   // Bergalm: Schnee nur über der Stufe, zum Tal hin dünnt er aus – nach dem Boden, vor dem die Flocke im Bild steht (Sehstrahl bis zur Höhe des Kameraziels)
+            vec3 d = uC + p - cameraPosition; float t = clamp(d.y < -1e-3 ? (uHi.z - cameraPosition.y)/d.y : 1e4, 1., uHiR/max(length(d), 1.));
+            vA *= 1. - smoothstep(uHi.x - uHi.y, uHi.x + uHi.y, cameraPosition.z + d.z*t); }
           gl_PointSize = clamp(uPx*(0.07 + 0.06*b.z)/max(-mv.z, 1.), 1., 7.); gl_Position = projectionMatrix*mv; }`,
-      fragmentShader: `varying float vA; uniform vec3 uAmbCol; void main(){ if (vA < 0.01) discard; vec2 d = gl_PointCoord - 0.5; float r = dot(d, d); if (r > 0.25) discard; gl_FragColor = vec4(vec3(0.95,0.97,1.0)*(uAmbCol*0.7+0.25), vA*(1.-r*3.2)); }`,
+      fragmentShader: `varying float vA; uniform vec3 uAmbCol; uniform float uFar; void main(){ if (vA < 0.01) discard; vec2 d = gl_PointCoord - 0.5; float r = dot(d, d); if (r > 0.25) discard; gl_FragColor = vec4(vec3(0.95,0.97,1.0)*(uAmbCol*0.7+0.25)*(1. + 0.7*uFar), min(vA*(1. + 0.6*uFar), 1.)*(1.-r*3.2)); }`,
     });
     snowMesh = new THREE.Points(g, snowMat); snowMesh.frustumCulled = false; snowMesh.renderOrder = 6; snowMesh.visible = false; Gfx.scene.add(snowMesh);
   }
@@ -214,15 +220,15 @@ const BergView = (() => {
     const ws = S.berg.ws, storm = S.weather.type === 'wettersturz' || !!(ws && ws.phase === 'run'), env = GfxCore.env;
     if (Terrain.highZ === null) {      // Hochgebirge: der Wettersturz gilt überall
       fogK = lerp(fogK, storm ? 1 : 0, Math.min(1, dt * 0.35)); snowK = lerp(snowK, storm ? 1 : 0, Math.min(1, dt * 0.6));
-      env.fog = fogK < 0.002 ? 0 : fogK; env.fogHi = env.hiK = 0; env.hiZ = null; snowMat.uniforms.uHi.value.set(0, 0);
+      env.fog = fogK < 0.002 ? 0 : fogK; env.fogHi = env.hiK = 0; env.hiZ = null; snowMat.uniforms.uHi.value.set(0, 0, 0);
     } else {                           // Bergalm: oben Schneetreiben im Nebel, unten Regen – nach dem Ort, nicht nach der Kamera
       stormK = lerp(stormK, storm ? 1 : 0, Math.min(1, dt * 0.5)); if (stormK < 0.002 && !storm) stormK = 0;
       snowK = stormK; fogK = stormK * lerp(0.12, 1, hiAt(Gfx.Cam.z));
-      env.fog = stormK * 0.12; env.fogHi = stormK; env.hiK = stormK; env.hiZ = HI_Z(); env.hiW = HI_W; snowMat.uniforms.uHi.value.set(HI_Z(), HI_W);
+      env.fog = stormK * 0.12; env.fogHi = stormK; env.hiK = stormK; env.hiZ = HI_Z(); env.hiW = HI_W; env.hiY = Terrain.h(Gfx.Cam.x, Gfx.Cam.z); env.hiR = snowMat.uniforms.uHiR.value = Gfx.Cam.dist * 1.6 + 60; snowMat.uniforms.uHi.value.set(HI_Z(), HI_W, env.hiY);
     }
     const U = GfxWorld.WU.uFresh; U.value = lerp(U.value, S.berg.snow, Math.min(1, dt * 0.5)); if (U.value < 0.004 && !S.berg.snow) U.value = 0;
     snowMesh.visible = snowK > 0.01;
-    if (snowMesh.visible) { const cam = Gfx.camera; cam.getWorldDirection(v3); snowMat.uniforms.uC.value.copy(cam.position).addScaledVector(v3, 26); snowMat.uniforms.uSnow.value = snowK; snowMat.uniforms.uPx.value = GfxCore.renderer ? GfxCore.renderer.domElement.height : 700; }
+    if (snowMesh.visible) { const cam = Gfx.camera; cam.getWorldDirection(v3); snowMat.uniforms.uC.value.copy(cam.position).addScaledVector(v3, 26); snowMat.uniforms.uSnow.value = snowK; snowMat.uniforms.uPx.value = (GfxCore.renderer ? GfxCore.renderer.domElement.height : 700) * (Terrain.highZ === null ? 1 : clamp(Gfx.Cam.dist / 110, 1, 2.2)); snowMat.uniforms.uFar.value = Terrain.highZ === null ? 0 : smooth(120, 260, Gfx.Cam.dist); }   // Bergalm: aus der Übersicht größere, hellere Flocken – das Treiben steht dort nur vor dem oberen, vernebelten Bildteil
     const bo = bank.material.opacity, bt = ws ? (ws.phase === 'warn' ? 0.85 : 0.6) : 0; bank.material.opacity = lerp(bo, bt, Math.min(1, dt * 0.25)); bank.visible = bank.material.opacity > 0.01;
     // Notsignal über Verunglückten
     const fl = S.berg.falls, t = GfxCore.U.uTime.value; let n = 0;
@@ -398,5 +404,5 @@ const BergView = (() => {
   } });
 
   // info(): snowing/fog/rain gelten an der Stelle, auf die die Kamera schaut (high = Anteil „über der Stufe“ dort)
-  return { open, jump, info: () => { const hi = hiAt(Gfx.Cam.z), S = Sim.S; return { marks: scenery ? scenery.children.length : 0, falls: beacons ? beacons.count : 0, snowing: snowK * hi, fog: fogK, high: hi, rain: S ? S.weather.rain * (1 - hi * (Terrain.highZ === null ? 0 : stormK)) : 0, key: sceneKey }; } };
+  return { open, jump, info: () => { const hi = hiAt(Gfx.Cam.z), S = Sim.S; return { marks: scenery ? scenery.children.length : 0, falls: beacons ? beacons.count : 0, snowing: snowK * hi, fog: fogK, high: hi, rain: S ? S.weather.rain * (1 - (1 - rainAt(Gfx.Cam.z)) * (Terrain.highZ === null ? 0 : stormK)) : 0, key: sceneKey }; } };
 })();
