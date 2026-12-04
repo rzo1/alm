@@ -471,6 +471,11 @@ const UI = (() => {
       const order = Object.keys(Seiten.TITEL), rank = id => order.includes(id) ? order.indexOf(id) : order.indexOf('ausbau') - 0.5;   // eigene Seiten der Module stehen vor „Ausbau“
       const rt = el('div', 'rt irt'); rt.dataset.reiter = 'info:' + (ref && ref.type || infoSel.kind);
       for (const id of [...groups.keys()].sort((a, b) => rank(a) - rank(b))) { const s = groups.get(id); s.dataset.rt = id; rt.appendChild(s); }
+      // Steht unter „Betrieb“ nur Beschreibung und Abreißen (alles andere hat eigene Seiten), schlägt das Fenster beim ersten Mal die inhaltsreichste Seite auf
+      if (Seiten.get('r', rt.dataset.reiter) === undefined && ![...groups.get('betrieb').children].some(c => !c.matches('.desc, .btn.danger'))) {
+        let best = null, n = 0; for (const [id, s] of groups) { const k = s.querySelectorAll('button, .row').length; if (id !== 'betrieb' && k > n) { n = k; best = id; } }
+        if (best) Seiten.setze('r', rt.dataset.reiter, best);
+      }
       body.replaceWith(rt); Seiten.apply(p);
       // Passt eine Seite trotz Reitern nicht, wandern ihre Erklärtexte (.hint) in einen Klappabschnitt am Seitenende
       const key = rt.dataset.reiter, cur = (rt.querySelector('.rt-tab.on') || { dataset: {} }).dataset.rt;
