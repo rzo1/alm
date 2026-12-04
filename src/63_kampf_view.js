@@ -576,8 +576,8 @@ const KampfView = (() => {
   const stage = hp => hp >= 0.8 ? 0 : hp >= 0.55 ? 1 : hp >= 0.3 ? 2 : 3;
   // Torflügel sind eigene Teile am Tor (nicht ins Modell gebacken): Sie stehen offen, solange kein Feind in der Nähe ist, und gehen zu,
   // sobald einer auf GATE.near Meter herankommt. Je Ausbaustufe ein Flügel: leaf[stufe](b, e) zeichnet ihn vom Angelpunkt aus in Richtung e (±x),
-  // hinge[stufe] = Abstand der Angel von der Tormitte. Das Steintor trägt 6t_stein_view.js ein.
-  const GATE = { open: 1.4, near: 26, hinge: [0.64], leaf: [(b, e) => {
+  // hinge[stufe] = Abstand der Angel von der Tormitte, openLv[stufe] = eigener Öffnungswinkel (sonst open). Das Steintor trägt 6t_stein_view.js ein.
+  const GATE = { open: 1.4, openLv: [], near: 26, hinge: [0.64], leaf: [(b, e) => {
     b.box('wood', 0.6, 2.45, 0.09, e * 0.31, 0.15, 0, { c: 0x8a6a48 });
     for (const y of [0.55, 1.35, 2.15]) b.box('metal', 0.6, 0.09, 0.12, e * 0.31, y, 0, { c: 0x3a3c40 });
     for (const z of [-0.055, 0.055]) b.beam('wood', [e * 0.05, 0.62, z], [e * 0.57, 2.1, z], 0.07, { c: 0x5a4330 });
@@ -634,7 +634,7 @@ const KampfView = (() => {
       const vis = b.prog >= 1; t.L.visible = vis && sg < 2; t.R.visible = vis && sg < 3;
       const want = sg >= 2 ? 0.3 : shut ? 0 : 1;   // ab der Bresche klemmt der verbliebene Flügel
       if (t.a !== want) t.a = Math.abs(want - t.a) < 0.01 ? want : lerp(t.a, want, Math.min(1, dt * 3));
-      t.L.rotation.y = t.a * GATE.open; t.R.rotation.y = -t.a * GATE.open; o.g.userData.torOffen = t.a;
+      const ga = t.a * (GATE.openLv[lvl] || GATE.open); t.L.rotation.y = ga; t.R.rotation.y = -ga; o.g.userData.torOffen = t.a;
     }
   }
   let logs = null, logCap = 0, wallsDirty = true, wallsBusy = false, wallT = 0, linePrev = null;

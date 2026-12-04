@@ -21,67 +21,105 @@
   // ------------------------------ Steinbruch --------------------------------
   // Hinten die Abbauwand mit drei Bänken (oben verwittert, unten frisch gebrochen, Bohrlöcher und Keile), daneben die Schutthalde; links vorn
   // die Werkhütte mit Werkzeug, in der Mitte das Dreibein mit Flaschenzug und Haspel, rechts vorn der Blockstapel auf Lagerhölzern, davor der
-  // Werkstein auf dem Bock. Eingang (Lagerplatz) vorn. Je Standort anders: am Geröllfeld eine breite, graue Wand zwischen Schuttkegeln, an
-  // Felsblöcken ein angebrochener, bemooster Felskopf, auf der Wiese nur eine flache Grube unter der Grasnarbe mit Lesesteinhaufen und Schlitten.
-  // Farben: gewachsener Fels wie die Felsblöcke und das Geröll der Landschaft – nicht weiß; frischer Bruch und behauene Blöcke nur wenig heller.
+  // Werkstein auf dem Bock. Eingang (Lagerplatz) vorn. Hinter und neben der Wand fällt der gewachsene Fels als unregelmäßiger Rücken zum
+  // Gelände ab (ruecken: kantige Flächen, flache Stellen und der Fuß tragen Gras bzw. Schutt) – keine senkrechte Rückwand.
+  // Je Standort anders: am Geröllfeld eine breite, dunkelgraue Wand zwischen Schuttkegeln, an Felsblöcken ein angebrochener, bemooster
+  // Felskopf, auf der Wiese ein angeschnittener Wiesenbuckel (Grasnarbe, Erdschicht, darunter der helle Stein) mit Lesesteinhaufen und Schlitten.
+  // Farben: gewachsener Fels wie die Felsblöcke bzw. das Geröll der Landschaft, frischer Bruch und behauene Blöcke etwas heller – nie weiß.
   const PAL = {
-    geroell: { rock: [0x3b3d41, 0x44464a, 0x34363a, 0x4b4d50], cut: [0x56585b, 0x5f6062, 0x4e5053], moss: 0 },
-    fels: { rock: [0x43473d, 0x4c5045, 0x3b3f37, 0x53574a], cut: [0x5d5c53, 0x66645a, 0x55544c], moss: 0x3a4a22 },
-    lese: { rock: [0x4e4b42, 0x57534a, 0x45423b, 0x5d594e], cut: [0x625e55, 0x6a665c, 0x5a564e], moss: 0x3c5220 },
+    geroell: { rock: [0x46484c, 0x505256, 0x3e4044, 0x585a5d], cut: [0x66686b, 0x707173, 0x5d5f62], block: [0x7c7d7e, 0x868787, 0x737475], moss: 0 },
+    fels: { rock: [0x70726e, 0x7a7c77, 0x666864, 0x82837e], cut: [0x8a8983, 0x94928b, 0x81807a], block: [0x8c8982, 0x959189, 0x837f79], moss: 0x4a6426 },
+    lese: { rock: [0x6f6d66, 0x79766e, 0x65635d, 0x817e76], cut: [0x89867d, 0x938f86, 0x807d75], block: [0x8c8982, 0x959189, 0x837f79], moss: 0x4a6426 },
   };
-  const BLOCK = [0x6c685f, 0x757167, 0x646058];   // behauene Blöcke (Stapel, Werkstein, getragener Block)
+  const BLOCK = [0x837f79, 0x8c8982, 0x7a7771], ERDE = 0x5a4632;   // getragener Block; Erdschicht unter der Grasnarbe
   Models.B.steinbruch = (b, hAt, o) => {
-    const ref = o && o.ref, art = ref ? st.site(ref.x, ref.z).art : 'fels', kind = PAL[art] ? art : 'fels', P = PAL[kind], r = mulberry32(41);
+    const ref = o && o.ref, art = ref ? st.site(ref.x, ref.z).art : 'fels', kind = PAL[art] ? art : 'fels', P = PAL[kind], BLOCK = P.block, r = mulberry32(41);
     const G = (x, z) => Math.min(0.08, hAt(x, z));   // folgt dem Gelände selbst: keine gemauerte Terrasse unter dem Bruch
     const pick = a => a[Math.floor(r() * a.length)];
     const chunk = (x, y, z, s, sy, c, mat) => b.add(mat || 'rock', new THREE.IcosahedronGeometry(s, mat ? 1 : 0), { x, y, z, sy: sy || 0.7, sz: 0.8 + r() * 0.4, ry: r() * 6, rx: mat ? 0 : (r() - 0.5) * 0.5, c: c === undefined ? pick(P.rock) : c });
+    // großer Brocken: verbeulter, kantiger Fels (keine Würfelform); oben auf Wunsch ein Graspolster
+    const brocken = (x, z, s, sy, c) => {
+      const g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position, sd = Math.floor(r() * 1e4);
+      for (let i = 0; i < p.count; i++) { const vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i), hsh = Math.sin(vx * 12.9898 + vy * 78.233 + vz * 37.719 + sd) * 43758.5453, f = 0.72 + 0.5 * (hsh - Math.floor(hsh)); p.setXYZ(i, vx * f, vy * f, vz * f); }
+      g.computeVertexNormals();
+      b.add('rock', g, { x, y: G(x, z) + s * sy * 0.22, z, sx: s, sy: s * sy, sz: s * (0.85 + r() * 0.3), ry: r() * 6, c: c === undefined ? pick(P.rock) : c });
+    };
     const quad = (x, y, z, w, h, d, c, ry) => b.box('rock', w, h, d, x, y, z, { c, ry: ry || 0 });
     const g0 = G(0, -1.2);
-    // Abbauwand: Bänke von hinten (hoch) nach vorn (niedrig); jede Bank aus nebeneinander gebrochenen Quadern mit versetzten Kanten
-    const face = (x0, x1, rows, turf) => {
+    // Abbauwand: Bänke von hinten (hoch) nach vorn (niedrig); jede Bank aus nebeneinander gebrochenen Quadern mit versetzten Kanten.
+    // soil: Erdschicht unter der Grasnarbe (Wiesenbuckel) – dann ist auch die oberste Bank frisch gebrochen.
+    const face = (x0, x1, rows, soil) => {
       for (let k = 0; k < rows.length; k++) {
         const [zb, zf, h] = rows[k]; let x = x0;
         while (x < x1 - 0.2) {
           const w = Math.min(x1 - x, 0.75 + r() * 0.85), u = ((x + w / 2) - (x0 + x1) / 2) / ((x1 - x0) / 2), fall = 1 - 0.42 * u * u * (k === 0 ? 1 : 0.6);
-          const top = g0 + h * fall * (0.9 + r() * 0.2), zc = (zb + zf) / 2 + (r() - 0.5) * 0.16, bot = Math.min(G(x + w / 2, zf), G(x + w / 2, zb), G(x, zf), G(x + w, zf)) - 0.9;
-          const ry = (r() - 0.5) * 0.1, rz = (r() - 0.5) * 0.07;
-          b.box('rock', w + 0.04, top - bot, zf - zb + 0.1, x + w / 2, bot, zc, { c: k === 0 ? pick(P.rock) : pick(P.cut), ry, rz });
-          if (h > 0.7 && r() < 0.8) b.box('rock', w * 0.9, 0.035, 0.03, x + w / 2, top - (top - g0) * (0.35 + r() * 0.3), zc + (zf - zb + 0.1) / 2, { c: 0x2f2e2c, ry });   // Schichtfuge
-          if (k === 0 && P.moss && r() < turf) b.box('ground', w + 0.12, 0.13, zf - zb + 0.2, x + w / 2, top - 0.03, zc, { c: P.moss, ry, rz });                         // Grasnarbe auf dem Felskopf
+          const top = g0 + h * fall * (k === 0 ? 0.93 + r() * 0.17 : 0.9 + r() * 0.2), zc = (zb + zf) / 2 + (r() - 0.5) * 0.16, bot = Math.min(G(x + w / 2, zf), G(x + w / 2, zb), G(x, zf), G(x + w, zf)) - 0.9;
+          const ry = (r() - 0.5) * 0.1, rz = (r() - 0.5) * 0.07, d = zf - zb + 0.1;
+          b.box('rock', w + 0.04, top - bot, d, x + w / 2, bot, zc, { c: k === 0 && !soil ? pick(P.rock) : pick(P.cut), ry, rz });
+          if (h > 0.7 && r() < 0.8) b.box('rock', w * 0.9, 0.035, 0.03, x + w / 2, top - (top - g0) * (0.35 + r() * 0.3), zc + d / 2, { c: 0x2f2e2c, ry });   // Schichtfuge
+          if (k === 0 && soil) b.box('plain', w + 0.05, 0.2, d + 0.03, x + w / 2, top - 0.12, zc, { c: ERDE, ry, rz });                                         // Erdschicht
           if (k > 0 && r() < 0.7) b.box('rock', 0.045, Math.min(1.1, h * 0.7), 0.03, x + w * (0.3 + r() * 0.4), top - Math.min(1.1, h * 0.7) - 0.04, zf + 0.05 + (zc - (zb + zf) / 2), { c: 0x2f2e2c });   // Bohrloch-Spur an der Bruchfläche
           x += w;
         }
       }
     };
+    // Felsrücken: ein verbeultes Höhenfeld, das sich als Kuppe über die oberste Bank legt (knapp hinter deren Bruchfläche taucht es in die
+    // Quader ein) und nach hinten und zu den Seiten bis unter das Gelände abfällt. Steile Flächen sind Fels, flache und der Fuß tragen Gras
+    // (turf = Anteil) – am Geröll bleibt alles Stein.
+    const ruecken = (x0, x1, zb, zf, H, turf, lift) => {
+      const SW = 1.2, ZB = -3.85, X0 = x0 - SW, X1 = x1 + SW, zt = zf - 0.07, Z1 = zt + 0.9, nx = Math.round((X1 - X0) / 0.55), V = [];
+      const zs = [0, 0.28, 0.55, 0.8, 1].map(t => lerp(ZB, zb, t)).concat([(zb + zt) / 2, zt, zt + 0.012, zt + 0.45, Z1]), nz = zs.length - 1;
+      for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
+        const rim = i === 0 || i === nx || j === 0 || j === nz, edge = j === 6 || j === 7, jx = rim || edge ? 0 : (r() - 0.5) * 0.28, jz = rim || edge ? 0 : (r() - 0.5) * 0.2;
+        const x = lerp(X0, X1, i / nx) + jx, z = zs[j] + jz, inside = x > x0 + 0.02 && x < x1 - 0.02;
+        const ux = x < x0 ? (x0 - x) / SW : x > x1 ? (x - x1) / SW : 0, uz = z < zb ? (zb - z) / (zb - ZB) : z > zt ? (z - zt) / (Z1 - zt) : 0;
+        const d = rim ? 1 : Math.min(1, Math.hypot(ux, uz)), u = clamp((x - (x0 + x1) / 2) / ((x1 - x0) / 2), -1, 1), fall = 1 - 0.42 * u * u;
+        let prof = Math.pow(1 - d, z > zt ? 1.5 : 0.85) * (rim ? 1 : 0.94 + r() * 0.2);
+        if (inside && j === 6) prof = 0.84; else if (inside && j > 6) prof = 0;   // taucht hinter der Bruchfläche in die Quader und bleibt unter den Bänken
+        V.push([x, G(x, z) - 0.3 + (H * fall * 1.04 + (lift || 0) + 0.3) * prof, z, d]);
+      }
+      const lists = { turf: [], r0: [], r1: [], r2: [] };
+      for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+        const a = V[j * (nx + 1) + i], c = V[j * (nx + 1) + i + 1], e = V[(j + 1) * (nx + 1) + i], f = V[(j + 1) * (nx + 1) + i + 1];
+        for (const [p, q, s] of ((i + j) % 2 ? [[a, e, c], [c, e, f]] : [[a, e, f], [a, f, c]])) {
+          const ax = q[0] - p[0], ay = q[1] - p[1], az = q[2] - p[2], bx = s[0] - p[0], by = s[1] - p[1], bz = s[2] - p[2];
+          const nyv = az * bx - ax * bz, nl = Math.hypot(ay * bz - az * by, nyv, ax * by - ay * bx) || 1, ny = nyv / nl, dm = (p[3] + q[3] + s[3]) / 3;
+          const L = turf && (ny > (turf >= 1 ? 0.42 : 0.8) || dm > 0.74 || (ny > 0.62 && r() < turf)) ? lists.turf : lists['r' + Math.floor(r() * 3)];
+          L.push(p[0], p[1], p[2], q[0], q[1], q[2], s[0], s[1], s[2]);
+        }
+      }
+      for (const k in lists) { if (!lists[k].length) continue; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(lists[k], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(lists[k].length / 3 * 2), 2)); g.computeVertexNormals();
+        b.add(k === 'turf' ? 'ground' : 'rock', g, { c: k === 'turf' ? P.moss : P.rock[+k[1]] }); }
+    };
     // Haufwerk: Kegel aus kantigem Schutt
     const heap = (x, z, rad, h, n, cols) => { for (let i = 0; i < n; i++) { const a = r() * 6.28, d = Math.sqrt(r()) * rad, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d * 0.8, s = 0.16 + r() * 0.22 + (1 - d / rad) * 0.08; chunk(px, G(px, pz) + Math.max(0, h * (1 - d / rad)) + s * 0.1, pz, s, 0.75, pick(cols || P.rock)); } };
     if (kind === 'geroell') {
-      face(-3.3, 3.3, [[-3.0, -2.2, 3.0], [-2.2, -1.55, 1.95], [-1.55, -0.9, 0.95]]);
-      for (const [x, z, s] of [[-3.3, -1.3, 0.75], [3.35, -1.5, 0.8], [-3.0, -2.7, 0.9], [3.0, -2.8, 0.85]]) chunk(x, G(x, z) + s * 0.25, z, s, 0.8);
-      heap(-2.75, -0.35, 1.0, 0.75, 16); heap(2.55, -0.15, 1.35, 1.05, 30, P.rock.concat(P.cut));
+      face(-3.3, 3.3, [[-2.55, -1.9, 3.0], [-1.9, -1.4, 1.95], [-1.4, -0.9, 0.95]]); ruecken(-3.3, 3.3, -2.55, -1.9, 3.0, 0);
+      for (const [x, z, s] of [[-3.5, -1.2, 0.7], [3.55, -1.3, 0.75], [-3.9, -2.6, 0.6], [3.8, -2.9, 0.65], [-1.6, -3.7, 0.55], [1.2, -3.8, 0.6]]) brocken(x, z, s, 0.8);
+      heap(-2.75, -0.35, 1.0, 0.75, 16); heap(2.55, -0.15, 1.35, 1.05, 30, P.rock.concat(P.cut)); heap(0.2, -3.6, 1.6, 0.3, 14);
     } else if (kind === 'fels') {
-      face(-2.5, 2.3, [[-3.0, -2.15, 2.7], [-2.15, -1.5, 1.75], [-1.5, -0.95, 0.85]], 0.65);
-      // der gewachsene Felskopf zu beiden Seiten und dahinter, oben bemoost
-      for (const [x, z, s, sy] of [[-3.0, -1.9, 1.15, 0.95], [2.95, -2.0, 1.2, 0.9], [-2.3, -2.9, 1.0, 1.1], [1.9, -2.95, 1.05, 1.0], [-3.25, -0.9, 0.6, 0.7], [3.3, -1.0, 0.55, 0.7]]) chunk(x, G(x, z) + s * sy * 0.3, z, s, sy);
+      face(-2.5, 2.3, [[-2.55, -1.9, 2.7], [-1.9, -1.4, 1.75], [-1.4, -0.9, 0.85]]); ruecken(-2.5, 2.3, -2.55, -1.9, 2.7, 0.3);
+      // Brocken des Felskopfs neben den unteren Bänken und am Fuß des Rückens
+      for (const [x, z, s, sy] of [[-3.0, -1.35, 0.85, 0.95], [2.85, -1.4, 0.9, 0.9], [-3.45, -0.75, 0.5, 0.7], [3.3, -0.8, 0.5, 0.7], [-2.9, -3.5, 0.55, 0.8], [2.2, -3.75, 0.5, 0.75]]) brocken(x, z, s, sy);
       heap(2.6, -0.2, 1.1, 0.8, 20, P.rock.concat(P.cut));
     } else {
-      // Lesesteine: flache Grube unter der Grasnarbe, davor der lange Lesesteinhaufen
-      face(-2.6, 2.0, [[-2.9, -2.2, 1.2], [-2.2, -1.6, 0.55]], 1);
-      for (const [x, z, s] of [[-3.0, -2.1, 0.7], [2.45, -2.3, 0.75], [-3.1, -1.2, 0.5]]) chunk(x, G(x, z) + 0.15, z, s, 0.7);
-      for (let i = 0; i < 34; i++) { const t = r(), px = 1.5 + t * 1.9 + (r() - 0.5) * 0.5, pz = -1.7 + t * 1.5 + (r() - 0.5) * 0.9, s = 0.17 + r() * 0.2; b.ball('rock', s, px, G(px, pz) + 0.12 + r() * 0.5 * (1 - Math.abs(t - 0.5) * 1.6), pz, { sy: 0.7, ry: r() * 6, c: pick(P.rock.concat(P.cut)), detail: 1 }); }
+      // Lesesteine: ein Wiesenbuckel, vorn angeschnitten – Grasnarbe, Erdschicht, darunter zwei Bänke hellen Steins; rechts vorn der Lesesteinhaufen
+      face(-2.9, 2.9, [[-2.5, -1.85, 1.75], [-1.85, -1.25, 0.8]], true); ruecken(-2.9, 2.9, -2.5, -1.85, 1.75, 1, 0.34);
+      for (const [x, z, s] of [[-3.3, -1.3, 0.55], [3.3, -1.5, 0.6]]) brocken(x, z, s, 0.7);
+      for (let i = 0; i < 30; i++) { const t = r(), px = 2.3 + t * 1.3 + (r() - 0.5) * 0.5, pz = -0.9 + t * 1.3 + (r() - 0.5) * 0.8, s = 0.17 + r() * 0.2; b.ball('rock', s, px, G(px, pz) + 0.12 + r() * 0.5 * (1 - Math.abs(t - 0.5) * 1.6), pz, { sy: 0.7, ry: r() * 6, c: pick(P.rock.concat(P.cut)), detail: 1 }); }
       // Steinschlitten: zwei Kufen, Querhölzer, ein Brocken darauf
-      const sx = -0.6, sz = -0.6, sg = G(sx, sz);
+      const sx = -0.7, sz = -0.45, sg = G(sx, sz);
       b.at(sx, sg, sz, 0.5, () => { for (const z of [-0.32, 0.32]) b.box('wood', 1.7, 0.14, 0.12, 0, 0.0, z, { c: WOODD }); for (const x of [-0.5, 0.1, 0.6]) b.box('wood', 0.14, 0.08, 0.86, x, 0.14, 0, { c: WOODC }); chunk(-0.1, 0.5, 0, 0.36, 0.75, pick(P.cut)); chunk(0.45, 0.4, 0.1, 0.24, 0.8); });
     }
     // Keile in der mittleren Bank und ein halb gelöster Quader davor
-    if (kind !== 'lese') { for (const x of [-0.9, -0.55, -0.2]) b.box('metal', 0.06, 0.26, 0.06, x, g0 + 1.72, -1.72, { c: 0x4a4c50, rz: 0.15 }); quad(-0.55, G(-0.55, -0.55) - 0.1, -0.55, 1.0, 0.62, 0.55, pick(P.cut), 0.22); }
+    if (kind !== 'lese') { for (const x of [-0.9, -0.55, -0.2]) b.box('metal', 0.06, 0.26, 0.06, x, g0 + 1.72, -1.6, { c: 0x4a4c50, rz: 0.15 }); quad(-0.55, G(-0.55, -0.55) - 0.1, -0.55, 1.0, 0.62, 0.55, pick(P.cut), 0.22); }
     // Werkhütte links vorn: Pultdach, Rück- und Seitenwand aus Brettern, Werkbank, Werkzeug an der Wand
-    const hx = -2.35, hz = 1.55, hg = G(hx, hz);
+    const lo = kind === 'lese' ? 0.4 : 0, hx = -2.35 - lo * 0.4, hz = 1.55 + lo * 0.75, hg = G(hx, hz);   // auf der Wiese niedriger und weiter vorn: die Bruchkante dahinter bleibt frei
     b.at(hx, hg, hz, 0, () => {
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box('wood', 0.17, (sx > 0 ? 2.72 : 2.2) + 0.7, 0.17, sx * 1.0, -0.7, sz * 0.9, { c: WOODD });
-      b.add('roof', new THREE.BoxGeometry(2.75, 0.13, 2.6), { x: 0, y: 2.5, z: 0, rz: 0.24, c: 0x5f564d });
-      b.box('wood', 0.08, 1.75, 1.8, -1.0, 0.1, 0, { c: WOODC }); b.box('wood', 2.0, 1.45, 0.08, 0, 0.1, -0.9, { c: 0x86643f });
-      b.beam('wood', [-1.0, 2.15, -0.9], [1.0, 2.66, -0.9], 0.1, { c: WOODD }); b.beam('wood', [-1.0, 2.15, 0.9], [1.0, 2.66, 0.9], 0.1, { c: WOODD });
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box('wood', 0.17, (sx > 0 ? 2.72 : 2.2) - lo + 0.7, 0.17, sx * 1.0, -0.7, sz * 0.9, { c: WOODD });
+      b.add('roof', new THREE.BoxGeometry(2.75, 0.13, 2.6), { x: 0, y: 2.5 - lo, z: 0, rz: 0.24, c: 0x5f564d });
+      b.box('wood', 0.08, 1.75 - lo, 1.8, -1.0, 0.1, 0, { c: WOODC }); b.box('wood', 2.0, 1.45, 0.08, 0, 0.1, -0.9, { c: 0x86643f });
+      b.beam('wood', [-1.0, 2.15 - lo, -0.9], [1.0, 2.66 - lo, -0.9], 0.1, { c: WOODD }); b.beam('wood', [-1.0, 2.15 - lo, 0.9], [1.0, 2.66 - lo, 0.9], 0.1, { c: WOODD });
       b.box('wood', 0.6, 0.08, 1.4, -0.62, 0.72, 0.05, { c: 0x8a6a48 }); for (const z of [-0.5, 0.6]) b.box('wood', 0.5, 0.9, 0.1, -0.62, -0.18, z, { c: WOODD });   // Werkbank
       b.box('metal', 0.1, 0.1, 0.26, -0.6, 0.8, -0.2, { c: 0x55585d }); b.box('wood', 0.05, 0.05, 0.4, -0.55, 0.8, 0.35, { c: 0x8a6a48 });   // Fäustel und Eisen auf der Bank
       b.beam('wood', [0.05, 0.0, -0.72], [0.15, 1.45, -0.84], 0.05, { c: 0x8a6a48 }); b.box('metal', 0.56, 0.07, 0.07, 0.15, 1.4, -0.82, { c: 0x55585d, rz: 0.12 });   // Pickel
@@ -166,8 +204,8 @@
     // Bogen aus Keilsteinen, Schlussstein in der Mitte (2 cm in die Leibung vorgezogen: keine deckungsgleichen Flächen mit dem Torbau)
     if (sg < 3) for (let i = 0; i < 9; i++) {
       if (sg === 2 && i >= 6) continue;
-      const a = Math.PI * (i + 0.5) / 9, key = i === 4, h = key ? 0.48 : 0.34, rm = PW - 0.02 + h / 2;
-      b.box('stone', 0.3, h, TD + (key ? 0.2 : 0.1), rm * Math.cos(a), SPR + rm * Math.sin(a) - h / 2, 0, { c: key ? 0xd2cdc2 : i % 2 ? LITE : 0xb9b4a9, rz: a - Math.PI / 2 });
+      const a = Math.PI * (i + 0.5) / 9, key = i === 4, h = key ? 0.52 : 0.36, rm = PW - 0.02 + h / 2;
+      b.box('rock', key ? 0.3 : 0.245, h, TD + (key ? 0.34 : 0.22), rm * Math.cos(a), SPR + rm * Math.sin(a) - h / 2, 0, { c: key ? 0xe0dbcf : i % 2 ? 0xcdc8bc : 0x8e897f, rz: a - Math.PI / 2 });
     }
     // Gesims, Brüstung und Zinnenkranz
     const merlon = (x, s) => b.box('stone', 0.5, 0.56, 0.34, x, TOP + 0.38, s * (F - 0.1), { c: LITE });
@@ -202,7 +240,7 @@
     if (!live) KampfView.bakedLeaves(b, 1, 0.9);
   }];
   // Flügel des Steintors: Eichenbohlen mit Bogenkopf, drei Eisenbänder mit Nagelköpfen, Zugring
-  KampfView.GATE.hinge[1] = PW - 0.02;
+  KampfView.GATE.hinge[1] = PW - 0.02; KampfView.GATE.openLv[1] = 1.02;   // steht schräg im Durchgang: die beschlagenen Flügel sieht man auch von vorn
   KampfView.GATE.leaf[1] = (b, e) => {
     const W = PW - 0.04, pts = [[0, 0.06], [e * W, 0.06]];
     for (let i = 0; i <= 6; i++) { const u = W * (1 - i / 6), d = PW - 0.02 - u; pts.push([e * u, SPR + Math.sqrt(Math.max(0, PW * PW - d * d)) - 0.05]); }
