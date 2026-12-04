@@ -15,6 +15,7 @@
 // (er steht ab der zweiten Mission als Bewohner auf der Alm) und zur Kreuzweihe der Pfarrer. Schwierigkeit überall 'normal', Ereignisse kommen
 // ausschließlich aus dem Drehbuch. Kühe gibt es hier oben keine; Bretter bringt der Xaver (über der Baumgrenze wächst kein Bauholz).
 // Diese Datei kennt kein DOM; die Bots dazu stehen in tools/missionbot3.mjs.
+// Der alte Sepp bleibt in dieser Kampagne auf der Alm (Sonderauftrag 'altenteil', siehe unten) – öffentlich: Sim.k3 = { sepp(), daheim(bewohner) }.
 //
 // Zielarten (MISSION_EXT.check): sheep { n } Schafe auf der Alm (samt Trieb) · strays kein Schaf mehr verlaufen · penned die Herde steht im Pferch
 //   (oder der n-te Wettersturz ist schon vorbei) · storm { n } der n-te Wettersturz ist überstanden · seg { seg, art?, min? } Abschnitt des Steigs
@@ -35,6 +36,63 @@ PORTRAITS.korbinian = 'Bergführer Korbinian'; PORTRAITS.pfarrer = 'Pfarrer Ägi
 // nie ganz zu Boden – der Kern prüft den Tod erst nach dem Bus-Ereignis 'agent:hurt'. Erfrieren kann er in einer Spalte, wenn ihn niemand birgt:
 // Das ist dann die Niederlage der Mission (lostKori). Im Endlosspiel ist er ein Bewohner wie jeder andere.
 Bus.on('agent:hurt', a => { const S = Sim.S, m = S && MISSIONS[S.mission]; if (a && a.name === 'Korbinian' && S.mode === 'tutorial' && m && m.campaign === 'schafe' && a.hp < 0.06) a.hp = 0.06; });
+// SEPP BLEIBT AUF DER ALM. Er ist alt: In dieser Kampagne geht er nicht mehr auf den Berg – keine Stelle (der Schäfer zieht mit Herde und Trieb),
+// kein Steigbau, kein Kreuztragen, kein Trieb, keine Bergung, kein Bergführer, keine Wehr. Die Module wählen ihre Leute nach „hat keinen
+// Sonderauftrag“ aus (2g_hochgebirge.js pickCrew/fit, 2h_schafe.js helpersFree/guideBlock, 22_kampf.js muster, 20_sim.js assignJobs); ein eigenes
+// Kennzeichen „bleibt daheim“ kennen sie nicht. Deshalb trägt Sepp hier dauerhaft den Sonderauftrag 'altenteil' – ein Auftrag der Missionsdatei,
+// der ihn am Hof leichte Arbeit tun lässt: das Feuer schüren, Eier holen, nach den Lämmern im Pferch sehen, im Gasthaus aushelfen, auf der
+// Hausbank schnitzen; am Feierabend sitzt er am Feuer, nachts schläft er, bei Wölfen und im Wettersturz geht er ins Haus. Nimmt ihm ein anderes
+// Modul den Auftrag (Fieber, verwundet), bekommt er ihn sofort wieder. Im Endlosspiel („Hier weiterspielen“) ist er ein Bewohner wie jeder andere.
+(() => {
+  const X = Sim.X;
+  const k3 = S => !!S && S.mode === 'tutorial' && !!MISSIONS[S.mission] && MISSIONS[S.mission].campaign === 'schafe';
+  const done = t => Sim.S.buildings.filter(b => b.type === t && b.prog >= 1 && !(b.fire > 0));
+  const at = (b, dx, dz) => Sim.localToWorld(b, dx, BUILDINGS[b.type].size[1] / 2 + dz);
+  X.ACTIONS.k3stube = a => { a.asleep = true; a.anim = 'idle'; };   // in der Stube (wie nachts im Haus)
+  X.DUTIES.altenteil = a => {
+    const S = Sim.S;
+    if (!k3(S)) { a.duty = null; return null; }
+    const home = (a.home && Sim.getB(a.home)) || X.depot(a.x, a.z), hd = home ? Sim.doorOf(home) : [a.x, a.z];
+    const ws = Sim.berg && Sim.berg.storm(), gefahr = (Sim.kampf && Sim.kampf.threat()) || (ws && ws.phase === 'run');
+    if (gefahr) return dist2(a.x, a.z, hd[0], hd[1]) > 1.5 ? [X.go(hd[0], hd[1], 'Geht ins Haus')] : [X.act('k3stube'), X.wait(3, 'Sitzt in der Stube am Ofen')];
+    const feuer = done('feuerstelle')[0];
+    if (X.isNight()) {
+      // Feierabend: eine Weile ans Feuer, dann greift die Nachtruhe des Kerns (null)
+      const spaet = S.clock >= Sim.nightFrom() && S.clock < Sim.nightFrom() + BALANCE.fireGatherUntil - BALANCE.nightFrom;
+      if (!spaet || !feuer || feuer.lit !== true) return null;
+      const p = [feuer.x - 3.5, feuer.z + 1.2];
+      return dist2(a.x, a.z, p[0], p[1]) > 0.8 ? [X.go(p[0], p[1], 'Geht zum Feuer am Dorfplatz')] : [X.anim('idle', 3, 'Sitzt am Feuer und erzählt von früher', { fx: feuer.x, fz: feuer.z })];
+    }
+    // tagsüber reihum leichte Arbeit am Hof
+    const d = a.duty, tun = [];
+    for (const b of done('huehnerstall')) if (b.eggs > 0 && !b.col && X.ACTIONS.eggsTake) {   // Eier holen geht vor
+      const g = at(b, 0, 1.3), st = X.depot(b.x, b.z), sd = st ? Sim.doorOf(st) : hd;
+      return [X.go(g[0], g[1], 'Geht zum Hühnerstall'), X.anim('gather', 2.5, 'Sammelt Eier ein', { fx: b.x, fz: b.z, snd: 'rustle' }), X.act('eggsTake', { stall: b.id }), X.go(sd[0], sd[1], 'Trägt die Eier heim')];
+    }
+    if (feuer) tun.push(() => { const p = [feuer.x + 2.4, feuer.z + 1.2]; return [X.go(p[0], p[1], 'Geht zur Feuerstelle'), X.anim('work', 7, feuer.lit === true ? 'Schürt das Feuer' : 'Richtet Holz fürs Feuer her', { fx: feuer.x, fz: feuer.z })]; });
+    const pferch = done('schaeferei')[0];
+    if (pferch) tun.push(() => { const p = at(pferch, 2.5, 1.6); return [X.go(p[0], p[1], 'Geht zum Pferch'), X.anim('idle', 9, 'Schaut nach den Lämmern im Pferch', { fx: pferch.x, fz: pferch.z })]; });
+    const wirt = done('wirtshaus')[0];
+    if (wirt) tun.push(() => { const p = Sim.doorOf(wirt); return [X.go(p[0], p[1], 'Geht zum Gasthaus'), X.anim('work', 9, 'Hilft im Gasthaus aus', { fx: wirt.x, fz: wirt.z })]; });
+    if (home) tun.push(() => [X.go(hd[0] + 1.8, hd[1] + 0.6, 'Geht zur Hausbank'), X.anim('idle', 11, 'Sitzt auf der Hausbank und schnitzt')]);
+    if (!tun.length) return [X.wait(4, 'Schaut sich auf der Alm um')];
+    d.i = ((d.i || 0) + 1) % tun.length;
+    return tun[d.i]();
+  };
+  const daheim = a => {
+    const S = Sim.S; if (!a || a.base !== 'sepp' || a.arriving || !k3(S)) return;
+    const d = a.duty;
+    if (d && d.k === 'altenteil') { if (a.job) X.freeAgent(a); return; }
+    if (d && (d.k === 'krank' || d.k === 'down' || d.k === 'spalte' || d.k === 'leave')) return;   // krank, verwundet … – das geht vor
+    if (d) { if (d.k === 'wehr' && Sim.kampf) Sim.kampf.dismiss(a.id); X.endDuty(a, 'altenteil'); }   // sollte ihn doch ein Modul geholt haben
+    X.freeAgent(a); a.plan = []; a.duty = { k: 'altenteil' };
+  };
+  Sim.k3 = { daheim, sepp: () => Sim.S.agents.find(a => a.base === 'sepp') || null };
+  // gleich nach der Genesung bzw. dem Aufstehen – bevor ein anderes Modul ihn für frei hält
+  Bus.on('agent:cured', daheim); Bus.on('agent:up', daheim);
+  Sim.hooks.update.push(() => { const S = Sim.S; if (k3(S)) daheim(Sim.k3.sepp()); });
+  Sim.hooks.endless.push(S => { for (const a of S.agents) if (a.duty && a.duty.k === 'altenteil') { a.duty = null; a.plan = []; } });
+})();
 BALANCE.k3lager = { proviant: 55, bretter: { fruehling: 110, sommer: 110, herbst: 320, winter: 320 }, taler: 250 };   // Proviant je Kopf
 Sim.hooks.endless.push(S => {
   const m = MISSIONS[S.mission], L = BALANCE.k3lager; if (!m || m.campaign !== 'schafe' || S.flags.k3lager) return;
@@ -95,6 +153,7 @@ Sim.hooks.endless.push(S => {
     if (Sim.gaeste) for (const k in o.serve || {}) Sim.gaeste.setServe(k, o.serve[k]);
     X.assignJobs();
     for (const a of story) a.arriving = false;
+    Sim.k3.daheim(Sim.k3.sepp());   // Sepp bleibt auf der Alm (Sonderauftrag 'altenteil', siehe oben)
     if (o.guide && kori && Sim.schafe) Sim.schafe.setGuide(kori.id);
     if (S.berg) for (const id in o.segs || {}) S.berg.seg[id] = { s: Object.assign({}, o.segs[id]), job: null };
   }
@@ -119,8 +178,10 @@ Sim.hooks.endless.push(S => {
   const hlSeg = (seg, art) => `[data-berg="sec:${seg}:${art}"],[data-berg="seg:${seg}"],${HL_STEIG}`;
   // raid = der wievielte Überfall der Mission das ist: Ist er vorbei, gilt auch das Aufbieten als erledigt (wer nichts tut, hängt nicht fest)
   const raidOver = n => !!Sim.kampf && Sim.stat('kampf.ueberfaelle') >= n && !Sim.S.foes.length && !Sim.kampf.pending();
+  // wen man aufbieten kann: der Sepp ist zu alt dafür, Vroni wird auf der Alm gebraucht
+  const markWehr = S => { const a = S.agents.find(q => Sim.kampf && Sim.kampf.eligible(q) && !q.duty && !q.asleep) || S.agents.find(q => Sim.kampf && Sim.kampf.eligible(q) && !q.duty); return a ? { x: a.x, z: a.z, h: 4.5 } : null; };
   const wehrSteps = (n, text, raid = 1) => [
-    { id: 'auf', type: 'fn', test: () => !!Sim.kampf && (Sim.kampf.wehr().length >= n || raidOver(raid)), text: `Biete mindestens ${n === 2 ? 'zwei' : 'drei'} Leute auf (Bewohner anwählen → „Aufbieten“)`, hl: '[data-act="kMuster"]', mark: 'agent:sepp' },
+    { id: 'auf', type: 'fn', test: () => !!Sim.kampf && (Sim.kampf.wehr().length >= n || raidOver(raid)), text: `Biete mindestens ${n === 2 ? 'zwei' : 'drei'} Leute auf (Bewohner anwählen → „Aufbieten“)`, hl: '[data-act="kMuster"]', mark: markWehr },
     { id: 'weg', type: 'noFoes', n: raid, text, mark: 'foe', after: 'auf' },
     { id: 'heim', type: 'wehr', max: 0, text: 'Schick die Leute zurück an die Arbeit („Alle Wehrleute“ → „Zurück an die Arbeit“)', hl: '#kampf-all', after: 'weg' }];
   // Wölfe kommen in dieser Kampagne von festen Stellen abseits des Eises (West: vom Bergsee her, Ost: übers Bachufer, Süd: vom Krummholz herauf).
@@ -397,7 +458,7 @@ Sim.hooks.endless.push(S => {
         ],
         timers: [{ id: 'rudel', when: () => Sim.stat('kampf.streifen') > 0, do: [wolves(3, 'sued', 45)] }],
         goals: [
-          { id: 'auf', type: 'fn', test: () => Sim.kampf.wehr().length >= 2 || Sim.stat('kampf.streifen') > 0, text: 'Biete mindestens zwei Leute auf (Bewohner anwählen → „Aufbieten“)', hl: '[data-act="kMuster"]', mark: 'agent:sepp' },
+          { id: 'auf', type: 'fn', test: () => Sim.kampf.wehr().length >= 2 || Sim.stat('kampf.streifen') > 0, text: 'Biete mindestens zwei Leute auf (Bewohner anwählen → „Aufbieten“)', hl: '[data-act="kMuster"]', mark: markWehr },
           { id: 'st', type: 'stat', key: 'kampf.streifen', n: 1, text: 'Schick sie auf Streife (Wehrmann anwählen → „Um die Alm“ oder „Streife festlegen“)', hl: '[data-act="kPre_alm"],[data-act="kPatrol"]', after: 'auf' },
           { id: 'weg', type: 'noFoes', n: 2, text: 'Die Streife meldet das Rudel – vertreibe es', mark: 'foe', after: 'st' },
         ],
@@ -434,7 +495,7 @@ Sim.hooks.endless.push(S => {
         ],
         goals: [
           { id: 'p', type: 'fn', test: () => { const b = fold(); return !b || !!b.keep || Sim.stat('kampf.ueberfaelle') >= 5; }, text: 'Halte die Herde im Pferch (Schäferei anwählen → „Herde im Pferch halten“)', mark: 'building:schaeferei', hl: '[data-act="sfKeep"]' },
-          { id: 'auf', type: 'fn', test: () => Sim.kampf.wehr().length >= 3 || raidOver(5), text: 'Biete mindestens drei Leute auf', hl: '[data-act="kMuster"]', mark: 'agent:sepp' },
+          { id: 'auf', type: 'fn', test: () => Sim.kampf.wehr().length >= 3 || raidOver(5), text: 'Biete mindestens drei Leute auf', hl: '[data-act="kMuster"]', mark: markWehr },
           { id: 'weg', type: 'noFoes', n: 5, text: 'Überstehe die Wolfszeit: Das Rudel kommt dreimal', mark: 'foe', after: 'auf' },
           { id: 'n', type: 'sheep', n: HALTEN, text: `Halte die Herde bei mindestens ${HALTEN} Schafen (fehlen welche: Der Xaver kauft Wolle, Loden und Felle – Schäferei → „Schaf kaufen“)`, mark: 'building:schaeferei', hl: '[data-act="sfBuy1"]', after: 'weg' },
           { id: 'heim', type: 'wehr', max: 0, text: 'Schick die Leute zurück an die Arbeit und lass die Herde wieder hinaus', hl: '#kampf-all', after: 'weg' },
