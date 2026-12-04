@@ -37,6 +37,7 @@
 //   spot(fest, art, i)    [x, z, modus] eines Platzes (für die Darstellung);  stats()  { feste, gelungen, best, last, einnahmen, gaeste, schnaps }
 //   outlook()             { now, hours, then, text, sure } – Wetteraussicht (genau nur mit Wetterhahn)
 //
+// Bus:  fest:verschoben (neuerPlan, grund) – Gefahr vor dem Fest oder in seiner ersten Stunde: einen Tag später statt abgesagt
 // Bus:  fest:plan (fest) · fest:aufbau (fest) · fest:start (fest) · fest:end (fest, ergebnis) · fest:cancel (fest, grund) · fest:abbau (fest)
 //       musik:on (instrumente, fest) · musik:off () · kater (bewohner[], mittel) · ruf:stufe (stufe, datensatz | null, vorher)
 //       gaudi:leut (eintrag) · gaudi:paid (eintrag, taler) · gaudi:schlendrian (an)
@@ -66,6 +67,7 @@ BUILDINGS.brennerei = { name: 'Brennerei', size: [6, 5], h: 4.5, cost: { bretter
 BUILD_ORDER.push('tanzboden', 'brennerei');
 
 BALANCE.gaudi = {
+  verschH: 1, verschMax: 3,   // Gefahr in der ersten Stunde verschiebt ein Fest auf morgen (höchstens so oft), statt es zu sprengen
   talent: 0.4,               // Anteil der Knechte mit einem Instrument (Vroni singt, Sepp spielt Ziehharmonika)
   spieler: 3,                // von je so vielen Feiernden spielt höchstens einer auf (die anderen wollen tanzen) – mehr Musik kommt aus dem Tal
   instr: { harmonika: 'Ziehharmonika', klarinette: 'Klarinette', hackbrett: 'Hackbrett', tuba: 'Tuba', gstanzl: 'Gstanzlgesang' },
@@ -432,12 +434,31 @@ NAMES.musikant = ['Bartl', 'Kilian', 'Wolferl', 'Sepperl', 'Lois', 'Hartl', 'Naz
 
   // --------------------------------- Ablauf --------------------------------
   function rufDelta(S, d) { if (!hasGaeste() || !d) return 0; const was = S.inn.rep; Sim.gaeste.setReputation(was + d); return S.inn.rep - was; }
+  // Gefahr (Überfall, Brand, Fieber) vor einem Fest oder in seiner ersten Stunde: Es wird auf den nächsten Tag verschoben statt auszufallen
+  // oder als „gefeiert“ zu zählen. Was schon aufgetragen war, kommt zurück in die Kammer; die Musikanten bleiben bestellt. Nach
+  // G.verschMax Verschiebungen fällt es wie bisher aus. Bus 'fest:verschoben' (neuerPlan, grund).
+  function verschieben(S, f, text) {
+    const g = S.gaudi, def = FESTE[f.art];
+    if (def.intern || (f.versch || 0) >= G.verschMax) return false;
+    if (f.phase === 'fest') {
+      for (const k in (f.tafel && f.tafel.take) || {}) { S.res[k] = (S.res[k] || 0) + f.tafel.take[k]; Sim.addStat('gaudi.tafel.' + k, -f.tafel.take[k]); }
+      if (f.schn) { S.res.schnaps += f.schn; Sim.addStat('gaudi.schnaps', -f.schn); }
+      Sim.addStat('gaudi.feste', -1); Sim.addStat('gaudi.feste.' + f.art, -1);
+      if (f.mus) { f.mus = false; Bus.emit('musik:off'); }
+    }
+    if (f.phase === 'fest' || f.phase === 'aufbau') { freeAll(S, 'verschoben'); sendHome(S, true); g.fest = null; }
+    g.plan = { id: f.id, art: f.art, day: S.day + 1, von: def.von, dauer: def.dauer, phase: 'geplant', b: f.b, vk: f.vk, opt: f.opt, paid: f.paid || 0, versch: (f.versch || 0) + 1 };
+    if (def.gross) { g.grossS = S.season; g.grossDay = g.plan.day; }
+    Bus.emit('fest:verschoben', g.plan, text);
+    toast(`${def.name}: ${text} Das Fest wird auf morgen verschoben.`, 'warn');
+    return true;
+  }
   function aufbau(S, g) {
     const f = g.plan, def = FESTE[f.art], v = venue();
     g.plan = null;
     if (!v) { refund(S, f); Bus.emit('fest:cancel', f, 'ort'); toast('Das angesetzte Fest fällt aus – es gibt keinen Ort mehr dafür.', 'warn'); return; }
     const d = danger(S);
-    if (d) { refund(S, f); Bus.emit('fest:cancel', f, 'gefahr'); toast(`Das Fest fällt aus: ${d}`, 'warn'); return; }
+    if (d) { if (verschieben(S, f, d)) return; refund(S, f); Bus.emit('fest:cancel', f, 'gefahr'); toast(`Das Fest fällt aus: ${d}`, 'warn'); return; }
     if (S.weather.type === 'storm' && v.k !== 'stube') { refund(S, f); Bus.emit('fest:cancel', f, 'gewitter'); toast('Bei dem Gewitter baut niemand ein Fest auf – es fällt aus.', 'warn'); rufDelta(S, -0.5); return; }
     f.b = v.b.id; f.vk = v.k; f.phase = 'aufbau'; f.bau = 0; f.kamen = 0; f.kasse = 0;
     if (!trailOpen(S) || v.k === 'stube') { refund(S, f); f.opt.musi = 0; }
@@ -517,6 +538,8 @@ NAMES.musikant = ['Bartl', 'Kilian', 'Wolferl', 'Sepperl', 'Lois', 'Hartl', 'Naz
         verregnet: ['Das Fest ist im Gewitter untergegangen', 'warn'], abgebrochen: ['Das Fest ist abgebrochen', 'warn'] }[note];
       toast(`${res.name}: ${T[0]} (Bewertung ${sc.s}${res.kasse ? `, ${res.kasse} Taler eingenommen` : ''}${Math.abs(ruf) >= 0.5 ? `, Ruf ${ruf > 0 ? '+' : '−'}${Math.abs(ruf).toFixed(0)}` : ''}).`, T[1]);
     }
+    // ein großes Fest, das Überfall, Brand oder Fieber gesprengt haben, darf in derselben Jahreszeit noch einmal angesetzt werden
+    if (def.gross && (grund === 'ueberfall' || grund === 'brand' || grund === 'seuche')) { g.grossS = null; g.grossDay = undefined; }
     if (def.intern || grund === 'abriss' || !Sim.getB(f.b)) g.fest = null; else { f.phase = 'abbau'; f.bau = 0; f.abT = 0; }
     Bus.emit('fest:end', f, res);
     return res;
@@ -753,11 +776,12 @@ NAMES.musikant = ['Bartl', 'Kilian', 'Wolferl', 'Sepperl', 'Lois', 'Hartl', 'Naz
       if (!Sim.getB(cur.b) || !Sim.usable(Sim.getB(cur.b))) { if (cur.phase === 'fest') { end(S, 'abgebrochen', 'abriss'); toast('Der Festplatz ist nicht mehr zu gebrauchen – das Fest ist aus.', 'warn'); } freeAll(S, 'abriss'); sendHome(S, false); g.fest = null; }
       else if (cur.phase === 'aufbau') {
         const d = danger(S);
-        if (d) { cancel('gefahr'); toast(`Das Fest fällt aus: ${d}`, 'warn'); }
+        if (d) { if (!verschieben(S, cur, d)) { cancel('gefahr'); toast(`Das Fest fällt aus: ${d}`, 'warn'); } }
         else if (S.clock >= cur.von || S.day > cur.day) begin(S, g, cur);
       } else if (cur.phase === 'fest') {
         const d = danger(S), w = S.weather.type;
-        if (d) { end(S, 'abgebrochen', /brennt/.test(d) ? 'brand' : /Fieber/.test(d) ? 'seuche' : 'ueberfall'); if (!def.intern) toast(`Das Fest ist jäh zu Ende: ${d}`, 'warn'); }
+        if (d && cur.h < G.verschH && verschieben(S, cur, d)) { /* in der ersten Stunde: verschoben statt abgebrochen */ }
+        else if (d) { end(S, 'abgebrochen', /brennt/.test(d) ? 'brand' : /Fieber/.test(d) ? 'seuche' : 'ueberfall'); if (!def.intern) toast(`Das Fest ist jäh zu Ende: ${d}`, 'warn'); }
         else if (w === 'storm' && outdoor(cur)) end(S, 'verregnet', 'gewitter');
         else if (cur.h >= cur.dauer) end(S, '', '');
         else {

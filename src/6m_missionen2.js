@@ -531,10 +531,20 @@ for (const ev of ['guest:rated', 'guest:left']) Bus.on(ev, g => { const S = Sim.
 
   // ============================ 5 · Das größte Almfest ============================
   const FEST = 80, TALGAESTE = 16, RUF3 = 90, KAPELLE = 5;
-  const kirchweihDone = S => { const l = S.gaudi && S.gaudi.last, f = S.gaudi && S.gaudi.fest; return !!l && l.art === 'kirchweih' && !(f && f.phase === 'fest' && f.art === 'kirchweih'); };
+  // „gefeiert“ heißt: zu Ende gefeiert (oder verregnet). Ein Fest, das Diebe, Feuer oder Fieber gesprengt haben, zählt nicht – es wird
+  // nachgeholt (2f_gaudi.js verschiebt es bzw. gibt die Jahreszeit wieder frei), und der Stichtag rückt mit (S.flags.k2versch, Issue 11).
+  const GESPRENGT = { ueberfall: 1, brand: 1, seuche: 1 };
+  const kirchweihDone = S => { const l = S.gaudi && S.gaudi.last, f = S.gaudi && S.gaudi.fest; return !!l && l.art === 'kirchweih' && !GESPRENGT[l.grund] && !(f && f.phase === 'fest' && f.art === 'kirchweih'); };
+  const nachholen = (S, f) => {
+    if (!S || S.mode !== 'tutorial' || S.mission !== 'almfest' || !f || f.art !== 'kirchweih') return;
+    S.flags.k2versch = Math.min(3, (S.flags.k2versch || 0) + 1);
+    Bus.emit('toast', 'Sepp: „Nacha feiern ma hoid morg\'n – d\'Kirchweih laft uns ned davo!“ Der Kirchweihsonntag wird nachgeholt, der Stichtag rückt einen Tag weiter.', 'good');
+  };
+  Bus.on('fest:verschoben', f => nachholen(Sim.S, f));
+  Bus.on('fest:end', (f, res) => { if (res && GESPRENGT[res.grund]) nachholen(Sim.S, f); });
   MISSIONS.almfest = {
     id: 'almfest', campaign: 'speck', title: 'Das größte Almfest', season: 'herbst', diff: 'normal', gaeste: true, tradeGoals: {},
-    deadline: { day: 4, clock: 12, label: 'Kirchweih', text: 'Der Kirchweihsonntag ist vorüber, und auf der Alm ist kein Fest gefeiert worden, von dem man reden könnte. Im Tal zuckt man die Achseln: „Viel Rauch, wenig Speck.“' },
+    deadline: { get day() { return 4 + ((Sim.S && Sim.S.flags && Sim.S.flags.k2versch) || 0); }, clock: 12, label: 'Kirchweih', text: 'Der Kirchweihsonntag ist vorüber, und auf der Alm ist kein Fest gefeiert worden, von dem man reden könnte. Im Tal zuckt man die Achseln: „Viel Rauch, wenig Speck.“' },
     start: {
       clock: 7.5, weather: 'clear', ration: 1, camera: CAM, ruf: 85,
       res: { taler: 240, bretter: 50, proviant: 170, bergkaese: 8, sirup: 14, mehl: 14, ei: 8, speck: 8, fleisch: 4, schmalz: 5, schnaps: 4, knoedel: 2, wildbret: 3, medizin: 0 },

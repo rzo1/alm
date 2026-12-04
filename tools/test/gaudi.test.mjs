@@ -282,7 +282,8 @@ test('Abbruch bei Überfall und Brand; Sturmläuten ernüchtert und bietet die F
   g.Sim.kampf.spawn('wolf', 2, { quiet: true });
   assert.match(g.G.block('tanz', { in: 1 }), /Gefahr/); assert.equal(g.G.plan('tanz', { in: 1 }), null);
   S.foes.length = 0;
-  assert.ok(g.G.start('tanz', { tafel: 1, schnaps: true, gaeste: 5 })); g.run(30);
+  // (über die erste Stunde hinaus – davor würde das Fest nur auf morgen verschoben, siehe unten)
+  assert.ok(g.G.start('tanz', { tafel: 1, schnaps: true, gaeste: 5 })); assert.ok(g.run(600, () => S.gaudi.fest.h > g.BALANCE.gaudi.verschH + 0.05) >= 0);
   const n = festler(g).length; assert.ok(n >= 5);
   g.Sim.kampf.spawn('wolf', 3, { quiet: true });
   assert.ok(g.run(3, () => !!g.res()) >= 0, 'das Fest endet sofort');
@@ -296,7 +297,7 @@ test('Abbruch bei Überfall und Brand; Sturmläuten ernüchtert und bietet die F
   const h = alm({ clock: 18.5 }); h.G.start('tanz', { gaeste: 2 }); h.run(20); h.Sim.kampf.alarm();
   assert.equal(h.res().grund, 'ueberfall'); assert.ok(h.Sim.kampf.wehr().length >= 4, 'die Feiernden sind aufgeboten'); assert.ok(!h.S().agents.some(a => a.duty && a.duty.k === 'fest'));
   // Brand
-  const b = alm({ clock: 18.5 }); b.G.start('tanz', { gaeste: 2 }); b.run(20);
+  const b = alm({ clock: 18.5 }); b.G.start('tanz', { gaeste: 2 }); assert.ok(b.run(600, () => b.S().gaudi.fest.h > b.BALANCE.gaudi.verschH + 0.05) >= 0);
   b.Sim.events.ignite(b.S().buildings.find(q => q.type === 'sennerei').id, 'test');
   assert.ok(b.run(3, () => !!b.res()) >= 0); assert.equal(b.res().grund, 'brand');
   assert.match(b.G.block('tanz', { in: 1 }), /brennt/);
@@ -304,7 +305,20 @@ test('Abbruch bei Überfall und Brand; Sturmläuten ernüchtert und bietet die F
   const p = alm({ clock: 13 }), t0 = p.S().res.taler; assert.ok(p.G.plan('kirchweih', { musi: 2 })); assert.ok(p.S().res.taler < t0);
   p.Sim.kampf.spawn('wolf', 2, { quiet: true });
   // die Gefahr muss bis zum Aufbau anhalten: Wölfe ziehen bei Tag rasch wieder ab, deshalb notfalls nachsetzen
+  // seit Issue 11: Das Fest fällt nicht gleich aus, sondern wird auf morgen verschoben – die Musikanten bleiben bestellt
+  const vs = []; p.Bus.on('fest:verschoben', f => vs.push(f.day)); const tag = p.S().day;
+  assert.ok(p.run(100, () => { if (!p.Sim.kampf.threat()) p.Sim.kampf.spawn('wolf', 2, { quiet: true }); return vs.length > 0; }) >= 0);
+  assert.deepEqual(vs, [tag + 1]); assert.ok(p.G.fest() && p.G.fest().day === tag + 1 && p.G.fest().phase === 'geplant'); assert.ok(p.S().res.taler < t0, 'bezahlt bleibt bezahlt');
+  assert.ok(!p.names().includes('fest:cancel'));
+  // nach der letzten erlaubten Verschiebung fällt es wirklich aus, mit Geld zurück
+  p.S().gaudi.plan.versch = p.BALANCE.gaudi.verschMax; p.S().gaudi.plan.day = p.S().day; p.S().clock = 14.9;
   assert.ok(p.run(100, () => { if (!p.Sim.kampf.threat()) p.Sim.kampf.spawn('wolf', 2, { quiet: true }); return p.names().includes('fest:cancel'); }) >= 0); assert.equal(p.G.fest(), null); assert.equal(p.S().res.taler, t0, 'Geld zurück');
+  // und in der ersten Stunde eines laufenden Fests: verschoben, nichts gewertet, die Tafel kommt zurück
+  const v = alm({ clock: 18.5 }), r0 = Object.assign({}, v.S().res); assert.ok(v.G.start('tanz', { tafel: 1, schnaps: true, gaeste: 3 })); v.run(20);
+  const vv = []; v.Bus.on('fest:verschoben', f => vv.push(f.day)); v.Sim.kampf.spawn('wolf', 3, { quiet: true });
+  assert.ok(v.run(5, () => vv.length > 0) >= 0, 'verschoben'); assert.equal(v.res(), undefined, 'kein Ergebnis, keine Wertung'); assert.equal(v.Sim.stat('gaudi.feste'), 0); assert.equal(v.Sim.stat('gaudi.abgebrochen'), 0);
+  for (const k of ['schnaps', 'bergkaese', 'speck', 'proviant']) if (r0[k] !== undefined) assert.ok(v.S().res[k] >= r0[k] - 1e-9, k + ' ist zurück in der Kammer');
+  assert.equal(festler(v).length, 0, 'niemand hängt im Festauftrag fest');
 });
 
 test('Wehrleute mit Kater kommen langsamer zum Schlag', () => {

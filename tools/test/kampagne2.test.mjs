@@ -306,3 +306,23 @@ test('Logik-Durchlauf: jede Mission lässt sich bis zum Sieg spielen – in vern
     g.restoreRandom();
   }
 });
+
+test('Issue 11: Kommen die Viehdiebe am Kirchweihtag, wird das Fest verschoben statt als gefeiert zu zählen – die Mission bleibt gewinnbar', () => {
+  const g = mboot('almfest'), S = g.Sim.S, G = g.Sim.gaudi;
+  const A = playTo(g, 'almfest', 'diebe');
+  // wie bei einem Spieler, der länger gebraucht hat: Die Kirchweih ist für heute angesetzt, und jetzt kommen die Diebe
+  const p = G.fest(); assert.ok(p && p.art === 'kirchweih', 'die Kirchweih ist angesetzt');
+  S.gaudi.plan ? (S.gaudi.plan.day = S.day) : (S.gaudi.fest.day = S.day); if (S.gaudi.grossDay !== undefined) S.gaudi.grossDay = S.day;
+  const tag = S.day, vorrat = { schnaps: S.res.schnaps, speck: S.res.speck, bergkaese: S.res.bergkaese };
+  const ev = []; g.Bus.on('fest:verschoben', f => ev.push(f.day)); g.Bus.on('fest:end', (f, r) => ev.push('ende:' + r.grund));
+  for (let t = 0; t < 400 && !ev.length; t += 2) { BOTS.almfest(A); g.tick(2); assert.ok(!g.ui.lost, 'keine Niederlage: ' + (g.ui.lost && g.ui.lost.text)); }
+  assert.deepEqual(ev, [tag + 1], 'die Kirchweih ist auf morgen verschoben, nicht abgebrochen');
+  assert.equal(g.Sim.stat('gaudi.feste.kirchweih'), 0, 'sie zählt nicht als gefeiert'); assert.ok(!S.gaudi.last || S.gaudi.last.art !== 'kirchweih');
+  assert.equal(S.flags.k2versch, 1); assert.equal(g.MISSIONS.almfest.deadline.day, 5, 'der Stichtag rückt mit');
+  assert.ok(S.res.schnaps >= vorrat.schnaps && S.res.speck >= vorrat.speck && S.res.bergkaese >= vorrat.bergkaese, 'was aufgetragen war, ist zurück in der Kammer');
+  assert.ok(g.toasts.some(t => /auf morgen verschoben/.test(t)) && g.toasts.some(t => /nachgeholt/.test(t)));
+  // und weiter bis zum Sieg: Diebe vertreiben, am nächsten Tag wird gefeiert
+  for (let t = 0; t < 6000 && !g.ui.won; t += 2) { BOTS.almfest(A); g.tick(2); assert.ok(!g.ui.lost, 'keine Niederlage: ' + (g.ui.lost && g.ui.lost.text)); }
+  assert.ok(g.ui.won, 'die Mission ist gewonnen');
+  assert.equal(g.Sim.stat('gaudi.feste.kirchweih'), 1); assert.equal(S.gaudi.last.art, 'kirchweih'); assert.equal(S.gaudi.last.grund, ''); assert.ok(S.gaudi.last.gaeste > 0, 'mit Gästen aus dem Tal');
+});
