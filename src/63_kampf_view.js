@@ -169,9 +169,8 @@ const KampfView = (() => {
   Sound.FX.yelp = (k = 1) => { const { tone, now } = Sound.kit, t = now(); tone('sine', 950, t, 0.01, 0.22, 0.2 * k, undefined, { to: 420, rev: true }); };
 
   // ------------------------------ Szenenobjekte ----------------------------
-  const fObj = new Map(), bars = [], rings = [], pulses = [], tracers = [], flashes = [];
-  let barN = 0, ringN = 0, ringGeo = null, ringMats = null;
-  const right = new THREE.Vector3(), COL = { own: new THREE.Color(0.3, 0.95, 0.25), foe: new THREE.Color(1.15, 0.18, 0.12), cow: new THREE.Color(1.1, 0.85, 0.2) };
+  const fObj = new Map(), rings = [], pulses = [], tracers = [], flashes = [];
+  let ringN = 0, ringGeo = null, ringMats = null;
   function initScene() {
     ringGeo = new THREE.RingGeometry(0.78, 1.0, 40); ringGeo.rotateX(-Math.PI / 2);
     const mat = (c, o) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthWrite: false, side: THREE.DoubleSide });
@@ -189,17 +188,6 @@ const KampfView = (() => {
     let m = rings[ringN];
     if (!m) { m = rings[ringN] = new THREE.Mesh(ringGeo, mat); m.renderOrder = 8; Gfx.scene.add(m); }
     ringN++; m.visible = true; m.material = mat; m.position.set(x, Terrain.h(x, z) + 0.3, z); m.scale.setScalar(rad);
-  }
-  function bar(x, y, z, frac, col, k) {
-    let b = bars[barN];
-    if (!b) {
-      const bg = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0x120c08, depthTest: false, transparent: true, opacity: 0.85 })), fg = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0xffffff, depthTest: false, transparent: true }));
-      fg.center.set(0, 0.5); bg.renderOrder = 9; fg.renderOrder = 10; Gfx.scene.add(bg, fg); b = bars[barN] = { bg, fg };
-    }
-    barN++;
-    const w = 1.15 * k, h = 0.13 * k;
-    b.bg.visible = b.fg.visible = true; b.bg.position.set(x, y, z); b.bg.scale.set(w + 0.09 * k, h + 0.09 * k, 1);
-    b.fg.position.set(x - right.x * w / 2, y - right.y * w / 2, z - right.z * w / 2); b.fg.scale.set(Math.max(0.001, w * clamp(frac, 0, 1)), h, 1); b.fg.material.color.copy(col);
   }
   function pulse(x, z, foe, mat) {
     let p = pulses[0]; for (const q of pulses) if (q.t <= 0) { p = q; break; } else if (q.t < p.t) p = q;
@@ -235,8 +223,7 @@ const KampfView = (() => {
   Gfx.hooks.update.push((S, dt) => {
     if (!ready || !S.foes) return;
     if (!hooked) hookInput();
-    frame++; barN = 0; ringN = 0;
-    right.setFromMatrixColumn(Gfx.camera.matrixWorld, 0);
+    frame++; ringN = 0;
     const big = clamp(Gfx.Cam.dist / 45, 1, 2.6), sel = selIds();
     // Feinde
     for (const f of S.foes) {
@@ -250,7 +237,7 @@ const KampfView = (() => {
         Models.animateHuman(o, aim ? 'idle' : f.anim, dt, null, 1.15);
         if (f.anim === 'gather') { hideWeapons(o); o.props.axe.visible = false; } else showWeapon(o, f.gun ? 'gewehr' : fdef(f.kind).weapon || 'knueppel', aim);
       }
-      bar(f.x, o.root.position.y + (o.quad ? 1.5 : 2.6) * big ** 0.5, f.z, f.hp / f.max, COL.foe, big);
+      Gfx.bar(f.x, o.root.position.y + (o.quad ? 1.45 : 2.3), f.z, f.hp / f.max, Gfx.BAR.foe);   // Lebensbalken: einheitlich über Gfx.bar
     }
     for (const [id, o] of fObj) {
       if (o.dying >= 0) {
@@ -276,10 +263,9 @@ const KampfView = (() => {
       } else if (h.kOn) { h.kOn = false; hideWeapons(h); }
       if (down) { h.kDown = true; h.root.rotation.z = lerp(h.root.rotation.z, 1.45, Math.min(1, dt * 6)); h.root.position.y += 0.12; }
       else if (h.kDown) { h.root.rotation.z = lerp(h.root.rotation.z, 0, Math.min(1, dt * 6)); if (Math.abs(h.root.rotation.z) < 0.02) { h.root.rotation.z = 0; h.kDown = false; } }
-      if (a.hp !== undefined && h.root.visible) bar(a.x, h.root.position.y + (down ? 1.2 : 2.6) * big ** 0.5, a.z, a.hp, COL.own, big);
+      if (a.hp !== undefined && h.root.visible) Gfx.bar(a.x, h.root.position.y + (down ? 0.9 : 2.3), a.z, a.hp, Gfx.BAR.own);
     }
-    for (const c of S.cows) if (c.hp !== undefined && c.state !== 'inStall') bar(c.x, Terrain.h(c.x, c.z) + 2.3 * big ** 0.5, c.z, c.hp, COL.cow, big);
-    for (let i = barN; i < bars.length; i++) bars[i].bg.visible = bars[i].fg.visible = false;
+    for (const c of S.cows) if (c.hp !== undefined && c.state !== 'inStall') { const q = Gfx.cowObj(c.id); Gfx.bar(c.x, (q ? q.root.position.y : Terrain.h(c.x, c.z)) + 1.7, c.z, c.hp, Gfx.BAR.cow); }   // 1,7 m: knapp über Rücken und Hörnern
     for (let i = ringN; i < rings.length; i++) rings[i].visible = false;
     // Zielmarken, Leuchtspur, Mündungsfeuer
     for (const p of pulses) {

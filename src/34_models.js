@@ -310,7 +310,10 @@ const Models = (() => {
       b.at(-1.6, gy, hz, -1.9, () => { for (const hh of [0.4, 0.7, 1.0]) b.box('wood', 2.6, 0.08, 0.05, 1.3, hh, 0, { c: 0x7d6044 }); b.beam('wood', [0.1, 0.4, 0], [2.5, 1.0, 0], 0.07, { c: 0x6f553c, t2: 0.05 }); b.box('wood', 0.09, 0.8, 0.07, 2.55, 0.3, 0, { c: 0x6b5138 }); });
       // Tränke und Salzleckstein
       const ty = hAt(5.5, -3.5);
-      b.at(5.5, ty, -3.5, 0.3, () => { b.box('wood', 2.6, 0.5, 0.8, 0, 0.1, 0, { c: 0x5a4330 }); b.box('plain', 2.4, 0.06, 0.6, 0, 0.56, 0, { c: 0x4d7f94 }); for (const x of [-1.1, 1.1]) b.box('wood', 0.15, 0.3, 0.9, x, -0.15, 0, { c: 0x4a3524 }); });
+      // Der Trog liegt satt auf zwei breiten Schwellen, die in den Boden reichen (auch am Hang kein Spalt darunter), mit hellem Rand um das
+      // Wasser: aus flachem Blickwinkel stand er sonst als dunkler Kasten mit blauer Fläche „in der Luft“ – über allem, was davor vorbeilief.
+      // Die Wasserfläche nimmt im Winter Schnee an ('ground'): sonst bliebe ein kräftig blauer Fleck im Schneebild.
+      b.at(5.5, ty, -3.5, 0.3, () => { b.box('wood', 2.6, 0.5, 0.8, 0, 0.02, 0, { c: 0x5a4330 }); b.box('wood', 2.7, 0.07, 0.9, 0, 0.47, 0, { c: 0x7d6044 }); b.box('ground', 2.4, 0.06, 0.6, 0, 0.5, 0, { c: 0x4d7f94 }); for (const x of [-1.05, 1.05]) b.box('wood', 0.28, 0.6, 1.0, x, -0.45, 0, { c: 0x4a3524 }); });
       const sy = hAt(-5.5, 2.5);
       b.cyl('wood', 0.1, 0.1, 0.9, -5.5, sy - 0.2, 2.5, { c: 0x5a4330, seg: 6 }); b.box('plain', 0.3, 0.25, 0.3, -5.5, sy + 0.7, 2.5, { c: 0xe6e0d6 });
     },
