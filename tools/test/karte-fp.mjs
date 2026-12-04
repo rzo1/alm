@@ -2,7 +2,12 @@
 // Aufruf von Hand: node tools/test/karte-fp.mjs  → gibt den Fingerabdruck der Karte „klein“ aus.
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-const sha = arr => createHash('sha1').update(Buffer.from(new Float64Array(arr).buffer)).digest('hex').slice(0, 16);
+// Gehasht wird auf sechs Nachkommastellen gerundet, nicht das exakte Bitmuster: Math.sin, Math.cos und Math.pow liefern je nach
+// Node-/V8-Version in der letzten Stelle andere Werte (Kulissenbäume und Felsen werden mit ihnen gesetzt) – die Karte ist dann
+// dieselbe, die Prüfsumme der rohen Bits aber nicht (Issue 12). FP_ROH=1 hasht wie früher (nur zum Vergleichen).
+export const runden = v => (typeof v === 'number' && !process.env.FP_ROH ? Math.round(v * 1e6) / 1e6 || 0 : v);
+export const sha = arr => createHash('sha1').update(typeof arr === 'string' ? arr : Buffer.from(new Float64Array(arr.map(runden)).buffer)).digest('hex').slice(0, 16);
+export const json = v => JSON.stringify(v, (k, x) => runden(x));
 export function fingerprint(g) {
   const T = g.Terrain, W = g.World, X = g.Sim.X, hs = [], raw = [], nav = [];
   for (let z = -140; z <= 140; z += 3.5) for (let x = -140; x <= 140; x += 3.5) hs.push(T.h(x, z), T.slope(x, z));

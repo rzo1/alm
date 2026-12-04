@@ -6,9 +6,9 @@ import { fingerprint } from './karte-fp.mjs';
 
 // Fingerabdruck der ursprünglichen Karte (aufgenommen vor dem Umbau auf wählbare Größen: node tools/test/karte-fp.mjs)
 const KLEIN = {
-  heights: '5bf55ccc8f93fc2b', raw: '2cb50f5e8bc59465', nav: '8c72cfd2d87a646c', water: '281869b184511a54',
-  trees: '0ed1516d1ae5cb4b', nTrees: 6074, playTrees: 3486, rocks: '039fdba5a49b5ec4', nRocks: 949,
-  bushes: '809fded8f2bb7f62', nBushes: 9, misc: 'eff130ffdf64da24', path: 'dee838d8f7cadb5b',
+  heights: '58b68fab0a48cd7f', raw: 'f12fe074d856aea7', nav: '8c72cfd2d87a646c', water: '281869b184511a54',
+  trees: '135469b6dd457acd', nTrees: 6074, playTrees: 3486, rocks: 'e6bdd27918a64f07', nRocks: 949,
+  bushes: '3562702f3078aac8', nBushes: 9, misc: 'b549b0007028caed', path: 'dee838d8f7cadb5b',
 };
 const LEER = { clock: 8, weather: 'clear' };
 // Aufstellung des Endlosspiels (MISSIONS.endlos) als freie Startaufstellung mit wählbarer Karte

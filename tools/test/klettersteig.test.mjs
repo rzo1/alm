@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { boot, ALM } from './harness.mjs';
-import { createHash } from 'node:crypto';
+import { sha, json } from './karte-fp.mjs';
 
 const HG = { size: 'mittel', land: 'hochgebirge' }, HGG = { size: 'gross', land: 'hochgebirge' }, BA = { size: 'gross', land: 'bergalm' };
 const LEER = { clock: 8, weather: 'clear' };
@@ -283,14 +283,14 @@ test('Bergzeug ist eine Ware: beim Händler zu kaufen, im Vorrat geführt', () =
 // 2-m-Raster der Spielfläche; Wegegitter; Bäume der Spielfläche; Felsen der Spielfläche; Joch, Passsteig, Spalten, See, Rinnen, Lahner,
 // Standorte und Almwege. Der Umbau hat nur Gipfel, Gipfelanstieg und Kulisse angefasst – die Bauplätze der Missionen bleiben gültig.
 const SPIEL = {
-  'hochgebirge/mittel': { spielflaeche: '7166455e517582f3', gitter: 'a1a480d8b22f171e', spielbaeume: 'f1a4515c5111fb19', felsenInnen: '8ca371880826bf41', pass: '7132911a439818e4' },
-  'hochgebirge/gross': { spielflaeche: '160f8e7f866ede67', gitter: '91aac3133e0a595e', spielbaeume: 'e12e2cea369b62e0', felsenInnen: 'eee8d0fc71de9b06', pass: 'd2dcb4ce5db0ef14' },
-  'bergalm/gross': { spielflaeche: '94c95233e4e5e3ec', gitter: 'e9551fc553395cfa', spielbaeume: '90e939e6e710b7bf', felsenInnen: '11c71142352c6ff3', pass: 'deb3c3aa6018c806' },
+  'hochgebirge/mittel': { spielflaeche: 'c84f5a6900824288', gitter: 'a1a480d8b22f171e', spielbaeume: 'bf49ce8219372764', felsenInnen: '8bc72b5c8a921a04', pass: '7132911a439818e4' },
+  'hochgebirge/gross': { spielflaeche: '8cb9e31105c2e7b3', gitter: '91aac3133e0a595e', spielbaeume: 'be45eb754463a315', felsenInnen: '5349e5d1904342de', pass: 'd2dcb4ce5db0ef14' },
+  'bergalm/gross': { spielflaeche: '67206615703accd8', gitter: 'e9551fc553395cfa', spielbaeume: '4eb1660c0f1e03fb', felsenInnen: '24e30de760eff32f', pass: 'deb3c3aa6018c806' },
 };
-const sha = v => createHash('sha1').update(typeof v === 'string' ? v : Buffer.from(new Float64Array(v).buffer)).digest('hex').slice(0, 16);
+// Prüfsummen auf sechs Nachkommastellen gerundet (karte-fp.mjs): unabhängig von der Node-Version (Issue 12)
 for (const key in SPIEL) test(`Spielfläche unverändert (${key}): Gelände, Wegegitter, Bäume, Felsen, Joch, Passsteig, Gletscher und See wie vor dem Umbau`, () => {
   const [land, size] = key.split('/'), g = boot(Object.assign({ map: { size, land } }, LEER)), T = g.Terrain, R = T.PLAY_R, hs = [], nav = [];
   for (let z = -R; z <= T.playZ; z += 2) for (let x = -R; x <= R; x += 2) { if (T.inPlay(x, z)) hs.push(T.h(x, z), T.slope(x, z), T.ice(x, z), T.scree(x, z)); nav.push(g.Sim.X.blocked(x, z) ? 1 : 0); }
-  assert.deepEqual({ spielflaeche: sha(hs), gitter: sha(nav), spielbaeume: sha(JSON.stringify(g.World.trees.slice(0, g.World.playTreeCount))), felsenInnen: sha(JSON.stringify(g.World.rocks.filter(r => T.inPlay(r.x, r.z)))),
-    pass: sha(JSON.stringify([T.pass, T.routes.pass, T.crevasses, T.lakes, T.chutes, T.slides, T.spots, T.ways])) }, SPIEL[key]);
+  assert.deepEqual({ spielflaeche: sha(hs), gitter: sha(nav), spielbaeume: sha(json(g.World.trees.slice(0, g.World.playTreeCount))), felsenInnen: sha(json(g.World.rocks.filter(r => T.inPlay(r.x, r.z)))),
+    pass: sha(json([T.pass, T.routes.pass, T.crevasses, T.lakes, T.chutes, T.slides, T.spots, T.ways])) }, SPIEL[key]);
 });

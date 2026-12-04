@@ -31,10 +31,10 @@ function wegzeit(g, a, b) {
 // Messfenster reicht dort über die Spielfläche hinaus). Wegegitter, Bäume, Sträucher sind dieselben; dass die Spielfläche selbst bitgleich
 // blieb, hält der Test „Spielfläche unverändert“ weiter unten mit eigenen Prüfsummen fest.
 const FP = {
-  'alm/mittel': { heights: 'a3931b529086a0d4', raw: '74d99e83c2cd8096', trees: '8afe512d89a95590', nTrees: 8963, rocks: '772cfddec4a8f966', bushes: '1f091898e6bd5188' },
-  'alm/gross': { heights: '135a5666f38f3120', raw: 'fc8c88c8ed31481a', trees: '382abf6c0a2d7185', nTrees: 12816, rocks: 'e432e1d3bf8156d4', bushes: '09be3cbbab4539bf' },
-  'hochgebirge/mittel': { heights: 'ada0f8bf65a66d81', raw: 'b85c1ccf0292ded9', nav: 'ff3e073bc9b49dfa', trees: '22dff8841c66e9bb', nTrees: 1324, rocks: '815fe86cced2e285', bushes: '8b769fe9a865ec97' },
-  'hochgebirge/gross': { heights: '54cf5f230d5b12a1', raw: 'cb4a476ae88adb18', nav: '210fd2575abb97d5', trees: 'e77ff411fe7569b8', nTrees: 1434, rocks: '724bbed65bcfbde0', bushes: 'f96f075b9945105d' },
+  'alm/mittel': { heights: 'b5553b4b3e98121e', raw: 'dbff98d8f2c80abe', trees: '86fea6f299a56a26', nTrees: 8963, rocks: '393cc2460be628bb', bushes: '692b6c3fbd35460a' },
+  'alm/gross': { heights: 'b41f394bbabf6543', raw: '4aa63412af5e761e', trees: 'e9e746d128ee6c1b', nTrees: 12816, rocks: '313c7b456f219d8d', bushes: 'ed01044a02c02e68' },
+  'hochgebirge/mittel': { heights: 'ccefcacccffcdbfb', raw: '7ad77fa1a6c328a8', nav: 'ff3e073bc9b49dfa', trees: '1061cdb0a857a206', nTrees: 1324, rocks: 'aec238110d2730f7', bushes: '0436107bd712711c' },
+  'hochgebirge/gross': { heights: '6c4c110b57d70f49', raw: 'f9dd9774df483106', nav: '210fd2575abb97d5', trees: '849da96911d6ded5', nTrees: 1434, rocks: '969eac477e8c4bbe', bushes: 'd216475270267b04' },
 };
 
 test('Die bestehenden Karten (Alm, Hochgebirge) sind unverändert – Prüfsummen samt Wegegitter und Zufallsfolge der Welt', () => {
