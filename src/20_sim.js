@@ -26,6 +26,7 @@ const Sim = (() => {
   const CELL = 2;
   let NH, NN, navStatic, navWater, nav, navFoe, navOpen, wallId, gS, fS, from, mark, shut, pathGuard;
   let wallN = 0;
+  let comp = null, compOpen = null, fremd = false;   // Zusammenhangsgebiete des Wegegitters (siehe wandTrennt); fremd = Wegsuche auf einem anderen Gitter (pathOn)
   const gridSnap = v => Math.floor(v / CELL) * CELL + CELL / 2;   // Mitte der Gitterzelle (für Bauten mit grid: true)
   const VALLEY = { z: 128 };                   // Tal-Eingang des Saumpfads (wandert mit der Kartengröße)
   function buildNav() {
@@ -39,7 +40,7 @@ const Sim = (() => {
       navStatic[j * NN + i] = (!Terrain.inPlay(x, z) || Terrain.slope(x, z) > 0.62) ? 1 : 0;
       navWater[j * NN + i] = Terrain.isWater(x, z) ? 1 : 0;
     }
-    nav.set(navStatic); navFoe.set(navStatic); navOpen.set(navStatic);
+    nav.set(navStatic); navFoe.set(navStatic); navOpen.set(navStatic); comp = compOpen = null;
   }
   const cellOf = (x, z) => {
     const i = Math.floor((x + NH) / CELL), j = Math.floor((z + NH) / CELL);
@@ -136,11 +137,62 @@ const Sim = (() => {
     }
     return sum * d / Math.max(1, n);
   }
-  // strict: liefert null statt der Luftlinie, wenn es keinen Weg gibt
-  function findPath(ax, az, bx, bz, strict) {
+  // ---- Erreichbarkeit hinter Wänden: Zusammenhangsgebiete des Wegegitters (comp) und des Gitters ohne Wandstücke (compOpen). Nur bei Bedarf
+  // berechnet (erst wenn Wände stehen) und bei jeder Änderung am Wegegitter verworfen. „Die Wand trennt“ heißt: ohne Wandstücke gäbe es einen Weg.
+  function gebiete(grid) {
+    const out = new Int32Array(NN * NN), q = new Int32Array(NN * NN); let id = 0;
+    for (let c0 = 0; c0 < out.length; c0++) {
+      if (grid[c0] || out[c0]) continue;
+      id++; let h = 0, t = 0; q[t++] = c0; out[c0] = id;
+      while (h < t) {
+        const c = q[h++], i = c % NN;
+        if (i > 0 && !grid[c - 1] && !out[c - 1]) { out[c - 1] = id; q[t++] = c - 1; }
+        if (i < NN - 1 && !grid[c + 1] && !out[c + 1]) { out[c + 1] = id; q[t++] = c + 1; }
+        if (c >= NN && !grid[c - NN] && !out[c - NN]) { out[c - NN] = id; q[t++] = c - NN; }
+        if (c < NN * NN - NN && !grid[c + NN] && !out[c + NN]) { out[c + NN] = id; q[t++] = c + NN; }
+      }
+    }
+    return out;
+  }
+  function zellenGetrennt(s, g) {
+    if (!comp) comp = gebiete(nav);
+    if (comp[s] === comp[g]) return false;
+    if (!compOpen) compOpen = gebiete(navOpen);
+    return compOpen[s] === compOpen[g];
+  }
+  // Liegt zwischen den beiden Stellen eine Wand ohne Tor (Ring ohne Tor)? Ohne Wände immer false.
+  function wandTrennt(ax, az, bx, bz) {
+    if (!wallN) return false;
+    const s = freeCell(ax, az), g = freeCell(bx, bz);
+    return s >= 0 && g >= 0 && s !== g && zellenGetrennt(s, g);
+  }
+  // Die Zelle des Gebiets id, die der Zelle g am nächsten liegt (dort endet der Weg vor der Wand); -1 = keine
+  function naechsteZelle(g, id) {
+    const gi = g % NN, gj = Math.floor(g / NN); let best = -1, bd = 1e9, bis = NN;
+    for (let r = 1; r <= bis; r++) {
+      for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
+        if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
+        const i = gi + di, j = gj + dj; if (i < 0 || j < 0 || i >= NN || j >= NN) continue;
+        const k = j * NN + i; if (comp[k] !== id) continue;
+        const d = di * di + dj * dj; if (d < bd) { bd = d; best = k; }
+      }
+      if (best >= 0 && bis === NN) bis = Math.ceil(r * 1.42);   // noch bis zum Umkreis der Fundstelle weitersuchen (Ecken des Rings liegen weiter weg)
+    }
+    return best;
+  }
+  // strict: liefert null statt der Luftlinie, wenn es keinen Weg gibt.
+  // Trennt eine Wand ohne Tor Start und Ziel, endet der Weg vor der Wand – an der Stelle, die dem Ziel am nächsten liegt (path.cut = true).
+  // Niemand außer den Feinden geht durch ein Wandstück: follow hält davor an. Ob das Ziel hinter der Wand liegt, sagt X.wandTrennt.
+  // luft: wie früher – ohne Weg die Luftlinie, auch durch die Wand (nur für Feinde: sie brechen durch oder ziehen ab; X.pathRaw).
+  function findPath(ax, az, bx, bz, strict, luft) {
     const s = freeCell(ax, az), g = freeCell(bx, bz);
     if (strict && (s < 0 || g < 0)) return null;
     if (s < 0 || g < 0 || s === g) return [[bx, bz]];
+    if (wallN && !luft && !fremd && zellenGetrennt(s, g)) {
+      if (strict) return null;
+      const t = naechsteZelle(g, comp[s]), o = t < 0 || t === s ? [[ax, az]] : findPath(ax, az, cellX(t), cellZ(t));
+      o.cut = true; return o;
+    }
     // Luftlinie: nur, wenn sie frei ist und (fast) keinen Wald durchquert – oder das Ziel gleich nebenan liegt
     if (!nav[cellOf(bx, bz)]) { const lf = lineForest(ax, az, bx, bz); if (lf >= 0 && (lf <= 1.5 || dist2(ax, az, bx, bz) < 9)) return [[bx, bz]]; }
     const WC = BALANCE.wald ? BALANCE.wald.cost : 0;
@@ -193,21 +245,26 @@ const Sim = (() => {
     return out;
   }
   // Wegsuche auf einem anderen Gitter (Feinde, Durchbruch): null, wenn das Ziel nicht erreichbar ist
-  function pathOn(grid, ax, az, bx, bz) { const keep = nav; nav = grid; try { return findPath(ax, az, bx, bz, true); } finally { nav = keep; } }
+  function pathOn(grid, ax, az, bx, bz) { const keep = nav; nav = grid; fremd = true; try { return findPath(ax, az, bx, bz, true); } finally { nav = keep; fremd = false; } }
   // wood: wie stark der Wald diesen Läufer bremst (1 = Mensch, Vieh mehr) – im dichten Wald geht es nur mit BALANCE.wald.slow voran
   const COW_WOOD = 1.4;   // Vieh tut sich im Wald schwerer als Leute
   // Wandstück (kein Tor) an dieser Stelle?
   const wallCell = (x, z) => { const c = cellOf(x, z); return c >= 0 && !!wallId[c] && !!nav[c]; };
   // Viele Wege sind feste Punktfolgen (Saumpfad, Steige, Triebe) und wissen nichts von Palisaden. Führt das nächste Wegstück durch ein
-  // Wandstück, wird hier ein Umweg durchs Tor eingefügt. Gibt es keinen (Ring ohne Tor), geht es wie bisher geradeaus.
+  // Wandstück, wird hier ein Umweg durchs Tor eingefügt. Gibt es keinen (Ring ohne Tor), geht es bis an die Wand – dort hält follow an.
   function umWand(e, path) {
     const p = path[e.pi], dx = p[0] - e.x, dz = p[1] - e.z, d = Math.hypot(dx, dz); if (d < 0.01) return;
     let hit = false; for (let s = 0.6; s <= Math.min(d, 2.6); s += 0.6) if (wallCell(e.x + dx / d * s, e.z + dz / d * s)) { hit = true; break; }
     if (!hit || wallCell(e.x, e.z)) return;
     e.nw = S.t + 1.5;   // nicht in jedem Bild neu suchen
+    umweg(e, path);
+  }
+  // Umweg um das Wandstück vor dem Läufer einfügen (zum nächsten Wegpunkt dahinter); false = es gibt keinen
+  function umweg(e, path) {
     let j = e.pi; while (j < path.length - 1 && (wallCell(path[j][0], path[j][1]) || dist2(e.x, e.z, path[j][0], path[j][1]) < 3)) j++;
-    const um = findPath(e.x, e.z, path[j][0], path[j][1], true); if (!um || !um.length) return;
+    const um = findPath(e.x, e.z, path[j][0], path[j][1], true); if (!um || !um.length) return false;
     path.splice(e.pi, j - e.pi + 1, ...um);
+    return true;
   }
   // ------------------------------- Zäune ---------------------------------
   // Ein Zaun ist ein Rechteck mit einem Gatter (lokale Koordinaten des Gebäudes): FENCES[typ] = { x0, x1, z0, z1, gate: [gx, gz], gw }.
@@ -232,9 +289,22 @@ const Sim = (() => {
     return t0;
   }
   const inRect = (f, P) => P[0] > f.x0 && P[0] < f.x1 && P[1] > f.z0 && P[1] < f.z1;
+  // Punkt draußen im Randstreifen (näher als 0,3 m am Zaun): derselbe Punkt, 0,45 m vom Zaun abgerückt – sonst der Punkt selbst
+  function vomZaun(f, P) {
+    const m = 0.3, w = 0.45;
+    if (P[0] <= f.x0 - m || P[0] >= f.x1 + m || P[1] <= f.z0 - m || P[1] >= f.z1 + m || inRect(f, P)) return P;
+    return [P[0] <= f.x0 ? f.x0 - w : P[0] >= f.x1 ? f.x1 + w : P[0], P[1] <= f.z0 ? f.z0 - w : P[1] >= f.z1 ? f.z1 + w : P[1]];
+  }
   // außen herum von P nach Q (beide draußen): Eckpunkte, über die der Weg den Zaun nicht schneidet
   function aussenrum(f, P, Q) {
-    if (segRect(f, P, Q, 0.3) < 0) return [];
+    // Steht einer der beiden dicht am Zaun (im Randstreifen), gilt von dort jede Strecke als „durch den Zaun“ und es fände sich kein Umweg –
+    // die Kuh ginge quer durch. Deshalb erst einen Schritt vom Zaun weg (bzw. zuletzt einen hin) und von dort außen herum.
+    if (segRect(f, P, Q, 0) < 0 && segRect(f, P, Q, 0.3) < 0) return [];
+    const P2 = vomZaun(f, P), Q2 = vomZaun(f, Q);
+    if (P2 !== P || Q2 !== Q) {
+      if (segRect(f, P, Q, 0) < 0) return [];   // am Zaun entlang, ohne ihn zu schneiden
+      const L = aussenrum(f, P2, Q2); if (P2 !== P) L.unshift(P2); if (Q2 !== Q) L.push(Q2); return L;
+    }
     const m = 1.0, C = [[f.x0 - m, f.z0 - m], [f.x1 + m, f.z0 - m], [f.x1 + m, f.z1 + m], [f.x0 - m, f.z1 + m]], frei = (A, B) => segRect(f, A, B, 0.3) < 0;
     let best = null, bl = 1e9; const len = L => { let d = 0, a = P; for (const q of L.concat([Q])) { d += Math.hypot(q[0] - a[0], q[1] - a[1]); a = q; } return d; };
     for (let i = 0; i < 4; i++) {
@@ -283,19 +353,27 @@ const Sim = (() => {
     const fc = cellOf(e.x, e.z), fo = fc >= 0 ? WF[navForest[fc]] : 0;
     if (fo && BALANCE.wald) speed *= Math.max(0.3, 1 - fo * (1 - BALANCE.wald.slow) * (wood || 1));
     let rem = speed * dt;
+    const wand = wallN && !raw;
     while (rem > 0 && e.pi < path.length) {
       const p = path[e.pi], dx = p[0] - e.x, dz = p[1] - e.z, d = Math.hypot(dx, dz);
+      // Vor einem Wandstück ist Schluss (Ring ohne Tor, Weg ohne Umweg): Der Weg endet hier (path.cut). Wer schon in einem steht (alter
+      // Spielstand, Wand über ihm gebaut), darf heraus.
+      if (wand && d > 0 && wallCell(d <= rem ? p[0] : e.x + dx / d * rem, d <= rem ? p[1] : e.z + dz / d * rem) && !wallCell(e.x, e.z)) {
+        // erst noch einmal einen Umweg suchen (ein alter Weg, über den inzwischen eine Wand gebaut wurde; ein Wegstück, das die Vorausschau nicht sah)
+        if (!(path.um >= 4) && umweg(e, path)) { path.um = (path.um || 0) + 1; continue; }
+        path.length = e.pi; path.cut = true; break;
+      }
       if (d <= rem) { e.x = p[0]; e.z = p[1]; rem -= d; e.pi++; }
       else { e.x += dx / d * rem; e.z += dz / d * rem; e.hd = Math.atan2(dx, dz); rem = 0; }
     }
     return e.pi >= path.length;
   }
   // Saumpfad vom Tal herauf, danach normaler Weg zum Ziel
-  function trailFromValley(tx, tz) {
+  function trailFromValley(tx, tz, luft) {
     const pts = [];
     for (let z = VALLEY.z - 5; z > 15; z -= 5) pts.push([Terrain.pathX(z), z]);
     const l = pts[pts.length - 1];
-    return pts.concat(findPath(l[0], l[1], tx, tz));
+    return pts.concat(findPath(l[0], l[1], tx, tz, false, luft));
   }
 
   // ------------------------------ Gebäude-Geometrie ------------------------
@@ -361,6 +439,7 @@ const Sim = (() => {
     }
     navFoe.set(nav);
     if (wallN) for (let c = 0; c < wallId.length; c++) if (wallId[c]) navFoe[c] = 1;
+    comp = compOpen = null;
     buildFences();
   }
 
@@ -787,6 +866,24 @@ const Sim = (() => {
     const ang = Math.random() * TAU, r = 2 + Math.random() * 6;
     a.plan = [wait(3 + Math.random() * 5, a.base === 'vroni' ? 'Sieht sich auf der Alm um' : 'Wartet auf Arbeit'), go(d[0] + Math.sin(ang) * r, d[1] + 2 + Math.abs(Math.cos(ang)) * r, 'Schlendert umher')];
   }
+  // Das Ziel liegt hinter einer Wand ohne Tor: Der Bewohner bleibt an der Wand stehen, lässt den Plan fallen (samt Vormerkungen) und versucht es
+  // gleich wieder – sobald ein Tor steht, geht alles seinen gewohnten Gang. Gemeldet wird es gedrosselt (S.wandT, je Art); Bus 'wand:halt' (wer, art).
+  function wandMeldung(art, text) {
+    const T = S.wandT || (S.wandT = {});
+    if (S.mode === 'menu' || S.t < (T[art] || 0)) return;
+    T[art] = S.t + BALANCE.dayLength / 3; Bus.emit('toast', text, 'warn');
+  }
+  function wandHalt(a) {
+    if (a.arriving) {   // ein Neuer vom Tal: wartet vor der Wand und versucht denselben Weg wieder (sein Einzug steht noch im Plan)
+      const st = a.plan[0]; st.path = null; st.trail = false;
+      a.plan.unshift(wait(5 + Math.random() * 3, 'Steht vor der Palisade – kommt nicht herein'));
+    } else {
+      releaseHolds(a); a.carry = null;
+      a.plan = [wait(4 + Math.random() * 3, 'Kommt nicht durch – die Palisade hat kein Tor')];
+    }
+    Bus.emit('wand:halt', a, 'bewohner');
+    wandMeldung('bewohner', `${a.name} kommt nicht durch: Der Ring hat kein Tor – niemand kommt hinein oder hinaus. Setz ein Tor in die Wand!`);
+  }
   function stepAgent(a, dt) {
     if (!a.plan.length) { planAgent(a); if (!a.plan.length) { a.anim = 'idle'; return; } }
     const st = a.plan[0];
@@ -795,7 +892,13 @@ const Sim = (() => {
       case 'go':
         if (!st.path) { st.path = st.trail ? trailFromValley(st.x, st.z) : findPath(a.x, a.z, st.x, st.z); a.pi = 0; }
         a.anim = a.carry ? 'carry' : 'walk';
-        if (follow(a, st.path, BALANCE.walkSpeed * (0.85 + S.workSpeed * 0.15) * (Sim.krise ? Sim.krise.faktor('wege') : 1), dt)) a.plan.shift();   // tiefer Schnee (2j_krise.js)
+        if (follow(a, st.path, BALANCE.walkSpeed * (0.85 + S.workSpeed * 0.15) * (Sim.krise ? Sim.krise.faktor('wege') : 1), dt)) {   // tiefer Schnee (2j_krise.js)
+          if (wallN && wandTrennt(a.x, a.z, st.x, st.z)) wandHalt(a);
+          // das Ziel liegt in oder dicht hinter einem Wandstück (Jäger, der dem Wolf an der Palisade nachstellt): kurz innehalten statt jeden Takt neu zu planen
+          // der Weg brach an einem Wandstück ab, das Ziel ist aber erreichbar (alter Weg, neue Wand): von hier neu suchen – höchstens ein paarmal
+          else if (st.path.cut && dist2(a.x, a.z, st.x, st.z) > 3 && (st.rt = (st.rt || 0) + 1) <= 3 && !wallCell(st.x, st.z)) { st.path = null; st.trail = false; }
+          else { a.plan.shift(); if (st.path.cut && !a.plan.length) a.plan.push(wait(1.2, st.s)); }
+        }
         break;
       case 'anim':
         a.anim = st.a;
@@ -968,11 +1071,29 @@ const Sim = (() => {
   // Herrenlose Kühe haben keinen Stall und zählen hier nicht mit
   const cowsSheltered = () => S.cows.some(c => c.stall) && S.cows.every(c => !c.stall || c.state === 'inStall');
   const cowsGrazing = () => S.cows.length > 0 && S.cows.every(c => c.state !== 'inStall' && c.next !== 'inStall' || c.state === 'graze');
+  // Am Ende ihres Wegs vor einer Wand ohne Tor: Die Kuh bleibt auf ihrer Seite und grast dort (nicht in den Stall, nicht ins Tal, nicht gestohlen).
+  // Liefert true, wenn sie nicht ans Ziel kam.
+  function cowHalt(c) {
+    if (!wallN) return false;
+    const st = c.next === 'inStall' && c.stall ? getB(c.stall) : null, d = st ? doorOf(st) : null;
+    const ring = !!(d && wandTrennt(c.x, c.z, d[0], d[1]));
+    if (!(c.path && c.path.cut) && !ring) { delete c.wr; return false; }
+    // der Weg brach an einem Wandstück ab, der Stall ist aber erreichbar (alter Weg, neue Wand): von hier neu suchen – höchstens ein paarmal
+    if (d && !ring && dist2(c.x, c.z, d[0], d[1]) > 2 && (c.wr = (c.wr || 0) + 1) <= 3) { c.path = findPath(c.x, c.z, d[0], d[1]); c.pi = 0; return true; }
+    delete c.wr;
+    if (d && !ring && dist2(c.x, c.z, d[0], d[1]) <= 2) return false;
+    const next = c.next;
+    c.state = 'graze'; c.next = 'graze'; c.moving = false; c.hurry = false; c.t = 4 + Math.random() * 6;
+    Bus.emit('wand:halt', c, 'kuh');
+    if (next !== 'graze' && (ring || !d)) wandMeldung('kuh', `${c.name} steht vor der Wand: Der Ring hat kein Tor – das Vieh kommt nicht ${next === 'inStall' ? 'in den Stall' : 'hindurch'}. Setz ein Tor in die Wand!`);
+    return true;
+  }
   function stepCow(c, dt) {
     switch (c.state) {
       case 'path': {
         c.anim = c.hurry ? 'run' : 'walk';
         if (follow(c, c.path, BALANCE.cowSpeed * (c.hurry ? 3 : 1.4), dt, COW_WOOD)) {
+          if (cowHalt(c)) break;
           c.state = c.next; c.hurry = false; c.t = 2 + Math.random() * 5;
           if (c.state === 'inStall') Bus.emit('cow:install', c);
         }
@@ -1048,6 +1169,12 @@ const Sim = (() => {
     if (bf) { S.trader.buy = {}; for (const k in bf) if (BALANCE.buy[k]) S.trader.buy[k] = Math.max(1, Math.round(BALANCE.buy[k] * bf[k])); }
     Bus.emit('trader:spawn', S.trader);
   }
+  // Weg von einer Stelle auf der Alm hinunter ins Tal (zum Saumpfad und ihn hinab)
+  function talweg(x, z) {
+    const p = findPath(x, z, Terrain.pathX(20), 20);
+    for (let q = 25; q <= VALLEY.z; q += 5) p.push([Terrain.pathX(q), q]);
+    return p;
+  }
   function stepTrader(dt) {
     const t = S.trader;
     if (!t) {
@@ -1061,12 +1188,31 @@ const Sim = (() => {
     }
     if (t.state === 'coming') {
       t.anim = 'walk';
-      if (follow(t, t.path, 2.9, dt)) { t.state = 'waiting'; t.anim = 'idle'; t.hd = 0.6; S.flags.traderArrived = true; Bus.emit('trader:arrived', t); }
+      if (follow(t, t.path, 2.9, dt)) {
+        t.state = 'waiting'; t.anim = 'idle'; t.hd = 0.6; S.flags.traderArrived = true;
+        // Ring ohne Tor: Er bleibt draußen vor der Wand stehen – gehandelt wird dort
+        if (wallN && wandTrennt(t.x, t.z, MARKET[0], MARKET[1])) { t.vor = 1; Bus.emit('wand:halt', t, 'haendler'); if (S.mode !== 'menu') Bus.emit('toast', 'Der Händler kommt nicht durch die Palisade – der Ring hat kein Tor. Er wartet draußen vor der Wand.', 'warn'); }
+        Bus.emit('trader:arrived', t);
+      }
     } else if (t.state === 'waiting') {
-      if (S.mode === 'endless') { t.t -= dt; if (t.t <= 0 || S.clock >= BALANCE.marketTo || S.clock < BALANCE.marketFrom - 2) { t.state = 'leaving'; t.path = t.path.slice().reverse(); t.pi = 0; Bus.emit('toast', 'Der Händler zieht wieder ins Tal.'); } }
+      // stand er draußen vor der Wand und gibt es jetzt ein Tor, geht er weiter zum Marktplatz
+      if (t.vor) { t.vt = (t.vt || 0) - dt; if (t.vt <= 0) { t.vt = 2; if (!wandTrennt(t.x, t.z, MARKET[0], MARKET[1])) { delete t.vor; delete t.vt; t.state = 'coming'; t.pi = t.path.length; t.path = t.path.concat(findPath(t.x, t.z, MARKET[0], MARKET[1])); } } }
+      if (S.mode === 'endless') {
+        t.t -= dt;
+        if (t.t <= 0 || S.clock >= BALANCE.marketTo || S.clock < BALANCE.marketFrom - 2) {
+          // eingeschlossen (der Ring wurde hinter ihm geschlossen): Er wartet, bis es ein Tor gibt, und versucht es dann wieder
+          if (t.fest && wallN && wandTrennt(t.x, t.z, Terrain.pathX(VALLEY.z - 6), VALLEY.z - 6)) t.t = 20;
+          else { const fest = t.fest; delete t.fest; t.state = 'leaving'; t.path = fest ? talweg(t.x, t.z) : t.path.slice().reverse(); t.pi = 0; Bus.emit('toast', 'Der Händler zieht wieder ins Tal.'); }
+        }
+      }
     } else if (t.state === 'leaving') {
       t.anim = 'walk';
-      if (follow(t, t.path, 2.9, dt)) { S.trader = null; Bus.emit('trader:gone'); if (t.again) spawnTrader(); }
+      if (follow(t, t.path, 2.9, dt)) {
+        if (wallN && t.z < VALLEY.z - 8 && wandTrennt(t.x, t.z, Terrain.pathX(VALLEY.z - 6), VALLEY.z - 6)) {   // kommt nicht hinaus
+          t.state = 'waiting'; t.anim = 'idle'; t.t = 20;
+          if (!t.fest) { t.fest = 1; Bus.emit('wand:halt', t, 'haendler'); Bus.emit('toast', 'Der Händler ist eingeschlossen: Der Ring hat kein Tor. Er wartet, bis er wieder hinauskann.', 'warn'); }
+        } else { S.trader = null; Bus.emit('trader:gone'); if (t.again) spawnTrader(); }
+      }
     }
   }
   // Tage bis zum nächsten Markttag (0 = heute), -1 = vorerst keiner (Winter) bzw. außerhalb des Endlosspiels unbestimmt
@@ -1352,7 +1498,11 @@ const Sim = (() => {
     X: { PLANNERS, ACTIONS, DUTIES, DUTY_END, endDuty, NIGHT, depot, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley, FENCES,
       done, isNight, driveToStall, trimMilk, liveIn, rehome, isUnlocked, get navWater() { return navWater; }, cellX, cellZ, pasturePoint, freshName, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
       blocked: (x, z) => { const c = cellOf(x, z); return c < 0 || !!nav[c]; },
+      // Ring ohne Tor: wandTrennt(ax, az, bx, bz) = zwischen den Stellen liegt eine Wand ohne Tor; inWand(x, z) = Stelle in einem Wandstück (kein Tor);
+      // wandVor(x0, z0, x1, z1) = der Schritt führte in ein Wandstück (für Läufer ohne follow); cowHalt(kuh) = Kuh am Wegende vor der Wand anhalten
+      wandTrennt, inWand: wallCell, wandVor: (x0, z0, x1, z1) => wallN > 0 && wallCell(x1, z1) && !wallCell(x0, z0), cowHalt, wandMeldung,
       // Palisaden: Wege der Feinde (null = nicht erreichbar), Weg ohne Wände (zum Durchbrechen), Wandstück an einer Stelle, Raster-Einrasten
+      pathRaw: (ax, az, bx, bz) => findPath(ax, az, bx, bz, false, true),   // Weg der Feinde ohne Rücksicht auf Wände (ohne Weg: Luftlinie)
       pathFoe: (ax, az, bx, bz) => pathOn(navFoe, ax, az, bx, bz), pathOpen: (ax, az, bx, bz) => pathOn(navOpen, ax, az, bx, bz),
       blockedFoe: (x, z) => { const c = cellOf(x, z); return c < 0 || !!navFoe[c]; }, wallAt: (x, z) => { const c = cellOf(x, z); return c < 0 ? 0 : wallId[c]; },
       wallCount: () => wallN, snap: gridSnap, get NN() { return NN; },

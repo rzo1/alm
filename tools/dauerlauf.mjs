@@ -18,7 +18,8 @@
 // Knecht ins Tal, treibt im ersten Herbst die Herde ab und speichert/lädt alle paar Tage.
 //
 // Geprüft wird jede Spielsekunde (siehe check()): Waren (negativ, NaN, unbegrenzt), Bewohner (Plan, Stelle, Sonderaufträge mit
-// Höchstdauer, festgelaufene Wege), Kühe, Hühner, Gäste, Feinde, Einbauten (b.host), Kadaver, Milchbestände, Meldungsfluten –
+// Höchstdauer, festgelaufene Wege), Kühe, Hühner, Gäste, Feinde, Einbauten (b.host), Kadaver, Milchbestände, Meldungsfluten,
+// niemand in einem Wandstück der Palisade –
 // und einmal je Spieltag, ob der Spielstand sauberes JSON ist (kein NaN/undefined) und sich laden lässt.
 import { readFileSync, readdirSync } from 'node:fs';
 
@@ -166,8 +167,9 @@ function player() {
       // Streifen: zwei der Aufgebotenen gehen im Wechsel um die Alm, einer als Späher zur Weide (enden mit dem Entlassen)
       if (K.patrol) { const w = K.wehr().map(a => a.id); if (w.length >= 3) { K.patrol.preset('alm', w.slice(0, 2), { relief: true }); K.patrol.preset('weide', w.slice(2, 3), { scout: true }); } } }
     if (!danger && mustered) { K.dismiss('all'); mustered = false; if (K.patrol) { for (const p of K.patrol.list().slice()) { if (p.members.length) note('streife-nach-entlassung', `Streife „${p.name}“ hat nach „alle entlassen“ noch ${p.members.length} Leute`); K.patrol.clear(p.id); } } }
-    // Nachzügler: Wer beim Entlassen am Boden lag (Vroni/Sepp, a.duty.k === 'down'), steht in 22_kampf.js als Wehrmann wieder auf – ein Mensch würde nachfassen
-    if (!danger && !mustered && K.wehr().length) { note('wehr-nach-entlassung', `${K.wehr().map(a => a.name).join(', ')} hält nach „alle entlassen“ wieder Wache (lag beim Entlassen am Boden)`); K.dismiss('all'); }
+    // Nachzügler: Niemand darf nach „alle entlassen“ von selbst wieder Wache halten. (Früher: Verbündete vom Nachbarhof, die erst nach der Entwarnung
+    // eintrafen und trotzdem aufgeboten wurden – 2j_krise.js bietet sie jetzt nur noch bei Gefahr auf.)
+    if (!danger && !mustered && K.wehr().length) { note('wehr-nach-entlassung', `${K.wehr().map(a => a.name).join(', ')} hält nach „alle entlassen“ wieder Wache`); K.dismiss('all'); }
   }
   const t = S.trader;
   if (t && t.state === 'waiting') {
@@ -515,6 +517,14 @@ function check() {
     if (c.thief && !(S.foes || []).some(f => f.id === c.thief)) note('kuh-dieb-weg', `${c.name} wird von einem Dieb getrieben, den es nicht mehr gibt`);
   }
   for (const id in perStall) { const st = Sim.getB(+id), cap = st ? Sim.prop(st, 'cows') : BUILDINGS.stall.cows; if (perStall[id] > cap) fail('stall-ueberfuellt', `Im Stall #${id} stehen ${perStall[id]} Kühe (Platz für ${cap})`); }   // Ausbaustufen fassen mehr
+  // Palisade: Niemand außer den Feinden steht je in einem Wandstück (Ring ohne Tor: niemand geht durch die Wand – 20_sim.js, follow/findPath)
+  { const X = Sim.X, inW = e => X.inWand(e.x, e.z);
+    for (const a of S.agents) if (!a.onTower && inW(a)) fail('in-wand', `${a.name} steht in einem Wandstück („${a.status}“)`, { x: a.x, z: a.z, plan: a.plan[0] });
+    for (const c of S.cows) if (c.state !== 'inStall' && inW(c)) fail('in-wand', `Kuh ${c.name} steht in einem Wandstück (Zustand ${c.state})`, { x: c.x, z: c.z });
+    for (const q of S.guests || []) if (q.state !== 'away' && !q.asleep && inW(q)) fail('in-wand', `Gast ${q.name} steht in einem Wandstück („${q.status}“)`, { x: q.x, z: q.z });
+    if (S.trader && inW(S.trader)) fail('in-wand', 'Der Händler steht in einem Wandstück', { x: S.trader.x, z: S.trader.z });
+    for (const q of S.sheep || []) if (inW(q)) fail('in-wand', `Schaf ${q.id} steht in einem Wandstück (Zustand ${q.st})`, { x: q.x, z: q.z });
+    for (const q of S.dogs || []) if (inW(q)) fail('in-wand', `Hund ${q.name} steht in einem Wandstück („${q.status}“)`, { x: q.x, z: q.z }); }
   if (S.jahr && Array.isArray(S.jahr.tal)) for (const o of S.jahr.tal) if (S.cows.some(c => c.id === o.id)) fail('kuh-doppelt', `${o.name} steht zugleich im Tal und auf der Alm`);
   // Hühner
   for (const h of S.hens || []) {

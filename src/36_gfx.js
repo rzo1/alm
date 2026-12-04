@@ -76,9 +76,12 @@ const Gfx = (() => {
     g.setAttribute('aAlpha', new THREE.BufferAttribute(P.alpha, 1)); g.setAttribute('aCol', new THREE.BufferAttribute(P.col, 3));
     for (let i = 0; i < PN; i++) P.data.push({ life: 0, max: 1, vx: 0, vy: 0, vz: 0, s0: 1, s1: 1, a: 0 });
     const m = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms: { uScale: { value: 500 }, uSunCol: GfxCore.U.uSunCol, uAmbCol: GfxCore.U.uAmbCol },
-      vertexShader: `attribute float aSize, aAlpha; attribute vec3 aCol; varying float vA; varying vec3 vC; uniform float uScale;
-        void main(){ vA = aAlpha; vC = aCol; vec4 mv = modelViewMatrix*vec4(position,1.); gl_PointSize = aSize*uScale/max(1., -mv.z); gl_Position = projectionMatrix*mv; }`,
+      transparent: true, depthWrite: false, uniforms: { uScale: { value: 500 }, uMaxPx: { value: 300 }, uSunCol: GfxCore.U.uSunCol, uAmbCol: GfxCore.U.uAmbCol },
+      vertexShader: `attribute float aSize, aAlpha; attribute vec3 aCol; varying float vA; varying vec3 vC; uniform float uScale, uMaxPx;
+        // Nahe der Kamera würde ein Rauchballen zur bildfüllenden Fläche: die Größe am Bildschirm ist gedeckelt (uMaxPx), und große Ballen
+        // dünnen zur Kamera hin aus (ab 12 m, bei 2,5 m unsichtbar) – kleine Teilchen (Späne, Funken) bleiben, wie sie sind.
+        void main(){ vC = aCol; vec4 mv = modelViewMatrix*vec4(position,1.); float d = max(1., -mv.z), ps = max(aSize, 0.001)*uScale/d, lim = min(ps, uMaxPx);
+          vA = aAlpha*mix(1., smoothstep(2.5, 12., d), smoothstep(0.9, 2.2, aSize))*(lim/ps); gl_PointSize = lim; gl_Position = projectionMatrix*mv; }`,
       fragmentShader: `varying float vA; varying vec3 vC; uniform vec3 uSunCol, uAmbCol;
         void main(){ float d = length(gl_PointCoord-0.5); float a = smoothstep(0.5, 0.12, d)*vA; if (a < 0.004) discard;
           gl_FragColor = vec4(vC*(uAmbCol*0.75 + uSunCol*0.2), a); }`,
@@ -105,7 +108,38 @@ const Gfx = (() => {
       P.size[i] = lerp(d.s0, d.s1, t); P.alpha[i] = d.a * Math.min(1, t * 6) * (1 - t) * (1 - t);
     }
     const a = pMesh.geometry.attributes; a.position.needsUpdate = a.aSize.needsUpdate = a.aAlpha.needsUpdate = a.aCol.needsUpdate = true;
-    pMesh.material.uniforms.uScale.value = renderer.domElement.height * camera.projectionMatrix.elements[5] * 0.5;
+    pMesh.material.uniforms.uScale.value = renderer.domElement.height * camera.projectionMatrix.elements[5] * 0.5; pMesh.material.uniforms.uMaxPx.value = renderer.domElement.height * 0.2;
+  }
+  // ----------------------------- Lebensbalken ------------------------------
+  // Eine Anzeige für alle (Feinde, Wehrleute und Verwundete, Vieh, Untote): Module rufen in ihrem Gfx.hooks.update je Bild
+  // Gfx.bar(x, y, z, anteil, Gfx.BAR.art) – y ist die Scheitelhöhe der Figur. Der Balken steht knapp darüber, ist immer zur Kamera
+  // gedreht und am Bildschirm etwa gleich groß (nah höchstens 56, in der Totalen 14 Bildpunkte breit) statt mit der Figur zu wachsen.
+  // Aufbau von außen nach innen: heller Saum (nachts gedämpft), deckend dunkler Grund, farbige Füllung von links.
+  // Er wird wie die Figur verdeckt; hinter Bäumen und Wänden bleibt nur ein blasser Schatten des Balkens stehen.
+  const BAR = { own: new THREE.Color(0.3, 0.95, 0.25), foe: new THREE.Color(1.0, 0.13, 0.09), cow: new THREE.Color(1.1, 0.85, 0.2), undead: new THREE.Color(0.55, 1.1, 0.35) };
+  const bars = [], barR = new THREE.Vector3(), barF = new THREE.Vector3(), barRim = new THREE.Color(); let barN = 0, barPx = 500;
+  function barsBegin() { barN = 0; camera.updateMatrixWorld(); barR.setFromMatrixColumn(camera.matrixWorld, 0); camera.getWorldDirection(barF); barPx = innerHeight * camera.projectionMatrix.elements[5] * 0.5; barRim.setScalar(0.92 - 0.5 * clamp(GfxCore.env.night || 0, 0, 1)); barRim.b *= 0.86; }
+  function barsEnd() { for (let i = barN; i < bars.length; i++) if (bars[i].bg.visible) bars[i].rim.visible = bars[i].bg.visible = bars[i].fg.visible = bars[i].gh.visible = false; }
+  function bar(x, y, z, frac, col) {
+    const cp = camera.position, dx = cp.x - x, dy = cp.y - y, dz = cp.z - z, depth = -(dx * barF.x + dy * barF.y + dz * barF.z);
+    if (depth < 2) return;                                   // hinter oder unmittelbar vor der Kamera
+    let b = bars[barN];
+    if (!b) {
+      const mk = (o, ro) => { const s = new THREE.Sprite(new THREE.SpriteMaterial(Object.assign({ transparent: true, depthWrite: false, fog: false }, o))); s.renderOrder = ro; scene.add(s); return s; };
+      // Heller Saum um einen deckend dunklen Grund: der leere Teil des Balkens bleibt vor dunklem Wald (Saum) wie auf Schnee (Grund) lesbar.
+      // Der Grund ist deckend – halb durchsichtig schlug gleißender Schnee durch und ließ ihn zu blassem Graublau werden.
+      b = bars[barN] = { rim: mk({ color: 0xffffff, opacity: 0.85 }, 8.5), bg: mk({ color: 0x0d0907 }, 9), fg: mk({ color: 0xffffff }, 10), gh: mk({ color: 0xffffff, opacity: 0.3, depthFunc: THREE.GreaterDepth }, 9) };
+      b.fg.center.set(0, 0.5); b.gh.center.set(0, 0.5);
+    }
+    barN++;
+    const ppu = barPx / depth, wpx = clamp(1.1 * ppu, 14, 56), w = wpx / ppu, h = clamp(wpx * 0.11, 2.5, 5.5) / ppu, e = 2 / ppu, f = Math.max(0.02, clamp(frac, 0, 1));
+    const pull = Math.min(0.7, depth * 0.3) / Math.hypot(dx, dy, dz);      // ein Stück zur Kamera: der Balken steckt nicht im eigenen Hut oder in der Wand daneben
+    x += dx * pull; y += dy * pull + h * 0.5 + 5 / ppu; z += dz * pull;
+    b.rim.visible = b.bg.visible = b.fg.visible = b.gh.visible = true;
+    b.rim.position.set(x, y, z); b.rim.scale.set(w + e * 2, h + e * 2, 1); b.rim.material.color.copy(barRim);
+    b.bg.position.set(x, y, z); b.bg.scale.set(w + e, h + e, 1);
+    b.fg.position.set(x - barR.x * w / 2, y - barR.y * w / 2, z - barR.z * w / 2); b.fg.scale.set(w * f, h, 1); b.fg.material.color.copy(col);
+    b.gh.position.copy(b.fg.position); b.gh.scale.copy(b.fg.scale); b.gh.material.color.copy(col);
   }
   function buildRain(q) {
     if (rainMesh) { scene.remove(rainMesh); rainMesh.geometry.dispose(); }
@@ -113,13 +147,16 @@ const Gfx = (() => {
     for (let i = 0; i < n; i++) { const x = Math.random(), y = Math.random(), z = Math.random(); for (let k = 0; k < 2; k++) { base.set([x, y, z], (i * 2 + k) * 3); end[i * 2 + k] = k; } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(base, 3)); g.setAttribute('aEnd', new THREE.BufferAttribute(end, 1));
     rainMat = rainMat || new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms: { uTime: GfxCore.U.uTime, uC: { value: new THREE.Vector3() }, uRain: { value: 0 }, uAmbCol: GfxCore.U.uAmbCol, uWind: GfxCore.U.uWind },
-      vertexShader: `attribute float aEnd; uniform float uTime, uRain, uWind; uniform vec3 uC; varying float vA;
+      transparent: true, depthWrite: false, uniforms: { uTime: GfxCore.U.uTime, uC: { value: new THREE.Vector3() }, uRain: { value: 0 }, uAmbCol: GfxCore.U.uAmbCol, uWind: GfxCore.U.uWind, uHi: { value: new THREE.Vector4() }, uHiR: { value: 200 } },
+      vertexShader: `attribute float aEnd; uniform float uTime, uRain, uWind; uniform vec3 uC; uniform vec4 uHi; uniform float uHiR; varying float vA;
         void main(){ vec3 b = position; vec3 p; float sp = 46. + b.x*14.;
           p.y = mod(b.y*70. - uTime*sp, 70.) - 28.;
           p.xz = mod(b.xz*100. + vec2(uTime*uWind*5., uTime*uWind*2.) - uC.xz, 100.) - 50.;
           vec3 w = uC + p; w += aEnd*vec3(0.12*uWind, -1.5, 0.05*uWind);
           vA = step(fract(b.z*17.37 + b.x*3.1), uRain) * (0.35 + 0.3*b.y);
+          if (uHi.z > 0.) {   // Bergalm im Wettersturz: über der Stufe fällt Schnee statt Regen. Maßgeblich ist der Boden, vor dem der Streifen im Bild steht
+            vec3 d = w - cameraPosition; float t = clamp(d.y < -1e-3 ? (uHi.w - cameraPosition.y)/d.y : 1e4, 1., uHiR/max(length(d), 1.));   // (Sehstrahl bis zur Höhe des Kameraziels) – der Regen setzt erst talwärts des Schneebands ein
+            vA *= 1. - uHi.z*(1. - smoothstep(uHi.x, uHi.x + 2.*uHi.y, cameraPosition.z + d.z*t)); }
           gl_Position = projectionMatrix*viewMatrix*vec4(w, 1.); }`,
       fragmentShader: `varying float vA; uniform vec3 uAmbCol; void main(){ if (vA < 0.01) discard; gl_FragColor = vec4(vec3(0.75,0.82,0.95)*(uAmbCol*0.8+0.12), vA); }`,
     });
@@ -245,7 +282,9 @@ const Gfx = (() => {
     if (lean) { const e = 0.9, s = Math.sin(obj.rotation.y), c = Math.cos(obj.rotation.y); obj.rotation.x = lerp(obj.rotation.x, -Math.atan2(Terrain.h(x + s * e, z + c * e) - Terrain.h(x - s * e, z - c * e), 2 * e), Math.min(1, dt * 6)); }
   }
   const pale = new THREE.Color(0xf4ecc4), ripe = new THREE.Color(0xd9962a);
+  let tintBushes = null, bushSeason = 'sommer';
   function updateEntities(S, dt, night) {
+    if (tintBushes && S.season !== bushSeason && SEASONS[S.season]) tintBushes(S.season);
     for (const o of bObj.values()) {
       const b = o.b;
       if (b.prog < 1) {
@@ -416,6 +455,21 @@ const Gfx = (() => {
       World.bushes.forEach((b, i) => { const o = Models.bush(i); mergeUmbels(o); o.g.position.set(b.x, Terrain.h(b.x, b.z) - 0.1, b.z); o.g.rotation.y = b.rot; o.g.scale.setScalar(b.s); o.n = -1; scene.add(o.g); bushObj.push(o); });
     };
     buildBushes(); Bus.on('map:build', buildBushes);
+    // Laub der Holundersträucher je Jahreszeit: im Frühling hell, im Herbst gelb bis rostrot (jeder Strauch und jeder Laubballen etwas anders),
+    // im Winter kahl-graubraun. Umgefärbt werden die Eckenfarben des Laubnetzes – nur beim Wechsel der Jahreszeit, nicht je Bild.
+    const LEAF = { fruehling: [[1.25, 1.3, 0.9]], sommer: [[1, 1, 1]], herbst: [[8.5, 1.9, 0.9], [7.0, 1.05, 0.7], [5.2, 1.75, 0.8], [9.5, 2.3, 1.0]], winter: [[2.6, 0.72, 2.0]] };
+    tintBushes = sn => {
+      const L = LEAF[sn] || LEAF.sommer;
+      bushObj.forEach((o, i) => { for (const m of o.g.children) {
+        if (!m.isMesh || m.material !== Models.M.plain || o.umbels.includes(m) || !m.geometry.attributes.color) continue;
+        const c = m.geometry.attributes.color, a = c.array, b = m.userData.leaf || (m.userData.leaf = Float32Array.from(a));
+        // Laubballen unterscheiden sich im Grünton: daraus (und aus der Nummer des Strauchs) die Herbstfarbe wählen
+        for (let k = 0; k < a.length; k += 3) { const f = L[(Math.round(b[k] / Math.max(b[k + 1], 1e-4) * 400) + i) % L.length]; a[k] = b[k] * f[0]; a[k + 1] = b[k + 1] * f[1]; a[k + 2] = b[k + 2] * f[2]; }
+        c.needsUpdate = true;
+      } });
+      bushSeason = sn;
+    };
+    Bus.on('map:build', () => { bushSeason = ''; });
     Bus.on('quality', buildRain);
     Bus.on('state:new', reset);
     Bus.on('state:new', S => { GfxWorld.WU.uSnow.value = SEASONS[S.season].snowLine; });
@@ -443,13 +497,16 @@ const Gfx = (() => {
     GfxCore.updateEnvironment(S.clock, S.weather, focus, Cam.dist, dt);
     GfxWorld.update(dt, focus, S.weather.rain, Cam.dist);
     updateEntities(S, dt, GfxCore.env.night);
+    barsBegin();
     Guard.run(HOOKS.update, 'Gfx.hooks.update', S, dt, GfxCore.env.night);
+    barsEnd();
     updateFx(dt); updateParticles(dt, S.weather.wind);
     ringOn(selRing, sel); ringOn(hoverRing, hover && (!sel || hover.ref !== sel.ref) ? hover : null);
-    if (rainMat) { rainMat.uniforms.uRain.value = S.weather.rain; camera.getWorldDirection(v3b); rainMat.uniforms.uC.value.copy(camera.position).addScaledVector(v3b, 38); rainMesh.visible = S.weather.rain > 0.01; }
+    if (rainMat) { rainMat.uniforms.uRain.value = S.weather.rain; camera.getWorldDirection(v3b); rainMat.uniforms.uC.value.copy(camera.position).addScaledVector(v3b, 38); rainMesh.visible = S.weather.rain > 0.01; const e = GfxCore.env; rainMat.uniforms.uHi.value.set(e.hiZ || 0, e.hiW, e.hiZ === null ? 0 : e.hiK, e.hiY); rainMat.uniforms.uHiR.value = e.hiR; }
   }
   function render() { GfxCore.render(Cam.dist, clamp(smooth(75, 20, Cam.dist) * 0.9 + 0.12 + Cam.dofBoost, 0, 1.4), Cam.fade); }
-  return { init, update, render, Cam, pick, groundAt, toScreen, setGhost, setMarker, thumbnail, dust, smoke, emit, chips, place, drop, share, hooks: HOOKS,
+  return { init, update, render, Cam, pick, groundAt, toScreen, setGhost, setMarker, thumbnail, dust, smoke, emit, chips, bar, BAR, place, drop, share, hooks: HOOKS,
+    remodel(id) { const o = bObj.get(id); if (o) setModel(o); },   // Modell neu aufbauen, wenn sich sein Aussehen ohne Stufenwechsel ändert (Schadensstufe von Tor und Mauer)
     get scene() { return scene; }, get camera() { return camera; }, buildingObj: id => bObj.get(id), agentObj: id => aObj.get(id), cowObj: id => cObj.get(id),
     // Prüfung für tools/probe-gfx.mjs: Teile des Gebäudes (samt Einbauten) ohne Bodenkontakt; raw = ohne Hangausgleich
     floaters(id, raw) { const o = bObj.get(id); return o ? Models.floaters(o.b.type, o.hAt, { lvl: o.b.lvl || 0, ref: o.b, raw, annex: Sim.S.buildings.filter(q => q.host === id && q.prog >= 1).map(q => q.type) }) : null; },

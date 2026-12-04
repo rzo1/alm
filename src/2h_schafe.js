@@ -19,11 +19,14 @@
 //   buyDog(schaefereiId)    Hirtenhund kaufen (einer je Schäferei) → Hund | null · dogBlock(id) Hinderungsgrund
 //   dogMode(id, 'herde' | 'hof')   Befehl an den Hund
 //   guide()                 der Bergführer (Bewohner) oder null · setGuide(bewohnerId | null) → bool · guideBlock(id)
-//   tour()                  laufende Führung/Bergung ({ st: 'auf' (Anmarsch zum Einstieg) | 'seil' (seilt am Einstieg an, wartet auf Nachzügler) |
+//   tour()                  laufende Führung/Bergung ({ st: 'sammeln' (holt seine Gäste am Gasthaus ab; sie warten dort auf ihn) | 'auf' (gemeinsamer
+//                           Anmarsch zum Einstieg: er voraus, die Gäste in kurzem Abstand dahinter) | 'seil' (seilt am Einstieg an, wartet auf Nachzügler) |
 //                           'oben' (Seilschaft am Berg: Aufstieg, Gipfel, Abstieg) | 'bergung' (s: 1 = versorgt den Verstiegenen, 2 = bringt ihn
 //                           am Seil herunter), … }) oder null. Der Führer geht seinen Gästen voraus zum Einstieg des Gipfelanstiegs, seilt sie
 //                           dort an (Sim.gaeste.seilschaft) und geht dann sichtbar vor ihnen über den Steig – hinauf wie hinunter eine Seillänge
 //                           über dem ersten Gast (im Abstieg sichert er von oben). Bis zu BALANCE.schafe.guide.max Gäste an einem Seil.
+//                           Nach der Tour geht er hinter seinen Gästen zurück zum Gasthaus (S.schafe.hz; tour() ist dann wieder null).
+//                           Ungeführte gehen einzeln. Hund: dog:alarm kommt je Gefahr (Art und Trupp) einmal, nicht wiederholt (d.am).
 //   accident(gastId?)       ein Wanderer am Berg versteigt sich (Missionen, Tests) → Gast | null · lostGuests() Verstiegene
 //   trieb.plan(opt)         Trieb durchrechnen, ohne ihn zu beginnen → { ok, why, von, ziel, zweck, n, len, dauer (Sek.), stunden, crew, hund, fuehrer,
 //                           preis, erloes, risiko: 'gering' | 'mittel' | 'hoch', warn: [Hinweise] }
@@ -86,7 +89,13 @@ BALANCE.schafe = {
   dog: { price: 20, speed: 6.5, sense: 55, fight: 28, dmg: 8, cd: 1.1, hurt: 0.06, low: 0.3, fit: 0.7, heal: 1 / 220, guard: 12, drive: 1.35, calm: 30 },
   // sammeln = so lange wartet der Führer am Einstieg auf Nachzügler (s), max = Gäste an einem Seil, irr = ein Einzelgänger verläuft sich nach
   // diesem Anteil des Anstiegs
-  guide: { fee: 8, rep: 1.5, mood: 12, accident: 0.12, lost: 220, rescue: 60, repLoss: 5, wait: 180, sammeln: 30, max: 4, irr: 0.35 },
+  guide: { fee: 8, rep: 1.5, mood: 12, accident: 0.12, lost: 220, rescue: 60, repLoss: 5, wait: 180, sammeln: 30, max: 4, irr: 0.35,
+    // Sammeln am Gasthaus: treff = so lange wartet der Führer dort mindestens (s), treffMax = so lange
+    // warten die Gäste höchstens auf ihn, vor/hinter = sein Abstand vor der Gruppe im Anmarsch bzw. hinter ihr auf dem Heimweg (m), nah = nur in
+    // diesem Umkreis geht er im Gleichschritt mit (sonst seinen eigenen Weg), eile = Faktor aufs Tempo der Gäste, mit dem er aufschließt
+    // seilZeit = so lange dauert das Anseilen am Einstieg mindestens (s)
+    // gruppe = so lange wartet er auf Tischnachbarn derselben Gruppe, die noch essen (s; die Zeit beginnt mit jedem, der dazukommt, neu)
+    treff: 4, treffMax: 100, seilZeit: 3, gruppe: 75, vor: 2.4, hinter: 2.2, nah: 16, eile: 1.6 },
   trieb: {
     speed: 1.25, dog: 1.25, guide: 1.12, helper: 0.05, empty: 1.5, bad: 0.6, night: 0.7,   // Tempo (m/s) und Faktoren
     gather: 25, deal: 20, tal: 110, decide: 25,                                            // Sekunden: Sammeln, Übergabe am Pass, Markt im Tal, Bedenkzeit
@@ -288,6 +297,7 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
     }
     if (!pen) s.in = false;
     const d = Math.sqrt(d2), fast = run || d > 9, v = (fast ? Z.run * (d > 16 ? 1.3 : 1) : Z.speed) * (s.lamb > 0 ? 1.1 : 1), m = Math.min(d, v * dt);
+    if (X.wandVor(s.x, s.z, s.x + dx / d * m, s.z + dz / d * m)) { s.mv = 0; return; }   // kein Schaf geht durch ein Wandstück
     s.x += dx / d * m; s.z += dz / d * m; s.hd = Math.atan2(dx, dz); s.mv = fast ? 2 : 1;
   }
   function flock(id) {
@@ -419,9 +429,16 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
   function buyDog(id) { if (dogBlock(id)) return null; st().res.taler -= ZD.price; const d = addDog(id); if (d) warn(`${d.name}, der neue Hirtenhund, gehört jetzt zur Schäferei.`, 'good'); return d; }
   function dogMode(id, mode) { const d = getDog(id); if (!d || (mode !== 'herde' && mode !== 'hof')) return false; d.mode = mode; d.tg = 0; return true; }
   const foesNear = (x, z, r) => { const S = st(); let best = null, bd = r; for (const f of S.foes || []) { if (f.dead || f.gone || f.state === 'flee' || f.kind === 'soeldner') continue; const q = dist2(f.x, f.z, x, z); if (q < bd) { bd = q; best = f; } } return best; };
+  // Der Hund schlägt je Gefahr einmal an: Solange er Feinde wittert, bleibt der Alarm stehen (d.al wird aufgefrischt, die Herde bleibt am Pferch),
+  // gemeldet wird erst wieder, wenn eine andere Art oder ein anderer Trupp auftaucht. Ein Trupp, der lange auf
+  // der Alm steht (Soldaten, die Haus für Haus durchkämmen), löst so keine Meldungsflut aus (d.am = zuletzt gemeldete „art:trupp“).
   function dogAlarm(d, kind, f) {
-    const S = st(); if (d.al > 0) return;
+    const S = st(), key = kind + ':' + ((f && f.pack) || 0);
+    if (!(d.al > 0)) d.am = (d.am || []).filter(q => !q.endsWith(':0'));   // nach einer Ruhepause: Einzelgänger ohne Trupp gelten wieder als neu
     d.al = ZD.calm; S.schafe.alarm = Math.max(S.schafe.alarm, ZD.calm);
+    const am = d.am || (d.am = []);
+    if (am.includes(key)) return;
+    am.push(key); if (am.length > 8) am.shift();
     Sim.addStat('schafe.hundAlarm', 1); Bus.emit('dog:alarm', d, kind, f || null);
     const def = BALANCE.kampf && BALANCE.kampf.foes[kind];
     warn(`${d.name} schlägt an – ${def && def.plural ? def.plural[1] : 'Gefahr'} bei der Herde! Die Schafe drängen zum Pferch.`, 'warn');
@@ -430,6 +447,7 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
     const dx = x - d.x, dz = z - d.z, q = Math.hypot(dx, dz); if (q < 0.4) { d.anim = 'idle'; return true; }
     const m = Math.min(q, v * dt); let nx = d.x + dx / q * m, nz = d.z + dz / q * m;
     if (X.blocked(nx, nz) && !X.blocked(d.x, d.z)) { nx = d.x - dz / q * m; nz = d.z + dx / q * m; if (X.blocked(nx, nz)) { nx = d.x + dx / q * m; nz = d.z + dz / q * m; } }   // am Hindernis seitlich ausweichen
+    if (X.wandVor(d.x, d.z, nx, nz)) { d.anim = 'idle'; return false; }   // vor einem Wandstück bleibt er stehen (Ring ohne Tor)
     d.x = nx; d.z = nz; d.hd = Math.atan2(dx, dz); d.anim = v > 3 ? 'run' : 'walk'; return false;
   }
   function stepDog(d, dt, S) {
@@ -494,7 +512,7 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
       if (!dogFit(d) || d.st !== 'idle' || d.tr) continue;
       for (const c of S.cows) {
         if (dist2(c.x, c.z, d.x, d.z) > 34) continue;
-        if (c.state === 'path' && c.next === 'inStall' && !c.thief && c.path) { if (X.follow(c, c.path, BALANCE.cowSpeed, dt, 1.4)) { c.state = 'inStall'; c.hurry = false; c.t = 2; Bus.emit('cow:install', c); } }
+        if (c.state === 'path' && c.next === 'inStall' && !c.thief && c.path) { if (X.follow(c, c.path, BALANCE.cowSpeed, dt, 1.4) && !X.cowHalt(c)) { c.state = 'inStall'; c.hurry = false; c.t = 2; Bus.emit('cow:install', c); } }
         else if (c.state === 'panic') c.t -= dt;
       }
     }
@@ -622,13 +640,55 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
   function endTour(S, paid) {
     const Y = S.schafe, t = Y.tour; Y.tour = null; if (!t) return;
     const a = Y.guide ? Sim.getA(Y.guide) : null; if (a) { delete a.roped; if (a.duty && a.duty.k === 'fuehrer') a.plan = []; }
+    Y.hz = paid && t.st === 'oben' ? t.id : 0;   // die Geführten dieser Tour begleitet er noch zurück zum Gasthaus (stepHeim)
     for (const g of S.guests || []) {
       if (g.gf !== t.id) continue;
+      delete g.mo;
+      if (Sim.gaeste && Sim.gaeste.wartet && Sim.gaeste.wartet(g)) Sim.gaeste.warte(g, 0);   // wer am Gasthaus auf ihn wartet, geht allein los
       // nicht mehr geführt: wer am Einstieg wartet, geht allein los – wer schon am Seil im Berg ist (auch ein Geborgener: g.pd), kehrt um
       // bzw. steigt ohne Seil weiter ab
       if (!g.pd) { if (paid && g.aw && g.gs) { payGuide(S, g); continue; } delete g.gf; }
       const k = stg(g); if (k && k.ph !== 'seil') Sim.gaeste.umkehr(g, 'fuehrer');
     }
+  }
+  // Sammelpunkt vor dem Gasthaus (dort wartet der Führer ohnehin) und die Plätze der Gäste daneben
+  const TREFF = [[-1.3, 1.5], [0.2, 2.1], [1.6, 1.4], [-0.5, 3.2], [1.2, 3.1]];
+  function treff(S, t) {
+    const b = (t.inn && Sim.getB(t.inn)) || null, d = b ? Sim.doorOf(b) : null;
+    if (d) return [d[0] + 2, d[1] + 1];
+    const g = S.guests.find(q => q.gf === t.id); return g ? [g.x, g.z] : null;
+  }
+  const marschierer = (S, t) => S.guests.filter(q => q.gf === t.id && !q.pd && q.state === 'walk' && q.then === 'exitN');
+  // Ziel des Führers im Anmarsch: ein Stück vor dem vordersten Gast auf dessen Weg
+  function marschZiel(S, t) {
+    let lead = null; for (const q of marschierer(S, t)) if (!lead || (q.mo || 99) < (lead.mo || 99)) lead = q;
+    return lead && Sim.gaeste.voraus ? Sim.gaeste.voraus(lead, ZG.vor) : null;
+  }
+  // Im Gleichschritt: höchstens mit dem Tempo der Gäste × eile auf das Ziel zu (kurze Strecken – der Weg der Gäste liegt unmittelbar daneben)
+  function zieh(a, x, z, dt, halt) {
+    const dx = x - a.x, dz = z - a.z, d = Math.hypot(dx, dz); a.asleep = false;
+    if (d <= (halt || 0.05)) { a.anim = 'idle'; return; }
+    const m = Math.min(d - (halt || 0), Math.max(BALANCE.gaeste.speed, BALANCE.gaeste.climb) * ZG.eile * dt), nx = a.x + dx / d * m, nz = a.z + dz / d * m;
+    if (X.wallAt(nx, nz) && X.blocked(nx, nz) && !(X.wallAt(a.x, a.z) && X.blocked(a.x, a.z))) { a.anim = 'idle'; return; }   // nie durch ein Wandstück
+    a.x = nx; a.z = nz; a.hd = Math.atan2(dx, dz); a.anim = 'walk';
+  }
+  // Anmarsch als Gruppe: Der Führer geht voraus, die Gäste (27_gaeste.js: aufbruch) in kurzem Abstand dahinter
+  function stepMarsch(S, t, dt) {
+    const a = guide(); if (!a) return;
+    const z = marschZiel(S, t);
+    if (!z || dist2(a.x, a.z, z[0], z[1]) > ZG.nah) { if (t.m) { t.m = 0; delete a.roped; a.plan = []; } return; }
+    if (!t.m) { t.m = 1; a.plan = []; }
+    zieh(a, z[0], z[1], dt); a.roped = true;   // wer mit dem Führer geht, ist auf dem Gletscher am Seil sicher (secured())
+  }
+  // Heimweg als Gruppe: Die Geführten der letzten Tour gehen vom Einstieg zurück zum Gasthaus, der Führer hinter dem Letzten
+  const heimGaeste = S => S.guests.filter(q => q.gf === S.schafe.hz && q.state === 'walk' && q.then === 'inn' && q.heim);
+  function heimLetzter(S, a) { let best = null, bd = ZG.nah; for (const q of heimGaeste(S)) { const d = dist2(q.x, q.z, a.x, a.z); if (d < bd) { bd = d; best = q; } } return best; }
+  function stepHeim(S, dt) {
+    const Y = S.schafe, a = guide();
+    if (Y.tour || !a || onTrieb(a) || !heimGaeste(S).length) { Y.hz = 0; return; }
+    const g = heimLetzter(S, a); if (!g) return;
+    if (a.plan.length && a.plan[0].k !== 'wait') a.plan = [];
+    zieh(a, g.x, g.z, dt, ZG.hinter);
   }
   function payGuide(S, g) {
     g.pd = 1; S.res.taler += ZG.fee; Sim.addStat('earned.fuehrer', ZG.fee); Sim.addStat('earned', ZG.fee); Sim.addStat('schafe.gefuehrt', 1);
@@ -645,17 +705,26 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
     warn(`${g.name} hat sich am Berg verstiegen! ${guide() ? 'Der Bergführer steigt auf und holt ihn.' : 'Ohne Bergführer muss er sich allein durchschlagen – das kostet den Ruf der Alm.'}`, 'warn');
     return g;
   }
+  // Ein Gipfelgeher bricht auf: Der Führer nimmt mit, wer aufbricht, solange er noch am Gasthaus sammelt (bis ZG.max an einem Seil) – er sammelt
+  // seine Gäste dort (st 'sammeln') und bricht mit ihnen gemeinsam auf; ist er schon unterwegs, geht man allein. Liefert true, wenn der Gast mitgeht.
+  function anschluss(S, g) {
+    const Y = S.schafe;
+    if (g.cos || g.tk || g.goal !== 'gipfel' || g.summited || !g.bed || g.state !== 'walk' || g.then !== 'exitN') return false;
+    const T = Y.tour, n = T ? S.guests.filter(q => q.gf === T.id).length : 0, t = T && T.st === 'sammeln' && n < ZG.max ? T : null, a = T ? null : guideFree(S);
+    if (a) { Y.tour = { id: S.nextId++, st: 'sammeln', grp: g.grp, lead: g.id, t: 0, g: 0, inn: g.inn || 0 }; Y.hz = 0; a.plan = []; }
+    if (!t && !a) return false;
+    g.gf = Y.tour.id; g.tk = 1;
+    const m = treff(S, Y.tour), o = TREFF[n % TREFF.length];
+    if (m && Sim.gaeste.warte) Sim.gaeste.warte(g, ZG.treffMax, m[0] + o[0], m[1] + o[1], 'Wartet am Gasthaus auf den Bergführer'); else Y.tour.st = 'auf';
+    if (t) { t.g = 0; for (const q of S.guests) if (q.gf === t.id && q !== g && Sim.gaeste.wartet(q)) q.wt = Math.max(q.wt, ZG.sammeln + 20); }   // ein Nachzügler: die Sammelzeit beginnt neu
+    return true;
+  }
   // Wanderer mit Ziel Gipfel (27_gaeste.js): Der Führer schließt sich an, wenn er frei ist; ohne ihn versteigt sich im Hochgebirge gelegentlich einer
   function stepGuests(S) {
     const Y = S.schafe;
     for (const g of S.guests) {
       if (g.cos) continue;
-      if (!g.tk && g.goal === 'gipfel' && !g.summited && g.bed && g.state === 'walk' && g.then === 'exitN') {
-        // der Führer nimmt mit, wer aufbricht, solange er noch nicht angeseilt hat (bis ZG.max an einem Seil); ist er unterwegs, geht man allein
-        const T = Y.tour, t = T && (T.st === 'auf' || T.st === 'seil') && S.guests.filter(q => q.gf === T.id).length < ZG.max ? T : null, a = T ? null : guideFree(S);
-        if (a) { Y.tour = { id: S.nextId++, st: 'auf', grp: g.grp, lead: g.id, t: 0 }; a.plan = []; }
-        if (t || a) { g.gf = Y.tour.id; g.tk = 1; }
-      }
+      anschluss(S, g);
       if (g.state === 'away' && !g.aw) {
         g.aw = 1;
         if (!g.gf && highland() && S.mode === 'endless' && Math.random() < ZG.accident * diff()) accident(g.id);
@@ -667,6 +736,8 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
         warn(`${g.name} hat sich allein vom Berg heruntergekämpft – im Tal wird man davon erzählen.`, 'warn');
       }
     }
+    // Sammeln ohne Wartende (alle haben aufgegeben, der Führer ist verhindert): die Führung ist abgesagt
+    if (Y.tour && Y.tour.st === 'sammeln' && !S.guests.some(q => q.gf === Y.tour.id && Sim.gaeste.wartet(q))) endTour(S, false);
     Y.lostG = Y.lostG.filter(id => { const g = S.guests.find(q => q.id === id); return g && g.vs === 1 && g.state === 'away'; });
   }
   const rescueFactor = () => (st().dogs.some(dogFit) ? 0.5 : 1) * (guide() ? 0.7 : 1);
@@ -675,6 +746,29 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
     if (Y.guide !== a.id) { a.duty = null; return null; }
     if (T && T.crew.includes(a.id)) return triebPlan(a);
     const t = Y.tour, berg = (Terrain.summit && Terrain.summit.name) || 'Hausberg';
+    if (t && t.st === 'sammeln') {
+      // Sammeln am Gasthaus: Wer das Warten aufgegeben hat (oder umgestimmt wurde), gehört nicht mehr dazu
+      for (const q of S.guests) if (q.gf === t.id && !(q.state === 'walk' && q.then === 'exitN' && Sim.gaeste.wartet(q))) delete q.gf;
+      for (const q of S.guests) anschluss(S, q);   // wer in diesem Augenblick aufgestanden ist, gehört schon dazu (stepGuests läuft nur zweimal je Sekunde)
+      const ms = marschierer(S, t), m = treff(S, t);
+      if (!ms.length || !m) { endTour(S, false); return [X.wait(1, 'Bergführer')]; }
+      if (dist2(a.x, a.z, m[0], m[1]) > 3) return [X.go(m[0], m[1], 'Holt seine Gäste am Gasthaus ab')];
+      t.g = (t.g || 0) + 1;
+      // Tischnachbarn, die noch essen und auch auf den Gipfel wollen: kurz warten, dann geht es ohne sie los
+      const kommt = ms.length < ZG.max && S.guests.some(q => !q.tk && !q.cos && q.goal === 'gipfel' && !q.summited && q.state === 'eat' && ms.some(e => e.grp === q.grp));
+      const da = ms.every(q => q.wx === undefined || dist2(q.x, q.z, q.wx, q.wz) < 0.8);   // alle stehen am Sammelpunkt
+      for (const q of ms) q.wt = Math.max(q.wt, 10);   // solange er bei ihnen sammelt, läuft niemandem die Geduld ab
+      if (t.g < ZG.treff || (!da && t.g < ZG.sammeln) || (kommt && t.g < ZG.gruppe)) return [X.wait(1, kommt ? 'Sammelt seine Gäste am Gasthaus – einer isst noch' : 'Sammelt seine Gäste am Gasthaus')];
+      if (S.weather.type === 'storm' || S.weather.type === 'brewing' || (Sim.berg && Sim.berg.storm && Sim.berg.storm())) {   // bei dem Wetter geht er nicht los
+        for (const q of ms) { delete q.gf; Sim.gaeste.absage(q); }
+        endTour(S, false); warn('Der Bergführer sagt die Gipfeltour ab – das Wetter schlägt um. Die Gäste bleiben im Gasthaus.');
+        return [X.wait(2, 'Sagt die Tour ab – das Wetter schlägt um')];
+      }
+      ms.sort((p, q) => dist2(p.x, p.z, a.x, a.z) - dist2(q.x, q.z, a.x, a.z));
+      ms.forEach((q, i) => { q.mo = i + 1; });
+      Sim.gaeste.aufbruch(ms); t.st = 'auf'; t.n = ms.length;
+      return [X.wait(1, `Bricht mit ${ms.length === 1 ? 'seinem Gast' : 'seinen Gästen'} zum ${berg} auf`)];
+    }
     if (t && t.st !== 'bergung') {
       // Gäste dieser Führung: am Berg (state 'away'), noch im Anmarsch zum Einstieg – oder schon wieder unten (dann ist die Führung vorbei)
       let ms = (S.guests || []).filter(q => q.gf === t.id && !q.pd), up = ms.filter(q => q.state === 'away');
@@ -689,12 +783,14 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
       const los = ms.filter(q => q.state === 'walk' && q.then === 'exitN'), wartet = up.filter(q => stg(q));
       if (!up.length && !los.length) { endTour(S, true); return [X.wait(1, 'Bergführer')]; }
       if (up.length && !wartet.length) { t.st = 'oben'; for (const q of up) q.gs = 1; return [X.wait(2, 'Führt Wanderer über den Grat')]; }   // ohne Gipfelanstieg (alter Spielstand): die Gäste sind „fort“
+      // Anmarsch als Gruppe: Solange Gäste unterwegs sind und er bei ihnen ist, geht er im Gleichschritt vor ihnen her (stepMarsch)
+      if (los.length && t.m) return [X.wait(1, `Führt ${los.length + up.length === 1 ? 'seinen Gast' : 'seine Gäste'} zum Einstieg`)];
       const base = Sim.gaeste.steigPos(BALANCE.gaeste.seilGap);   // sein Platz: eine Seillänge über dem Einstieg, vor den Gästen
       if (!base) return [X.wait(1, 'Führt Wanderer zum Hausberg')];   // kein Gipfelanstieg auf dieser Karte: wie früher mitgehen und unten warten
       if (dist2(a.x, a.z, base[0], base[1]) > 0.6) return zumEinstieg(a, base, wartet.length ? 'Steigt zu seinen Gästen am Einstieg auf' : 'Geht den Gipfelgehern voraus zum Einstieg');
       if (!wartet.length) return [X.wait(1, 'Wartet am Einstieg auf seine Gäste')];
       t.st = 'seil'; t.w = (t.w || 0) + 1;
-      if (los.length && t.w < ZG.sammeln) return [X.wait(1, 'Seilt die Gäste an und wartet auf Nachzügler')];
+      if (t.w < ZG.seilZeit || (los.length && t.w < ZG.sammeln)) return [X.wait(1, los.length ? 'Seilt die Gäste an und wartet auf Nachzügler' : 'Seilt seine Gäste an')];
       for (const q of los) delete q.gf;   // Nachzügler gehen allein
       for (const q of wartet) q.gs = 1;
       Sim.gaeste.seilschaft(wartet); t.st = 'oben'; t.n = wartet.length;
@@ -722,6 +818,8 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
     }
     // ein Verstiegener geht vor (vom Joch gleich wieder hinauf, nicht erst heim)
     if (!X.isNight() && Y.lostG.length) { Y.tour = { id: S.nextId++, st: 'bergung', g: Y.lostG[0] }; return [X.wait(0.5, 'Macht sich bereit')]; }
+    // nach der Tour: mit den Gästen zurück zum Gasthaus (stepHeim hält ihn hinter dem Letzten)
+    if (Y.hz && heimLetzter(S, a)) return [X.wait(1, 'Bringt seine Gäste zurück zum Gasthaus')];
     // ohne Führung noch am Berg (die Gäste sind fort, die Bergung hat sich erledigt): erst über den Steig hinunter
     // – und vom Joch über den markierten Steig heim, nicht querfeldein über den Gletscher
     const R = Terrain.routes && Terrain.routes.gipfel;
@@ -1155,6 +1253,8 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
       Y.dh = (Y.dh || 0) + dh; if (Y.dh > 0.02 || !S.sheep.length) { stepWinter(S, Y.dh); Y.dh = 0; }
     } else Y.dh = (Y.dh || 0) + dh;
     if (Y.tour && (Y.tour.st === 'oben' || Y.tour.s === 2) && S.guests) stepSeil(S, Y.tour);
+    if (Y.tour && Y.tour.st === 'auf' && S.guests && Sim.gaeste && Sim.gaeste.voraus) stepMarsch(S, Y.tour, dt);
+    if (Y.hz && S.guests) stepHeim(S, dt);
     if (!S.sheep.length && !S.dogs.length && !Y.trieb) return;
     if (slow) {
       for (const b of S.buildings) if (b.type === 'schaeferei' && b.prog >= 1) { control(b, S, 0.5); const fl = b.fl; if (fl.pan > 0) fl.pan -= 0.5; }

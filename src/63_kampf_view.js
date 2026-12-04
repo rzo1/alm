@@ -169,9 +169,8 @@ const KampfView = (() => {
   Sound.FX.yelp = (k = 1) => { const { tone, now } = Sound.kit, t = now(); tone('sine', 950, t, 0.01, 0.22, 0.2 * k, undefined, { to: 420, rev: true }); };
 
   // ------------------------------ Szenenobjekte ----------------------------
-  const fObj = new Map(), bars = [], rings = [], pulses = [], tracers = [], flashes = [];
-  let barN = 0, ringN = 0, ringGeo = null, ringMats = null;
-  const right = new THREE.Vector3(), COL = { own: new THREE.Color(0.3, 0.95, 0.25), foe: new THREE.Color(1.15, 0.18, 0.12), cow: new THREE.Color(1.1, 0.85, 0.2) };
+  const fObj = new Map(), rings = [], pulses = [], tracers = [], flashes = [];
+  let ringN = 0, ringGeo = null, ringMats = null;
   function initScene() {
     ringGeo = new THREE.RingGeometry(0.78, 1.0, 40); ringGeo.rotateX(-Math.PI / 2);
     const mat = (c, o) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthWrite: false, side: THREE.DoubleSide });
@@ -189,17 +188,6 @@ const KampfView = (() => {
     let m = rings[ringN];
     if (!m) { m = rings[ringN] = new THREE.Mesh(ringGeo, mat); m.renderOrder = 8; Gfx.scene.add(m); }
     ringN++; m.visible = true; m.material = mat; m.position.set(x, Terrain.h(x, z) + 0.3, z); m.scale.setScalar(rad);
-  }
-  function bar(x, y, z, frac, col, k) {
-    let b = bars[barN];
-    if (!b) {
-      const bg = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0x120c08, depthTest: false, transparent: true, opacity: 0.85 })), fg = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0xffffff, depthTest: false, transparent: true }));
-      fg.center.set(0, 0.5); bg.renderOrder = 9; fg.renderOrder = 10; Gfx.scene.add(bg, fg); b = bars[barN] = { bg, fg };
-    }
-    barN++;
-    const w = 1.15 * k, h = 0.13 * k;
-    b.bg.visible = b.fg.visible = true; b.bg.position.set(x, y, z); b.bg.scale.set(w + 0.09 * k, h + 0.09 * k, 1);
-    b.fg.position.set(x - right.x * w / 2, y - right.y * w / 2, z - right.z * w / 2); b.fg.scale.set(Math.max(0.001, w * clamp(frac, 0, 1)), h, 1); b.fg.material.color.copy(col);
   }
   function pulse(x, z, foe, mat) {
     let p = pulses[0]; for (const q of pulses) if (q.t <= 0) { p = q; break; } else if (q.t < p.t) p = q;
@@ -235,8 +223,7 @@ const KampfView = (() => {
   Gfx.hooks.update.push((S, dt) => {
     if (!ready || !S.foes) return;
     if (!hooked) hookInput();
-    frame++; barN = 0; ringN = 0;
-    right.setFromMatrixColumn(Gfx.camera.matrixWorld, 0);
+    frame++; ringN = 0;
     const big = clamp(Gfx.Cam.dist / 45, 1, 2.6), sel = selIds();
     // Feinde
     for (const f of S.foes) {
@@ -250,7 +237,7 @@ const KampfView = (() => {
         Models.animateHuman(o, aim ? 'idle' : f.anim, dt, null, 1.15);
         if (f.anim === 'gather') { hideWeapons(o); o.props.axe.visible = false; } else showWeapon(o, f.gun ? 'gewehr' : fdef(f.kind).weapon || 'knueppel', aim);
       }
-      bar(f.x, o.root.position.y + (o.quad ? 1.5 : 2.6) * big ** 0.5, f.z, f.hp / f.max, COL.foe, big);
+      Gfx.bar(f.x, o.root.position.y + (o.quad ? 1.45 : 2.3), f.z, f.hp / f.max, Gfx.BAR.foe);   // Lebensbalken: einheitlich über Gfx.bar
     }
     for (const [id, o] of fObj) {
       if (o.dying >= 0) {
@@ -276,10 +263,9 @@ const KampfView = (() => {
       } else if (h.kOn) { h.kOn = false; hideWeapons(h); }
       if (down) { h.kDown = true; h.root.rotation.z = lerp(h.root.rotation.z, 1.45, Math.min(1, dt * 6)); h.root.position.y += 0.12; }
       else if (h.kDown) { h.root.rotation.z = lerp(h.root.rotation.z, 0, Math.min(1, dt * 6)); if (Math.abs(h.root.rotation.z) < 0.02) { h.root.rotation.z = 0; h.kDown = false; } }
-      if (a.hp !== undefined && h.root.visible) bar(a.x, h.root.position.y + (down ? 1.2 : 2.6) * big ** 0.5, a.z, a.hp, COL.own, big);
+      if (a.hp !== undefined && h.root.visible) Gfx.bar(a.x, h.root.position.y + (down ? 0.9 : 2.3), a.z, a.hp, Gfx.BAR.own);
     }
-    for (const c of S.cows) if (c.hp !== undefined && c.state !== 'inStall') bar(c.x, Terrain.h(c.x, c.z) + 2.3 * big ** 0.5, c.z, c.hp, COL.cow, big);
-    for (let i = barN; i < bars.length; i++) bars[i].bg.visible = bars[i].fg.visible = false;
+    for (const c of S.cows) if (c.hp !== undefined && c.state !== 'inStall') { const q = Gfx.cowObj(c.id); Gfx.bar(c.x, (q ? q.root.position.y : Terrain.h(c.x, c.z)) + 1.7, c.z, c.hp, Gfx.BAR.cow); }   // 1,7 m: knapp über Rücken und Hörnern
     for (let i = ringN; i < rings.length; i++) rings[i].visible = false;
     // Zielmarken, Leuchtspur, Mündungsfeuer
     for (const p of pulses) {
@@ -402,6 +388,20 @@ const KampfView = (() => {
       <div class="hint">${up ? `Besetzt: Überfälle werden ${Sim.prop(b, 'warn') || K.towerWarn} Sekunden früher gemeldet.${Sim.prop(b, 'signal') ? ' Nachts brennt das Signalfeuer – Wölfe meiden seinen Lichtkreis.' : ''}` : 'Erst wenn der Wächter oben steht, warnt der Turm früher.'}${S.res.munition < 1 ? ' Ohne Munition wirft der Wächter nur Steine.' : ''}</div>
       <div class="row sm"><span>Bei Gefahr selbst Sturm läuten</span><div class="seg"><button class="${b.sturm ? '' : 'on'}" data-act="kSturmOff">Aus</button><button class="${b.sturm ? 'on' : ''}" data-act="kSturmOn">An</button></div></div>
       <div class="hint">${b.sturm ? 'Der Wächter weckt bei Gefahr alle Wehrfähigen und gibt danach Entwarnung.' : 'Der Wächter meldet die Gefahr nur – ob Sturm geläutet wird, entscheidest du.'}</div>${alarmBlock(S)}`;
+  };
+  // Palisade: Ring ohne Tor (niemand geht durch die Wand) – Hinweis und „Hier ein Tor einsetzen“ (baut das angewählte Wandstück zum Tor um)
+  const torCost = () => Object.keys(BUILDINGS.tor.cost || {}).map(k => `${UI.ic(k)} ${BUILDINGS.tor.cost[k]}`).join(' ');
+  const lockNote = S => (S.kampf && S.kampf.locked ? '<div class="status bad">Der Ring hat kein Tor – niemand kommt hinein oder hinaus.</div>' : '');
+  UI.ext.info.palisade = (b, S) => {
+    const why = kf.gateBlock(b.id);
+    return lockNote(S) + `<button class="btn ${S.kampf && S.kampf.locked ? 'gold ' : ''}wide" data-act="kTor" ${why ? 'disabled' : ''}>Hier ein Tor einsetzen (${torCost()})</button>` +
+      `<div class="hint">${why && why !== 'Das ist kein Wandstück.' ? esc(why) + ' ' : ''}Durch ein Tor gehen deine Leute, das Vieh, der Händler und die Gäste – Feinde müssen es erst einschlagen. Ohne Tor geht niemand durch die Wand.</div>`;
+  };
+  UI.ext.info.tor = (b, S) => lockNote(S);
+  UI.ext.act.kTor = sel => {
+    const why = kf.gateBlock(sel.ref.id), g = why ? null : kf.toGate(sel.ref.id);
+    if (!g) { Sound.play('error'); UI.toast(why || 'Hier lässt sich kein Tor einsetzen.'); return; }
+    Sound.play('place'); UI.toast('Das Wandstück wird zum Tor umgebaut – der Durchgang ist sofort offen.', 'good'); UI.select({ kind: 'building', ref: g });
   };
   UI.ext.act.kMuster = sel => { const a = sel.ref; if (kf.muster(a.id)) { Sound.play('place'); UI.select(wehrSel([a.id])); } };
   UI.ext.act.kDismiss = sel => { kf.dismiss(sel.ref.id); };
@@ -572,15 +572,71 @@ const KampfView = (() => {
   // (ein InstancedMesh, Stämme je nach Nachbarn gesetzt – so schließen Ecken und Linien lückenlos, und viele Stücke kosten kaum Leistung).
   const LOG = (b, x, z, h, c) => { b.cyl('wood', 0.17, 0.21, h, x, -0.3, z, { seg: 6, c }); b.add('wood', new THREE.ConeGeometry(0.17, 0.42, 6), { x, y: h - 0.3 + 0.21, z, c }); };
   Models.B.palisade = b => { [-0.8, -0.4, 0, 0.4, 0.8].forEach((x, i) => LOG(b, x, 0, 2.7 + (i % 2) * 0.18, i % 2 ? 0x8a6a48 : 0x7a5a3c)); b.box('wood', 2, 0.14, 0.1, 0, 1.5, 0.2, { c: 0x5a4330 }); };
-  Models.B.tor = b => {
-    for (const x of [-0.86, 0.86]) { b.cyl('wood', 0.2, 0.25, 3.5, x, -0.3, 0, { seg: 7, c: 0x6b4c30 }); b.add('wood', new THREE.ConeGeometry(0.2, 0.4, 7), { x, y: 3.4, c: 0x6b4c30 }); }
-    b.box('wood', 2.2, 0.24, 0.3, 0, 2.75, 0, { c: 0x5a4330 });
-    for (const sx of [-1, 1]) b.at(sx * 0.66, 0, 0, sx * 0.45, () => {   // zwei Torflügel, einen Spalt offen
-      b.box('wood', 0.62, 2.45, 0.09, -sx * 0.31, 0.15, 0, { c: 0x8a6a48 });
-      for (const y of [0.6, 1.9]) b.box('metal', 0.62, 0.09, 0.11, -sx * 0.31, y, 0, { c: 0x3a3c40 });
-      b.beam('wood', [-sx * 0.04, 0.3, 0.06], [-sx * 0.58, 2.4, 0.06], 0.07, { c: 0x5a4330 });
-    });
+  // Schadensstufe von Wandstück und Tor (Holz wie Stein): 0 heil · 1 angeschlagen · 2 Bresche · 3 Ruine
+  const stage = hp => hp >= 0.8 ? 0 : hp >= 0.55 ? 1 : hp >= 0.3 ? 2 : 3;
+  // Torflügel sind eigene Teile am Tor (nicht ins Modell gebacken): Sie stehen offen, solange kein Feind in der Nähe ist, und gehen zu,
+  // sobald einer auf GATE.near Meter herankommt. Je Ausbaustufe ein Flügel: leaf[stufe](b, e) zeichnet ihn vom Angelpunkt aus in Richtung e (±x),
+  // hinge[stufe] = Abstand der Angel von der Tormitte, openLv[stufe] = eigener Öffnungswinkel (sonst open). Das Steintor trägt 6t_stein_view.js ein.
+  const GATE = { open: 1.4, openLv: [], near: 26, hinge: [0.64], leaf: [(b, e) => {
+    b.box('wood', 0.6, 2.45, 0.09, e * 0.31, 0.15, 0, { c: 0x8a6a48 });
+    for (const y of [0.55, 1.35, 2.15]) b.box('metal', 0.6, 0.09, 0.12, e * 0.31, y, 0, { c: 0x3a3c40 });
+    for (const z of [-0.055, 0.055]) b.beam('wood', [e * 0.05, 0.62, z], [e * 0.57, 2.1, z], 0.07, { c: 0x5a4330 });
+  }] };
+  const bakedLeaves = (b, lvl, a) => { for (const sx of [-1, 1]) b.at(sx * GATE.hinge[lvl], 0, 0, -sx * a, () => GATE.leaf[lvl](b, -sx)); };   // Vorschaubild und Baugeist: halb offen
+  // Holztor: zwei Pfosten mit Sturz. Mit Schaden hängt erst der Sturz schief, dann liegt er samt einem Flügel am Boden, zuletzt stehen nur noch Stümpfe.
+  Models.B.tor = (b, hAt, o) => {
+    const live = !!(o && o.ref), sg = live ? stage(Sim.hpOf(o.ref)) : 0, PC = 0x6b4c30, RAW = 0xb59a6c, DK = 0x5a4330; b.ud.torSg = sg;
+    const post = (x, h, rz, tip) => {
+      const sn = Math.sin(rz), cs = Math.cos(rz);
+      b.cyl('wood', 0.2, 0.25, h, x - sn * h / 2, -0.3 + cs * h / 2 - h / 2, 0, { seg: 7, c: PC, rz });
+      b.add('wood', new THREE.ConeGeometry(tip ? 0.2 : 0.19, tip ? 0.4 : 0.3, tip ? 7 : 4), { x: x - sn * (h + (tip ? 0.2 : 0.14)), y: -0.3 + cs * (h + (tip ? 0.2 : 0.14)), z: 0, rz, ry: tip ? 0 : 0.6, c: tip ? PC : RAW });
+    };
+    const gy = (x, z) => sg >= 2 ? Math.min(0, hAt(x, z)) : 0;   // ab der Bresche liegen die Trümmer auf dem Gelände (keine Stützmauer unter der Ruine)
+    const chips = n => { const r = mulberry32(7 + sg); for (let i = 0; i < n; i++) { const x = (r() - 0.5) * 2.3, z = (r() < 0.5 ? -1 : 1) * (0.45 + r() * 0.9); b.box('wood', 0.07 + r() * 0.1, 0.04, 0.22 + r() * 0.5, x, gy(x, z), z, { c: r() < 0.5 ? RAW : 0x8a6a48, ry: r() * 3 }); } };
+    const plank = (x, z, ry, len) => b.box('wood', 0.2, 0.07, len, x, gy(x, z), z, { c: 0x8a6a48, ry });
+    const lying = (x0, z0, x1, z1, c, t2) => b.beam('wood', [x0, gy(x0, z0) + 0.11, z0], [x1, gy(x1, z1) + 0.11, z1], 0.24, { c, t2 });
+    if (sg === 0) { for (const x of [-0.86, 0.86]) post(x, 3.5, 0, true); b.box('wood', 2.2, 0.24, 0.3, 0, 2.75, 0, { c: DK }); }
+    else if (sg === 1) {   // angeschlagen: Pfosten schief, Sturz hängt, Kerben und Späne
+      post(-0.86, 3.5, 0.05, true); post(0.86, 3.5, -0.03, true); b.beam('wood', [-1.15, 2.92, 0], [1.1, 2.6, 0.04], 0.24, { c: DK, t2: 0.3 });
+      for (const [x, y] of [[-0.86, 1.1], [0.86, 1.6], [-0.86, 2.0]]) b.box('wood', 0.3, 0.16, 0.2, x, y, 0.16, { c: RAW, rz: 0.3 });
+      chips(7);
+    } else if (sg === 2) {   // Bresche: Sturz und ein Flügel liegen am Boden, ein Pfosten ist abgebrochen
+      post(-0.86, 2.1, 0.14, false); post(0.86, 3.5, -0.07, true);
+      lying(-1.2, 0.95, 0.95, 1.3, DK, 0.3);
+      b.box('wood', 0.6, 0.08, 2.4, -0.45, gy(-0.45, -1.45), -1.45, { c: 0x8a6a48, ry: 0.5 }); for (const d of [-0.6, 0.6]) b.box('metal', 0.62, 0.1, 0.1, -0.45 + d * 0.48, gy(-0.45, -1.45), -1.45 + d * 0.88, { c: 0x3a3c40, ry: 0.5 });
+      b.box('wood', 0.3, 0.16, 0.2, 0.86, 1.3, 0.16, { c: RAW, rz: 0.3 }); chips(12);
+    } else {   // Ruine: Stümpfe, alles andere liegt zersplittert herum
+      post(-0.86, 1.25, 0.12, false); post(0.86, 0.75, -0.2, false);
+      lying(-1.3, 1.0, 0.2, 1.5, DK, 0.3); lying(0.5, 1.1, 1.25, 0.8, RAW, 0.28);
+      plank(-0.5, -1.2, 0.5, 1.9); plank(-0.1, -1.5, 0.9, 1.4); plank(0.6, -1.1, -0.4, 2.1); plank(0.4, 1.9, 1.3, 1.5); plank(-0.9, -1.9, -0.2, 1.1);
+      b.box('metal', 0.62, 0.08, 0.1, 0.5, gy(0.5, -1.2) + 0.05, -1.2, { c: 0x3a3c40, ry: 1.1 }); chips(16);
+    }
+    if (!live) bakedLeaves(b, 0, 0.5);
   };
+  // Flügel je Tor anlegen, öffnen und schließen; wechselt die Schadensstufe, baut Gfx das Modell neu (die Flügel hängen dann schief oder fehlen)
+  let gateList = [], gateT = 0; const gateShut = new Set();
+  function gates(S, dt) {
+    gateT -= dt;
+    if (gateT <= 0) {
+      gateT = 0.3; gateList = S.buildings.filter(b => BUILDINGS[b.type].gate); gateShut.clear();
+      if (S.foes && S.foes.length) for (const b of gateList) for (const f of S.foes) if (dist2(f.x, f.z, b.x, b.z) < GATE.near) { gateShut.add(b.id); break; }
+    }
+    for (const b of gateList) {
+      const o = Gfx.buildingObj(b.id); if (!o) continue;
+      const lvl = Math.min(b.lvl || 0, GATE.leaf.length - 1), sg = stage(Sim.hpOf(b)), shut = gateShut.has(b.id); let t = o.tor;
+      if (o.g.userData.torSg !== undefined && o.g.userData.torSg !== sg) Gfx.remodel(b.id);   // das Modell zeigt noch eine andere Schadensstufe
+      if (!t || t.lvl !== lvl || t.sg !== sg) {
+        if (t) { Gfx.drop(t.L); Gfx.drop(t.R); }
+        const mk = sx => { const g = Models.partMesh(q => GATE.leaf[lvl](q, -sx)); g.position.set(sx * GATE.hinge[lvl], 0, 0); o.g.add(g); return g; };
+        t = o.tor = { lvl, sg, L: mk(-1), R: mk(1), a: t ? t.a : shut ? 0 : 1 };
+        t.R.rotation.z = sg ? 0.05 * sg : 0; t.R.position.y = sg ? -0.05 * sg : 0;   // angeschlagen: der rechte Flügel hängt in der Angel
+      }
+      const vis = b.prog >= 1; t.L.visible = vis && sg < 2; t.R.visible = vis && sg < 3;
+      const want = sg >= 2 ? 0.3 : shut ? 0 : 1;   // ab der Bresche klemmt der verbliebene Flügel
+      if (t.a !== want) t.a = Math.abs(want - t.a) < 0.01 ? want : lerp(t.a, want, Math.min(1, dt * 3));
+      const ga = t.a * (GATE.openLv[lvl] || GATE.open); t.L.rotation.y = ga; t.R.rotation.y = -ga; o.g.userData.torOffen = t.a;
+    }
+  }
   let logs = null, logCap = 0, wallsDirty = true, wallsBusy = false, wallT = 0, linePrev = null;
   const dummy = new THREE.Object3D(), tint = new THREE.Color();
   function logMesh(cap) {
@@ -589,12 +645,15 @@ const KampfView = (() => {
     im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false; im.count = 0; Gfx.scene.add(im);
     return im;
   }
+  // Schaden an der Palisade: Stämme neigen sich, brechen ab (ein dunkler Stumpf bleibt), fehlen ganz – und liegen daneben im Gras
+  const L_LEAN = [0.07, 0.24, 0.42, 0.55], L_GONE = [0, 0, 0.24, 0.62], L_BROKE = [0, 0.34, 0.66, 1];
   function rebuildWalls(S) {
     wallsDirty = false; wallsBusy = false;
-    const walls = S.buildings.filter(b => BUILDINGS[b.type].wall && !(b.lvl > 0)), need = walls.length * 9;   // gemauerte Stücke (Ausbaustufe) zeichnet 6t_stein_view.js
+    const walls = S.buildings.filter(b => BUILDINGS[b.type].wall && !(b.lvl > 0)), need = walls.length * 12;   // gemauerte Stücke (Ausbaustufe) zeichnet 6t_stein_view.js
     if (!walls.length) { if (logs) logs.count = 0; return; }
     if (!logs || logCap < need) { if (logs) { Gfx.scene.remove(logs); logs.dispose(); } logCap = Math.ceil(need / 512) * 512 + 512; logs = logMesh(logCap); }
     const X = Sim.X, C = X.CELL; let n = 0;
+    const rnd = (x, z) => Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1;
     for (const b of walls) {
       const o = Gfx.buildingObj(b.id); if (o && o.g.visible) o.g.visible = false;   // das Einzelmodell dient nur als Vorschau
       const nb = (dx, dz) => { const id = X.wallAt(b.x + dx, b.z + dz); return !!id && id !== b.id; };
@@ -602,24 +661,33 @@ const KampfView = (() => {
       if (!dirs.length) dirs = b.rot & 1 ? [[0, 1], [0, -1]] : [[1, 0], [-1, 0]];
       else if (dirs.length === 1) dirs.push([-dirs[0][0], -dirs[0][1]]);   // Endstück: füllt seine Zelle ganz
       const pts = [[0, 0]]; for (const d of dirs) for (const r of [0.4, 0.8]) pts.push([d[0] * r, d[1] * r]);
-      const hp = Sim.hpOf(b), pr = b.prog < 1 ? 0.04 + 0.96 * b.prog : 1; if (b.prog < 1) wallsBusy = true;
+      const hp = Sim.hpOf(b), sg = stage(hp), pr = b.prog < 1 ? 0.04 + 0.96 * b.prog : 1; if (b.prog < 1) wallsBusy = true;
       for (const p of pts) {
-        const x = b.x + p[0], z = b.z + p[1], h = Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1;
+        const x = b.x + p[0], z = b.z + p[1], h = rnd(x, z), h2 = (h * 17.31) % 1;
+        if (h2 < L_GONE[sg]) continue;
+        const broke = h2 < L_BROKE[sg], lean = L_LEAN[sg] * (broke ? 0.5 : 1);
         dummy.position.set(x, Terrain.h(x, z), z);
-        dummy.rotation.set((h - 0.5) * (0.07 + (1 - hp) * 0.7), h * 6.28, (0.5 - (h * 7 % 1)) * (0.07 + (1 - hp) * 0.7));
-        dummy.scale.set(1, (0.9 + 0.2 * h) * pr * (0.6 + 0.4 * hp), 1); dummy.updateMatrix();
-        logs.setMatrixAt(n, dummy.matrix); logs.setColorAt(n, tint.setHex(0x8a6a48).multiplyScalar((0.85 + 0.4 * h) * (0.55 + 0.45 * hp))); n++;
+        dummy.rotation.set((h - 0.5) * 2 * lean, h * 6.28, (0.5 - (h * 7 % 1)) * 2 * lean);
+        dummy.scale.set(1, (0.9 + 0.2 * h) * pr * (broke ? (sg === 3 ? 0.1 : sg === 2 ? 0.22 : 0.42) + 0.3 * h : 1), 1); dummy.updateMatrix();
+        logs.setMatrixAt(n, dummy.matrix); logs.setColorAt(n, tint.setHex(0x8a6a48).multiplyScalar((0.85 + 0.4 * h) * (broke ? 0.72 : 1 - 0.1 * sg))); n++;
+      }
+      for (let i = 0; i < sg && b.prog >= 1; i++) {   // herausgebrochene Stämme liegen beiderseits der Wand
+        const d = dirs[0], h = rnd(b.x + i * 3.1, b.z - i * 1.7), side = i & 1 ? 1 : -1, off = 0.75 + 0.55 * h, al = (h - 0.5) * 1.3;
+        const x = b.x - d[1] * off * side + d[0] * al, z = b.z + d[0] * off * side + d[1] * al;
+        dummy.position.set(x, Terrain.h(x, z) + 0.17, z); dummy.rotation.set(Math.PI / 2 - 0.04, 0, Math.atan2(d[1], d[0]) + (h - 0.5) * 1.6 + 1.57); dummy.scale.set(1, 0.4 + 0.3 * h, 1); dummy.updateMatrix();
+        logs.setMatrixAt(n, dummy.matrix); logs.setColorAt(n, tint.setHex(0x8a6a48).multiplyScalar(0.7 + 0.3 * h)); n++;
       }
     }
     logs.count = n; logs.instanceMatrix.needsUpdate = true; if (logs.instanceColor) logs.instanceColor.needsUpdate = true;
   }
-  for (const ev of ['building:add', 'building:remove', 'building:done', 'building:damaged', 'building:repaired', 'building:upgraded']) Bus.on(ev, b => { if (b && BUILDINGS[b.type] && (BUILDINGS[b.type].wall || BUILDINGS[b.type].gate)) wallsDirty = true; });
+  for (const ev of ['building:add', 'building:remove', 'building:done', 'building:damaged', 'building:repaired', 'building:upgraded']) Bus.on(ev, b => { if (b && BUILDINGS[b.type] && (BUILDINGS[b.type].wall || BUILDINGS[b.type].gate)) { wallsDirty = true; gateT = 0; } });
   Bus.on('kampf:gate', g => { const o = ready && Gfx.buildingObj(g.id); if (o) o.g.rotation.y = g.rot * Math.PI / 2; wallsDirty = true; });
-  Gfx.hooks.reset.push(() => { wallsDirty = true; if (logs) logs.count = 0; hideLine(); });
+  Gfx.hooks.reset.push(() => { wallsDirty = true; gateList = []; gateT = 0; if (logs) logs.count = 0; hideLine(); });
   Gfx.hooks.update.push((S, dt) => {
     if (!ready) return;
     wallT -= dt;
     if (wallsDirty || (wallsBusy && wallT <= 0)) { wallT = 0.1; rebuildWalls(S); }
+    gates(S, dt);
   });
   // Linie ziehen: Vorschau aus halb durchsichtigen Klötzen (grün = wird gebaut, gelb = Bretter fehlen, rot = kein Bauplatz)
   function showLine(type, a, b, sx, sy) {
@@ -798,5 +866,5 @@ const KampfView = (() => {
     window.addEventListener('blur', () => { shiftDown = false; });
   }
 
-  return { wolf, selectAll, wehrSel, selIds, models: MODELS };
+  return { wolf, selectAll, wehrSel, selIds, models: MODELS, stage, GATE, bakedLeaves };
 })();

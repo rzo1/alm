@@ -70,6 +70,13 @@ const AZ = { hochgebirge: 0.7, bergalm: 0.7, alm: 0.5 }, TILT = +(process.argv[4
 // ------------------------------ Hochgebirge ------------------------------
 for (const [name, map] of [['hg', { size: 'mittel', land: 'hochgebirge' }], ['ba', { size: 'gross', land: 'bergalm' }]]) {
   const I = await szene(name, map), az = AZ[I.land];
+  // Sammeln am Gasthaus und gemeinsamer Aufbruch: der Führer voraus, die Gäste in kurzem Abstand dahinter
+  if (await until(`S.schafe.tour && S.schafe.tour.st === 'sammeln' && S.guests.some(g => G.wartet(g))`) < 0) fail(name + ': der Führer sammelt seine Gäste nicht am Gasthaus');
+  await look(22, az, TILT, I.ids[0]); await shot(`${name}-0-sammeln`);
+  if (await until(`S.schafe.tour && S.schafe.tour.st === 'auf' && S.guests.filter(g => g.gf === S.schafe.tour.id && g.state === 'walk' && !G.wartet(g)).length === 3 && Math.hypot(S.guests.find(g => g.mo === 1).x - 4, S.guests.find(g => g.mo === 1).z - 34) > 40`) < 0) fail(name + ': die Gruppe bricht nicht gemeinsam auf – ' + await ev(() => JSON.stringify({ tour: ALM.Sim.S.schafe.tour, gaeste: ALM.Sim.S.guests.map(g => [g.state, g.then, g.gf || 0, g.mo || 0, g.goal, g.status]) })));
+  if (await ev(() => !!ALM.Sim.S.schafe.tour)) { const m = await ev(() => { const S = ALM.Sim.S, w = S.guests.filter(g => g.gf === S.schafe.tour.id && g.state === 'walk'), f = ALM.Sim.schafe.guide(); if (!w.length) return { d: 0, f: 0 }; let d = 0; for (const p of w) for (const q of w) d = Math.max(d, Math.hypot(p.x - q.x, p.z - q.z)); return { d, f: Math.min(...w.map(q => Math.hypot(q.x - f.x, q.z - f.z))) }; });
+    if (m.d > 9 || m.f > 5) fail(name + ': die Gruppe geht nicht beisammen (Gäste ' + m.d.toFixed(1) + ' m, Führer ' + m.f.toFixed(1) + ' m)'); }
+  await look(26, az, TILT, I.ids[0]); await shot(`${name}-0-anmarsch`);
   if (await until(`S.schafe.tour && S.schafe.tour.st === 'seil'`) < 0) fail(name + ': niemand wird angeseilt');
   await look(26, az, TILT); await shot(`${name}-1-anseilen`); await pruefe('Anseilen');
   if (await until(`S.guests.filter(g => g.seil).length === 3 && G.steig(S.guests.find(g => g.seil)).frac > 0.22`) < 0) fail(name + ': die Seilschaft steigt nicht ein');

@@ -44,7 +44,7 @@ const GfxCore = (() => {
     uSnowAmt: { value: 0 },                                // Winter 0…1: Schnee auf Dächern, Bäumen und Felsen
   };
   // env.fog = zusätzlicher Nebel 0…1 (setzen Module, z. B. Wettersturz); im Hochgebirge ist die Luft klarer, der Himmel tiefer blau
-  const env = { sunDir: new THREE.Vector3(), elev: 1, night: 0, flash: 0, fogCol: new THREE.Color(), zen: new THREE.Color(), hor: new THREE.Color(), exposure: 1, fog: 0 };
+  const env = { sunDir: new THREE.Vector3(), elev: 1, night: 0, flash: 0, fogCol: new THREE.Color(), zen: new THREE.Color(), hor: new THREE.Color(), exposure: 1, fog: 0, fogHi: 0, hiK: 0, hiZ: null, hiW: 24, hiY: 0, hiR: 200 };   // fogHi/hiK/hiZ/hiW: Wetter nach dem Ort (Bergalm) – Nebel 0…1 und Anteil Schnee statt Regen nördlich von z = hiZ, Übergang ± hiW; hiY/hiR = Geländehöhe am Kameraziel und größte Sichtweite dafür (Regen/Schnee richten sich nach dem Boden, vor dem sie im Bild stehen)
   let sun, hemi, sky, skyMat;
   // --- Post ---
   let rtScene, rtAO, rtComp, rtLDR, bloomRT = [], quadScene, quadCam, quad;
@@ -159,7 +159,7 @@ const GfxCore = (() => {
 
     // Auflösen: AO + Wolkenschatten + Dunst (Luftperspektive) + Höhen-/Talnebel mit Lichtstreuung
     mResolve = sm(`
-      varying vec2 vUv; uniform sampler2D tColor, tAO; uniform vec2 uAOTexel, uCloudOff; uniform float uAO, uTime, uFogDens, uMist, uRain, uCover, uCloudSh;
+      varying vec2 vUv; uniform sampler2D tColor, tAO; uniform vec2 uAOTexel, uCloudOff; uniform float uAO, uTime, uFogDens, uMist, uRain, uCover, uCloudSh; uniform vec3 uHiFog;
       uniform mat4 uCamWorld; uniform vec3 uCamPos, uFogCol, uFogFar, uSunDir, uSunCol; ${DEPTH_FN} ${GLSL_NOISE} ${GLSL_CLOUD}
       void main(){
         vec3 col = texture2D(tColor, vUv).rgb;
@@ -181,11 +181,13 @@ const GfxCore = (() => {
           }
           #endif
           // Dunst mit der Entfernung – in der Ferne bläulicher und heller (Luftperspektive)
-          float haze = 1. - exp(-dist*uFogDens);
+          // Nebel nur über der Stufe (Bergalm im Wettersturz): zählt der Anteil des Sehstrahls, der nördlich von uHiFog.y verläuft – weicher Rand
+          float hf = uHiFog.x > 0. ? uHiFog.x*clamp((uHiFog.y - min(uCamPos.z, wp.z))/max(abs(wp.z - uCamPos.z), uHiFog.z), 0., 1.) : 0.;
+          float haze = 1. - exp(-dist*(uFogDens + hf*0.011));
           // Talnebel: exponentiell mit der Höhe abnehmende Dichte, analytisch entlang des Sehstrahls integriert
           float b = 0.055, y0 = -62.;
           float k = rd.y*b; k = abs(k) < 1e-4 ? 1e-4 : k;
-          float mist = uMist * exp(-(uCamPos.y-y0)*b) * (1. - exp(-dist*k))/k;
+          float mist = (uMist + hf*0.2) * exp(-(uCamPos.y-y0)*b) * (1. - exp(-dist*k))/k;
           float nz = fbm(wp.xz*0.006 + vec2(uTime*0.012, uTime*0.004));
           mist *= 0.55 + 0.9*nz;
           float f = 1. - (1.-haze)*exp(-mist);
@@ -196,7 +198,7 @@ const GfxCore = (() => {
         gl_FragColor = vec4(col, 1.);
       }`, { tColor: { value: null }, tAO: { value: null }, tDepth: { value: null }, uProjInv: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() },
         uCamPos: { value: new THREE.Vector3() }, uFogCol: { value: new THREE.Color() }, uFogFar: { value: new THREE.Color() }, uSunDir: U.uSunDir, uSunCol: { value: new THREE.Color() },
-        uAOTexel: { value: new THREE.Vector2() }, uAO: { value: 1 }, uTime: U.uTime, uFogDens: { value: 0.0006 }, uMist: { value: 0.02 }, uRain: { value: 0 },
+        uAOTexel: { value: new THREE.Vector2() }, uAO: { value: 1 }, uTime: U.uTime, uFogDens: { value: 0.0006 }, uMist: { value: 0.02 }, uRain: { value: 0 }, uHiFog: { value: new THREE.Vector3() },
         uCloudOff: { value: new THREE.Vector2() }, uCover: { value: 0.2 }, uCloudSh: { value: 0 } });
 
     mDown = sm(`
@@ -317,6 +319,9 @@ const GfxCore = (() => {
   const mix3 = (out, a, b, t) => out.setRGB(lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t));
   // Sonnenauf-/-untergang und höchster Sonnenstand; folgen bei laufendem Jahr weich der Jahreszeit (Sim.nightTo()/nightFrom())
   let dayRise = 5, daySet = 21, dayEl = 1.02, daySnap = true;
+  // Lichtstimmung je Jahreszeit (weich überblendet): [Sonnenfarbe r, g, b, Farbstich der Lichter r, g, b] – der Herbst hat warmes, goldenes Licht
+  const SEASON_LIGHT = { fruehling: [1, 1, 0.99, 1.03, 1.005, 0.955], sommer: [1, 1, 1, 1.035, 1.0, 0.95], herbst: [1.03, 0.95, 0.80, 1.07, 1.0, 0.89], winter: [1, 1, 1, 1.035, 1.0, 0.95] };
+  const seasL = SEASON_LIGHT.sommer.slice(), ldir = new THREE.Vector3();
   function updateEnvironment(clock, weather, focus, camDist, dt) {
     // Sonnenstand: Aufgang im Osten, Untergang im Westen, mittags im Süden. Ohne Jahreslauf fest 5–21 Uhr; läuft das Jahr,
     // gelten die Zeiten der Jahreszeit – im Winter ist der Bogen kürzer und flacher (26° statt 58° Mittagshöhe).
@@ -330,19 +335,25 @@ const GfxCore = (() => {
     const el = s * dayEl;                                    // Höhenwinkel (rad)
     env.sunDir.set(Math.cos(a) * Math.cos(el), Math.sin(el), (0.3 + 0.55 * Math.abs(Math.sin(a))) * Math.cos(el)).normalize();
     const sy = env.sunDir.y;
-    const day = smooth(-0.1, 0.22, sy), golden = smooth(-0.14, 0.02, sy) * (1 - smooth(0.1, 0.42, sy));
+    // day = Tageshimmel (hell, sobald die Sonne über dem Horizont steht), golden = Dämmerungsfarben, low = tiefe Sonne (Streiflicht)
+    const day = smooth(-0.16, 0.14, sy), golden = smooth(-0.14, 0.02, sy) * (1 - smooth(0.1, 0.42, sy)), low = (1 - smooth(0.1, 0.6, sy)) * (1 - 0.75 * U.uSnowAmt.value);   // auf Schnee zurückhaltend, sonst blendet der Winter
+    const sl = SEASON_LIGHT[St && St.season] || SEASON_LIGHT.sommer; for (let i = 0; i < 6; i++) seasL[i] = lerp(seasL[i], sl[i], kd);
     const night = 1 - smooth(-0.22, 0.02, sy);
     const cover = smooth(0.35, 1, weather.cover), dark = weather.dark;
     env.night = night; env.elev = sy;
     env.flash = Math.max(0, env.flash - dt * 4.5);
 
-    // Licht: tief stehende Sonne rötlich (langer Weg durch die Luft), mittags fast weiß
-    const sunCol = mix3(cA, [1.0, 0.43, 0.17], [1.0, 0.955, 0.87], smooth(0.02, 0.5, sy));
-    let sunInt = 3.9 * smooth(-0.03, 0.14, sy) * (1 - 0.88 * cover * (0.4 + 0.6 * dark)) * (1 - dark * 0.5);
-    const moonInt = 0.62 * (1 - smooth(-0.16, -0.03, sy)) * (1 - 0.7 * cover);
-    const useMoon = sy < -0.03;
+    // Licht: am Horizont rot, in den Stunden danach golden (langer Weg durch die Luft), mittags fast weiß
+    const sunCol = mix3(cA, [1.0, 0.47, 0.20], [1.0, 0.80, 0.56], smooth(0.0, 0.26, sy)).lerp(cB.setRGB(1.0, 0.955, 0.87), smooth(0.15, 0.5, sy));
+    sunCol.r *= seasL[0]; sunCol.g *= seasL[1]; sunCol.b *= seasL[2];
+    // Streiflicht: Bei tiefer Sonne träfe kaum Licht auf die flache Wiese (Lambert) – Morgen und Abend wären grau. Deshalb ist das
+    // Licht dann kräftiger und fällt etwas steiler ein, als die Sonnenscheibe am Himmel steht (die Schatten bleiben lang, aber die Alm leuchtet).
+    let sunInt = 3.9 * smooth(-0.05, 0.12, sy) * (1 + 0.6 * low) * (1 - 0.88 * cover * (0.4 + 0.6 * dark)) * (1 - dark * 0.5);
+    const moonInt = 0.8 * (1 - smooth(-0.16, -0.05, sy)) * (1 - 0.7 * cover);
+    const useMoon = sy < -0.05;
     moonDir.set(-env.sunDir.x * 0.6, Math.max(0.45, -env.sunDir.y), 0.5).normalize();
-    const ld = useMoon ? moonDir : env.sunDir;
+    ldir.copy(env.sunDir); ldir.y = sy + 0.2 * (1 - smooth(0, 0.45, sy)); ldir.normalize();
+    const ld = useMoon ? moonDir : ldir;
     if (useMoon) { sun.color.setRGB(0.55, 0.68, 1.0); sun.intensity = moonInt; } else { sun.color.copy(sunCol); sun.intensity = sunInt; }
     // Schattenkamera: Ausschnitt in Stufen, Mittelpunkt aufs Texelraster gerundet – so flimmern die Schattenkanten beim Schwenken nicht
     const sz = clamp(Math.ceil(camDist * 0.95 / 4) * 4, 34, 70 + Terrain.PLAY_R);   // klein: 172; wächst mit der Karte (Totale)
@@ -373,9 +384,10 @@ const GfxCore = (() => {
     su.uCloudShade.value.copy(zen).lerp(hor, 0.5).multiplyScalar(0.72);
     U.uNight.value = night;
     // Umgebungslicht
-    hemi.color.copy(zen).lerp(hor, 0.5).multiplyScalar(1.25).addScalar(0.02 + night * 0.055);
+    hemi.color.copy(zen).lerp(hor, 0.5).multiplyScalar(1.25).addScalar(0.02 + night * 0.075);
+    hemi.color.lerp(cB.setRGB(0.95, 0.74, 0.56), low * day * (1 - cover) * 0.4);   // tiefe Sonne: das Streulicht ist warm statt himmelblau
     hemi.groundColor.setRGB(0.20, 0.24, 0.12).multiplyScalar(0.25 + day * 0.9);
-    hemi.intensity = 1.35 + cover * 0.5 + env.flash * 6;
+    hemi.intensity = 1.35 + cover * 0.5 + golden * (1 - cover) * 0.45 + env.flash * 6;   // Dämmerung: der helle Himmel leuchtet die Alm aus
     U.uSunCol.value.copy(sun.color).multiplyScalar(sun.intensity);
     U.uAmbCol.value.copy(hemi.color).multiplyScalar(hemi.intensity);
     U.uSkyRefl.value.copy(zen).lerp(hor, 0.55).addScalar(night * 0.02 + env.flash * 0.5);
@@ -385,14 +397,16 @@ const GfxCore = (() => {
     ru.uCloudOff.value.set(t * 0.006, t * 0.0025);
     su.uCloudOff.value.set(t * 0.006 + camera.position.x * CLOUD_S, t * 0.0025 + camera.position.z * CLOUD_S);
     ru.uCover.value = weather.cover;
-    ru.uCloudSh.value = 0.5 * (useMoon ? 0.35 * (1 - smooth(-0.16, -0.03, sy)) : smooth(0.0, 0.16, sy)) * (1 - smooth(0.6, 0.97, weather.cover)) * (1 - dark);
+    ru.uCloudSh.value = 0.5 * (useMoon ? 0.35 * (1 - smooth(-0.16, -0.05, sy)) : smooth(0.0, 0.16, sy)) * (1 - smooth(0.6, 0.97, weather.cover)) * (1 - dark);
     // Nebel
     env.fogCol.copy(hor).lerp(zen, 0.25);
     ru.uFogCol.value.copy(env.fogCol); ru.uFogFar.value.copy(hor).lerp(zen, 0.42).multiplyScalar(1.06);
     ru.uSunCol.value.copy(sunCol).multiplyScalar(sunInt);
-    ru.uFogDens.value = (0.00055 + weather.rain * 0.0013 + dark * 0.0005 + golden * 0.0005) * (high ? 0.7 : 1) + env.fog * 0.011;
-    ru.uMist.value = 0.012 + golden * 0.012 + night * 0.01 + weather.rain * 0.03 + env.fog * 0.2;
-    env.exposure = 1.08 + night * 0.75 + dark * 0.15;
+    ru.uFogDens.value = (0.00055 * (1 - 0.3 * golden) + weather.rain * 0.0013 + dark * 0.0005) * (high ? 0.7 : 1) + env.fog * 0.011;   // Dämmerung: klare Luft – orangefarbener Dunst läge sonst als brauner Schleier über dem Wald
+    ru.uMist.value = 0.012 * (1 - 0.4 * golden) + night * 0.008 + weather.rain * 0.03 + env.fog * 0.2;
+    ru.uHiFog.value.set(env.hiZ === null ? 0 : env.fogHi, env.hiZ || 0, env.hiW * 2);
+    env.exposure = 1.08 + night * 0.9 + dark * 0.15 + (low * day * 0.12 + golden * 0.16 * (1 - 0.75 * U.uSnowAmt.value)) * (1 - cover * 0.6);   // tiefe Sonne und Dämmerung: Belichtung zieht nach
+    mFinal.uniforms.uTint.value.setRGB(seasL[3], seasL[4], seasL[5]);
     sky.position.copy(camera.position);
   }
   function lightningFlash() { env.flash = 1; }

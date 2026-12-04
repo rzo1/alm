@@ -38,6 +38,7 @@
 RES.fell = { name: 'Wolfsfell' }; if (!RES_ORDER.includes('fell')) RES_ORDER.push('fell');
 BALANCE.prices.fell = 9;
 BALANCE.kadaver = {
+  quiet: 120,                // tote Feinde ohne Beute: höchstens eine Meldung „verscharrt“ in so vielen Sekunden (nach einem Gefecht liegen viele)
   warnAt: 16, rotAfter: 24, boneAfter: 96,   // Spielstunden: Warnung, Verwesung beginnt, Zerfall zu Knochen
   meat: 3, meatHours: 6,                     // Proviant von einer frisch gerissenen Kuh, wenn sie so rasch geborgen wird
   pickTime: 2.5, graveTime: 9, digTime: 6,   // Sekunden: aufladen, Grab ausheben, verscharren
@@ -59,6 +60,7 @@ Sim.kadaver = (() => {
   const get = id => list().find(c => c.id === id) || null;
   const rnd = r => r[0] + Math.floor(Math.random() * (r[1] - r[0] + 1));
   const FOE = { dieb: 'Viehdieb', soeldner: 'Söldner' };
+  let plainT = 0;   // bis dahin wird ein verscharrter Feind ohne Beute nicht noch einmal gemeldet
   const label = c => c.kind === 'mensch' ? `Leichnam von ${c.name}` : c.kind === 'kuh' || c.kind === 'sau' ? `Kadaver von ${c.name}` : c.kind === 'wolf' ? 'Wolfskadaver' : `Toter ${FOE[c.sub] || 'Fremder'}`;
   const der = c => c.kind === 'mensch' ? `Der Leichnam von ${c.name}` : c.kind === 'kuh' || c.kind === 'sau' ? `Der Kadaver von ${c.name}` : c.kind === 'wolf' ? 'Ein Wolfskadaver' : `Ein toter ${FOE[c.sub] || 'Fremder'}`;
   // Wo liegt er? (für Meldungen)
@@ -184,7 +186,9 @@ Sim.kadaver = (() => {
         Sim.addStat('kadaver.verscharrt', 1);
         const txt = got.map(l => `${l.n} ${RES[l.res].name}`).join(', ');
         if (got.length) Bus.emit('loot', c, got, a || null);
-        toast(c.kind === 'kuh' || c.kind === 'sau' ? `${who === 'Man' ? 'Der Kadaver von ' + c.name + ' ist verscharrt' : who + ' hat ' + c.name + ' verscharrt'}${txt ? ` – vom frischen Riss ließ sich noch Fleisch retten (+${txt})` : ''}.`
+        // nach einem großen Gefecht liegen viele Tote: ohne Beute wird nicht jeder einzeln gemeldet (höchstens einer je K.quiet Sekunden)
+        const stumm = c.kind === 'feind' && !got.length && S.t >= plainT - K.quiet && S.t < plainT; if (c.kind === 'feind' && !got.length && !stumm) plainT = S.t + K.quiet;
+        if (!stumm) toast(c.kind === 'kuh' || c.kind === 'sau' ? `${who === 'Man' ? 'Der Kadaver von ' + c.name + ' ist verscharrt' : who + ' hat ' + c.name + ' verscharrt'}${txt ? ` – vom frischen Riss ließ sich noch Fleisch retten (+${txt})` : ''}.`
           : c.kind === 'wolf' ? `Der Wolfskadaver ist verscharrt${txt ? ` (+${txt})` : c.rot ? ' – das Fell war nicht mehr zu gebrauchen' : ''}.`
           : `Der tote ${FOE[c.sub] || 'Fremde'} ist am Waldrand verscharrt${txt ? `. Beute: ${txt}` : ''}.`, got.length ? 'good' : undefined);
       }

@@ -34,7 +34,10 @@
 //   jobOf(a)              { type, name } der Stelle eines Bewohners (bei Wehrleuten die Stelle vor dem Aufgebot) oder null
 //   wallLine(x0, z0, x1, z1)        Rasterpunkte einer lückenlosen Wandlinie [[x, z], …]
 //   buildLine(typ, x0, z0, x1, z1)  setzt die Linie, soweit Platz und Bretter reichen → { placed, blocked, short }
-//   enclosed()            { n, buildings, agents, cows } – was hinter Wänden ohne Tor vom Saumpfad abgeschnitten ist
+//   enclosed()            { n, buildings, agents, cows } – was hinter Wänden ohne Tor vom Saumpfad abgeschnitten ist · locked() = es ist etwas abgeschnitten
+//   gateBlock(wandId) / toGate(wandId)   ein Wandstück zum Tor umbauen ('' = möglich bzw. das neue Tor | null); kostet ein Tor
+//                         Ring ohne Tor: Niemand außer den Feinden geht durch die Wand (20_sim.js) – gewarnt wird beim Schließen und dann alle
+//                         BALANCE.kampf.lockWarn Sekunden; Bus kampf:locked (enclosed()) / kampf:unlocked / kampf:togate (tor)
 //   patrol                Streifen (Patrouillen): set, preset, assign, update, clear, list, of … – siehe den Abschnitt STREIFEN am Dateiende
 //   warners               zusätzliche Vorwarnzeit zufälliger Überfälle: warners.push(art => sekunden)
 //   kinds                 Register der Feindarten (siehe unten) · ai  Werkzeuge für eigene Arten (moveTo, fight, attacker, nearestAgent, exitPath …)
@@ -102,6 +105,7 @@ BALANCE.kampf = {
   eagle: { range: 38, circle: 0.14, dive: 0.4, cd: 4, hunterCd: 6 },   // Adler: Schussweite, Trefferchance kreisend / im Sturzflug, Pause der Schützen
   lureRange: 70, henEat: 5,      // so weit wittert ein Rudel Aas und Hühner; so lange frisst ein Wolf an einem Huhn
   lineMax: 60,                   // längste Wandlinie in einem Zug
+  lockWarn: 240,                 // Ring ohne Tor: so oft (s) wird daran erinnert, solange etwas abgeschnitten ist
   weakSeek: 12, weakGain: 0.6,   // vor einer Steinmauer: schwächere Stelle in diesem Umkreis suchen, wenn sie höchstens diesen Anteil der Zeit kostet
   weapons: {
     knueppel: { name: 'Knüppel', dmg: 9, range: 1.8, cd: 1.1 },
@@ -186,13 +190,13 @@ Sim.kampf = (() => {
         // Steht der Feind selbst noch außerhalb des Wegegitters (Schlange im Tal), gibt es von dort keine Wegsuche: erst den Saumpfad herauf
         if (!p && X.blocked(e.x, e.z)) { const up = trailUp(0).filter(q => q[1] < e.z - 1).slice(0, 3); if (up.length) { m.path = up; m.stuck = false; m.rp = 1.5; } }
       }
-      else { m.path = Sim.findPath(e.x, e.z, x, z); if (foe) m.stuck = false; }
+      else { m.path = foe ? X.pathRaw(e.x, e.z, x, z) : Sim.findPath(e.x, e.z, x, z); if (foe) m.stuck = false; }
     }
     if (foe && m.stuck) return false;
     return X.follow(e, m.path, speed, dt, 1, !!foe);
   }
   const foeTo = (f, x, z, speed, dt) => moveTo(f, f, x, z, speed, dt, true);
-  const foePath = (ax, az, bx, bz) => (X.wallCount() && X.pathFoe(ax, az, bx, bz)) || Sim.findPath(ax, az, bx, bz);
+  const foePath = (ax, az, bx, bz) => (X.wallCount() && X.pathFoe(ax, az, bx, bz)) || X.pathRaw(ax, az, bx, bz);
   const TOP = 20;   // oberes Ende des Saumpfads
   function trailDown(fromZ) { const p = []; for (let z = TOP + 5; z < X.VALLEY.z; z += 5) if (z > fromZ + 1) p.push([Terrain.pathX(z), z]); p.push([Terrain.pathX(X.VALLEY.z), X.VALLEY.z]); return p; }
   function trailUp(off) { const p = []; for (let z = X.VALLEY.z - 5; z > TOP - 1; z -= 5) p.push([Terrain.pathX(z) + off, z]); return p; }
@@ -882,34 +886,61 @@ Sim.kampf = (() => {
   function enclosed() {
     const S = Sim.S, out = { n: 0, buildings: [], agents: [], cows: [] };
     if (!X.wallCount()) return out;
-    const NN = X.NN, seen = new Uint8Array(NN * NN), free = c => !X.blocked(X.cellX(c), X.cellZ(c));
-    const s = X.freeCell(Terrain.pathX(TOP + 6), TOP + 6); if (s < 0) return out;
-    const q = [s]; seen[s] = 1;
-    for (let h = 0; h < q.length; h++) {
-      const c = q[h], i = c % NN, j = (c - i) / NN;
-      if (i > 0 && !seen[c - 1] && free(c - 1)) { seen[c - 1] = 1; q.push(c - 1); }
-      if (i < NN - 1 && !seen[c + 1] && free(c + 1)) { seen[c + 1] = 1; q.push(c + 1); }
-      if (j > 0 && !seen[c - NN] && free(c - NN)) { seen[c - NN] = 1; q.push(c - NN); }
-      if (j < NN - 1 && !seen[c + NN] && free(c + NN)) { seen[c + NN] = 1; q.push(c + NN); }
-    }
-    const cut = (x, z) => { const c = X.freeCell(x, z); return c >= 0 && !seen[c]; };
+    // vom Tal her gesehen: die unterste begehbare Stelle des Saumpfads (ein Ring, der auch das obere Ende des Pfads umschließt, schneidet alles ab).
+    // Abgeschnitten ist nur, was eine Wand vom Saumpfad trennt (X.wandTrennt) – nicht, was ohnehin abseits des Wegegitters liegt (Steig, Fels).
+    let sz = TOP + 6; for (let z = X.VALLEY.z; z > TOP + 6; z -= 2) if (!X.blocked(Terrain.pathX(z), z)) { sz = z; break; }
+    const sx = Terrain.pathX(sz), cut = (x, z) => X.wandTrennt(sx, sz, x, z);
     for (const b of S.buildings) { if (b.host || isBar(b)) continue; const d = BUILDINGS[b.type].open ? [b.x, b.z] : Sim.doorOf(b); if (cut(d[0], d[1])) out.buildings.push(b.id); }
     for (const a of S.agents) if (!a.arriving && !a.onTower && cut(a.x, a.z)) out.agents.push(a.id);
     for (const c of S.cows) if (c.state !== 'inStall' && c.state !== 'gone' && c.next !== 'gone' && cut(c.x, c.z)) out.cows.push(c.id);
     out.n = out.buildings.length + out.agents.length + out.cows.length;
     return out;
   }
+  // Ring ohne Tor: Niemand geht durch die Wand (20_sim.js: findPath/follow) – also wird gewarnt, sobald das schließende Stück gesetzt ist, und
+  // dann immer wieder (K.lockWarn), solange etwas abgeschnitten ist. S.kampf.locked = abgeschnitten, S.kampf.lockT = nächste Erinnerung.
+  const lockText = e => {
+    const t = [e.buildings.length ? `${e.buildings.length} Gebäude` : '', e.agents.length ? `${e.agents.length} Bewohner` : '', e.cows.length ? `${e.cows.length} ${e.cows.length === 1 ? 'Kuh' : 'Kühe'}` : ''].filter(Boolean);
+    return t.length ? ` (abgeschnitten: ${t.join(', ')})` : '';
+  };
   function checkWalls(S) {
     wallDirty = false;
     alignGates(S);
     const e = enclosed(), was = !!S.kampf.locked;
     S.kampf.locked = e.n > 0;
     if (e.n > 0 && !was) {
+      S.kampf.lockT = S.t + K.lockWarn;
       Bus.emit('kampf:locked', e);
-      if (S.mode !== 'menu') toast('Die Palisade hat kein Tor: Ein Teil der Alm ist abgeschnitten – deine Leute müssen über die Wand klettern, Vieh und Händler kommen nicht durch. Setz ein Palisadentor in die Wand!', 'warn');
+      if (S.mode !== 'menu') toast(`Der Ring hat kein Tor – niemand kommt hinein oder hinaus${lockText(e)}! Deine Leute bleiben vor der Wand stehen, Vieh, Händler und Gäste kommen nicht durch. Wähle ein Wandstück an und setze dort ein Tor ein.`, 'warn');
+    } else if (!e.n && was) {
+      Bus.emit('kampf:unlocked');
+      if (S.mode !== 'menu') toast('Die Palisade hat wieder einen Durchgang: Leute, Vieh, Händler und Gäste kommen hinein und hinaus.', 'good');
     }
   }
-  for (const ev of ['building:add', 'building:remove', 'state:new']) Bus.on(ev, b => { if (ev === 'state:new' || (b && BUILDINGS[b.type] && isBar(b))) wallDirty = true; });
+  function remindWalls(S) {
+    if (!S.kampf.locked || S.t < (S.kampf.lockT || 0)) return;
+    const e = enclosed(); S.kampf.locked = e.n > 0; S.kampf.lockT = S.t + K.lockWarn;
+    if (e.n > 0 && S.mode !== 'menu') { Bus.emit('kampf:locked', e); toast(`Der Ring hat noch immer kein Tor – niemand kommt hinein oder hinaus${lockText(e)}. Wähle ein Wandstück an und setze dort ein Tor ein!`, 'warn'); }
+  }
+  // Ein Wandstück zum Tor umbauen (Infofenster der Palisade: „Hier ein Tor einsetzen“): kostet ein Tor, das Wandstück wird dafür abgetragen.
+  // Das Tor ist sofort begehbar (auch als Baustelle) und wird wie jedes Tor fertig gebaut; ein gemauertes Stück wird zum hölzernen Tor.
+  function gateBlock(id) {
+    const S = Sim.S, b = Sim.getB(id), c = BUILDINGS.tor.cost || {};
+    if (!b || !BUILDINGS[b.type].wall) return 'Das ist kein Wandstück.';
+    for (const k in c) if ((S.res[k] || 0) < c[k]) return `Zu wenig ${RES[k] ? RES[k].name : k} (${Math.floor(S.res[k] || 0)} von ${c[k]}).`;
+    return '';
+  }
+  function toGate(id) {
+    if (gateBlock(id)) return null;
+    const S = Sim.S, b = Sim.getB(id), x = b.x, z = b.z, c = BUILDINGS.tor.cost || {}, res = Object.assign({}, S.res);
+    if (!Sim.demolish(id)) return null;
+    Object.assign(S.res, res);   // kein halber Erlös für das Wandstück: es wird ins Tor verbaut
+    const g = Sim.place('tor', x, z, 0, { free: true });
+    if (!g) { Sim.place('palisade', x, z, 0, { free: true, instant: true }); return null; }
+    for (const k in c) S.res[k] -= c[k];
+    wallDirty = true; Bus.emit('kampf:togate', g);
+    return g;
+  }
+  for (const ev of ['building:add', 'building:remove', 'state:new']) Bus.on(ev, b => { if (ev === 'state:new' || (b && BUILDINGS[b.type] && (isBar(b) || X.wallCount()))) wallDirty = true; });
 
   // ------------------------------ Sturmläuten ------------------------------
   // Alarm: weckt und bietet alle Wehrfähigen auf (auch Schlafende, auch ohne Waffenkammer); Entwarnung schickt alle zurück – nachts ins Bett.
@@ -999,6 +1030,7 @@ Sim.kampf = (() => {
     const slow = slowT <= 0; if (slow) slowT = 0.5;
     if (slow) {
       if (wallDirty) checkWalls(S);
+      remindWalls(S);
       if (k.alarm && !S.agents.some(isWehr)) { k.alarm = false; k.auto = false; }
       if (k.alerted && !S.foes.length && !k.pending && !(S.zombies && S.zombies.length)) k.alerted = false;   // auch Untote (2b_zombie.js) halten den Wächter wach
       for (const b of S.buildings) {   // Turmwächter: Dienst rund um die Uhr
@@ -1094,7 +1126,7 @@ Sim.kampf = (() => {
   return { spawn, muster, dismiss, order, foes: () => Sim.S.foes, threat: () => Sim.S.foes.length > 0, pending: () => Sim.S.kampf.pending,
     wehr: () => Sim.S.agents.filter(isWehr), isWehr, hpOf: hpA, weaponOf, meleeFor, eligible, hurtAgent, hurtFoe, hasArmory, towerManned,
     nearFire: (x, z) => { refreshFires(); return nearFire(x, z); },
-    sight, cover, hiding: () => Sim.S.agents.filter(isHiding), isHiding, jobOf, wallLine, buildLine, enclosed,
+    sight, cover, hiding: () => Sim.S.agents.filter(isHiding), isHiding, jobOf, wallLine, buildLine, enclosed, gateBlock, toGate, locked: () => !!Sim.S.kampf.locked,
     alarm, allClear, alarmed, setSturm, towerAlert, roster, lures: LURES, shootEagle, warners: WARNERS, towerLead, signalLit,
     kinds: KINDS, defOf, ai: { moveTo, foeTo, fight, attacker, nearestAgent, nearestFoe, exitPath, face, breach, approach, canTarget, alive } };
 })();

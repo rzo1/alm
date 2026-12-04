@@ -54,9 +54,26 @@ for (const [name, map] of [['Hochgebirge', HG], ['Bergalm', BA]]) test(`${name}:
   S.berg.kreuz.st = 5; S.berg.kreuz.hp = 1;   // das Kreuz steht: oben liegt ein Gipfelbuch
   const buch0 = B.kreuz().buch, gipfel0 = g.Sim.stat('berg.gipfel'), taler0 = S.res.taler;
   const gs = g.gaeste(3);
-  // Anmarsch: Der Führer schließt sich an und geht voraus zum Einstieg; die Gäste bleiben bis dorthin gewöhnliche Wanderer auf der Spielfläche
-  assert.ok(g.run(300, () => !!g.sf.tour()) >= 0, 'der Führer nimmt die Gruppe an'); assert.equal(g.sf.tour().st, 'auf');
-  assert.ok(g.run(900, () => g.sf.tour() && g.sf.tour().st === 'seil') >= 0, 'am Einstieg wird angeseilt');
+  // Sammeln: Der Führer nimmt die Gruppe am Gasthaus an – wer fertig gegessen hat, wartet dort auf ihn und die Tischnachbarn
+  assert.ok(g.run(300, () => !!g.sf.tour()) >= 0, 'der Führer nimmt die Gruppe an'); assert.equal(g.sf.tour().st, 'sammeln');
+  let fern = 0;
+  assert.ok(g.run(200, () => { for (const q of gs) if (q.gf && Math.hypot(q.x - g.inn.x, q.z - g.inn.z) > 16) fern++; return g.sf.tour() && g.sf.tour().st === 'auf'; }) >= 0, 'gemeinsamer Aufbruch');
+  assert.equal(fern, 0, 'vor dem Aufbruch geht keiner der Geführten allein los');
+  assert.ok(gs.every(q => q.gf === g.sf.tour().id && q.state === 'walk' && q.then === 'exitN'), 'alle drei brechen miteinander auf'); assert.equal(g.sf.tour().n, 3);
+  for (const q of gs) assert.ok(Math.hypot(q.x - g.f.x, q.z - g.f.z) < 6, 'die Gruppe steht beim Führer am Gasthaus');
+  // Anmarsch: als Gruppe über den Steig – der Führer voraus, die Gäste in kurzem Abstand dahinter (angeseilt wird erst am Einstieg)
+  let zerstreut = 0, hinten = 0, schritte = 0, weit = 0;
+  const marsch = () => {
+    const w = gs.filter(q => q.state === 'walk' && q.then === 'exitN'); if (w.length < 3) return;
+    schritte++;
+    let m = 0; for (const p of w) for (const q of w) m = Math.max(m, Math.hypot(p.x - q.x, p.z - q.z)); if (m > 9) zerstreut++; weit = Math.max(weit, m);
+    const lead = w.find(q => q.mo === 1), z = g.G.voraus(lead, ZG.vor);
+    if (schritte > 90 && Math.hypot(g.f.x - z[0], g.f.z - z[1]) > 0.8) hinten++;   // nach dem Aufschließen: immer ein Stück vor dem Ersten
+    assert.ok(gs.every(q => !q.seil && !q.kl), 'im Anmarsch ist noch niemand angeseilt');
+    if (schritte > 90) assert.equal(g.f.roped, true, 'wer mit dem Führer geht, ist (auf dem Gletscher) am Seil sicher');
+  };
+  assert.ok(g.run(900, () => { marsch(); return g.sf.tour() && g.sf.tour().st === 'seil'; }) >= 0, 'am Einstieg wird angeseilt');
+  assert.ok(schritte > 300, 'ein wirklicher Anmarsch'); assert.equal(zerstreut, 0, `die Gruppe bleibt beisammen (größter Abstand ${weit.toFixed(1)} m)`); assert.equal(hinten, 0, 'der Führer geht voraus');
   const base = g.G.steigPos(0); assert.ok(Math.hypot(base[0] - T.pass.x, base[1] - T.pass.z) < 6, 'der Einstieg liegt am Joch');
   amSeil(g, gs); assert.equal(g.sf.tour().st, 'oben');
   assert.equal(S.res.bergzeug, 0, 'die Gäste gehen mit dem Leihzeug des Führers'); assert.equal(g.f.zeug, 2, 'der Führer hat eigenes Bergzeug');
@@ -98,8 +115,15 @@ for (const [name, map] of [['Hochgebirge', HG], ['Bergalm', BA]]) test(`${name}:
   assert.equal(g.Sim.stat('schafe.gefuehrt'), 3); assert.equal(g.Sim.stat('earned.fuehrer'), 3 * ZG.fee); assert.equal(g.Sim.stat('earned.leihzeug'), 3 * g.BALANCE.berg.zeug.leih);
   assert.ok(S.res.taler >= taler0 + 3 * (ZG.fee + g.BALANCE.berg.zeug.leih));
   assert.ok(gs.every(q => q.summited && q.goal === 'gipfel')); g.run(5); sauber(g, gs);
-  // … die Gäste kehren noch einmal ein, der Führer geht heim zum Gasthaus
-  assert.ok(g.run(900, () => gs.every(q => q.state === 'eat' || q.state === 'rest')) >= 0, 'zurück im Gasthaus');
+  // … die Gäste kehren noch einmal ein – und gehen auch den Rückweg gemeinsam: der Führer hinter dem Letzten bis zum Gasthaus
+  let heimN = 0, heimFern = 0, heimWeit = 0;
+  assert.ok(g.run(900, () => {
+    const w = gs.filter(q => q.state === 'walk' && q.heim);
+    if (w.length === 3) { heimN++; let m = 0; for (const p of w) for (const q of w) m = Math.max(m, Math.hypot(p.x - q.x, p.z - q.z)); heimWeit = Math.max(heimWeit, m); if (m > 9) heimFern++;
+      if (heimN > 90 && Math.min(...w.map(q => Math.hypot(q.x - g.f.x, q.z - g.f.z))) > ZG.hinter + 1.5) heimFern++; }
+    return gs.every(q => q.state === 'eat' || q.state === 'rest');
+  }) >= 0, 'zurück im Gasthaus');
+  assert.ok(heimN > 200, 'ein wirklicher Heimweg'); assert.equal(heimFern, 0, `Rückweg gemeinsam, der Führer dicht dahinter (größter Abstand der Gäste ${heimWeit.toFixed(1)} m)`);
   assert.ok(g.run(900, () => T.inPlay(g.f.x, g.f.z) && Math.hypot(g.f.x - g.inn.x, g.f.z - g.inn.z) < 14) >= 0, 'der Führer wartet wieder am Gasthaus');
   assert.equal(g.tote.length, 0); assert.equal(B.falls().length, 0); assert.equal(g.umkehr.length, 0);
 });
@@ -240,9 +264,38 @@ test('Einzelgänger ohne Führer: steigt sichtbar allein auf; versteigt er sich,
   assert.equal(mit.h.tote.length + ohne.h.tote.length, 0);
 });
 
-test('Speichern und Laden in jeder Phase (Anmarsch, Anseilen, Fels, Gipfel, Abstieg, Bergung): Die Tour läuft im geladenen Spiel zu Ende', () => {
+test('Geführte brechen gemeinsam auf, Ungeführte gehen einzeln; fällt der Führer beim Sammeln oder im Anmarsch aus, gehen die Gäste allein weiter; bei aufziehendem Wetter sagt er ab', () => {
+  // ohne Führer: jeder geht für sich los, sobald er gegessen hat – niemand wartet
+  const o = welt(HG, { fuehrer: false }), os = o.gaeste(3); let wartend = 0;
+  assert.ok(o.run(900, () => { if (os.some(q => o.G.wartet(q))) wartend++; return os.every(q => q.state === 'away'); }) >= 0, 'alle drei steigen ein');
+  assert.equal(wartend, 0, 'ohne Führer wartet niemand'); assert.equal(o.sf.tour(), null); assert.ok(os.every(q => !q.gf && !q.seil));
+  // der Führer fällt beim Sammeln aus: die Wartenden gehen allein los
+  let g = welt(HG), gs = g.gaeste(2);
+  assert.ok(g.run(300, () => g.sf.tour() && g.sf.tour().st === 'sammeln' && g.G.wartet(gs[0])) >= 0);
+  g.sf.setGuide(null); assert.equal(g.sf.tour(), null); assert.ok(gs.every(q => !q.gf && !g.G.wartet(q)), 'niemand wartet mehr');
+  assert.ok(g.run(900, () => gs.every(q => q.state === 'away')) >= 0, 'sie steigen allein ein'); unten(g, gs); g.run(5); sauber(g, gs); assert.equal(g.touren.length, 0);
+  // … und im Anmarsch: die Gruppe geht ohne ihn weiter (kein Hänger, kein Lohn)
+  g = welt(HG); gs = g.gaeste(2);
+  assert.ok(g.run(400, () => g.sf.tour() && g.sf.tour().st === 'auf' && Math.hypot(gs[0].x - g.inn.x, gs[0].z - g.inn.z) > 30) >= 0);
+  g.sf.setGuide(null); assert.equal(g.sf.tour(), null); assert.ok(!g.f.roped);
+  assert.ok(g.run(900, () => gs.every(q => q.state === 'away')) >= 0); assert.ok(gs.every(q => !q.gf && !q.seil)); unten(g, gs); g.run(5); sauber(g, gs); assert.equal(g.touren.length, 0);
+  // die Gäste warten nicht ewig: kommt der Führer nicht (er ist verhindert), gehen sie nach der Wartezeit allein
+  g = welt(HG); gs = g.gaeste(1); const ZG = g.BALANCE.schafe.guide;
+  assert.ok(g.run(300, () => g.sf.tour() && g.G.wartet(gs[0])) >= 0);
+  const t = g.run(ZG.treffMax + 30, () => { g.f.plan = [g.Sim.X.wait(5, 'Ist verhindert')]; g.f.x = -60; g.f.z = 20; return !g.G.wartet(gs[0]); });
+  assert.ok(t >= ZG.treffMax - 10, `der Gast wartet seine Zeit ab (${t.toFixed(0)} s)`); g.run(3); assert.equal(g.sf.tour(), null, 'die Führung ist abgesagt'); assert.ok(!gs[0].gf);
+  assert.ok(g.run(900, () => gs[0].state === 'away') >= 0, 'er geht allein'); unten(g, gs); g.run(5); sauber(g, gs);
+  // das Wetter zieht auf, während er sammelt: Absage, die Gäste bleiben im Gasthaus
+  g = welt(HG); gs = g.gaeste(2);
+  assert.ok(g.run(300, () => g.sf.tour() && g.sf.tour().st === 'sammeln') >= 0); g.Sim.setWeather('brewing', 200);
+  assert.ok(g.run(120, () => !g.sf.tour()) >= 0, 'die Tour wird abgesagt'); assert.ok(gs.every(q => q.goal === 'einkehr' && !q.gf && !g.G.wartet(q)));
+  assert.ok(g.run(300, () => gs.every(q => q.state === 'eat' || q.state === 'rest')) >= 0, 'die Gäste sitzen wieder im Gasthaus'); sauber(g, gs);
+});
+
+test('Speichern und Laden in jeder Phase (Sammeln, Anmarsch, Anseilen, Fels, Gipfel, Abstieg, Bergung): Die Tour läuft im geladenen Spiel zu Ende', () => {
   const PHASEN = {
-    anmarsch: (g, gs) => g.run(300, () => g.sf.tour() && g.sf.tour().st === 'auf' && gs.every(q => q.state === 'walk' && q.then === 'exitN')),
+    sammeln: (g, gs) => g.run(300, () => g.sf.tour() && g.sf.tour().st === 'sammeln' && gs.some(q => g.G.wartet(q))),
+    anmarsch: (g, gs) => g.run(400, () => g.sf.tour() && g.sf.tour().st === 'auf' && gs.every(q => q.state === 'walk' && q.then === 'exitN' && !g.G.wartet(q)) && Math.hypot(gs[0].x - g.inn.x, gs[0].z - g.inn.z) > 25),
     anseilen: (g, gs) => g.run(900, () => g.sf.tour() && g.sf.tour().st === 'seil'),
     fels: (g, gs) => { amSeil(g, gs); return g.run(300, () => g.st(gs[0]).frac > 0.35); },
     gipfel: (g, gs) => { amSeil(g, gs); return g.run(400, () => g.st(gs[0]).ph === 'oben'); },

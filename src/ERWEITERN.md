@@ -83,6 +83,15 @@ BUILD_ORDER.push('fischer');                                        // erscheint
   eigenes Verhalten über `Sim.kampf.kinds.art = { step(f, dt, S, def, pack), init?, size?, pack? }` (Werkzeuge in `Sim.kampf.ai`), zufällige Überfälle über ein Gewicht in `BALANCE.kampf.chance.art`,
   eigenes Modell über `KampfView.models.name = seed => …`. Unbekannte Arten laufen mit `BALANCE.kampf.unknown` weiter.
 - Wände: `BUILDINGS.x.wall = true` sperrt alle Wege, `gate: true` nur die der Feinde, `grid: true` rastet im 2-m-Wegegitter ein, `line: true` lässt sich in der Bauleiste als Linie ziehen.
+  **Niemand außer den Feinden geht durch ein Wandstück** – auch nicht, wenn ein Ring kein Tor hat: `Sim.findPath` endet dann vor der Wand an der
+  Stelle, die dem Ziel am nächsten liegt (`weg.cut === true`; mit `strict` weiterhin `null`), und `X.follow` (ohne `raw`) hält vor jedem Wandstück an
+  (kürzt den Weg, `weg.cut`, und meldet „angekommen“). Wer am Wegende etwas tut, das nur am Ziel Sinn hat (einziehen, abliefern, verschwinden), fragt
+  `X.wandTrennt(x, z, zielX, zielZ)` – das gilt auch nach dem Laden, wenn `weg.cut` verloren ist. Der Kern macht das für Bewohner (bleiben an der Wand
+  stehen, Status „Kommt nicht durch“, Plan und Vormerkungen fallen), Kühe (`X.cowHalt`: grasen auf ihrer Seite weiter) und den Händler (wartet draußen
+  vor der Wand bzw. eingeschlossen auf ein Tor), `27_gaeste.js` für Wanderer (kehren um, Rufverlust). Läufer ohne `follow` (Hund, Schafe) fragen
+  `X.wandVor(x0, z0, x1, z1)` vor jedem Schritt, `X.inWand(x, z)` nennt Stellen in einem Wandstück. Feinde nehmen `X.pathRaw` (wie früher: ohne Weg
+  die Luftlinie) und `follow(…, raw = true)`. Bus `wand:halt (wesen, 'bewohner' | 'kuh' | 'haendler' | 'gast')`; Warnungen und „Hier ein Tor
+  einsetzen“: `Sim.kampf.locked()`, `gateBlock(wandId)`, `toGate(wandId)`, Bus `kampf:locked` / `kampf:unlocked` / `kampf:togate`.
   Wege der Feinde: `X.pathFoe(ax, az, bx, bz)` (`null` = nicht erreichbar), `X.pathOpen` (ohne Wände – zum Durchbrechen), `X.wallAt(x, z)`, `X.blockedFoe`, `X.wallCount()`, `X.snap(v)`.
 - Tod eines Bewohners: `agent:dead (a, ursache, stelle)` (Kampf) und `agent:died (a, ursache, stelle)` (Fieber) – `stelle = { type, name } | null` ist die letzte Arbeitsstelle (beim Ereignis ist `a.job` schon frei).
 - Meldungen an den Spieler: `Bus.emit('toast', text, 'warn'|'good'|undefined)`. Eigene Ereignisse frei über `Bus.emit/on`.
@@ -195,7 +204,7 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
   - Zustand: `S.berg`; an Bewohnern `a.duty.k = 'spalte' | 'bergung' | 'steigbau' | 'kreuz'`, `a.seilT`; an Kühen `c.kraft` (fehlt = 1).
     Schwierigkeit: Schlüssel `berg` in `BALANCE.diff`. Neue Waren `eisen` und `bergzeug`, Bauverbote auf Eis und Geröll über `Sim.hooks.canPlace`.
 - Darstellung: `GfxWorld.WU.uLand` / `uLandTex` (Eis, Spaltenrisse, Geröll, Firn), `uFresh` (Neuschnee 0…1, legt sich auch auf Dächer und Bäume),
-  `GfxCore.env.fog` (zusätzlicher Nebel 0…1 – setzt, wer Nebel braucht). Auswahl-Arten `'steig'` und `'kreuz'`, `BergView.open(segId?)`.
+  `GfxCore.env.fog` (zusätzlicher Nebel 0…1 – setzt, wer Nebel braucht). Wetter nach dem Ort (Bergalm im Wettersturz): `GfxCore.env.hiZ` (z der Grenze oder `null`), `hiW` (halbe Breite des Übergangs), `fogHi` (Nebel 0…1 nördlich davon), `hiK` (0…1: dort Schnee statt Regen), `hiY`/`hiR` (Geländehöhe am Kameraziel, größte Sichtweite – Regen und Schnee richten sich nach dem Boden, vor dem sie im Bild stehen). Auswahl-Arten `'steig'` und `'kreuz'`, `BergView.open(segId?)`.
 
 ## Bergalm – Stockwerke und Erschließung (`land: 'bergalm'`, `05_terrain.js`, `2g_hochgebirge.js`)
 
@@ -324,6 +333,8 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
 - Gasthaus (`27_gaeste.js`): `Sim.gaeste.addMenu(ware, getränk?)` setzt eine Ware auf die Karte, `Sim.gaeste.mods.push(S => faktor)` verändert den Zustrom,
   `spawn(n, { stay: nächte, rich: faktor })` erzeugt Sommerfrischler (Bus `guest:morning (g)` an jedem Morgen ihres Aufenthalts, `Sim.gaeste.mood(g, ±)`).
 - Schwierigkeit: Schlüssel `kater` (Stärke des Katers) und `gaudi` (Tempo der Gewöhnung) – eingetragen in `2f_gaudi.js`, gelesen über `Sim.diff`.
+- Gäste warten im Gehen: `Sim.gaeste.warte(g, sek, x?, z?, status?)` (am Sammelpunkt; danach geht der Gast allein weiter), `aufbruch(gäste)` (gemeinsam
+  zum Einstieg, der Erste voraus), `voraus(g, m)` (Punkt auf seinem Weg), `absage(g)`, `wartet(g)` – Zustand `g.wt`/`g.wx`/`g.wz` (nur Zahlen).
 - Gipfelgeher (`27_gaeste.js`, Issue #1): Gäste mit `goal: 'gipfel'` gehen den Gipfelanstieg sichtbar. Am Einstieg (`Terrain.routes.gipfel`, Index `n0`:
   Joch bzw. Nordrand) werden sie `state: 'away'` **mit** `g.kl = { ph: 'seil' | 'auf' | 'oben' | 'ab', d, D, top, slot, … }` (nur Zahlen; `d` = Meter über
   dem Einstieg). `'away'` ohne `g.kl` gibt es nur noch für alte Spielstände und für Verunglückte in der Spalte. Abfragen/Auslöser: `Sim.gaeste.steig(g)`,
@@ -350,11 +361,15 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
   `Terrain.ice`, `Terrain.map.land`, `Sim.berg.danger(x, z)` (`crevasse`/`rockfall` 0…1 = Verlustrate am Ort), `passOpen()`, `snow()`, Bus `berg:wettersturz`
   (`{ dur }` | Sekunden | `false` = vorbei). Für das Bergmodul: `Sim.schafe.secured(x, z)` (Trupp mit Führer oder Hund am Steig, Führung), `a.roped`,
   `Sim.schafe.rescueFactor()` (Hund und Führer verkürzen eine Bergung).
-- Führung als Seilschaft (Issue #1): `tour().st` = `'auf'` (Führer geht voraus zum Einstieg) → `'seil'` (seilt an, wartet bis `guide.sammeln` s auf
-  Nachzügler) → `'oben'` (Seilschaft am Berg bis zurück am Einstieg; den Platz des Führers eine Seillänge über dem ersten Gast setzt `stepSeil` in jedem
+- Führung als Seilschaft (Issue #1): `tour().st` = `'sammeln'` (der Führer holt seine Gäste am Gasthaus ab: Wer aufbrechen will, wartet am
+  Sammelpunkt vor der Tür – `Sim.gaeste.warte` –, bis er da ist; auf Tischnachbarn, die noch essen, wartet er bis `guide.gruppe` s) → `'auf'`
+  (gemeinsamer Anmarsch: `Sim.gaeste.aufbruch` schickt die Gäste hintereinander auf denselben Weg, `stepMarsch` hält den Führer `guide.vor` m vor dem
+  Ersten; `a.roped` – wer mit ihm geht, ist auf dem Gletscher sicher) → `'seil'` (seilt am Einstieg an, mindestens `guide.seilZeit` s) → `'oben'` (Seilschaft am Berg bis zurück am Einstieg; den Platz des Führers eine Seillänge über dem ersten Gast setzt `stepSeil` in jedem
   Schritt) bzw. `'bergung'` (`s: 1` versorgt den Verstiegenen, `s: 2` bringt ihn am Seil herunter). Bis `guide.max` Gäste an einem Seil; gezahlt wird
   unten (`guide:tour`), bei einer Bergung nichts. Fällt der Führer aus (Auftrag beendet, fortgezogen, tot), endet die Führung: Angeseilte kehren um
-  (`Sim.gaeste.umkehr(g, 'fuehrer')`), am Einstieg Wartende gehen allein. Darstellung des Seils: `6j_schafe_view.js` (`updateRope`).
+  (`Sim.gaeste.umkehr(g, 'fuehrer')`), am Einstieg oder am Gasthaus Wartende gehen allein. Nach der Tour begleitet er die Gäste zurück zum Gasthaus
+  (`S.schafe.hz` = Id der letzten Tour, `stepHeim`: hinter dem Letzten; `tour()` ist dann schon wieder `null`). Ungeführte gehen wie bisher einzeln.
+  Zieht beim Sammeln Wetter auf, sagt er ab (`Sim.gaeste.absage`). Darstellung des Seils: `6j_schafe_view.js` (`updateRope`).
 - Heu: weitere Heufresser melden ihren Bedarf je Wintertag mit `Sim.jahr.eaters.push(S => menge)` (Vorschau `Sim.jahr.hay()`); verbraucht wird im eigenen Modul.
 ## Schmuggel – `Sim.schmuggel` (`2i_schmuggel.js`, vollständige Liste im Dateikopf)
 
@@ -402,6 +417,8 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
   **Entfernen immer mit `Gfx.drop(objekt)`** statt `scene.remove(…)`: Es nimmt das Objekt aus der Szene und gibt seine Geometrien frei (sonst bleiben die
   Puffer in der Grafikkarte liegen). Geometrien, die sich mehrere Objekte teilen (ein Vorrat, eine gemeinsame Form), vorher mit `Gfx.share(geo)` kennzeichnen.
   Zugriff: `Gfx.scene`, `Gfx.camera`, `Gfx.buildingObj(id)` (`.g` = Gruppe, `.y0`), `Gfx.agentObj(id)`, `Gfx.cowObj(id)`, Partikel `Gfx.emit/smoke/dust`.
+  Lebens- und Zustandsbalken über Figuren nie selbst bauen: im eigenen `Gfx.hooks.update` je Bild `Gfx.bar(x, scheitelhöhe, z, anteil, Gfx.BAR.own | foe | cow | undead)`
+  aufrufen – einheitliche Größe am Bildschirm, zur Kamera gedreht, hinter Bäumen nur als blasser Schatten.
 - Namen und Statuszeilen stammen aus dem Spielstand: in HTML-Vorlagen immer `${esc(a.name)}` (Helfer `esc` aus `00_core.js`); Meldungen (`UI.toast`) sind reiner Text.
 - Oberfläche: `UI.ext.info.typ = (b, S) => html` (Zusatz im Gebäudefenster), `UI.ext.bau.push((b, S) => html)` (Zusatz gleich unter der Beschreibung, in **jedem** Zustand – auch auf der Baustelle, wo `ext.info` nicht gefragt wird; z. B. „Wartet auf Material“), `UI.ext.sel.art = (sel, S) => html|null` (eigene Auswahl-Art),
   `UI.ext.act.name = (sel, S) => …` (Klick auf `data-act="name"`), `UI.ext.agent.push((a, S) => html)`, `UI.ext.cow.push((c, S) => html)` (Zusatz im Kuhfenster). Helfer `UI.ic(ware)`, `UI.bar(prozent)`, `UI.toast`, `UI.openModal`.

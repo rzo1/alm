@@ -468,7 +468,8 @@ if (BALANCE.kampf) {
   function stepZug(Y, dt) {
     for (let i = Y.zug.length - 1; i >= 0; i--) {
       const f = Y.zug[i]; if (!f.path) continue;
-      if (X.follow(f, f.path, f.g === 'trupp' ? 3.1 : 2.4, dt, 1, true)) { f.path = null; f.anim = f.tun || 'idle'; if (f.weg) Y.zug.splice(i, 1); }
+      // der Trupp der Obrigkeit lässt sich von keiner Wand umlenken; Bettler und Flüchtlinge gehen durchs Tor und bleiben sonst vor der Wand stehen
+      if (X.follow(f, f.path, f.g === 'trupp' ? 3.1 : 2.4, dt, 1, f.g === 'trupp')) { f.path = null; f.anim = f.tun || 'idle'; if (f.weg) Y.zug.splice(i, 1); }
     }
   }
 
@@ -793,16 +794,18 @@ if (BALANCE.kampf) {
   function stepBoten(S, dt) {
     for (const a of S.agents) { const d = a.duty; if (d && d.k === 'bote' && d.st === 'dort') { d.t -= dt; if (d.t <= 0) { d.st = 'heim'; a.asleep = false; a.plan = []; a.carry = Object.keys((d.erg && d.erg.bekommt) || {}).length ? 'buendel' : null; } } }
   }
+  const gefahr = Y => !!(kf && (kf.threat() || kf.pending())) || !!Y.verst;
   // Verbündete Kämpfer: kommen vom Kartenrand, stehen als Wehrleute bei und gehen heim, wenn Ruhe ist
   function verbuendete(id, n) {
     const S = Sim.S, Y = S.krise, D = NB[id]; if (!D || !(n > 0)) return [];
-    const p = rand(D.wo), z = spot(), out = [];
+    const p = rand(D.wo), z = spot(), out = [], ernst = gefahr(Y);
     for (let i = 0; i < n; i++) {
       const a = X.addAgent({ name: `${X.freshName(NAMES.knecht, S.agents.map(q => q.name.split(' ')[0]))} (${D.name})`, look: 'nachbar', x: p[0] + (i % 2) * 1.2, z: p[1] + Math.floor(i / 2) * 1.2 });
-      a.gast = id; a.gastT = 0; a.status = 'Eilt zu Hilfe'; out.push(a);
-      if (kf) { kf.muster(a.id); kf.order([a.id], { move: [z[0] + i * 1.5 - 2, z[1] + 2] }); }
+      a.gast = id; a.gastT = 0; a.status = ernst ? 'Eilt zu Hilfe' : 'Sieht nach dem Rechten'; out.push(a);
+      // aufgeboten wird nur, wenn (noch) Gefahr ist: Wer erst nach der Entwarnung eintrifft, hält nicht wieder Wache, sondern kehrt um (stepGaeste)
+      if (kf && ernst) { kf.muster(a.id); kf.order([a.id], { move: [z[0] + i * 1.5 - 2, z[1] + 2] }); }
     }
-    toast(`${n} ${n === 1 ? 'Mann' : 'Leute'} vom ${D.name} ${n === 1 ? 'eilt' : 'eilen'} zu Hilfe!`, 'good');
+    toast(ernst ? `${n} ${n === 1 ? 'Mann' : 'Leute'} vom ${D.name} ${n === 1 ? 'eilt' : 'eilen'} zu Hilfe!` : `${n} ${n === 1 ? 'Mann' : 'Leute'} vom ${D.name} ${n === 1 ? 'ist' : 'sind'} herübergekommen – es ist alles ruhig, ${n === 1 ? 'er geht' : 'sie gehen'} wieder heim.`, 'good');
     Bus.emit('krise:hilfe', id, out);
     return out;
   }
@@ -817,7 +820,7 @@ if (BALANCE.kampf) {
   X.DUTIES.heimzug = a => { const D = NB[a.gast] || { wo: 0 }, p = rand(D.wo); return [X.go(p[0], p[1], 'Geht heim'), X.act('krAb')]; };
   X.ACTIONS.krAb = a => { removeAgent(a); };
   function stepGaeste(S, Y) {
-    const calm = !(kf && (kf.threat() || kf.pending())) && !Y.verst;
+    const calm = !gefahr(Y);
     for (const a of S.agents.slice()) {
       if (!a.gast) continue;
       a.gastT = (a.gastT || 0) + 1; a.ruhe = calm ? (a.ruhe || 0) + 1 : 0;
@@ -971,7 +974,7 @@ if (BALANCE.kampf) {
       else if (f.st === 'da') { if (S.t >= f.bis) abweisen(true); }
       else if (!Y.zug.some(q => q.g === 'flucht')) Y.flucht = null;
     }
-    for (let i = Y.ruf.length - 1; i >= 0; i--) { const r = Y.ruf[i]; r.t -= dt; if (r.t <= 0) { Y.ruf.splice(i, 1); if (Y.nb[r.nb] && !Y.nb[r.nb].tot) verbuendete(r.nb, r.n); } }
+    for (let i = Y.ruf.length - 1; i >= 0; i--) { const r = Y.ruf[i]; r.t -= dt; if (r.t <= 0) { Y.ruf.splice(i, 1); if (Y.nb[r.nb] && !Y.nb[r.nb].tot) { if (gefahr(Y)) verbuendete(r.nb, r.n); else toast(`Die Leute vom ${NB[r.nb].name} kehren auf halbem Weg um – die Gefahr ist vorüber.`); } } }
   }
   if (kf) {
     // Marodeure: wollen ans Essen im offenen Lager (der Speicher ist sicher), scheitern an einer geschlossenen Palisade und ziehen satt wieder ab

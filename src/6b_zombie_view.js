@@ -10,8 +10,8 @@
 const ZombieView = (() => {
   const zs = Sim.zombie, Z = BALANCE.zombie, LS_BEST = 'almsim.zombie.best';
   let ready = false, hooked = false, frame = 0, uiT = 0, fogT = 0, moanT = 5, syncT = 0, hud = null, lastTxt = null, endShown = false;
-  let eyeGeo = null, eyeMat = null, eyeMatRed = null, barN = 0;
-  const zObj = new Map(), marks = new Map(), bars = [], right = new THREE.Vector3(), BAR_COL = new THREE.Color(0.55, 1.1, 0.35);
+  let eyeGeo = null, eyeMat = null, eyeMatRed = null;
+  const zObj = new Map(), marks = new Map();
   const best = () => { try { return +(JSON.parse(localStorage.getItem(LS_BEST)) || 0) || 0; } catch (e) { return 0; } };
   const saveBest = n => { if (n > best()) try { localStorage.setItem(LS_BEST, JSON.stringify(n)); } catch (e) { /* egal */ } };
   const nights = n => `${n} ${n === 1 ? 'Nacht' : 'Nächte'}`;
@@ -66,17 +66,6 @@ const ZombieView = (() => {
     o.body.rotation.z = Math.sin(t * (walk ? (run ? 9.5 : 4) : 1.2)) * 0.07;
     o.head.rotation.z = 0.32; o.head.rotation.x = claw ? -0.2 : 0.12; o.head.rotation.y = Math.sin(t * 0.7) * 0.25;
     o.props.axe.visible = false;
-  }
-  function bar(x, y, z, frac, k) {
-    let b = bars[barN];
-    if (!b) {
-      const bg = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0x120c08, depthTest: false, transparent: true, opacity: 0.85 })), fg = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0xffffff, depthTest: false, transparent: true }));
-      fg.center.set(0, 0.5); bg.renderOrder = 9; fg.renderOrder = 10; fg.material.color.copy(BAR_COL); Gfx.scene.add(bg, fg); b = bars[barN] = { bg, fg };
-    }
-    barN++;
-    const w = 1.15 * k, h = 0.13 * k;
-    b.bg.visible = b.fg.visible = true; b.bg.position.set(x, y, z); b.bg.scale.set(w + 0.09 * k, h + 0.09 * k, 1);
-    b.fg.position.set(x - right.x * w / 2, y - right.y * w / 2, z - right.z * w / 2); b.fg.scale.set(Math.max(0.001, w * clamp(frac, 0, 1)), h, 1);
   }
   const puff = (x, z, n, green) => { const y = Terrain.h(x, z); for (let i = 0; i < n; i++) Gfx.emit(x + (Math.random() - 0.5) * 1.4, y + 0.2 + Math.random() * 1.2, z + (Math.random() - 0.5) * 1.4, { life: 1.4 + Math.random() * 1.4, vx: (Math.random() - 0.5) * 0.9, vy: 0.3 + Math.random() * 0.8, vz: (Math.random() - 0.5) * 0.9, s0: 0.5, s1: 2.2, a: 0.4, r: green ? 0.7 : 0.6, g: green ? 1.3 : 0.56, b: green ? 0.6 : 0.5, drag: 0.6, wind: 0.5 }); };
 
@@ -180,7 +169,7 @@ const ZombieView = (() => {
   Gfx.hooks.update.push((S, dt, night) => {
     if (!ready || !S.zombies || !S.zombie) return;
     if (!hooked) hookInput();
-    frame++; barN = 0;
+    frame++;
     uiT -= dt; if (uiT <= 0) { uiT = 0.25; updateDom(S); }
     syncT -= dt; if (syncT <= 0) { syncT = 0.5; syncMarks(S); }
     const on = zs.enabled(), s = S.zombie;
@@ -195,9 +184,7 @@ const ZombieView = (() => {
         Gfx.emit(x, Terrain.h(x, z) + 0.25 + Math.random() * 0.5, z, { life: 5 + Math.random() * 4, vx: (Math.random() - 0.5) * 0.5, vy: 0.03, vz: (Math.random() - 0.5) * 0.5, s0: 2.2, s1: 6 + Math.random() * 3, a: 0.13, r: 0.8, g: 1.7, b: 0.75, wind: 0.25 });
       }
     } else fogT = 0;
-    if (!S.zombies.length && !zObj.size) { for (let i = 0; i < bars.length; i++) bars[i].bg.visible = bars[i].fg.visible = false; return; }
-    right.setFromMatrixColumn(Gfx.camera.matrixWorld, 0);
-    const big = clamp(Gfx.Cam.dist / 45, 1, 2.6);
+    if (!S.zombies.length && !zObj.size) return;
     for (const u of S.zombies) {
       const o = zObj.get(u.id) || figure(u); o.seen = frame;
       Gfx.place(o.root, u.x, u.z, u.hd, dt, false);
@@ -211,7 +198,7 @@ const ZombieView = (() => {
         o.root.scale.set(o.sc, o.sc * k, o.sc);
         if (Math.random() < dt * 9) puff(u.x, u.z, 1, false);
       }
-      if (u.hp < u.max && u.state !== 'dust') bar(u.x, o.root.position.y + 2.6 * (o.sc / 1.22) * big ** 0.5, u.z, u.hp / u.max, big);
+      if (u.hp < u.max && u.state !== 'dust') Gfx.bar(u.x, o.root.position.y + 2.3 * (o.sc / 1.22), u.z, u.hp / u.max, Gfx.BAR.undead);
     }
     for (const [id, o] of zObj) {
       if (o.dying >= 0) {
@@ -220,7 +207,6 @@ const ZombieView = (() => {
         if (o.dying > 6) { Gfx.drop(o.root); zObj.delete(id); }
       } else if (o.seen !== frame) { Gfx.drop(o.root); zObj.delete(id); }
     }
-    for (let i = barN; i < bars.length; i++) bars[i].bg.visible = bars[i].fg.visible = false;
     if (S.zombies.length) { moanT -= dt; if (moanT <= 0) { moanT = 3.5 + Math.random() * 6; const u = pick(S.zombies); Sound.playAt('moan', u.x, u.z, 260); } }
   });
   Gfx.hooks.pick.push((ray, test, sphereT, big) => {

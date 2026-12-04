@@ -245,6 +245,13 @@ if (!mobile) {
   check('Wandstücke fertig und im Wegegitter', await ev(() => ALM.Sim.S.buildings.filter(b => b.type === 'palisade').every(b => b.prog >= 1) && ALM.Sim.X.wallCount() > 8));
   await ev(() => { ALM.UI.select(null); ALM.Gfx.Cam.set({ x: -4, z: 44, dist: 30, az: 0.5 }, true); }); await page.waitForTimeout(900); await shot('desktop-22-palisade');
   await ev(() => ALM.UI.select({ kind: 'building', ref: ALM.Sim.S.buildings.find(b => b.type === 'palisade') })); await page.waitForTimeout(300); await shot('desktop-23-palisade-info');
+  // Ring ohne Tor vermeiden: Das Infofenster der Palisade bietet „Hier ein Tor einsetzen“ – ein Klick baut das Wandstück zum Tor um
+  check('Infofenster der Palisade bietet „Hier ein Tor einsetzen“', await ev(() => { const k = document.querySelector('#info [data-act="kTor"]'); return !!k && /Tor einsetzen/.test(k.textContent) && !k.disabled; }));
+  const tore0 = await ev(() => ALM.Sim.S.buildings.filter(b => b.type === 'tor').length), wand0 = await ev(() => ALM.Sim.S.buildings.filter(b => b.type === 'palisade').length);
+  await page.click('#info [data-act="kTor"]'); await page.waitForTimeout(400);
+  check('ein Klick macht aus dem Wandstück ein Tor', await ev(() => ALM.Sim.S.buildings.filter(b => b.type === 'tor').length) === tore0 + 1 && await ev(() => ALM.Sim.S.buildings.filter(b => b.type === 'palisade').length) === wand0 - 1);
+  check('das neue Tor ist angewählt', await ev(() => !!ALM.UI.selection && ALM.UI.selection.kind === 'building' && ALM.UI.selection.ref.type === 'tor'));
+  await shot('desktop-23b-tor-eingesetzt');
 
   // ---- Schwierigkeitsgrad im Almhaus-Infofenster ----
   await ev(() => ALM.UI.select({ kind: 'building', ref: ALM.Sim.builtOf('almhaus')[0] })); await page.waitForTimeout(300);
