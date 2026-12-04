@@ -113,13 +113,16 @@ const Gfx = (() => {
     for (let i = 0; i < n; i++) { const x = Math.random(), y = Math.random(), z = Math.random(); for (let k = 0; k < 2; k++) { base.set([x, y, z], (i * 2 + k) * 3); end[i * 2 + k] = k; } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(base, 3)); g.setAttribute('aEnd', new THREE.BufferAttribute(end, 1));
     rainMat = rainMat || new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms: { uTime: GfxCore.U.uTime, uC: { value: new THREE.Vector3() }, uRain: { value: 0 }, uAmbCol: GfxCore.U.uAmbCol, uWind: GfxCore.U.uWind },
-      vertexShader: `attribute float aEnd; uniform float uTime, uRain, uWind; uniform vec3 uC; varying float vA;
+      transparent: true, depthWrite: false, uniforms: { uTime: GfxCore.U.uTime, uC: { value: new THREE.Vector3() }, uRain: { value: 0 }, uAmbCol: GfxCore.U.uAmbCol, uWind: GfxCore.U.uWind, uHi: { value: new THREE.Vector4() }, uHiR: { value: 200 } },
+      vertexShader: `attribute float aEnd; uniform float uTime, uRain, uWind; uniform vec3 uC; uniform vec4 uHi; uniform float uHiR; varying float vA;
         void main(){ vec3 b = position; vec3 p; float sp = 46. + b.x*14.;
           p.y = mod(b.y*70. - uTime*sp, 70.) - 28.;
           p.xz = mod(b.xz*100. + vec2(uTime*uWind*5., uTime*uWind*2.) - uC.xz, 100.) - 50.;
           vec3 w = uC + p; w += aEnd*vec3(0.12*uWind, -1.5, 0.05*uWind);
           vA = step(fract(b.z*17.37 + b.x*3.1), uRain) * (0.35 + 0.3*b.y);
+          if (uHi.z > 0.) {   // Bergalm im Wettersturz: über der Stufe fällt Schnee statt Regen. Maßgeblich ist der Boden, vor dem der Streifen im Bild steht
+            vec3 d = w - cameraPosition; float t = clamp(d.y < -1e-3 ? (uHi.w - cameraPosition.y)/d.y : 1e4, 1., uHiR/max(length(d), 1.));   // (Sehstrahl bis zur Höhe des Kameraziels) – der Regen setzt erst talwärts des Schneebands ein
+            vA *= 1. - uHi.z*(1. - smoothstep(uHi.x, uHi.x + 2.*uHi.y, cameraPosition.z + d.z*t)); }
           gl_Position = projectionMatrix*viewMatrix*vec4(w, 1.); }`,
       fragmentShader: `varying float vA; uniform vec3 uAmbCol; void main(){ if (vA < 0.01) discard; gl_FragColor = vec4(vec3(0.75,0.82,0.95)*(uAmbCol*0.8+0.12), vA); }`,
     });
@@ -463,7 +466,7 @@ const Gfx = (() => {
     Guard.run(HOOKS.update, 'Gfx.hooks.update', S, dt, GfxCore.env.night);
     updateFx(dt); updateParticles(dt, S.weather.wind);
     ringOn(selRing, sel); ringOn(hoverRing, hover && (!sel || hover.ref !== sel.ref) ? hover : null);
-    if (rainMat) { rainMat.uniforms.uRain.value = S.weather.rain; camera.getWorldDirection(v3b); rainMat.uniforms.uC.value.copy(camera.position).addScaledVector(v3b, 38); rainMesh.visible = S.weather.rain > 0.01; }
+    if (rainMat) { rainMat.uniforms.uRain.value = S.weather.rain; camera.getWorldDirection(v3b); rainMat.uniforms.uC.value.copy(camera.position).addScaledVector(v3b, 38); rainMesh.visible = S.weather.rain > 0.01; const e = GfxCore.env; rainMat.uniforms.uHi.value.set(e.hiZ || 0, e.hiW, e.hiZ === null ? 0 : e.hiK, e.hiY); rainMat.uniforms.uHiR.value = e.hiR; }
   }
   function render() { GfxCore.render(Cam.dist, clamp(smooth(75, 20, Cam.dist) * 0.9 + 0.12 + Cam.dofBoost, 0, 1.4), Cam.fade); }
   return { init, update, render, Cam, pick, groundAt, toScreen, setGhost, setMarker, thumbnail, dust, smoke, emit, chips, place, drop, share, hooks: HOOKS,

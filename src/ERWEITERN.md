@@ -204,7 +204,7 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
   - Zustand: `S.berg`; an Bewohnern `a.duty.k = 'spalte' | 'bergung' | 'steigbau' | 'kreuz'`, `a.seilT`; an Kühen `c.kraft` (fehlt = 1).
     Schwierigkeit: Schlüssel `berg` in `BALANCE.diff`. Neue Waren `eisen` und `bergzeug`, Bauverbote auf Eis und Geröll über `Sim.hooks.canPlace`.
 - Darstellung: `GfxWorld.WU.uLand` / `uLandTex` (Eis, Spaltenrisse, Geröll, Firn), `uFresh` (Neuschnee 0…1, legt sich auch auf Dächer und Bäume),
-  `GfxCore.env.fog` (zusätzlicher Nebel 0…1 – setzt, wer Nebel braucht). Auswahl-Arten `'steig'` und `'kreuz'`, `BergView.open(segId?)`.
+  `GfxCore.env.fog` (zusätzlicher Nebel 0…1 – setzt, wer Nebel braucht). Wetter nach dem Ort (Bergalm im Wettersturz): `GfxCore.env.hiZ` (z der Grenze oder `null`), `hiW` (halbe Breite des Übergangs), `fogHi` (Nebel 0…1 nördlich davon), `hiK` (0…1: dort Schnee statt Regen), `hiY`/`hiR` (Geländehöhe am Kameraziel, größte Sichtweite – Regen und Schnee richten sich nach dem Boden, vor dem sie im Bild stehen). Auswahl-Arten `'steig'` und `'kreuz'`, `BergView.open(segId?)`.
 
 ## Bergalm – Stockwerke und Erschließung (`land: 'bergalm'`, `05_terrain.js`, `2g_hochgebirge.js`)
 
