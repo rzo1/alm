@@ -11,7 +11,7 @@
 //                        'famine' | 'blockade'.
 //                        opt.warn = Vorwarnzeit in s (0 = sofort; Vorgabe je Ereignis aus BALANCE.events), dazu je Ereignis:
 //                        flood { level 0…1 } · avalanche { id | x, z, power } · fire { id, cause, strength } ·
-//                        plague { n, ids, severe } · cattlePlague { n, ids, severe } · famine { spoil (Vorgabe true), stage 1…3 } ·
+//                        plague { n, ids, severe: false | true | 2 } · cattlePlague { n, ids, severe } · famine { spoil (Vorgabe true), stage 1…3 } ·
 //                        rockfall { id | cow | x, z, power } (Steinschlag) · bridge { id, power 0…1, cause } (Sturm reißt an der Brücke) ·
 //                        blockade { reason: Index in REASONS, markets } (Händler bleibt aus).
 //                        Liefert das Ereignis ({ id, k, phase: 'warn'|'run', t, x, z, … }) oder null, wenn es hier nicht geht
@@ -20,6 +20,10 @@
 //   extinguish(gebäudeId)        löscht sofort (für Missionen)
 //   active(k?) / is(k)           laufende Ereignisse (Kopien mit name/text) bzw. „läuft k gerade?“
 //   burning() / sick() / sickCows() / hunger()   Abfragen für Missionsziele (hunger → { stage 0…3, t, meals })
+//   care(bewohner | id)          Pflegezustand eines Kranken: { sev 0|1|2, med, left (s bis zum Tod bei jetziger Kost; Infinity = keine Gefahr),
+//                                rest (s bis zur Genesung), safe (kommt bei jetziger Kost durch), text } oder null. Regel: Schwere Fälle sterben nicht
+//                                nach Würfel – Medizin rettet sofort (schwere Fälle bekommen sie zuerst), durchgehend üppige Kost rettet Stufe 1,
+//                                normale/karge nie; Stufe 2 („Lebensgefahr“, nur trigger('plague', { severe: 2 })) rettet nur Medizin.
 //   hazard(gebäudeId)            Lawinengefahr: { risk 0…1, trees, forest 0…1 (Schutzwald) }
 //   flooded(x, z, level = 1)     Wassertiefe an dieser Stelle bei Hochwasser (0 = trocken); floodLevel() = aktueller Pegel 0…1
 //   shore(gebäudeId)             Uferverbau gegen Hochwasser (kostet BALANCE.events.flood.shoreCost) → b.shore = true
@@ -66,7 +70,11 @@ BALANCE.events = {
   fire: { start: 0.3, grow: 0.012, burn: 0.0125, rainK: 1.5, spread: 0.03, spreadDist: 9, spreadMin: 0.45, soak: 45,
           bucket: 0.12, crew: 5, callRange: 55, windMin: 1.4, sparkDist: 14, strikeDist: 7 },
   plague: { warn: 30, dur: 240, medK: 4, hungerK: 0.3, rationK: [0.8, 1, 1.3], house: 0.03, close: 0.02, near: 5, contagious: 150,
-            severe: 0.2, crisisWarn: 40, crisisEnd: 130, die: 0.6, dieRation: [1.2, 1, 0.5], immune: 900 },
+            // Schwere Fälle sterben nicht mehr nach Würfel, sondern nach Pflege: Die „Krise“ (a.crisis) läuft je Sekunde um crisisK[Ration] weiter
+            // (Hunger zählt wie karge Kost), bei crisisEnd ist es vorbei. Medizin beendet sie sofort; sonst muss das Fieber vorher abklingen.
+            // Folge: normale/karge Kost reicht für einen schweren Fall nie, durchgehend üppige immer. Stufe 2 („Lebensgefahr“, nur per Auslöser
+            // trigger('plague', { severe: 2 })) läuft auch bei üppiger Kost mit vollem Tempo – da hilft nur noch Medizin.
+            severe: 0.2, crisisWarn: 40, crisisEnd: 130, crisisK: [1.3, 1, 0.5], immune: 900 },
   cattle: { warn: 20, dur: 300, spread: 0.012, severe: 0.25, crisisWarn: 60, crisisEnd: 170, meat: 4, immune: 900 },
   hunger: { warnMeals: 4, work: [1, 0.6, 0.45, 0.35], leaveWarn: 60, leaveAt: 240, leaveEvery: 120, sickAt: 540, sickEvery: 90, recover: 2 },
 };
@@ -274,7 +282,7 @@ BALANCE.events = {
     if (!a || a.sick > 0 || a.arriving || (!o.force && S.t < a.immune)) return false;
     if (a.duty && a.duty.k === 'wegbau' && a.duty.st === 'work') return false;   // arbeitet gerade im Tal: Das Fieber auf der Alm erreicht ihn dort nicht
     a.sick = P.dur * (0.8 + Math.random() * 0.4); a.sickAge = 0; a.crisis = 0; a.med = false;
-    a.sev = !core(a) && (o.severe !== undefined ? !!o.severe : Math.random() < P.severe * (S.fed < 0.5 ? 2 : 1)) ? 1 : 0;
+    a.sev = !core(a) && (o.severe !== undefined ? !!o.severe : Math.random() < P.severe * (S.fed < 0.5 ? 2 : 1)) ? (o.severe === 2 ? 2 : 1) : 0;
     const jb = a.job && Sim.getB(a.job); if (jb) a.wasJob = jb.type; else delete a.wasJob;   // die Stelle wird jetzt frei – für agent:died merken
     X.endDuty(a, 'krank');   // fremder Auftrag (Wehr, Turm, Eier …) endet sauber: das Gewehr geht zurück, Vormerkungen werden frei
     X.freeAgent(a); a.duty = { k: 'krank' }; a.plan = []; a.status = 'Fühlt sich krank';
@@ -292,26 +300,43 @@ BALANCE.events = {
     if (!(a.sick > 0)) { a.duty = null; return null; }
     const home = (a.home && Sim.getB(a.home)) || Sim.depot(a.x, a.z), d = home ? Sim.doorOf(home) : [a.x, a.z];
     if (dist2(a.x, a.z, d[0], d[1]) > 1.5) return [X.go(d[0], d[1], 'Schleppt sich krank nach Hause')];
-    return [X.act('evBed'), X.wait(3, a.sev && a.crisis >= E.plague.crisisWarn ? 'Liegt schwer krank im Bett' : 'Liegt krank im Bett')];
+    return [X.act('evBed'), X.wait(3, a.sev === 2 ? 'Liegt in Lebensgefahr im Bett' : a.sev ? 'Liegt schwer krank im Bett' : 'Liegt krank im Bett')];
   };
   X.ACTIONS.evBed = a => { a.asleep = true; a.anim = 'idle'; };   // wer im Bett liegt, ist im Haus (wie nachts)
+  // Pflegezustand eines Kranken: Wie schnell läuft die Krise, wie lange bleibt noch, kommt er bei der jetzigen Kost durch?
+  const crisisRate = (a, S) => { const k = S.fed < 0.5 ? E.plague.crisisK[0] : E.plague.crisisK[S.ration]; return a.sev === 2 ? Math.max(1, k) : k; };
+  const healRate = (a, S) => (a.med ? E.plague.medK : 1) * (S.fed < 0.5 ? E.plague.hungerK : E.plague.rationK[S.ration]);
+  const mmss = t => { t = Math.max(0, Math.ceil(t)); return t >= 90 ? `${Math.round(t / 60)} Minuten` : `${Math.ceil(t / 5) * 5} Sekunden`; };
+  function care(a) {
+    const S = Sim.S; if (!a || !(a.sick > 0)) return null;
+    const rest = a.sick / healRate(a, S);   // so lange dauert das Fieber noch
+    if (!a.sev) return { sev: 0, med: !!a.med, left: Infinity, rest, safe: true, text: a.med ? 'Krank – hat Medizin bekommen und erholt sich schnell.' : 'Krank – Medizin und üppige Kost bringen ihn schneller auf die Beine.' };
+    const left = (E.plague.crisisEnd - (a.crisis || 0)) / crisisRate(a, S), safe = rest < left;
+    const text = a.sev === 2 ? `Lebensgefahr – jetzt hilft nur noch Medizin (noch etwa ${mmss(left)})`
+      : safe ? 'Schwer krank – mit durchgehend üppiger Kost kommt er durch; Medizin hilft sofort.'
+      : `Schwer krank – braucht Medizin oder üppige Kost (sonst noch etwa ${mmss(left)})`;
+    return { sev: a.sev, med: false, left, rest, safe, text };
+  }
   function stepPlague(S) {      // einmal je Sekunde
     const P = E.plague; let n = 0;
+    // Medizin gezielt: erst die schweren Fälle (der bedrohlichste zuerst), dann die leichten
+    if (S.res.medizin >= 1) {
+      const need = S.agents.filter(a => a.sick > 0 && !a.med).sort((p, q) => (q.sev || 0) - (p.sev || 0) || (q.sev ? (q.crisis || 0) - (p.crisis || 0) : 0));
+      for (const a of need) { if (!(S.res.medizin >= 1)) break; const schwer = !!a.sev; S.res.medizin -= 1; a.med = true; a.sev = 0; toast(schwer ? `${a.name} bekommt Medizin – das Schlimmste ist überstanden.` : `${a.name} bekommt Medizin und erholt sich schneller.`, 'good'); }
+    }
     for (const a of S.agents.slice()) {
       if (!(a.sick > 0)) continue;
       a.sickAge = (a.sickAge || 0) + 1;
-      if (!a.med && S.res.medizin >= 1) { S.res.medizin -= 1; a.med = true; a.sev = 0; toast(`${a.name} bekommt Medizin und erholt sich schneller.`, 'good'); }
       if (a.sev) {
-        a.crisis = (a.crisis || 0) + 1;
-        if (a.crisis === P.crisisWarn) toast(`${a.name} geht es sehr schlecht! Ohne Medizin oder kräftiges Essen übersteht ${a.name} das Fieber vielleicht nicht.`, 'warn');
+        const c0 = a.crisis || 0, rate = crisisRate(a, S);
+        if (c0 === 0) { const c = care(a); toast(a.sev === 2 ? `${a.name} liegt im hohen Fieber – Lebensgefahr! Jetzt hilft nur noch Medizin: Es bleiben etwa ${mmss(c.left)}.` : c.safe ? `${a.name} ist schwer krank. Mit üppiger Kost kommt ${a.name} durch – aber nur, solange sie üppig bleibt. Medizin hilft sofort.` : `${a.name} ist schwer krank! Ohne Medizin oder üppige Kost bleiben etwa ${mmss(c.left)}.`, 'warn'); }
+        a.crisis = c0 + rate;
+        if (c0 < P.crisisWarn && a.crisis >= P.crisisWarn) { const c = care(a); if (!c.safe) toast(`${a.name} geht es sehr schlecht! Ohne Medizin${a.sev === 2 ? '' : ' oder üppige Kost'} ist es in etwa ${mmss(c.left)} vorbei.`, 'warn'); }
         if (a.crisis >= P.crisisEnd) {
-          if (Math.random() < (S.fed < 0.5 ? 1 : P.die * P.dieRation[S.ration])) {
-            toast(`${a.name} ist am Fieber gestorben.`, 'warn'); Sim.addStat('ev.deaths', 1); Bus.emit('agent:died', a, 'plague', a.wasJob ? { type: a.wasJob, name: (BUILDINGS[a.wasJob] || {}).worker || '' } : null); removeAgent(a); continue;
-          }
-          a.sev = 0; toast(`${a.name} hat das Schlimmste überstanden.`, 'good');
+          toast(`${a.name} ist am Fieber gestorben.`, 'warn'); Sim.addStat('ev.deaths', 1); Bus.emit('agent:died', a, 'plague', a.wasJob ? { type: a.wasJob, name: (BUILDINGS[a.wasJob] || {}).worker || '' } : null); removeAgent(a); continue;
         }
       }
-      a.sick -= (a.med ? P.medK : 1) * (S.fed < 0.5 ? P.hungerK : P.rationK[S.ration]);
+      a.sick -= healRate(a, S);
       if (a.sick <= 0) { cure(a); toast(`${a.name} ist wieder gesund.`, 'good'); continue; }
       n++;
       if (a.sickAge > P.contagious) continue;
@@ -598,7 +623,7 @@ BALANCE.events = {
     },
     plague: {
       name: () => 'Fieber', major: true, warn: () => E.plague.warn,
-      setup(e, o, S) { e.n = o.n === undefined ? 1 + (Math.random() < 0.4 ? 1 : 0) : o.n; e.ids = o.ids || null; if (o.severe !== undefined) e.sev = !!o.severe; const alm = S.buildings.find(b => b.type === 'almhaus') || S.buildings[0]; if (alm) { e.x = alm.x; e.z = alm.z; } },
+      setup(e, o, S) { e.n = o.n === undefined ? 1 + (Math.random() < 0.4 ? 1 : 0) : o.n; e.ids = o.ids || null; if (o.severe !== undefined) e.sev = o.severe === 2 ? 2 : !!o.severe; const alm = S.buildings.find(b => b.type === 'almhaus') || S.buildings[0]; if (alm) { e.x = alm.x; e.z = alm.z; } },
       warnText: () => 'Der Händler hustet und erzählt, im Tal gehe ein Fieber um. Wer Medizin im Haus hat, ist jetzt gut dran.',
       start(e, S) {
         let c = e.ids ? e.ids.map(Sim.getA).filter(Boolean) : S.agents.filter(a => !a.arriving && !(a.sick > 0) && !(a.duty && a.duty.k === 'leave'));
@@ -606,7 +631,7 @@ BALANCE.events = {
         for (let i = 0; i < (e.ids ? c.length : e.n) && c.length; i++) { const a = e.ids ? c[i] : pick(c); if (!e.ids) c = c.filter(q => q !== a); if (infect(a, { severe: e.sev, force: true })) names.push(a.name); }
         if (names.length) toast(`Das Fieber ist auf der Alm: ${list(names)} ${names.length === 1 ? 'ist' : 'sind'} krank und ${names.length === 1 ? 'liegt' : 'liegen'} im Bett. Gutes Essen und Medizin helfen.`, 'warn');
       },
-      text(e, S) { if (e.phase === 'warn') return 'Im Tal geht ein Fieber um'; const s = S.agents.filter(a => a.sick > 0); return `${s.length === 1 ? s[0].name + ' ist krank' : s.length + ' Kranke'}${s.some(a => a.sev && a.crisis >= E.plague.crisisWarn) ? ' · Lebensgefahr!' : ''}`; },
+      text(e, S) { if (e.phase === 'warn') return 'Im Tal geht ein Fieber um'; const s = S.agents.filter(a => a.sick > 0); return `${s.length === 1 ? s[0].name + ' ist krank' : s.length + ' Kranke'}${s.some(a => a.sev && !care(a).safe) ? ' · Lebensgefahr!' : s.some(a => a.sev) ? ' · schwer krank' : ''}`; },
       step(e, dt, S) {
         e.acc += dt; if (e.acc < 1) return false; e.acc -= 1;
         const n = stepPlague(S), s = S.agents.find(a => a.sick > 0), h = s && s.home && Sim.getB(s.home);
@@ -843,7 +868,7 @@ BALANCE.events = {
     active: k => Sim.S && Sim.S.ev ? Sim.S.ev.list.filter(e => !k || e.k === k).map(info) : [],
     is: k => !!(Sim.S && Sim.S.ev && Sim.S.ev.list.some(e => e.k === k && e.phase === 'run')),
     burning: () => Sim.S.buildings.filter(b => b.fire > 0),
-    sick: () => Sim.S.agents.filter(a => a.sick > 0),
+    sick: () => Sim.S.agents.filter(a => a.sick > 0), care: id => care(typeof id === 'object' ? id : Sim.getA(id)),
     sickCows: () => Sim.S.cows.filter(c => c.sick > 0),
     hunger: () => ({ stage: Sim.S.ev.stage, t: Sim.S.ev.hunger, meals: meals(Sim.S) }),
     hazard, flooded,

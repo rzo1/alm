@@ -155,7 +155,7 @@ const Almanach = (() => {
       <h4>Feuer und Löschen</h4>
       <p>Brennt ein Gebäude, bilden bis zu ${E.fire.crew} Bewohner von selbst eine Eimerkette zum Bach – je näher das Wasser, desto schneller. Regen hilft mit. Ein Feuer kann auf Nachbarn überspringen, die näher als ${E.fire.spreadDist} Meter stehen; bau also nicht zu eng. Nach dem Löschen bleibt Schaden, den du reparieren musst.</p>
       <h4>Krankheit</h4>
-      <p>Ein Fieber geht von Haus zu Haus. Kranke bleiben im Bett. ${ic('medizin')} <b>${ware('medizin')}</b> vom Händler (${num(B.buy.medizin || 0)} Taler) lässt sie ${num(E.plague.medK)}-mal so schnell genesen; üppige Rationen helfen, Hunger verschlimmert es. Schwere Fälle können sterben.</p>
+      <p>Ein Fieber geht von Haus zu Haus. Kranke bleiben im Bett. ${ic('medizin')} <b>${ware('medizin')}</b> vom Händler (${num(B.buy.medizin || 0)} Taler) lässt sie ${num(E.plague.medK)}-mal so schnell genesen; üppige Rationen helfen, Hunger verschlimmert es. Schwere Fälle sterben, wenn sie weder Medizin noch durchgehend üppige Rationen bekommen – die Medizin geht zuerst an sie.</p>
       <h4>Viehseuche</h4>
       <p>Kranke Kühe stecken die Herde an. Im Infofenster kannst du sie <b>absondern</b>, mit Medizin <b>behandeln</b> oder <b>notschlachten</b> (${E.cattle.meat} ${ware('proviant')}).</p>
       <h4>Hunger</h4>

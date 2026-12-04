@@ -267,7 +267,7 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
   'plague' | 'cattlePlague' | 'famine' | 'blockade'`; `opt.warn` = Vorwarnzeit in Sekunden (0 = sofort). Liefert das Ereignis oder `null`.
   Brand legen: `Sim.events.ignite(gebäudeId, ursache)` (`b.fire > 0` = brennt), löschen: `extinguish(id)`.
 - Abfragen: `active(k?)` (laufende Ereignisse mit `name`, `text`, `phase: 'warn'|'run'`, Ort `x/z`), `is(k)`, `busy()` (Katastrophe läuft oder droht –
-  eigene Zufallsgefahren sollten dann warten), `burning()`, `sick()`, `sickCows()`, `hunger()`, `hazard(id)`, `flooded(x, z)`, `blockade()`.
+  eigene Zufallsgefahren sollten dann warten), `burning()`, `sick()`, `care(bewohner)` (Pflegezustand: schwere Fälle sterben nach Pflege statt nach Würfel – Medizin rettet sofort und geht zuerst an sie, durchgehend üppige Kost rettet Stufe 1, `trigger('plague', { severe: 2 })` = Lebensgefahr, da hilft nur Medizin), `sickCows()`, `hunger()`, `hazard(id)`, `flooded(x, z)`, `blockade()`.
 - Spieleraktionen: `shore(id)` (Uferverbau), `isolate/cull/treatCow(kuhId)`, `dispatch(bewohnerId?)` (Knecht ins Tal schicken, wenn der Händler ausbleibt).
 - Bus: `event:warn` / `event:start` / `event:end` (Ereignis), `fire:start` / `fire:douse` / `fire:out`, `avalanche:hit`, `rockfall:hit`, `bridge:hit`,
   `flood:loss`, `agent:sick|cured|died|left`, `cow:sick|cured|died`, `trader:blocked`, `dispatch:start|back`, `hunger:stage`.
@@ -335,7 +335,7 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
   (`kraxenkammer`, `versteck_*`) nicht in `BUILD_ORDER` und tragen `future: true` – wer über `RES`/`BUILDINGS` läuft, prüft wie üblich `future` bzw. nimmt `RES_ORDER`.
   Freischalten in Missionen: `unlock: ['kraxenkammer', 'versteck_kreuz']`; Einbau-Verstecke und Felsnischen entstehen über `buildStash(typ, wirtId)` / `dig(pfadId)`.
 - Auslöser und Abfragen für Missionen: `reveal(pfadId | 'alle')`, `scout`, `watch`, `send({ pfad, traeger, ware, tausch, ziel, modus, alarm, bedeckung, um })`, `abort`, `order`, `fetch`, `decoy`, `distract`,
-  `addSuspicion(n)`, `suspicion()`, `level()`, `raid({ warn, streng, tip, sofort })`, `fenceCome(sek)`, `sellFence`, `bribe`, `stall`, `informant`, `attack(zollId, wehrIds)`, `stormPost()`,
+  `addSuspicion(n)`, `suspicion()`, `level()`, `raid({ warn, streng, tip, sofort, blind })` (`blind`: findet nur offene Ware und das verratene Versteck – für Durchsuchungen, die zu einem Lösungsweg gehören und nicht am Würfel hängen sollen), `fenceCome(sek)`, `sellFence`, `bribe`, `stall`, `informant`, `attack(zollId, wehrIds)`, `stormPost()`,
   `military()`, `blood()`, `atone()`, `surrender(id)`, `setBlood(n)`, `milFrist(sek, { stufe, n, still })` (Frist bis zum Ausrücken des Militärs stellen), `arrest(bewohnerId, tage, text)`, `trigger('helfer' | 'konkurrenz' | 'verraeter' | 'rache' | 'zollgast' | 'hehler' | 'nebel' | 'streife' | 'militaer')`, `status()`.
 - Bus: `schmuggel:enable | scouted | observed | run | alarm | drop | caught | released | home (gang, ertrag) | lost | raid | found (ware, wo) | raidEnd (razzia, gefunden) | suspicion (stufe, wert) |`
   `fence | gefecht (feinde, grund) | militaer (phase, info) | posten | almrecht | event | signal`. Phasen des Militärs: `warnung → trommel → da → stillgehalten | abgezogen | abgewehrt`, sonst `abgesagt`.
