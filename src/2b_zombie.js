@@ -96,7 +96,7 @@ Sim.zombie = (() => {
   // -------------------------------- Bewegung -------------------------------
   function moveTo(e, x, z, speed, dt) {
     e.rp = (e.rp || 0) - dt;
-    if (!e.path || e.rp <= 0 || dist2(e.gx, e.gz, x, z) > 2.5) { e.path = Sim.findPath(e.x, e.z, x, z); e.gx = x; e.gz = z; e.rp = 3 + Math.random() * 2; e.pi = 0; }
+    if (!e.path || e.rp <= 0 || dist2(e.gx, e.gz, x, z) > 2.5) { e.path = X.pathRaw(e.x, e.z, x, z); e.gx = x; e.gz = z; e.rp = 3 + Math.random() * 2; e.pi = 0; }
     return X.follow(e, e.path, speed, dt, 1, true);
   }
   const centre = S => { const b = S.buildings.find(q => q.type === 'almhaus'); return b ? [b.x, b.z] : [0, 0]; };
