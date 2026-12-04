@@ -37,11 +37,11 @@ for (const size of Object.keys(SIZES)) {
   const buttons = async label => {
     const bad = await ev(async () => {
       const box = document.querySelector('#modal-box'), out = [];
-      for (const e of [...box.querySelectorAll('button')]) { e.scrollIntoView({ block: 'center' }); await new Promise(f => setTimeout(f, 15)); const b = e.getBoundingClientRect(), t = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); if (!(t && (t === e || e.contains(t))) || b.right > innerWidth + 1 || b.bottom > innerHeight + 1 || b.left < -1) out.push((e.textContent || '').trim().slice(0, 30)); }
-      box.scrollTop = 0; return out;
+      for (const e of [...box.querySelectorAll('button:not(.rt-tab)')]) { ALM.UI.seiten.zeige(e);   /* Fenster mit Reitern: jeder Knopf auf seiner Seite */ e.scrollIntoView({ block: 'center' }); await new Promise(f => setTimeout(f, 15)); const b = e.getBoundingClientRect(), t = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); if (!(t && (t === e || e.contains(t))) || b.right > innerWidth + 1 || b.bottom > innerHeight + 1 || b.left < -1) out.push((e.textContent || '').trim().slice(0, 30)); }
+      const rt = box.querySelector('.rt-tab'); if (rt) rt.click(); box.scrollTop = 0; return out;
     });
     if (bad.length) problem(`${label}: Knöpfe nicht erreichbar: ${bad.join(' | ')}`);
-    if (touch) { const small = await ev(() => [...document.querySelectorAll('#modal-box button:not(.close)')].filter(e => e.getBoundingClientRect().height < 36).map(e => e.textContent.trim().slice(0, 20))); if (small.length) problem(`${label}: Touch-Ziele zu klein: ${small.join(' | ')}`); }
+    if (touch) { const small = await ev(() => [...document.querySelectorAll('#modal-box button:not(.close)')].filter(e => { ALM.UI.seiten.zeige(e); return e.getBoundingClientRect().height < 36; }).map(e => e.textContent.trim().slice(0, 20))); if (small.length) problem(`${label}: Touch-Ziele zu klein: ${small.join(' | ')}`); }
   };
 
   await page.goto('file://' + fileURLToPath(new URL('../index.html', import.meta.url)) + '?q=' + q);
@@ -82,7 +82,7 @@ for (const size of Object.keys(SIZES)) {
   await ev(() => { ALM.UI.select(null); ALM.Sim.krise.setJahr('hart'); ALM.Sim.jahr.setSeason('herbst', 1); ALM.Sim.S.krise.nb.schwaig.not = 0.6; ALM.Sim.krise.not('schwaig', 0.6); });
   await press('#krise-hud [data-kr="lage"]'); await wait(300);
   await inView('Lage', '#modal-box'); await buttons('Lage'); await shot('2-lage');
-  const lage = await ev(() => document.querySelector('#modal-box').innerText.replace(/\s+/g, ' '));
+  const lage = await ev(() => document.querySelector('#modal-box').textContent.replace(/\s+/g, ' '));   // textContent: auch die Seiten hinter den anderen Reitern
   for (const w of ['Das Jahr', 'Schwalben', 'Winterbericht', 'Nachbarn', 'Moarhof', 'Alarmplan']) if (!lage.toLowerCase().includes(w.toLowerCase())) problem(`Lage: „${w}“ fehlt`);
   // Anliegen an den Nachbarn
   await press('[data-l="nb:hilfe:schwaig"]'); await wait(250); await inView('Hilfe', '#modal-box'); await buttons('Hilfe'); await shot('3-hilfe');

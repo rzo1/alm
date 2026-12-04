@@ -480,6 +480,9 @@ const UI = (() => {
         const d = el('details', 'klapp', `<summary>Gut zu wissen <small>${hints.length === 1 ? 'ein Hinweis' : hints.length + ' Hinweise'}</small></summary>`); d.dataset.klapp = `hilfe:${key}:${s.dataset.rt}`;
         for (const x of hints) d.appendChild(x); s.appendChild(d);
       }
+      // Reicht auch das nicht, schrumpft die Beschreibung auf zwei Zeilen – ein Klick darauf zeigt sie ganz (bleibt je Gebäudetyp gemerkt)
+      const dsc = rt.querySelector(':scope > .rt-page > .desc'), ds = dsc && dsc.parentElement;
+      if (dsc) { Seiten.setze('r', key, ds.dataset.rt); if (Seiten.get('k', 'desc:' + key) || ds.scrollHeight > ds.clientHeight + 2) { dsc.classList.add('kurz'); dsc.title = 'Klick: ganze Beschreibung'; dsc.classList.toggle('auf', !!Seiten.get('k', 'desc:' + key)); dsc.onclick = () => { Seiten.setze('k', 'desc:' + key, !dsc.classList.contains('auf')); dsc.classList.toggle('auf'); Seiten.apply(p); }; } }
       if (cur) Seiten.setze('r', key, cur);
     }
     const now = p.querySelector('.rt-page:not(.rt-off)') || p.querySelector('.ibody'); if (now) now.scrollTop = y;
@@ -503,7 +506,7 @@ const UI = (() => {
   function updateBadge() { const b = $('#btn-log .badge'); b.textContent = unread > 9 ? '9+' : unread; b.classList.toggle('hidden', !unread); }
   const hhmm = c => `${String(Math.floor(c)).padStart(2, '0')}:${String(Math.floor((c % 1) * 6) * 10).padStart(2, '0')}`;
   function logHTML() {
-    return `<button class="close" title="Schließen">✕</button><h3>Meldungen</h3>` + (log.length ? Seiten.liste('meldungen', log.map(m => `<div class="lrow ${m.kind}"><small>Tag ${m.day} · ${hhmm(m.clock)}${m.n > 1 ? ' · ' + m.n + '×' : ''}</small>${esc(m.text)}</div>`), [7, 5, 6]) : '<div class="hint">Noch ist nichts vorgefallen.</div>');
+    return `<button class="close" title="Schließen">✕</button><h3>Meldungen</h3>` + (log.length ? Seiten.liste('meldungen', log.map(m => `<div class="lrow ${m.kind}"><small>Tag ${m.day} · ${hhmm(m.clock)}${m.n > 1 ? ' · ' + m.n + '×' : ''}</small>${esc(m.text)}</div>`), [6, 5, 6]) : '<div class="hint">Noch ist nichts vorgefallen.</div>');
   }
 
   // ------------------------------ Vorratsfenster ----------------------------
@@ -524,7 +527,7 @@ const UI = (() => {
       <div class="row"><span>Das Essen reicht für</span><b class="${meals < 8 ? 'bad' : ''}">${meals} Mahlzeiten</b></div>
       <div class="hint">${heads} ${heads === 1 ? 'Esser' : 'Esser'}, Rationen „${BALANCE.rationNames[S.ration]}“ – gegessen wird ${Math.round(BALANCE.dayLength / BALANCE.eatInterval)}-mal am Tag, das Billigste zuerst.</div>` +
       Seiten.reiter('vorrat', Oberflaeche.resGroups().map(g => { const l = g.list.filter(k => !RES[k].when || RES[k].when(S));   // RES.x.when(S): Ware erscheint erst, wenn es sie gibt (z. B. Molke)
-        return { id: g.group.id, titel: g.group.short || g.group.name, n: l.filter(k => Math.floor(S.res[k] || 0) > 0).length, html: l.length ? Seiten.liste('vorrat:' + g.group.id, l.map(row), [7, 4, 6]) : '' }; }));
+        return { id: g.group.id, titel: g.group.short || g.group.name, n: l.filter(k => Math.floor(S.res[k] || 0) > 0).length, html: l.length ? Seiten.liste('vorrat:' + g.group.id, l.map(row), [5, 4, 6]) : '' }; }));
   }
   function togglePop(which) {
     pop = pop === which ? '' : which; popHTML = '';

@@ -7,7 +7,8 @@
 //   Seiten.reiter(schluessel, [{ id, titel, html, n? }])   Reiter; leere Seiten entfallen, bleibt nur eine, gibt es keine Leiste
 //   Seiten.liste(schluessel, [html, …], je)                lange gleichartige Liste mit „‹ Seite 1 / 3 ›“; je = Zahl oder
 //                                                          [groß, mittel, klein, flach] Einträge je Seite (siehe Seiten.format());
-//                                                          fehlt „flach“, gilt die Hälfte von „klein“
+//                                                          fehlt „flach“, gilt die Hälfte von „klein“; ein einzelner Eintrag
+//                                                          zu viel bekommt keine eigene Seite (er bleibt auf der ersten)
 //   Seiten.klapp(schluessel, titel, html, offen?)          einklappbarer Abschnitt (<details>), merkt sich auf/zu
 //   Seiten.seite(id, html, titel?)                         Beitrag zum Infofenster einer Seite zuordnen (UI.seite) – erst wenn das
 //                                                          Fenster zu lang wird, macht UI daraus Reiter; Namen in Seiten.TITEL
@@ -77,7 +78,8 @@ const Seiten = (() => {
   const itemsOf = e => [...e.children].filter(c => !c.classList.contains('pg-nav'));
   // Fehlt die Angabe für ein Format, gilt die letzte; im Querformat des Handys (wenig Höhe) ohne eigene Angabe die Hälfte davon
   const jeSeite = spec => { const je = [].concat(spec || 8).map(Number), f = format(), last = je[je.length - 1] || 8; return Math.max(1, je[f] || (f === 3 ? Math.max(2, Math.ceil(last / 2)) : last)); };
-  const perOf = e => jeSeite(String(e.dataset.je || '8').split(','));
+  // Fiele nur ein einziger Eintrag auf eine zweite Seite, bleibt er da: Die Blätterzeile bräuchte so viel Platz wie er selbst
+  const perOf = e => { const per = jeSeite(String(e.dataset.je || '8').split(',')), n = itemsOf(e).length; return n === per + 1 ? n : per; };
   function layoutPager(e) {
     const key = 'p:' + e.dataset.seiten, items = itemsOf(e), per = perOf(e), pages = Math.ceil(items.length / per);
     let nav = e.querySelector(':scope > .pg-nav');

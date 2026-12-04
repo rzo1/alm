@@ -419,11 +419,11 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
   - Infofenster eines Gebäudes: Beiträge mit `UI.seite('ausbau', html)` einer Seite zuordnen (dritter Parameter = eigener Titel, z. B. `UI.seite('musik', html, 'Musik')`).
     Bekannte Seiten in Anzeigereihenfolge: `Seiten.TITEL` (`betrieb` – alles ohne Kennzeichen –, `leute`, `vieh`, `karte`, `fest`, `lager`, `wehr`, `alm`, `jahr`, `lage`,
     `ausbau`, `einbauten`); eigene Kennungen stehen vor „Ausbau“. Solange das Fenster in die verfügbare Höhe passt, bleibt es einseitig; erst wenn es scrollen müsste, werden
-    daraus Reiter (bis zur nächsten Auswahl), der gewählte Reiter bleibt je Gebäudetyp erhalten, und Erklärtexte (`.hint`) überlanger Seiten klappen unter „Gut zu wissen“ ein.
+    daraus Reiter (bis zur nächsten Auswahl), der gewählte Reiter bleibt je Gebäudetyp erhalten, Erklärtexte (`.hint`) überlanger Seiten klappen unter „Gut zu wissen“ ein, und reicht auch das nicht, schrumpft die Beschreibung auf zwei Zeilen (Klick zeigt sie ganz).
   - Reiter in eigenen Fenstern: `Seiten.reiter('schluessel', [{ id, titel, html, n? }])` (leere Seiten entfallen; `n` = Zähler am Reiter).
   - Lange gleichartige Listen: `Seiten.liste('schluessel', [zeileHtml, …], [groß, mittel, klein, flach])` → „‹ Seite 1 / 3 ›“. Die Zahlen sind Einträge je Seite für
     Desktop / Notebook und iPad quer / Handy hoch / Handy quer (`Seiten.format()`; ohne vierte Zahl gilt quer die Hälfte von „klein“); die letzte Seite behält
-    die Höhe einer vollen.
+    die Höhe einer vollen. Ein einzelner überzähliger Eintrag bekommt keine eigene Seite (die Blätterzeile wäre so hoch wie er).
   - Selten Gebrauchtes: `Seiten.klapp('schluessel', 'Titel <small>Zusatz</small>', html, offen?)`.
   - Bedienung kommt von selbst: Klick/Tipp, **Bild auf/ab** blättert (im Dialog wechseln **←/→** die Reiter bzw. blättern), **Wischen** auf Touch.
   - Missions-Hervorhebungen (`hl`) finden ihr Ziel auch auf einer anderen Seite: Es wird einmal von selbst dorthin geblättert, danach zeigt der Pfeil auf den

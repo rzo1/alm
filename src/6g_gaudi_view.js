@@ -360,7 +360,7 @@ ${UI.seiten.klapp('fest-tafel', `Tafel und Musik <small>${GB.tafel[D.tafel].name
     if (!S.gaudi) return '';
     if (!Sim.usable(b)) return '<div class="status bad">Die Bretter sind hin – erst reparieren, dann tanzen.</div>';
     const mu = G.musicians(), hb = G.hireBlock(2), tal = mu.tal.length, f = G.fest(), busy = f && f.phase !== 'abbau';
-    return `${planPanel(S)}${UI.seite('musik', `
+    return `${UI.seite('fest', planPanel(S))}${UI.seite('musik', `
       <div class="row big"><span>Musik</span></div>
       <div class="row sm"><span>Eigene Musikanten</span><b style="text-align:right">${mu.talente.map(t => `${esc(t.name)} (${GB.instr[t.inst]})`).join(', ') || 'niemand'}</b></div>
       <div class="row"><span>Feierabendmusik</span><div class="seg"><button class="${b.musi ? 'on' : ''}" data-act="gdAbend1">An</button><button class="${b.musi ? '' : 'on'}" data-act="gdAbend0">Aus</button></div></div>

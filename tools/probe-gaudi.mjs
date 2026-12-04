@@ -131,7 +131,8 @@ for (const [w, h] of [[844, 390], [390, 844]]) {
     for (let r = 0; r < 60 && !tb; r += 2) for (let a = 0; a < 6.28 && !tb; a += 0.3) { const x = Math.round(-14 + Math.cos(a) * r), z = Math.round(16 + Math.sin(a) * r); if (ALM.Sim.canPlace('tanzboden', x, z, 0).ok) tb = ALM.Sim.place('tanzboden', x, z, 0, { free: true, instant: true }); }
     ALM.UI.select({ kind: 'building', ref: tb }); await new Promise(f => setTimeout(f, 500)); ALM.Game.setSpeed(0); await new Promise(f => setTimeout(f, 300));
     const p = document.querySelector('#info'), bad = []; let n = 0;
-    for (const e of [...p.querySelectorAll('button:not(.close), .row')]) {
+    for (const e of [...p.querySelectorAll('button:not(.close):not(.rt-tab), .row')]) {
+      ALM.UI.seiten.zeige(e);   // Reiter wechseln, Klappabschnitt öffnen – wie ein Spieler mit einem Klick
       e.scrollIntoView({ block: 'center' }); await new Promise(f => setTimeout(f, 15));
       const b = e.getBoundingClientRect(), pr = p.getBoundingClientRect(), t = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); n++;
       if (b.left < pr.left - 1 || b.right > pr.right + 1 || b.right > innerWidth + 1 || b.top < pr.top - 1 || b.bottom > pr.bottom + 1 || !(t && (t === e || e.contains(t)))) bad.push((e.dataset.act || e.className) + ':' + e.textContent.trim().slice(0, 24));
