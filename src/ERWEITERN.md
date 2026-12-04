@@ -374,6 +374,8 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
   **Entfernen immer mit `Gfx.drop(objekt)`** statt `scene.remove(…)`: Es nimmt das Objekt aus der Szene und gibt seine Geometrien frei (sonst bleiben die
   Puffer in der Grafikkarte liegen). Geometrien, die sich mehrere Objekte teilen (ein Vorrat, eine gemeinsame Form), vorher mit `Gfx.share(geo)` kennzeichnen.
   Zugriff: `Gfx.scene`, `Gfx.camera`, `Gfx.buildingObj(id)` (`.g` = Gruppe, `.y0`), `Gfx.agentObj(id)`, `Gfx.cowObj(id)`, Partikel `Gfx.emit/smoke/dust`.
+  Lebens- und Zustandsbalken über Figuren nie selbst bauen: im eigenen `Gfx.hooks.update` je Bild `Gfx.bar(x, scheitelhöhe, z, anteil, Gfx.BAR.own | foe | cow | undead)`
+  aufrufen – einheitliche Größe am Bildschirm, zur Kamera gedreht, hinter Bäumen nur als blasser Schatten.
 - Namen und Statuszeilen stammen aus dem Spielstand: in HTML-Vorlagen immer `${esc(a.name)}` (Helfer `esc` aus `00_core.js`); Meldungen (`UI.toast`) sind reiner Text.
 - Oberfläche: `UI.ext.info.typ = (b, S) => html` (Zusatz im Gebäudefenster), `UI.ext.sel.art = (sel, S) => html|null` (eigene Auswahl-Art),
   `UI.ext.act.name = (sel, S) => …` (Klick auf `data-act="name"`), `UI.ext.agent.push((a, S) => html)`, `UI.ext.cow.push((c, S) => html)` (Zusatz im Kuhfenster). Helfer `UI.ic(ware)`, `UI.bar(prozent)`, `UI.toast`, `UI.openModal`.

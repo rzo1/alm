@@ -206,7 +206,7 @@ const GfxWorld = (() => {
   const U = GfxCore.U;
   let scene, noiseT, heightT, maskC, maskG, maskT, maskBase, maskDirty = false, maskTimer = 0;
   let terrainMat, grass, flowers, water, treeMeshes = [], treeIndex = [], rockMesh, terrainInner, terrainOuter;
-  const WU = { uNoiseTex: { value: null }, uHeightTex: { value: null }, uMaskTex: { value: null }, uCenter: { value: new THREE.Vector2() }, uGW: { value: 150 }, uGS: { value: 1 }, uGFar: { value: 0 }, uGWide: { value: 1 },
+  const WU = { uNoiseTex: { value: null }, uHeightTex: { value: null }, uMaskTex: { value: null }, uCenter: { value: new THREE.Vector2() }, uGW: { value: 150 }, uGSt: { value: 0 }, uGFar: { value: 0 }, uGWide: { value: 1 },
     uSnow: { value: 205 },                                                                 // Ziel-Schneegrenze (setzt die Fassade je Jahreszeit)
     uSnowS: { value: 205 }, uSeasonT: { value: new THREE.Color(1, 1, 1) }, uFlower: { value: 1 },  // weich nachgeführt: Schneegrenze, Wiesentönung, Blütenanteil
     uMapW: { value: 256 }, uMapH: { value: 128 },                                         // Kantenlänge / halbe Kantenlänge des Detailgitters der aktiven Karte (m)
@@ -550,19 +550,23 @@ const GfxWorld = (() => {
   // Böen als wandernde Glanzwellen, Lichtdurchschein im Gegenlicht.
   const GRASS_HEAD = `
     attribute vec4 aOff; attribute vec3 aCol;
-    uniform sampler2D uHeightTex, uMaskTex, uNoiseTex; uniform vec2 uCenter; uniform float uGW, uGS, uTime, uWind, uGFar, uGWide, uSnowS, uFlower, uMapW, uMapH, uFresh, uFreshY; uniform vec3 uSeasonT;
+    uniform sampler2D uHeightTex, uMaskTex, uNoiseTex; uniform vec2 uCenter; uniform float uGW, uGSt, uTime, uWind, uGFar, uGWide, uSnowS, uFlower, uMapW, uMapH, uFresh, uFreshY; uniform vec3 uSeasonT;
     varying float vTip;
     vec2 gW; float gSc, gH; vec3 gN;
     ${GLSL_MEADOW}`;
   function grassSetup(kind) {
     return `
     #include <color_vertex>
-    gW = aOff.xy*uGS + uGW*floor((uCenter-aOff.xy*uGS)/uGW + 0.5);
+    // Grasfenster in der Totalen (uGSt, siehe update): Jeder Halm gehört zu einer Fensterstufe (×1,25 je Stufe) und wechselt sie an seinem
+    // eigenen Punkt der Zoomstrecke – dabei schrumpft er auf null und wächst an der neuen Stelle wieder heran. Bis 165 m (uGSt = 0) Stufe 0.
+    float gT = uGSt + fract(aOff.z*3.77 + aOff.w*5.31)*0.86, gL = floor(gT), gF = gT - gL, gS = exp2(gL*0.32193), gWd = uGW*gS;
+    float gSwap = (gL > 0.5 ? smoothstep(0., 0.1, gF) : 1.)*(1. - smoothstep(0.9, 1., gF));
+    gW = aOff.xy*gS + gWd*floor((uCenter-aOff.xy*gS)/gWd + 0.5);
     {
       vec2 huv = gW/uMapW+0.5; vec4 msk = texture2D(uMaskTex, huv);
       gH = texture2D(uHeightTex, huv).r;
       gN = normalize(vec3(gH - texture2D(uHeightTex, huv+vec2(1./uMapW,0.)).r, 1., gH - texture2D(uHeightTex, huv+vec2(0.,1./uMapW)).r));
-      float edge = 1.-smoothstep(0.36, 0.5, max(abs(gW.x-uCenter.x), abs(gW.y-uCenter.y))/uGW);
+      float edge = 1.-smoothstep(0.36, 0.5, max(abs(gW.x-uCenter.x), abs(gW.y-uCenter.y))/gWd)*gSwap;
       float inb = step(abs(gW.x),uMapH-2.)*step(abs(gW.y),uMapH-2.);
       float nz = texture2D(uNoiseTex, gW*0.021).g, nl = texture2D(uNoiseTex, gW*0.0037).r;
       float keep = clamp(1.-max(msk.r*${kind === 'grass' ? '1.25' : '2.5'}, max(msk.g*2.5, msk.b*1.25)), 0., 1.);
@@ -591,7 +595,7 @@ const GfxWorld = (() => {
       transformed.xz += vec2(1.,0.4)*(w1*0.04+w2*0.08+gust*0.15)*uWind*hf*gSc; }`;
   function grassMaterial(kind) {
     const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-    m.customProgramCacheKey = () => 'alm2-' + kind;
+    m.customProgramCacheKey = () => 'alm3-' + kind;
     m.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, WU, { uTime: U.uTime, uWind: U.uWind });
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + GRASS_HEAD)
@@ -652,13 +656,13 @@ const GfxWorld = (() => {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).fill(0).map((v, i) => i % 3 === 1 ? 1 : 0), 3));
     return g;
   }
-  let grassMat, flowerMat, flowerG, grassW0 = 150; const tuftG = {};
+  let grassMat, flowerMat, flowerG; const tuftG = {};
   function buildGrass(q) {
     if (grass) { scene.remove(grass); grass.geometry.dispose(); scene.remove(flowers); flowers.geometry.dispose(); }
     grassMat = grassMat || grassMaterial('grass'); flowerMat = flowerMat || grassMaterial('flower');
     const nb = q.blades;            // Halme je Büschel – „Niedrig“/„Mittel“ wie bisher 6, „Hoch“ 7, „Ultra“ 8
     tuftG[nb] = tuftG[nb] || tuftGeometry(nb); flowerG = flowerG || flowerGeometry();
-    WU.uGW.value = grassW0 = q.grassW;
+    WU.uGW.value = q.grassW;
     grass = new THREE.Mesh(instanced(tuftG[nb], q.grass, q.grassW, 5, (c, o, r) => { c[o] = r(); c[o + 1] = r(); c[o + 2] = r(); }), grassMat);
     // Almblumen: Arnika/Hahnenfuß, Margerite, Enzian, Alpenrose, Glockenblume
     const FC = [[0.98, 0.80, 0.10], [0.96, 0.95, 0.90], [0.20, 0.27, 0.85], [0.86, 0.34, 0.50], [0.98, 0.58, 0.12], [0.55, 0.32, 0.78]].map(c => new THREE.Color().setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace));
@@ -918,17 +922,17 @@ const GfxWorld = (() => {
     else U.uSnowAmt.value = Math.max(smooth(120, 45, WU.uSnowS.value), WU.uFresh.value * 0.85);   // Neuschnee liegt auch auf Dächern und Bäumen
     seasonSnap = false;
   }
-  const GS_STEP = 1.25, GS_LOG = Math.log(GS_STEP); let gsN = 0;   // Stufe des Grasfensters (siehe update)
+  const GS_LOG = Math.log(1.25);   // Stufenfaktor des Grasfensters – im Shader als exp2(Stufe · 0,32193) (siehe grassSetup)
   function update(dt, focus, wet, camDist) {
     applySeason(dt);
     WU.uCenter.value.set(focus.x, focus.z); WU.uGFar.value = clamp((camDist - 40) / 110, 0, 1) * 0.9;
     WU.uGWide.value = clamp(camDist / 15, 1.15, 6);
-    // Totale auf größeren Karten (Kamera weiter weg als auf „klein“ möglich): das Grasfenster wächst mit, statt als Fleck zu enden
-    // In festen Stufen (×1,25) mit Nachlauf beim Zurückzoomen: Wüchse das Fenster stufenlos mit der Entfernung, wanderten Halme und
-    // Blumen bei jedem Zoomschritt über die Wiese. So stehen sie still und setzen sich nur an wenigen Schwellen einmal neu.
-    const need = Math.max(0, Math.ceil(Math.log(Math.max(1, camDist / 165)) / GS_LOG - 1e-6));
-    if (need > gsN) gsN = need; else if (need < gsN && camDist < 165 * Math.pow(GS_STEP, gsN - 1) * 0.92) gsN = need;
-    WU.uGS.value = Math.pow(GS_STEP, gsN); WU.uGW.value = grassW0 * WU.uGS.value;
+    // Totale auf größeren Karten (Kamera weiter weg als auf „klein“ möglich): das Grasfenster wächst mit, statt als Fleck zu enden.
+    // Weder stufenlos für alle Halme (dann wanderte bei jedem Zoomschritt die ganze Wiese) noch in festen Stufen für alle zugleich
+    // (dann setzten sich an jeder Schwelle alle Halme und Blumen schlagartig neu): uGSt ist die gleitende Stufe, und jeder Halm wechselt
+    // im Shader an seinem eigenen Punkt der Zoomstrecke in die nächste Fensterstufe – ausgeblendet, nie sichtbar springend.
+    // Ohne Zustand: dieselbe Entfernung ergibt immer dasselbe Bild, gleich aus welcher Richtung gezoomt wurde.
+    WU.uGSt.value = Math.max(0, Math.log(camDist / 165) / GS_LOG);
     U.uWet.value = lerp(U.uWet.value, wet, Math.min(1, dt * 0.2));
     lodT -= dt; if (lodT <= 0) { lodT = 0.3; treeLod(); }
     maskTimer -= dt;
