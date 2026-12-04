@@ -107,6 +107,7 @@ if (want('kampf')) {
     K.order(K.wehr().map(a => a.id), { move: [22, -14] }); for (let i = 0; i < 3000 && !K.wehr().every(a => Math.hypot(a.x - 22, a.z + 14) < 9); i++) Sim.update(1 / 30);
     K.spawn('wolf', 7, { x: 44, z: -36, quiet: true }); for (let i = 0; i < 135; i++) Sim.update(1 / 30);
     for (const c of S.cows.slice(0, 2)) if (c.state !== 'inStall') c.hp = 0.5;
+    K.foes().forEach((e, i) => { e.hp = e.max * [1, 0.6, 0.15, 0.9, 0.4, 1, 0.75][i % 7]; });   // auch fast leere Balken: der dunkle Grund muss auf Schnee zu sehen sein
     const f = K.foes(), w = K.wehr(); let x = 0, z = 0; for (const e of f) { x += e.x; z += e.z; } x /= f.length || 1; z /= f.length || 1; let wx = 0, wz = 0; for (const e of w) { wx += e.x; wz += e.z; }
     return { season: S.season, wehr: w.length, foes: f.map(e => [Math.round(e.x), Math.round(e.z), +(e.hp / e.max).toFixed(2)]), mx: (x + wx / (w.length || 1)) / 2, mz: (z + wz / (w.length || 1)) / 2, hurt: S.agents.filter(a => a.hp !== undefined).length, cows: S.cows.filter(c => c.hp !== undefined).length }; });
   console.log('Kampfszene:', JSON.stringify(info));
@@ -124,7 +125,17 @@ if (want('kampf')) {
   // Verwundete Wehrleute (einer liegt am Boden) neben unversehrten
   const st = await ev(() => { const S = ALM.Sim.S, K = ALM.Sim.kampf, w = K.wehr(); w.slice(0, 3).forEach((a, i) => { a.hp = [0.25, 0.5, 0.8][i]; }); let x = 0, z = 0; for (const e of w) { x += e.x; z += e.z; } return { x: x / (w.length || 1), z: z / (w.length || 1), hurt: S.agents.filter(a => a.hp !== undefined).map(a => +a.hp.toFixed(2)) }; });
   console.log('Verwundete:', JSON.stringify(st));
-  await cam({ x: st.x, z: st.z, dist: 18, az: 0.9 }); await shot('kampf-verwundet-nah'); await cam({ x: st.x, z: st.z, dist: 60, az: 0.9 }); await shot('kampf-verwundet-mittel'); await cam({ x: st.x, z: st.z, dist: 150, az: 0.9 }); await shot('kampf-verwundet-totale');
+  // Blickrichtung suchen, aus der kein Gebäude die Verwundeten verdeckt (sonst zeigt die Nahaufnahme nur ein Hausdach)
+  let az = 0.9, frei = -1;
+  for (let k = 0; k < 12 && frei < 3; k++) { const a = 0.9 + k * Math.PI / 6; await cam({ x: st.x, z: st.z, dist: 18, az: a }); await page.waitForTimeout(250);
+    const n = await ev(() => { const { Sim, Gfx } = ALM, c = Gfx.camera, rc = new THREE.Raycaster(), p = new THREE.Vector3(), objs = Sim.S.buildings.map(b => Gfx.buildingObj(b.id)).filter(Boolean).map(o => o.g); c.updateMatrixWorld(); let n = 0;
+      for (const a of Sim.kampf.wehr().slice(0, 3)) { const h = Gfx.agentObj(a.id); if (!h) continue; p.set(a.x, h.root.position.y + 1.6, a.z); const d = p.distanceTo(c.position); rc.set(c.position, p.sub(c.position).normalize()); rc.far = d - 0.5; if (!rc.intersectObjects(objs, true).length) n++; }
+      return n; });
+    if (n > frei) { frei = n; az = a; } }
+  console.log('Verwundete: Blickrichtung', az.toFixed(2), '– frei sichtbar', frei, 'von 3');
+  await cam({ x: st.x, z: st.z, dist: 18, az }); await shot('kampf-verwundet-nah'); await cam({ x: st.x, z: st.z, dist: 60, az }); await shot('kampf-verwundet-mittel'); await cam({ x: st.x, z: st.z, dist: 150, az }); await shot('kampf-verwundet-totale');
+  // dieselbe Nahaufnahme bei Nacht: der helle Saum der Balken darf nicht gleißen
+  await quiet(23.5); await cam({ x: st.x, z: st.z, dist: 18, az }); await shot('kampf-verwundet-nacht', 2500); await quiet(11); await page.waitForTimeout(1500);
   // Untote (Easter Egg) tragen dieselben Balken
   const zo = await ev(() => { const Z = ALM.Sim.zombie, S = ALM.Sim.S; if (!Z || !Z.wave) return null; Z.wave(3, { x: 6, z: 30, day: true, quiet: true }); for (let i = 0; i < 150; i++) ALM.Sim.update(1 / 30); (S.zombies || []).forEach((u, i) => { u.hp = u.max * [0.7, 0.35, 0.9][i % 3]; }); const u = (S.zombies || [])[0]; return u ? [u.x, u.z, S.zombies.length] : null; });
   if (zo) { await cam({ x: zo[0], z: zo[1], dist: 18, az: 0.4 }); await shot('kampf-untote-nah'); await cam({ x: zo[0], z: zo[1], dist: 70, az: 0.4 }); await shot('kampf-untote-weit'); }

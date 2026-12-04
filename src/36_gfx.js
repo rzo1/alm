@@ -113,26 +113,30 @@ const Gfx = (() => {
   // ----------------------------- Lebensbalken ------------------------------
   // Eine Anzeige für alle (Feinde, Wehrleute und Verwundete, Vieh, Untote): Module rufen in ihrem Gfx.hooks.update je Bild
   // Gfx.bar(x, y, z, anteil, Gfx.BAR.art) – y ist die Scheitelhöhe der Figur. Der Balken steht knapp darüber, ist immer zur Kamera
-  // gedreht und am Bildschirm etwa gleich groß (nah höchstens 48, in der Totalen 14 Bildpunkte breit) statt mit der Figur zu wachsen.
+  // gedreht und am Bildschirm etwa gleich groß (nah höchstens 56, in der Totalen 14 Bildpunkte breit) statt mit der Figur zu wachsen.
+  // Aufbau von außen nach innen: heller Saum (nachts gedämpft), deckend dunkler Grund, farbige Füllung von links.
   // Er wird wie die Figur verdeckt; hinter Bäumen und Wänden bleibt nur ein blasser Schatten des Balkens stehen.
   const BAR = { own: new THREE.Color(0.3, 0.95, 0.25), foe: new THREE.Color(1.0, 0.13, 0.09), cow: new THREE.Color(1.1, 0.85, 0.2), undead: new THREE.Color(0.55, 1.1, 0.35) };
-  const bars = [], barR = new THREE.Vector3(), barF = new THREE.Vector3(); let barN = 0, barPx = 500;
-  function barsBegin() { barN = 0; camera.updateMatrixWorld(); barR.setFromMatrixColumn(camera.matrixWorld, 0); camera.getWorldDirection(barF); barPx = innerHeight * camera.projectionMatrix.elements[5] * 0.5; }
-  function barsEnd() { for (let i = barN; i < bars.length; i++) if (bars[i].bg.visible) bars[i].bg.visible = bars[i].fg.visible = bars[i].gh.visible = false; }
+  const bars = [], barR = new THREE.Vector3(), barF = new THREE.Vector3(), barRim = new THREE.Color(); let barN = 0, barPx = 500;
+  function barsBegin() { barN = 0; camera.updateMatrixWorld(); barR.setFromMatrixColumn(camera.matrixWorld, 0); camera.getWorldDirection(barF); barPx = innerHeight * camera.projectionMatrix.elements[5] * 0.5; barRim.setScalar(0.92 - 0.5 * clamp(GfxCore.env.night || 0, 0, 1)); barRim.b *= 0.86; }
+  function barsEnd() { for (let i = barN; i < bars.length; i++) if (bars[i].bg.visible) bars[i].rim.visible = bars[i].bg.visible = bars[i].fg.visible = bars[i].gh.visible = false; }
   function bar(x, y, z, frac, col) {
     const cp = camera.position, dx = cp.x - x, dy = cp.y - y, dz = cp.z - z, depth = -(dx * barF.x + dy * barF.y + dz * barF.z);
     if (depth < 2) return;                                   // hinter oder unmittelbar vor der Kamera
     let b = bars[barN];
     if (!b) {
       const mk = (o, ro) => { const s = new THREE.Sprite(new THREE.SpriteMaterial(Object.assign({ transparent: true, depthWrite: false, fog: false }, o))); s.renderOrder = ro; scene.add(s); return s; };
-      b = bars[barN] = { bg: mk({ color: 0x120c08, opacity: 0.8 }, 9), fg: mk({ color: 0xffffff }, 10), gh: mk({ color: 0xffffff, opacity: 0.3, depthFunc: THREE.GreaterDepth }, 9) };
+      // Heller Saum um einen deckend dunklen Grund: der leere Teil des Balkens bleibt vor dunklem Wald (Saum) wie auf Schnee (Grund) lesbar.
+      // Der Grund ist deckend – halb durchsichtig schlug gleißender Schnee durch und ließ ihn zu blassem Graublau werden.
+      b = bars[barN] = { rim: mk({ color: 0xffffff, opacity: 0.85 }, 8.5), bg: mk({ color: 0x0d0907 }, 9), fg: mk({ color: 0xffffff }, 10), gh: mk({ color: 0xffffff, opacity: 0.3, depthFunc: THREE.GreaterDepth }, 9) };
       b.fg.center.set(0, 0.5); b.gh.center.set(0, 0.5);
     }
     barN++;
-    const ppu = barPx / depth, wpx = clamp(1.1 * ppu, 14, 48), w = wpx / ppu, h = clamp(wpx * 0.11, 2.5, 4.5) / ppu, e = 2 / ppu, f = Math.max(0.02, clamp(frac, 0, 1));
+    const ppu = barPx / depth, wpx = clamp(1.1 * ppu, 14, 56), w = wpx / ppu, h = clamp(wpx * 0.11, 2.5, 5.5) / ppu, e = 2 / ppu, f = Math.max(0.02, clamp(frac, 0, 1));
     const pull = Math.min(0.7, depth * 0.3) / Math.hypot(dx, dy, dz);      // ein Stück zur Kamera: der Balken steckt nicht im eigenen Hut oder in der Wand daneben
     x += dx * pull; y += dy * pull + h * 0.5 + 5 / ppu; z += dz * pull;
-    b.bg.visible = b.fg.visible = b.gh.visible = true;
+    b.rim.visible = b.bg.visible = b.fg.visible = b.gh.visible = true;
+    b.rim.position.set(x, y, z); b.rim.scale.set(w + e * 2, h + e * 2, 1); b.rim.material.color.copy(barRim);
     b.bg.position.set(x, y, z); b.bg.scale.set(w + e, h + e, 1);
     b.fg.position.set(x - barR.x * w / 2, y - barR.y * w / 2, z - barR.z * w / 2); b.fg.scale.set(w * f, h, 1); b.fg.material.color.copy(col);
     b.gh.position.copy(b.fg.position); b.gh.scale.copy(b.fg.scale); b.gh.material.color.copy(col);

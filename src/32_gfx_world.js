@@ -566,7 +566,7 @@ const GfxWorld = (() => {
       vec2 huv = gW/uMapW+0.5; vec4 msk = texture2D(uMaskTex, huv);
       gH = texture2D(uHeightTex, huv).r;
       gN = normalize(vec3(gH - texture2D(uHeightTex, huv+vec2(1./uMapW,0.)).r, 1., gH - texture2D(uHeightTex, huv+vec2(0.,1./uMapW)).r));
-      float edge = 1.-smoothstep(0.36, 0.5, max(abs(gW.x-uCenter.x), abs(gW.y-uCenter.y))/gWd)*gSwap;
+      float edge = (1.-smoothstep(0.36, 0.5, max(abs(gW.x-uCenter.x), abs(gW.y-uCenter.y))/gWd))*gSwap;
       float inb = step(abs(gW.x),uMapH-2.)*step(abs(gW.y),uMapH-2.);
       float nz = texture2D(uNoiseTex, gW*0.021).g, nl = texture2D(uNoiseTex, gW*0.0037).r;
       float keep = clamp(1.-max(msk.r*${kind === 'grass' ? '1.25' : '2.5'}, max(msk.g*2.5, msk.b*1.25)), 0., 1.);
@@ -595,7 +595,7 @@ const GfxWorld = (() => {
       transformed.xz += vec2(1.,0.4)*(w1*0.04+w2*0.08+gust*0.15)*uWind*hf*gSc; }`;
   function grassMaterial(kind) {
     const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-    m.customProgramCacheKey = () => 'alm3-' + kind;
+    m.customProgramCacheKey = () => 'alm4-' + kind;
     m.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, WU, { uTime: U.uTime, uWind: U.uWind });
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + GRASS_HEAD)

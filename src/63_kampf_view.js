@@ -265,7 +265,7 @@ const KampfView = (() => {
       else if (h.kDown) { h.root.rotation.z = lerp(h.root.rotation.z, 0, Math.min(1, dt * 6)); if (Math.abs(h.root.rotation.z) < 0.02) { h.root.rotation.z = 0; h.kDown = false; } }
       if (a.hp !== undefined && h.root.visible) Gfx.bar(a.x, h.root.position.y + (down ? 0.9 : 2.3), a.z, a.hp, Gfx.BAR.own);
     }
-    for (const c of S.cows) if (c.hp !== undefined && c.state !== 'inStall') Gfx.bar(c.x, Terrain.h(c.x, c.z) + 2.1, c.z, c.hp, Gfx.BAR.cow);
+    for (const c of S.cows) if (c.hp !== undefined && c.state !== 'inStall') { const q = Gfx.cowObj(c.id); Gfx.bar(c.x, (q ? q.root.position.y : Terrain.h(c.x, c.z)) + 1.7, c.z, c.hp, Gfx.BAR.cow); }   // 1,7 m: knapp über Rücken und Hörnern
     for (let i = ringN; i < rings.length; i++) rings[i].visible = false;
     // Zielmarken, Leuchtspur, Mündungsfeuer
     for (const p of pulses) {
