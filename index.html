@@ -40,7 +40,7 @@ h1,h2,h3,h4{margin:0;font-weight:700;letter-spacing:.04em}
 .bar i{display:block;height:100%;background:linear-gradient(#f4d67a,#c08a22);transition:width .3s}.bar.low i{background:linear-gradient(#e2734a,#9a3018)}
 .row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:6px 0}.row.sm{margin:2px 0 2px 12px;font-size:13px}.row.big{font-size:17px;margin-top:10px}
 .seg{display:flex;border:2px solid var(--iron);border-radius:7px;overflow:hidden}
-.seg{max-width:100%}.seg button{white-space:nowrap}.row{flex-wrap:wrap}.row>span{min-width:0}
+.seg{max-width:100%}.seg.wrap,#info .seg{flex-wrap:wrap}#info .seg button{flex:1 1 auto}.seg button{white-space:nowrap}.row{flex-wrap:wrap}.row>span{min-width:0}
 .seg button{font:inherit;color:var(--cream);background:linear-gradient(#5a4028,#3a2616);border:0;border-right:1px solid #000;padding:7px 11px;cursor:pointer;min-height:36px}
 .seg button:last-child{border:0}.seg button.on{background:linear-gradient(#e2b54a,#9a6a18);color:#2a1a06;text-shadow:none;font-weight:700}
 .hint{font-size:12.5px;font-style:italic;opacity:.82;margin-top:9px;line-height:1.35}.bad{color:#ffab8f}.note{color:#ffe08a}
@@ -69,24 +69,29 @@ h1,h2,h3,h4{margin:0;font-weight:700;letter-spacing:.04em}
 .obj-h small{color:var(--gold);letter-spacing:.14em;text-transform:uppercase;font-size:11px}.obj-h h3{font-size:19px;margin:1px 0 8px;color:#fff3d2}
 .goal{display:flex;gap:9px;margin:7px 0;line-height:1.3;font-size:14px}.goal i{flex:none;width:19px;height:19px;border-radius:4px;border:2px solid var(--iron);background:#241709;font-style:normal;font-size:13px;line-height:15px;text-align:center;color:#2a1a06}
 .goal.done{opacity:.6}.goal.done i{background:var(--gold)}.goal.done span{text-decoration:line-through}.goal.locked{opacity:.4}.goal.info i{border-color:transparent;background:none;color:var(--gold);font-size:14px}.goal b{color:var(--gold);white-space:nowrap}
-#info{position:absolute;top:var(--top,74px);right:8px;width:min(310px,calc(100vw - 16px));padding:14px 16px 14px;max-height:calc(100dvh - var(--top,74px) - var(--bar,136px) - 4px);overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
-#info .close,.pop .close{position:sticky;top:0;float:right;right:auto;margin:-6px -8px 2px 8px}
+#info{position:absolute;top:var(--top,74px);right:8px;width:min(310px,calc(100vw - 16px));padding:14px 0 10px;max-height:calc(100dvh - var(--top,74px) - var(--bar,136px) - 4px);overflow:hidden;display:flex;flex-direction:column}
+#info .close{top:8px;right:10px}.ihead{flex:none;padding:0 16px}
+.ibody,.irt>.rt-page{flex:1 1 auto;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;padding:0 16px 4px}
+.irt{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}.irt>.rt-bar{flex:none;margin:7px 12px 6px}.irt .rt-tab{padding:4px 6px;font-size:12.5px}
+.pop .close{position:sticky;top:0;float:right;right:auto;margin:-6px -8px 2px 8px}
 .idle{color:#ffab8f;font-weight:700}.idle-hint{margin-top:4px}
 /* Klappfenster unter der oberen Leiste: Vorrat und Meldungen */
-.pop{position:absolute;top:var(--top,74px);left:8px;width:min(400px,calc(100vw - 16px));max-height:calc(100dvh - var(--top,74px) - var(--bar,136px) - 4px);overflow:auto;overscroll-behavior:contain;touch-action:pan-y;padding:14px 14px 10px;z-index:8}
+.pop{position:absolute;top:var(--top,74px);left:8px;width:min(400px,calc(100vw - 16px));max-height:calc(100dvh - var(--top,74px) - var(--bar,136px) - 4px);overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;padding:14px 14px 10px;z-index:8}
 .pop h3{font-size:20px;color:#fff3d2}
-.vrow{display:flex;gap:9px;align-items:flex-start;padding:5px 0;border-bottom:1px solid rgba(0,0,0,.3)}.vrow>.ic{flex:none;width:28px;height:28px;margin-top:2px}.vn{flex:1;min-width:0}.vn b{display:block;font-size:14.5px}
+.vrow{display:block;padding:4px 0;border-bottom:1px solid rgba(0,0,0,.3)}.vrow>summary{display:flex;gap:9px;align-items:center;list-style:none;cursor:pointer;min-height:36px}.vrow>summary::-webkit-details-marker{display:none}
+.vrow>summary>.ic{flex:none;width:28px;height:28px}.vrow>summary::after{content:'▸';color:var(--gold);opacity:.7;font-size:12px}.vrow[open]>summary::after{content:'▾'}.vd{font-size:12.5px;line-height:1.35;opacity:.9;margin:1px 4px 4px 37px}
+.vn{flex:1;min-width:0}.vn b{display:block;font-size:14.5px}
 .vn small{display:block;font-size:12px;opacity:.85;line-height:1.3}.vn .vf{color:var(--gold);opacity:1}.vv{font-size:17px;font-variant-numeric:tabular-nums;min-width:34px;text-align:right}.vrow.zero{opacity:.55}
 .lrow{padding:6px 2px;border-bottom:1px solid rgba(0,0,0,.3);font-size:14px;line-height:1.35}.lrow small{display:block;font-size:11px;color:var(--gold);letter-spacing:.06em}.lrow.warn{color:#ffd9c9}.lrow.good{color:#fff0b8}
 #info h3{font-size:20px;color:#fff3d2;padding-right:34px}#info .sub{color:var(--gold);font-size:13px;letter-spacing:.06em}
-#info .desc{font-size:13.5px;line-height:1.38;opacity:.9;margin:6px 0 8px}
+#info .desc{font-size:13.5px;line-height:1.38;opacity:.9;margin:6px 0 8px}#info .desc.kurz{cursor:pointer}#info .desc.kurz:not(.auf){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
 .status{margin:7px 0;padding:6px 9px;border-radius:6px;background:rgba(20,12,5,.5);font-style:italic;font-size:14px}.list{font-size:14px;opacity:.9}
 .slots{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px}
 .slot{aspect-ratio:1;border-radius:50%;border:2px solid var(--iron);background:#241709;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700}
 .slot.full{background:conic-gradient(#e9a52c var(--p),#f2e7b4 0);color:#2a1a06;text-shadow:none;box-shadow:inset 0 0 0 3px rgba(120,80,20,.35)}
 #buildbar{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:4px;padding:6px 8px 6px 10px;max-width:calc(100vw - 16px)}
-.bb-list{display:flex;gap:6px;overflow-x:auto;align-items:stretch;padding:5px 5px 2px;touch-action:pan-x}
-.bb-tabs{display:flex;gap:4px;overflow-x:auto;touch-action:pan-x;padding:1px 5px 0}
+.bb-list{display:flex;gap:6px;overflow-x:auto;align-items:stretch;padding:5px 5px 2px;touch-action:pan-x;scrollbar-width:none}
+.bb-tabs{display:flex;gap:4px;overflow-x:auto;touch-action:pan-x;padding:1px 5px 0;scrollbar-width:none}#ui .bb-list::-webkit-scrollbar,#ui .bb-tabs::-webkit-scrollbar{display:none}
 .bb-tab{flex:none;font:inherit;font-size:13px;font-weight:700;color:var(--cream);min-height:34px;padding:4px 11px;border-radius:7px;border:2px solid var(--iron);background:linear-gradient(#5a4028,#3a2616);cursor:pointer;display:flex;align-items:center;gap:6px;text-shadow:0 1px 0 #000;white-space:nowrap}
 .bb-tab:hover{filter:brightness(1.2)}.bb-tab.on{background:linear-gradient(#e2b54a,#9a6a18);color:#2a1a06;text-shadow:none}.bb-tab small{font-size:11px;font-weight:400;opacity:.75}.bb-tab .s{display:none}
 .bb-alm{position:absolute;right:12px;bottom:100%;display:flex;gap:12px;padding:2px 10px 1px;font-size:12px;border-radius:7px 7px 0 0;background:rgba(24,15,7,.86);border:2px solid var(--iron);border-bottom:0;white-space:nowrap}
@@ -97,12 +102,12 @@ h1,h2,h3,h4{margin:0;font-weight:700;letter-spacing:.04em}
 .bbtn:hover{transform:translateY(-3px);filter:brightness(1.2)}.bbtn.active{border-color:var(--gold);box-shadow:0 0 12px var(--gold)}.bbtn.poor em{color:#ff9a7a}.bbtn.poor img:not(.ic){filter:grayscale(.7) brightness(.7)}
 .bbtn.up{position:relative}.bbtn.up::after{content:'▲';position:absolute;top:2px;right:5px;font-size:10px;line-height:1;color:var(--gold);text-shadow:0 1px 2px #000;pointer-events:none}
 .perks{margin:6px 0 0;padding-left:18px;font-size:12.5px;line-height:1.35}.perks li{margin:1px 0}
-.annexlist{max-height:38vh;overflow-y:auto;margin-top:2px;padding-right:2px}.anote{font-size:11.5px;line-height:1.3;opacity:.8;margin:1px 4px 5px}
+.annexlist{margin-top:2px}.anote{font-size:11.5px;line-height:1.3;opacity:.8;margin:1px 4px 5px}
 .bbtn.soon{cursor:default;opacity:.55;justify-content:center}.bbtn.soon .ic{width:30px;height:30px;margin:14px 0 6px}
 #placebar{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);display:flex;gap:8px;align-items:center;padding:8px 12px;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 16px)}
 #trade-btn{position:absolute;bottom:calc(var(--bot,120px) + 8px);left:50%;transform:translateX(-50%);font-size:17px;animation:pulse 1.6s infinite}
 #dialog{position:absolute;left:50%;bottom:calc(var(--bar,124px) + 2px);transform:translateX(-50%);width:min(760px,calc(100vw - 16px));display:flex;gap:14px;padding:14px;align-items:flex-start;cursor:pointer}
-#dialog.pop{animation:pop .25s}@keyframes pop{from{transform:translateX(-50%) translateY(14px);opacity:0}}
+#dialog.dlg-in{animation:pop .25s}@keyframes pop{from{transform:translateX(-50%) translateY(14px);opacity:0}}
 #dlg-portrait{width:108px;height:108px;border-radius:8px;border:3px solid var(--iron);box-shadow:0 0 0 1px #8a6a45,0 3px 8px rgba(0,0,0,.6);flex:none}
 #dlg-body{flex:1;min-height:104px}#dlg-name{color:var(--gold);font-weight:700;font-size:17px;letter-spacing:.06em;margin-bottom:3px}#dlg-text{font-size:17px;line-height:1.42}
 #dlg-next{align-self:flex-end;flex:none}
@@ -124,6 +129,9 @@ body.cine #letterbox i{height:11vh}body.cine #hud,body.cine #toasts,body.cine #f
 .title-sub{font-size:clamp(13px,1.6vw,19px);letter-spacing:.34em;text-transform:uppercase;color:#fff3d2;text-shadow:0 2px 6px #000}
 .title-orn{display:flex;align-items:center;justify-content:center;gap:14px;color:var(--gold);text-shadow:0 2px 4px #000}.title-orn i{width:min(22vw,220px);height:2px;background:linear-gradient(90deg,transparent,var(--gold),transparent)}
 #menu>*{flex:none}#menu-main{display:flex;flex-direction:column;gap:10px;padding:20px 22px;margin:2vh 0}
+@media (min-width:700px) and (max-height:900px){#menu-main{display:grid;grid-template-columns:1fr 1fr;padding:16px 20px}#title h1{font-size:clamp(38px,min(8.2vw,11.5vh),104px)}}
+@media (min-width:700px) and (max-height:780px){.camp p{display:none}}
+@media (max-width:600px){#title h1{font-size:8.4vw;letter-spacing:.08em}.title-sub{padding:0 52px;letter-spacing:.2em}}
 #campaigns{display:grid;grid-template-columns:repeat(auto-fit,minmax(var(--campw,180px),1fr));gap:10px;width:min(1280px,100%)}
 .camp{min-width:0;padding:12px 14px 10px;display:flex;flex-direction:column;border-top:5px solid var(--cc)}
 .camp-n{font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--cc);filter:brightness(1.35)}.camp h3{font-size:18px;color:#fff3d2;margin:2px 0 5px}
@@ -132,12 +140,13 @@ body.cine #letterbox i{height:11vh}body.cine #hud,body.cine #toasts,body.cine #f
 #menu-foot{font-size:12px;opacity:.7;text-shadow:0 1px 3px #000;margin-top:1.5vh;text-align:center}
 /* ---------- Dialogfenster ---------- */
 #modal{position:absolute;inset:0;background:rgba(8,6,2,.55);display:flex;align-items:center;justify-content:center;padding:12px;z-index:40}
-#modal-box{touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:22px 24px 18px;width:min(460px,100%);max-height:calc(100dvh - 24px);overflow:auto}#modal-box h2{color:#fff3d2;font-size:25px;margin-bottom:10px;text-align:center}
-#modal-box.m-trade{width:min(640px,100%)}#modal-box h4,.pop h4{color:var(--gold);letter-spacing:.16em;text-transform:uppercase;font-size:12px;margin:12px 0 4px;border-bottom:1px solid rgba(242,201,76,.35);padding-bottom:3px}
+#modal-box{touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:22px 24px 18px;width:min(460px,100%);max-height:calc(100dvh - 24px);overflow-x:hidden;overflow-y:auto}#modal-box h2{color:#fff3d2;font-size:25px;margin-bottom:10px;text-align:center}
+#modal-box.m-trade{width:min(640px,100%)}.m-trade .rt-bar{margin-top:12px}#modal-box h4,.pop h4{color:var(--gold);letter-spacing:.16em;text-transform:uppercase;font-size:12px;margin:12px 0 4px;border-bottom:1px solid rgba(242,201,76,.35);padding-bottom:3px}
 .t-head{display:flex;gap:12px;align-items:center}.t-head img:not(.ic){width:76px;height:76px;border-radius:8px;border:3px solid var(--iron)}.t-head h2{text-align:left!important;margin:0!important}.t-head p{margin:2px 0;font-style:italic;opacity:.9}
 .t-gold{margin-left:auto;margin-right:30px;display:flex;align-items:center;gap:6px;font-size:24px}
 .trow{display:flex;align-items:center;gap:10px;padding:5px 0;border-bottom:1px solid rgba(0,0,0,.3)}.tn{flex:1;min-width:0}.tn small{display:block;color:var(--gold);font-size:12px}.ts{font-size:13px;opacity:.9;width:82px}.tp{width:58px;font-weight:700;color:var(--gold)}.tp .ic{width:18px;height:18px}
-.tb{display:flex;gap:4px}.tb .btn{padding:6px 10px;min-width:44px;min-height:36px}
+.tb{display:flex;gap:4px}.tb .btn{padding:6px 10px;min-width:44px;min-height:36px}.t-stock{display:none!important}
+@media (max-width:600px){.trow{gap:7px}.trow .ts{display:none}.tn .t-stock{display:block!important;color:var(--cream);opacity:.85}.tp{width:auto;min-width:42px}.trow .ic.lg{width:30px;height:30px}.t-head p{display:none}.t-head img:not(.ic){width:56px;height:56px}.t-head h2{font-size:21px}.t-gold{font-size:20px;margin-right:48px}#modal-box{padding:18px 14px 14px}}
 input[type=range]{width:170px;accent-color:#e2b54a;height:26px}
 .m-victory{text-align:center;width:min(560px,100%)!important}.m-victory p{line-height:1.5;font-size:15.5px}.v-orn{color:var(--gold);letter-spacing:.5em;font-size:20px}
 .v-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}.v-stats div{background:rgba(20,12,5,.5);border-radius:8px;padding:9px 4px}.v-stats b{display:block;font-size:24px;color:var(--gold)}.v-stats small{font-size:11.5px;opacity:.85;display:block;line-height:1.2}
@@ -157,7 +166,7 @@ input[type=range]{width:170px;accent-color:#e2b54a;height:26px}
  #dialog{padding:8px;gap:8px}#dlg-portrait{width:64px;height:64px}#dlg-body{min-height:60px}#dlg-text{font-size:14px}
  #menu{padding-top:1vh}#menu-main{flex-direction:row;padding:10px 12px;margin:1vh 0}.btn.big{min-width:0;font-size:15px;padding:8px 14px}#campaigns{--campw:140px}.camp{padding:6px 8px}.camp p{display:none}.camp h3{font-size:13px}#menu-foot{display:none}#title h1{font-size:38px}}
 
-.mis-list{display:flex;flex-direction:column;gap:3px;margin:0 0 8px}
+.mis-list{display:flex;flex-direction:column;gap:3px;margin:0 0 8px}.mis-list .pg-nav{padding-top:3px}.mis-list .pg-b{height:26px;width:38px;font-size:16px}.mis-list .pg-pos{font-size:12px;min-width:76px}
 .mis{display:flex;align-items:center;gap:7px;text-align:left;font:inherit;font-size:12.5px;color:var(--cream);background:rgba(20,12,5,.45);border:1px solid rgba(255,220,150,.22);border-radius:5px;padding:4px 7px;cursor:pointer}
 .mis i{font-style:normal;flex:0 0 18px;height:18px;border-radius:50%;background:rgba(255,220,150,.18);font-size:11px;line-height:18px;text-align:center}
 .mis:hover:not(:disabled){background:rgba(120,80,30,.6);border-color:var(--gold)}.mis.done i{background:var(--gold);color:#2b1a08}.mis:disabled{opacity:.45;cursor:default}
@@ -166,10 +175,10 @@ input[type=range]{width:170px;accent-color:#e2b54a;height:26px}
 /* ---------- Almanach ---------- */
 #modal-box.m-almanach{width:min(960px,100%);height:min(700px,calc(100dvh - 24px));display:flex;flex-direction:column;overflow:hidden;padding:16px 18px 14px}
 .alm-wrap{flex:1;min-height:0;display:flex;gap:14px}
-.alm-nav{flex:none;width:186px;display:flex;flex-direction:column;gap:3px;overflow:auto;touch-action:pan-y;padding:1px}
-.alm-nav button{flex:none;font:inherit;text-align:left;color:var(--cream);padding:7px 10px;min-height:38px;border-radius:6px;border:2px solid var(--iron);background:linear-gradient(#5a4028,#3a2616);cursor:pointer;text-shadow:0 1px 0 #000}
-.alm-nav button:hover{filter:brightness(1.2)}.alm-nav button.on{background:linear-gradient(#e2b54a,#9a6a18);color:#2a1a06;text-shadow:none;font-weight:700}
-.alm-body{flex:1;min-width:0;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;padding:2px 12px 10px 4px;line-height:1.45;font-size:14.5px}
+.alm-nav{flex:none;width:186px;display:flex;flex-direction:column;gap:3px;padding:1px}
+.alm-nav button[data-alm]{flex:none;font:inherit;text-align:left;color:var(--cream);padding:7px 10px;min-height:38px;border-radius:6px;border:2px solid var(--iron);background:linear-gradient(#5a4028,#3a2616);cursor:pointer;text-shadow:0 1px 0 #000}
+.alm-nav button[data-alm]:hover{filter:brightness(1.2)}.alm-nav button[data-alm].on{background:linear-gradient(#e2b54a,#9a6a18);color:#2a1a06;text-shadow:none;font-weight:700}
+.alm-body{flex:1;min-width:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;padding:2px 12px 10px 4px;line-height:1.45;font-size:14.5px}
 .alm-body h3{font-size:23px;color:#fff3d2;margin-bottom:6px}.alm-body h4{margin-top:16px}.alm-body p{margin:6px 0}.alm-body ul{margin:6px 0;padding-left:20px}.alm-body li{margin:3px 0}.alm-body .ic{width:18px;height:18px;vertical-align:-3px}
 .alm-body blockquote{margin:6px 0 10px;padding:7px 12px;border-left:3px solid var(--gold);font-style:italic;background:rgba(20,12,5,.42);border-radius:0 6px 6px 0}.alm-body cite{display:block;font-size:12px;color:var(--gold);font-style:normal;margin-top:2px}
 .alm-tw{overflow-x:auto;margin:8px 0;touch-action:pan-x pan-y}.alm-t{border-collapse:collapse;width:100%;font-size:13.5px}
@@ -182,11 +191,11 @@ input[type=range]{width:170px;accent-color:#e2b54a;height:26px}
 @media (max-width:1340px){.res.p3{display:none}}
 @media (max-width:900px){.rbtn b{display:none}#speed [data-speed="1"],#speed [data-speed="2"],#speed [data-speed="3"]{display:none}#speed-cycle{display:inline-block;min-width:44px}.bb-tab .l{display:none}.bb-tab .s{display:inline}
  #toasts{width:min(300px,calc(100vw - 16px))}.toast{font-size:13.5px;padding:6px 12px}}
-@media (max-width:700px){.alm-wrap{flex-direction:column;gap:8px}.alm-nav{width:auto;flex-direction:row;overflow-x:auto;touch-action:pan-x;padding-bottom:3px}.alm-nav button{white-space:nowrap}#modal-box.m-almanach{padding:12px 10px 8px}}
+@media (max-width:700px),(max-height:560px){.alm-wrap{flex-direction:column;gap:8px}.alm-wrap .alm-nav{width:auto;flex-direction:row;flex-wrap:wrap;align-items:center;min-height:0!important}.alm-nav button[data-alm]{white-space:nowrap;padding:5px 9px;flex:0 0 auto;text-align:center}.alm-wrap .alm-nav .pg-nav{margin:0;padding:0;flex:1 1 100%}#modal-box.m-almanach{padding:12px 10px 8px}}
 /* Niedrig (Handy quer): die Bauleiste zeigt entweder die Reiter oder die Gebäude der offenen Kategorie */
 @media (max-height:560px),(max-width:600px){#buildbar.cats{flex-direction:row;align-items:stretch}#buildbar.cats:not(.open) .bb-list{display:none}#buildbar.cats.open .bb-tab:not(.on){display:none}#buildbar.cats.open .bb-tab.on::before{content:"‹"}
  #buildbar.cats.open .bb-tabs{flex:none}.bb-tabs{padding:2px}.bb-list{padding:3px 3px 1px}}
-@media (max-height:560px){.seg button{padding:7px 8px}.alm-nav{width:150px}#modal-box.m-almanach{padding:8px 10px;height:calc(100dvh - 12px)}#modal-box.m-almanach h2{font-size:17px;margin-bottom:4px}#modal{padding:6px}.pop{padding:10px 10px 8px}}
+@media (max-height:560px){.seg button{padding:7px 8px}#modal-box.m-almanach{padding:8px 10px;height:calc(100dvh - 12px)}#modal-box.m-almanach h2{font-size:17px;margin-bottom:4px}#modal{padding:6px}.pop{padding:10px 10px 8px}}
 /* Klein: Ist etwas ausgewählt, macht die Bauleiste dem Infofenster Platz */
 @media (max-height:560px),(max-width:820px){#hud.sel #buildbar{display:none!important}}
 /* Schmal (Handy hoch): obere Leiste zweizeilig, Infofenster als Blatt am unteren Rand, Meldungen über der Bauleiste */
@@ -198,7 +207,7 @@ input[type=range]{width:170px;accent-color:#e2b54a;height:26px}
  #toasts{position:static;transform:none;width:100%;flex:0 1 auto;min-height:0;overflow:hidden}}
 /* Touch: Ziele mindestens 40 px */
 body.touch .ibtn{min-width:40px;height:40px}body.touch .rbtn{min-height:40px;min-width:40px;justify-content:center}body.touch .close{width:40px;height:40px;font-size:15px}
-body.touch .seg button,body.touch .tb .btn,body.touch .bb-tab,body.touch .alm-nav button{min-height:40px}body.touch .mis{min-height:38px}
+body.touch .seg button,body.touch .tb .btn,body.touch .bb-tab,body.touch .alm-nav button[data-alm]{min-height:40px}body.touch .mis{min-height:38px}
 body.touch #hud .ev-row,body.touch #hud .ev-btns .btn,body.touch #hud .ev-send,body.touch #hud #kampf-all{min-height:40px}
 body.touch .seg button{min-width:40px}
 /* Wehr-Leiste auf kleinen Schirmen: Knöpfe nebeneinander statt gestapelt, damit die linke Spalte nicht überläuft */
@@ -209,11 +218,11 @@ body.touch #hud .btn,body.touch #modal-box .btn{min-height:40px}
 .fb-in{display:block;width:100%;box-sizing:border-box;margin:6px 0;padding:8px 10px;font:inherit;font-size:15px;color:#2b1a08;background:#f3e7cc;border:2px solid #6b4a22;border-radius:6px}
 textarea.fb-in{resize:vertical;min-height:96px}
 .fb-chk{display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:6px 0;cursor:pointer}.fb-chk input{margin-top:2px;width:18px;height:18px}
-.fb-ctx{max-height:96px;overflow:auto;margin:4px 0 8px;padding:6px 8px;font-size:11px;line-height:1.35;white-space:pre-wrap;word-break:break-word;background:rgba(20,12,5,.5);border-radius:5px;color:var(--cream)}
+.fb-ctx{margin:4px 0 8px;padding:6px 8px;font-size:11px;line-height:1.35;white-space:pre-wrap;word-break:break-word;background:rgba(20,12,5,.5);border-radius:5px;color:var(--cream)}
 .linkbtn{font:inherit;color:var(--gold);background:none;border:0;padding:0 2px;text-decoration:underline;cursor:pointer}
 /* Entwicklermenü (?dev) */
 #dev-btn{position:fixed;left:6px;bottom:6px;z-index:9000;font:700 11px/1 monospace;padding:6px 8px;color:#1b1b1b;background:#ffd24a;border:2px solid #1b1b1b;border-radius:5px;cursor:pointer;opacity:.85}
-#dev-box{position:fixed;left:6px;bottom:38px;z-index:9000;width:min(380px,calc(100vw - 12px));max-height:calc(100dvh - 50px);overflow:auto;box-sizing:border-box;padding:8px 10px;font:12px/1.35 system-ui,sans-serif;color:#eee;background:rgba(20,20,24,.94);border:2px solid #ffd24a;border-radius:7px}
+#dev-box{position:fixed;left:6px;bottom:38px;z-index:9000;width:min(380px,calc(100vw - 12px));max-height:calc(100dvh - 50px);overflow-x:hidden;overflow-y:auto;box-sizing:border-box;padding:8px 10px;font:12px/1.35 system-ui,sans-serif;color:#eee;background:rgba(20,20,24,.94);border:2px solid #ffd24a;border-radius:7px}
 #dev-box .dev-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;color:#ffd24a}
 #dev-box .dev-s{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:5px 0;border-top:1px solid #444}
 #dev-box .dev-s i{flex:1 0 100%;font-style:normal;font-size:11px;color:#aaa}
@@ -226,6 +235,32 @@ textarea.fb-in{resize:vertical;min-height:96px}
 
 #btn-fs{position:absolute;top:10px;right:10px;z-index:2;letter-spacing:0;font-size:18px;min-width:44px;height:44px;pointer-events:auto}body.fs-none [data-fs]{display:none!important}
 .camp p{flex:none}.camp .mis-list{margin-top:auto}.camp.locked .camp-f{margin-top:auto}
+
+/* ---------- Scrollbalken im Stil des Spiels: schmal, Gold auf dunklem Holz; auf Touch unsichtbar (dort zeigt ein Verlauf, dass es weitergeht) ---------- */
+@supports not selector(::-webkit-scrollbar){#ui *,#dev-box{scrollbar-width:thin;scrollbar-color:#b08a4a rgba(20,12,5,.45)}body.touch #ui *,body.touch #dev-box{scrollbar-width:none}}
+#ui ::-webkit-scrollbar,#dev-box::-webkit-scrollbar{width:8px;height:8px}
+#ui ::-webkit-scrollbar-track,#dev-box::-webkit-scrollbar-track{background:rgba(20,12,5,.45);border-radius:4px;margin:3px 0}
+#ui ::-webkit-scrollbar-thumb,#dev-box::-webkit-scrollbar-thumb{background:linear-gradient(90deg,#d6b062,#9a6a18);border-radius:4px;box-shadow:inset 0 0 0 1px rgba(40,24,6,.75)}
+#ui ::-webkit-scrollbar-thumb:hover{background:linear-gradient(90deg,#f2c94c,#b8862e)}#ui ::-webkit-scrollbar-corner{background:transparent}
+body.touch #ui ::-webkit-scrollbar,body.touch #dev-box::-webkit-scrollbar{display:none}
+.sc-x{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 38px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 38px),transparent)}
+.sc-more{display:block;flex:none;position:sticky;bottom:0;height:0;margin:0;pointer-events:none!important;z-index:2}
+.sc-more::before{content:'';position:absolute;left:0;right:0;bottom:0;height:30px;background:linear-gradient(rgba(30,18,8,0),rgba(20,12,5,.92))}.sc-more::after{content:'▾';position:absolute;left:0;right:0;bottom:-2px;text-align:center;font-style:normal;font-size:13px;line-height:1;color:var(--gold);text-shadow:0 1px 2px #000}
+/* ---------- Bausteine gegen überladene Fenster (5b_seiten.js): Reiter, Blättern, Klappabschnitte ---------- */
+.rt-bar{display:flex;flex-wrap:wrap;gap:3px;margin:4px 0 8px;border-bottom:2px solid rgba(242,201,76,.45)}
+.rt-tab{flex:1 1 auto;font:inherit;font-size:13.5px;font-weight:700;color:var(--cream);min-height:32px;padding:4px 10px;border:2px solid var(--iron);border-bottom:0;border-radius:7px 7px 0 0;background:linear-gradient(#5a4028,#3a2616);cursor:pointer;text-shadow:0 1px 0 #000;white-space:nowrap}
+.rt-tab:hover{filter:brightness(1.2)}.rt-tab.on{background:linear-gradient(#e2b54a,#9a6a18);color:#2a1a06;text-shadow:none}.rt-tab small{font-size:11px;font-weight:400;opacity:.75;margin-left:5px}
+.rt-off,.pg-off{display:none!important}
+.pg{display:flex;flex-direction:column}
+.pg-nav{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:auto;padding-top:8px}
+.pg-b{font:inherit;font-size:20px;line-height:1;font-weight:700;color:var(--cream);width:46px;height:32px;padding:0 0 3px;border-radius:7px;border:2px solid var(--iron);background:linear-gradient(#7a5a3a,#4a3220);box-shadow:inset 0 1px 0 rgba(255,225,170,.3);cursor:pointer}
+.pg-b:hover{filter:brightness(1.2)}.pg-b:disabled{opacity:.35;cursor:default;filter:none}.pg-pos{font-size:13px;color:var(--gold);letter-spacing:.06em;min-width:90px;text-align:center}
+.klapp{margin:7px 0;border-radius:6px;background:rgba(20,12,5,.35)}.klapp>summary{cursor:pointer;padding:7px 9px;font-weight:700;font-size:13.5px;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:8px}.klapp>summary small{font-weight:400;opacity:.8;margin-left:auto}
+.klapp>summary::after{content:'▸';color:var(--gold)}.klapp[open]>summary::after{content:'▾'}.klapp>summary::-webkit-details-marker{display:none}.klapp[open]{padding-bottom:5px}.klapp>:not(summary){margin-left:9px;margin-right:9px}
+.iseite:empty{display:none}
+.rt-bar[style*="grid"] .rt-tab{min-width:0;overflow:hidden;text-overflow:ellipsis}
+@media (max-height:560px){.irt .rt-tab{font-size:11.5px;padding:3px 3px}.irt>.rt-bar{margin:4px 8px}#vorrat .hint{display:none}.t-head img:not(.ic){width:52px;height:52px}.t-head p{display:none}#modal-box{padding:12px 16px 10px}.m-trade .rt-bar{margin-top:6px}.trow{padding:3px 0}}
+body.touch .rt-tab,body.touch .klapp>summary{min-height:40px}body.touch .pop h3{min-height:38px}body.touch .ihead{min-height:38px}body.touch #info h3{padding-right:46px}body.touch .rt-tab{min-width:40px}body.touch .pg-b{height:40px;width:52px}body.touch .mis-list .pg-b{height:38px;width:48px}
 
 </style>
 </head>
@@ -246,7 +281,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 <script>
 (function(){
 'use strict';
-const VERSION = "2026-12-04 · 94c2335";
+const VERSION = "2026-12-04 · 80961ea";
 
 /* ===================== 00_core.js ===================== */
 // ---------------------------------------------------------------------------
@@ -19951,6 +19986,220 @@ const Sound = (() => {
 })();
 
 
+/* ===================== 5b_seiten.js ===================== */
+__MOD = '5b_seiten';
+// ---------------------------------------------------------------------------
+// SEITEN: Bausteine gegen überladene Fenster – Reiter, Blättern, Klappabschnitte, Scroll-Hinweis.
+// Die Module liefern weiter HTML-Stücke; die Bausteine sind reines Markup, das hier nachträglich „belebt“ wird
+// (ein MutationObserver auf #ui, dazu Seiten.apply(wurzel) für sofort). Der Zustand (gewählter Reiter, Seite, auf/zu)
+// hängt am Schlüssel und überlebt jedes Neuzeichnen des Fensters.
+//
+//   Seiten.reiter(schluessel, [{ id, titel, html, n? }])   Reiter; leere Seiten entfallen, bleibt nur eine, gibt es keine Leiste
+//   Seiten.liste(schluessel, [html, …], je)                lange gleichartige Liste mit „‹ Seite 1 / 3 ›“; je = Zahl oder
+//                                                          [groß, mittel, klein, flach] Einträge je Seite (siehe Seiten.format());
+//                                                          fehlt „flach“, gilt die Hälfte von „klein“; ein einzelner Eintrag
+//                                                          zu viel bekommt keine eigene Seite (er bleibt auf der ersten)
+//   Seiten.klapp(schluessel, titel, html, offen?)          einklappbarer Abschnitt (<details>), merkt sich auf/zu
+//   Seiten.seite(id, html, titel?)                         Beitrag zum Infofenster einer Seite zuordnen (UI.seite) – erst wenn das
+//                                                          Fenster zu lang wird, macht UI daraus Reiter; Namen in Seiten.TITEL
+//   Seiten.apply(wurzel?)      Markup sofort beleben (sonst beim nächsten Mikrotask)
+//   Seiten.zeige(element)      blättert/klappt so, dass das Element sichtbar wird (Missions-Hervorhebung); true = etwas geändert
+//   Seiten.griff(element)      der Reiter/Blätterknopf/Klappkopf, hinter dem das Element gerade verborgen ist
+//   Seiten.zu(element)         true, wenn das Element in einem zugeklappten Abschnitt steckt
+//   Seiten.setze(art, schluessel, wert)   Zustand von außen: art 'r' Reiter-Id, 'p' Seitenzahl ab 0, 'k' auf/zu
+//   Seiten.je(je)              Einträge je Seite im gerade geltenden Format
+//   Seiten.format()            0 groß · 1 mittel (Notebook, iPad quer) · 2 klein (Handy hoch) · 3 flach (Handy quer)
+// Bedienung: Klick/Tipp; Bild auf/ab blättert (im Dialog auch ←/→, dort wechseln ←/→ sonst die Reiter); Wischen auf Touch.
+// Eigene Scrollbereiche eines Moduls bekommen mit dem Attribut data-scroll den „es geht weiter“-Verlauf am unteren Rand.
+// ---------------------------------------------------------------------------
+const Seiten = (() => {
+  const state = new Map(), hoehe = new Map();
+  let obs = null;
+  const TITEL = { betrieb: 'Betrieb', leute: 'Personal', vieh: 'Vieh', karte: 'Karte', fest: 'Fest', lager: 'Lager', wehr: 'Wehr', alm: 'Alm', jahr: 'Jahr', lage: 'Lage', ausbau: 'Ausbau', einbauten: 'Einbauten' };   // Seiten des Infofensters in Anzeigereihenfolge
+  const SCROLLER = '#info .ibody, #info .rt-page, .pop, #modal-box, .alm-body, .sw-body, #objectives, #dock-left > .panel, #menu, #dev-box, [data-scroll]';
+  const attr = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  const format = () => innerHeight <= 560 ? 3 : innerWidth <= 600 ? 2 : innerHeight <= 780 ? 1 : 0;
+  const klick = () => { try { Sound.play('click'); } catch (e) { /* ohne Ton */ } };
+
+  // ------------------------------- Markup ----------------------------------
+  function reiter(key, pages, cls) {
+    const live = pages.filter(p => p && p.html);
+    if (live.length < 2) return live.length ? live[0].html : '';
+    return `<div class="rt${cls ? ' ' + cls : ''}" data-reiter="${attr(key)}">${live.map(p => `<section class="rt-page" data-rt="${attr(p.id)}" data-titel="${attr(p.titel)}"${p.n !== undefined ? ` data-n="${attr(p.n)}"` : ''}>${p.html}</section>`).join('')}</div>`;
+  }
+  const liste = (key, rows, je, cls) => `<div class="pg${cls ? ' ' + cls : ''}" data-seiten="${attr(key)}" data-je="${[].concat(je || 8).join(',')}">${rows.join('')}</div>`;
+  const klapp = (key, titel, html, offen) => html ? `<details class="klapp" data-klapp="${attr(key)}"${offen ? ' data-offen' : ''}><summary>${titel}</summary>${html}</details>` : '';
+  const seite = (id, html, titel) => html ? `<section class="iseite" data-seite="${attr(id)}"${titel ? ` data-titel="${attr(titel)}"` : ''}>${html}</section>` : '';
+
+  // ------------------------------- Reiter ----------------------------------
+  const pagesOf = e => [...e.children].filter(c => c.hasAttribute('data-rt') && c.tagName !== 'BUTTON' && !c.classList.contains('rt-bar'));
+  function setupTabs(e) {
+    e._rt = 1;
+    const secs = pagesOf(e), live = secs.filter(s => s.childElementCount || s.textContent.trim());
+    for (const s of secs) s.classList.toggle('rt-off', !live.includes(s));
+    if (live.length < 2) return;
+    let cur = state.get('r:' + e.dataset.reiter); if (!live.some(s => s.dataset.rt === cur)) cur = live[0].dataset.rt;
+    const bar = document.createElement('div'); bar.className = 'rt-bar';
+    bar.innerHTML = live.map(s => `<button class="rt-tab" data-rt="${attr(s.dataset.rt)}">${s.dataset.titel || TITEL[s.dataset.rt] || s.dataset.rt}${s.dataset.n ? `<small>${attr(s.dataset.n)}</small>` : ''}</button>`).join('');
+    e.insertBefore(bar, e.firstChild); balance(bar); showTab(e, cur);
+  }
+  function balance(bar) {
+    bar.style.display = ''; bar.style.gridTemplateColumns = '';
+    const h = bar.firstChild.offsetHeight, rows = h ? Math.round(bar.scrollHeight / (h + 2)) : 1;
+    if (rows > 1) { bar.style.display = 'grid'; bar.style.gridTemplateColumns = `repeat(${Math.ceil(bar.children.length / rows)}, 1fr)`;
+      if ([...bar.children].some(b => b.scrollWidth > b.clientWidth + 1)) { bar.style.display = ''; bar.style.gridTemplateColumns = ''; } }   // gleich breite Spalten nur, wenn keine Aufschrift abgeschnitten würde
+  }
+  function showTab(e, id) {
+    const bar = e.querySelector(':scope > .rt-bar'); if (!bar) return false;
+    if (![...bar.children].some(b => b.dataset.rt === id)) return false;
+    state.set('r:' + e.dataset.reiter, id);
+    for (const b of bar.children) b.classList.toggle('on', b.dataset.rt === id);
+    for (const s of pagesOf(e)) s.classList.toggle('rt-off', s.dataset.rt !== id);
+    for (const b of e.querySelectorAll('.rt-bar')) if (b !== bar && b.offsetParent) balance(b);   // Maße erst messbar, wenn sichtbar
+    for (const p of e.querySelectorAll('[data-seiten]')) if (p._pg) layoutPager(p);
+    hints(); return true;
+  }
+  function stepTab(e, dir) {
+    const bar = e.querySelector(':scope > .rt-bar'); if (!bar) return false;
+    const l = [...bar.children], i = l.findIndex(b => b.classList.contains('on')), n = Math.max(0, Math.min(l.length - 1, i + dir));
+    return n !== i && showTab(e, l[n].dataset.rt);
+  }
+
+  // ------------------------------ Blättern ---------------------------------
+  const itemsOf = e => [...e.children].filter(c => !c.classList.contains('pg-nav'));
+  // Fehlt die Angabe für ein Format, gilt die letzte; im Querformat des Handys (wenig Höhe) ohne eigene Angabe die Hälfte davon
+  const jeSeite = spec => { const je = [].concat(spec || 8).map(Number), f = format(), last = je[je.length - 1] || 8; return Math.max(1, je[f] || (f === 3 ? Math.max(2, Math.ceil(last / 2)) : last)); };
+  // Fiele nur ein einziger Eintrag auf eine zweite Seite, bleibt er da: Die Blätterzeile bräuchte so viel Platz wie er selbst
+  const perOf = e => { const per = jeSeite(String(e.dataset.je || '8').split(',')), n = itemsOf(e).length; return n === per + 1 ? n : per; };
+  function layoutPager(e) {
+    const key = 'p:' + e.dataset.seiten, items = itemsOf(e), per = perOf(e), pages = Math.ceil(items.length / per);
+    let nav = e.querySelector(':scope > .pg-nav');
+    if (pages < 2) { for (const i of items) i.classList.remove('pg-off'); if (nav) nav.remove(); e.style.minHeight = ''; return; }
+    const cur = Math.max(0, Math.min(pages - 1, state.get(key) || 0)); state.set(key, cur);
+    items.forEach((it, i) => it.classList.toggle('pg-off', Math.floor(i / per) !== cur));
+    if (!nav) {
+      nav = document.createElement('div'); nav.className = 'pg-nav';
+      nav.innerHTML = `<button class="pg-b" data-pg="-1" title="Vorige Seite (Bild auf)">‹</button><span class="pg-pos"></span><button class="pg-b" data-pg="1" title="Nächste Seite (Bild ab)">›</button>`;
+      e.appendChild(nav);
+    }
+    nav.querySelector('.pg-pos').textContent = `Seite ${cur + 1} / ${pages}`;
+    nav.firstChild.disabled = cur === 0; nav.lastChild.disabled = cur === pages - 1;
+    // Die letzte, kürzere Seite behält die Höhe einer vollen – die Knöpfe springen nicht unter dem Finger weg
+    const hk = key + '|' + format(); e.style.minHeight = '';
+    if (cur < pages - 1) { if (e.offsetHeight) hoehe.set(hk, e.offsetHeight); } else if (hoehe.get(hk)) e.style.minHeight = hoehe.get(hk) + 'px';
+  }
+  function step(e, dir) {
+    const key = 'p:' + e.dataset.seiten, pages = Math.ceil(itemsOf(e).length / perOf(e)), cur = state.get(key) || 0, n = Math.max(0, Math.min(pages - 1, cur + dir));
+    if (n === cur) return false;
+    state.set(key, n); layoutPager(e); hints(); return true;
+  }
+
+  // --------------------------- Scroll-Hinweis ------------------------------
+  // Wo ein Bereich scrollt und noch nicht am Ende ist, liegt unten ein weicher Verlauf (auf Touch gibt es keine Balken).
+  function hint(e) {
+    if (!e.isConnected) return;
+    const more = e.clientHeight > 0 && e.scrollHeight - e.clientHeight - e.scrollTop > 6;
+    let i = e._more && e._more.parentNode === e ? e._more : null;
+    if (!more) { if (i) i.remove(); return; }
+    if (!i) { i = e._more = document.createElement('i'); i.className = 'sc-more'; i.setAttribute('aria-hidden', 'true'); }
+    if (e.lastChild !== i) e.appendChild(i);
+  }
+  // Seitlich wischbare Leisten (Bauleiste auf dem Handy): Geht es rechts weiter, läuft der Rand weich aus
+  const QUER = '.bb-list, .bb-tabs', hintX = e => e.classList.toggle('sc-x', e.scrollWidth - e.clientWidth - e.scrollLeft > 6);
+  function hints() { for (const e of document.querySelectorAll(SCROLLER)) hint(e); for (const e of document.querySelectorAll(QUER)) hintX(e); if (obs) obs.takeRecords(); }
+
+  // ------------------------------ Beleben ----------------------------------
+  function apply(root) { markup(root); hints(); }
+  function markup(root) {
+    root = root || document;
+    for (const e of root.querySelectorAll('[data-reiter]')) if (!e._rt) setupTabs(e);
+    for (const e of root.querySelectorAll('[data-seiten]')) if (!e._pg) { e._pg = 1; layoutPager(e); }
+    for (const e of root.querySelectorAll('details[data-klapp]')) if (!e._kl) {
+      e._kl = 1; const k = 'k:' + e.dataset.klapp;
+      e.open = state.has(k) ? state.get(k) : e.hasAttribute('data-offen');
+      e.addEventListener('toggle', () => { state.set(k, e.open); hints(); });
+    }
+  }
+  function relayout() { for (const b of document.querySelectorAll('.rt-bar')) if (b.offsetParent) balance(b); for (const e of document.querySelectorAll('[data-seiten]')) if (e._pg) layoutPager(e); hints(); }
+
+  // Verborgenes Ziel sichtbar machen (Reiter wechseln, zur Seite blättern, Abschnitt aufklappen)
+  function zeige(el) {
+    let changed = false;
+    for (let p = el; p && p.parentElement; p = p.parentElement) {
+      const par = p.parentElement;
+      if (par._rt && p.classList.contains('rt-off') && showTab(par, p.dataset.rt)) changed = true;
+      if (par._pg && p.classList.contains('pg-off')) { state.set('p:' + par.dataset.seiten, Math.floor(itemsOf(par).indexOf(p) / perOf(par))); layoutPager(par); changed = true; }
+      if (par.tagName === 'DETAILS' && !par.open && p.tagName !== 'SUMMARY') { par.open = true; state.set('k:' + par.dataset.klapp, true); changed = true; }
+    }
+    if (changed) hints();
+    return changed;
+  }
+  // Liegt das Element in einem zugeklappten Abschnitt? (Sein Kasten hat dort trotzdem Maße – offsetParent allein genügt nicht.)
+  function zu(el) { for (let p = el; p && p.parentElement; p = p.parentElement) if (p.parentElement.tagName === 'DETAILS' && !p.parentElement.open && p.tagName !== 'SUMMARY') return true; return false; }
+  function griff(el) {
+    let g = null;
+    for (let p = el; p && p.parentElement; p = p.parentElement) {
+      const par = p.parentElement;
+      if (par._rt && p.classList.contains('rt-off')) g = par.querySelector(`:scope > .rt-bar > [data-rt="${p.dataset.rt}"]`);
+      else if (par._pg && p.classList.contains('pg-off')) g = par.querySelector(':scope > .pg-nav');
+      else if (par.tagName === 'DETAILS' && !par.open && p.tagName !== 'SUMMARY') g = par.querySelector('summary');
+    }
+    return g;   // der äußerste Griff: Er ist als einziger sicher sichtbar
+  }
+  function setze(art, key, v) { state.set(art + ':' + key, v); for (const e of document.querySelectorAll('[data-reiter],[data-seiten]')) { if (art === 'r' && e._rt && e.dataset.reiter === key) showTab(e, v); if (art === 'p' && e._pg && e.dataset.seiten === key) layoutPager(e); } }
+
+  // ------------------------------ Bedienung --------------------------------
+  const vis = e => !!(e && e.offsetParent);
+  function init() {
+    const ui = document.getElementById('ui'); if (!ui || obs) return;
+    document.addEventListener('click', e => {
+      const t = e.target.closest && e.target.closest('.rt-tab, .pg-nav [data-pg]'); if (!t) return;
+      e.stopPropagation(); if (t.disabled) return;
+      klick();
+      if (t.classList.contains('rt-tab')) showTab(t.parentElement.parentElement, t.dataset.rt); else step(t.parentElement.parentElement, +t.dataset.pg);
+    }, true);
+    window.addEventListener('keydown', e => {
+      if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+      const k = e.key, dir = k === 'PageDown' || k === 'ArrowRight' ? 1 : k === 'PageUp' || k === 'ArrowLeft' ? -1 : 0; if (!dir) return;
+      const modal = document.getElementById('modal-box'), arrow = k.startsWith('Arrow');
+      const scope = vis(modal) ? modal : arrow ? null : [...document.querySelectorAll('#ui .pop:not(.hidden):not(#dialog)')].find(vis) || (vis(document.getElementById('info')) ? document.getElementById('info') : null);
+      if (!scope) return;   // Pfeiltasten gehören im Spiel der Kamera – außerhalb von Dialogen blättert nur Bild auf/ab
+      const pg = [...scope.querySelectorAll('[data-seiten]')].find(x => vis(x) && x.querySelector(':scope > .pg-nav')), rt = [...scope.querySelectorAll('[data-reiter]')].find(x => vis(x) && x.querySelector(':scope > .rt-bar'));
+      const first = arrow ? rt || pg : pg || rt; if (!first) return;
+      e.preventDefault(); e.stopPropagation();
+      if (first === pg ? step(pg, dir) : stepTab(rt, dir)) klick();
+    }, true);
+    // Wischen: waagrecht über einer Liste blättert, über Reitern wechselt die Seite
+    let t0 = null;
+    document.addEventListener('touchstart', e => { const t = e.touches[0]; t0 = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, el: e.target, t: Date.now() } : null; }, { passive: true, capture: true });
+    document.addEventListener('touchend', e => {
+      const s = t0; t0 = null; if (!s || !s.el.closest) return;
+      const t = e.changedTouches[0], dx = t.clientX - s.x, dy = t.clientY - s.y;
+      if (Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(dy) * 1.8 || Date.now() - s.t > 800) return;
+      if (s.el.closest('input, select, textarea')) return;
+      for (let p = s.el; p && p !== document.body; p = p.parentElement) {
+        if (p.scrollWidth > p.clientWidth + 4 && /auto|scroll/.test(getComputedStyle(p).overflowX)) return;   // dort wird seitlich gescrollt
+        if (p._pg && p.querySelector(':scope > .pg-nav')) { if (step(p, dx < 0 ? 1 : -1)) klick(); return; }
+        if (p._rt && p.querySelector(':scope > .rt-bar')) { if (stepTab(p, dx < 0 ? 1 : -1)) klick(); return; }
+      }
+    }, { passive: true, capture: true });
+    document.addEventListener('scroll', e => { const t = e.target; if (t && t.nodeType === 1 && t.matches(SCROLLER)) { hint(t); if (obs) obs.takeRecords(); } else if (t && t.nodeType === 1 && t.matches(QUER)) hintX(t); }, true);
+    let rz = 0; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(relayout, 120); });
+    // Jede Änderung an der Oberfläche belebt neues Markup, bevor das Bild gezeichnet wird. Ausgenommen: was sich ständig ändert.
+    const QUIET = '#topbar, #floaters, #toasts, #arrow, #placebar';
+    let ht = 0;
+    obs = new MutationObserver(recs => {
+      if (!recs.some(r => r.target.nodeType === 1 && !r.target.closest(QUIET))) return;
+      markup(); obs.takeRecords();
+      if (!ht) ht = setTimeout(() => { ht = 0; hints(); }, 120);   // der Scroll-Hinweis misst das Layout – gebündelt, nicht bei jeder kleinen Änderung
+    });
+    obs.observe(ui, { childList: true, subtree: true });
+    apply();
+  }
+  return { reiter, liste, klapp, seite, apply, zeige, griff, zu, setze, je: jeSeite, format, init, relayout, TITEL, get: (art, key) => state.get(art + ':' + key) };
+})();
+
+
 /* ===================== 60_ui.js ===================== */
 __MOD = '60_ui';
 // ---------------------------------------------------------------------------
@@ -20053,7 +20302,7 @@ const Portraits = (() => {
 
 const UI = (() => {
   const $ = s => document.querySelector(s), el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
-  let root, hl = null, hlSel = null, hlTab = false, hlAuto = '', infoSel = null, infoHTML = '', infoT = 0, thumbs = {}, lastRes = {}, dlg = null, floaters = [], modalKind = null, demolishArm = 0, annexOpen = false;
+  let root, hl = null, hlSel = null, hlTab = false, hlAuto = '', infoSel = null, infoHTML = '', infoT = 0, thumbs = {}, lastRes = {}, dlg = null, floaters = [], modalKind = null, demolishArm = 0, annexOpen = false, infoPaged = null, tradeOrder = null;
   const ic = (n, cls = '') => `<img class="ic ${cls}" src="${Icons(n)}" alt="">`;
   const bar = (v, cls = '') => `<span class="bar ${cls}"><i style="width:${clamp(v, 0, 100).toFixed(0)}%"></i></span>`;
   const click = () => Sound.play('click');
@@ -20061,7 +20310,7 @@ const UI = (() => {
   // act[Name](sel, S) → Klick auf data-act="Name"; agent(a, S) → HTML-Zusatz im Bewohnerfenster; cow(c, S) → Zusatz im Kuhfenster;
   // settings: [{ key, label, hint, type: 'toggle' }] → zusätzliche Schalter ganz unten im Einstellungsdialog (Wert in settings[key], Bus 'settings')
   // almanach: [{ id, title, html: S => '…' }] → eigene Seiten im Almanach (6d_almanach.js)
-  const EXT = { info: {}, sel: {}, act: {}, agent: [], cow: [], settings: [], almanach: [] };
+  const EXT = { info: {}, sel: {}, act: {}, agent: [], cow: [], settings: [], almanach: [], bau: [] };
   // Bauleiste (Kategorien), Vorratsfenster, Meldungsprotokoll, Andockbereiche
   let bbUnlocked = [], bbCat = '', bbOpen = false, bbHTML = '', almHTML = '', chips = {}, pop = '', popHTML = '', log = [], unread = 0, lastToast = '', lastToastT = 0, layT = '', nowT = 0;
   const DOCK = { 'ev-panel': 'dock-left', 'kampf-hud': 'dock-left', 'zombie-hud': 'dock-top' };   // Leisten der Module → Andockbereich
@@ -20135,6 +20384,7 @@ const UI = (() => {
     $('#info').addEventListener('click', onInfoClick);
     $('#modal').addEventListener('click', e => { if (e.target.id === 'modal' && modalKind !== 'victory') closeModal(); });
     for (const id of ['hud', 'menu', 'modal']) $('#' + id).addEventListener('pointerdown', e => e.stopPropagation());
+    Seiten.init();
     Bus.on('toast', toast);
     Bus.on('produced', (res, n, at) => { if (Sim.S.mode !== 'menu') floater(`+${n} ${ic(res)}`, at.x, at.z); });
     Bus.on('sold', () => { infoHTML = ''; });
@@ -20150,7 +20400,9 @@ const UI = (() => {
     const missionList = (c, ci) => c.missions.map((ms, k) => {
       const exists = !!(ms.id && MISSIONS[ms.id]), open = exists && campOpen(ci) && (k === 0 || all || done[c.missions[k - 1].id]);
       return `<button class="mis ${done[ms.id] ? 'done' : ''}" data-m="mission:${ms.id || ''}" ${open ? '' : 'disabled'} title="${!exists ? 'Demnächst' : open ? 'Mission starten' : k === 0 ? 'Erst die vorige Kampagne meistern' : 'Erst die vorige Mission meistern'}"><i>${done[ms.id] ? '✔' : k + 1}</i>${ms.title}</button>`;
-    }).join('');
+    });
+    // Jede Kampagne schlägt die Seite mit ihrer nächsten offenen Mission auf
+    CAMPAIGNS.forEach((c, i) => { const k = c.missions.findIndex(ms => !done[ms.id]); Seiten.setze('p', 'kampagne' + i, Math.floor((k < 0 ? 0 : k) / Seiten.je(4))); });
     const m = $('#menu');
     m.innerHTML = `
       <button class="ibtn" id="btn-fs" data-m="fullscreen" data-fs title="Vollbild (F)">⛶</button>
@@ -20164,12 +20416,12 @@ const UI = (() => {
       <div id="campaigns">${CAMPAIGNS.map((c, i) => `
         <div class="camp wood ${playable(c) ? '' : 'locked'}" style="--cc:${c.color}">
           <div class="camp-n">Kampagne ${['I', 'II', 'III', 'IV', 'V'][i]}</div><h3>${c.title}</h3><p>${c.desc}</p>
-          ${playable(c) ? `<div class="mis-list">${missionList(c, i)}</div>` : ''}
+          ${playable(c) ? Seiten.liste('kampagne' + i, missionList(c, i), 4, 'mis-list') : ''}
           <div class="camp-f">${!playable(c) ? `${ic('lock')}<span>Demnächst</span>` : `<span>${c.missions.filter(ms => done[ms.id]).length} von ${c.missions.length} gemeistert</span>`}<small>${c.missions.length} Missionen</small></div>
         </div>`).join('')}</div>
       <div id="menu-foot">Alles in diesem Spiel – Landschaft, Figuren, Klänge und Musik – entsteht prozedural im Browser. <button class="linkbtn" data-m="feedback">Fehler melden · Rückmeldung</button><br>Spielstand: <button class="linkbtn" data-m="export">als Datei sichern</button> · <button class="linkbtn" data-m="import">aus Datei laden</button></div>`;
     m.onclick = e => { const b = e.target.closest('[data-m]'); if (b && !b.disabled) { click(); Bus.emit('ui:menu', b.dataset.m); } };
-    show('#menu', true); show('#hud', false);
+    show('#menu', true); show('#hud', false); Seiten.apply(m);
   }
   function hideMenu() { show('#menu', false); }
   function showHUD(on) { show('#hud', on); }
@@ -20225,7 +20477,7 @@ const UI = (() => {
     const l = dlg.lines[dlg.i];
     $('#dlg-portrait').src = Portraits(l.who); $('#dlg-name').textContent = PORTRAITS[l.who]; dlg.full = l.text; dlg.shown = 0; dlg.tick = 0; $('#dlg-text').textContent = '';
     $('#dlg-next').textContent = dlg.i === dlg.lines.length - 1 ? 'Auf geht’s ▸' : 'Weiter ▸';
-    const d = $('#dialog'); d.classList.remove('pop'); void d.offsetWidth; d.classList.add('pop');
+    const d = $('#dialog'); d.classList.remove('dlg-in'); void d.offsetWidth; d.classList.add('dlg-in');
   }
   const dialogOpen = () => !!dlg;
 
@@ -20238,13 +20490,19 @@ const UI = (() => {
     if (o.dataset.h !== html) { o.dataset.h = html; o.innerHTML = html; }
     show('#objectives', true);
   }
-  function highlight(sel) { if (hlSel === sel) return; hlSel = sel; hlTab = false; if (hl) hl.classList.remove('hl'); hl = null; }
-  const visible = e => !!(e && e.offsetParent && e.getBoundingClientRect().width);
+  function highlight(sel) { if (hlSel === sel) return; hlSel = sel; hlTab = false; hlAuto = ''; if (hl) hl.classList.remove('hl'); hl = null; }
+  const visible = e => !!(e && e.offsetParent && e.getBoundingClientRect().width) && !Seiten.zu(e);
   // Zielt die Hervorhebung auf ein Gebäude der Bauleiste, das in einer nicht geöffneten Kategorie liegt, geht die Kategorie einmal
   // von selbst auf; wechselt der Spieler danach woandershin, zeigt der Pfeil auf den Reiter.
   function resolveHighlight() {
-    let e = document.querySelector(hlSel); hlTab = false;
+    const all = [...document.querySelectorAll(hlSel)]; let e = all.find(visible) || all[0]; hlTab = false;
     if (visible(e)) return e;
+    // Das Ziel steht auf einer anderen Seite (Reiter, Blättern, eingeklappter Abschnitt): einmal von selbst dorthin blättern,
+    // danach zeigt der Pfeil auf den Reiter bzw. die Blätterknöpfe.
+    if (e && e.closest('#ui') && Seiten.griff(e)) {
+      if (hlAuto !== hlSel) { hlAuto = hlSel; if (Seiten.zeige(e) && visible(e)) return e; }
+      const g = Seiten.griff(e); if (visible(g)) { hlTab = true; return g; }
+    }
     const m = /^\[data-build="([\w-]+)"\]$/.exec(hlSel), t = m && m[1];
     if (!t || !bbUnlocked.includes(t) || !buildCats()) return null;
     const cat = Oberflaeche.catOf(t);
@@ -20254,7 +20512,7 @@ const UI = (() => {
   }
   function updateHighlight() {
     const a = $('#arrow');
-    if (hl && (!hl.isConnected || !visible(hl) || (hlTab && visible(document.querySelector(hlSel))))) { hl.classList.remove('hl'); hl = null; }
+    if (hl && (!hl.isConnected || !visible(hl) || (hlTab && [...document.querySelectorAll(hlSel)].some(visible)))) { hl.classList.remove('hl'); hl = null; }
     if (hlSel && !hl) { const e = resolveHighlight(); if (e) { hl = e; e.classList.add('hl'); } }
     if (!hl || !hlSel || dlg || modalKind) { a.classList.add('hidden'); return; }
     const r = hl.getBoundingClientRect(); if (!r.width) { a.classList.add('hidden'); return; }
@@ -20282,13 +20540,14 @@ const UI = (() => {
     }
     if (sel.kind === 'cow') {
       const c = sel.ref; if (!S.cows.includes(c)) return null;
-      return `<h3>${esc(c.name)}</h3><div class="sub">Milchkuh${c.stall ? '' : ' · herrenlos'}</div><div class="status${c.stall ? '' : ' bad'}">${c.stall ? STATE_COW[c.state] || '' : 'Hat keinen Stall – ein Kuhstall mit freiem Platz nimmt sie auf.'}</div><div class="row"><span>${ic('milch')} Milch</span>${bar(c.milk / BALANCE.milkMax * 100)}</div>${EXT.cow.map(f => f(c, S) || '').join('')}<button class="btn gold wide" data-act="milk" ${Sim.milkBlock(c.id) ? 'disabled' : ''} title="${Sim.milkBlock(c.id)}">${ic('milch')} Selber melken</button><div class="hint">${Sim.milkBlock(c.id) || 'Eine Kanne ist bereit.'} Kühe geben nur auf der Weide Milch. Bei Gewitter gehören sie in den Stall.</div>${(() => { const st = S.buildings.filter(q => q.type === 'stall' && q.prog >= 1 && q.id !== c.stall).map(q => ({ q, why: Sim.moveCowBlock(c.id, q.id), d: Math.round(Math.hypot(q.x - c.x, q.z - c.z)) })).sort((p, q) => p.d - q.d); return st.length ? `<div class="row"><span>Umstellen in</span></div>` + st.map(o => `<button class="btn wide" data-act="umstall:${o.q.id}" ${o.why ? 'disabled' : ''} title="${o.why}">Kuhstall, ${o.d} m entfernt (${S.cows.filter(x => x.stall === o.q.id).length} Kühe)</button>`).join('') : ''; })()}`;
+      return `<h3>${esc(c.name)}</h3><div class="sub">Milchkuh${c.stall ? '' : ' · herrenlos'}</div><div class="status${c.stall ? '' : ' bad'}">${c.stall ? STATE_COW[c.state] || '' : 'Hat keinen Stall – ein Kuhstall mit freiem Platz nimmt sie auf.'}</div><div class="row"><span>${ic('milch')} Milch</span>${bar(c.milk / BALANCE.milkMax * 100)}</div>${EXT.cow.map(f => f(c, S) || '').join('')}<button class="btn gold wide" data-act="milk" ${Sim.milkBlock(c.id) ? 'disabled' : ''} title="${Sim.milkBlock(c.id)}">${ic('milch')} Selber melken</button><div class="hint">${Sim.milkBlock(c.id) || 'Eine Kanne ist bereit.'} Kühe geben nur auf der Weide Milch. Bei Gewitter gehören sie in den Stall.</div>${(() => { const st = S.buildings.filter(q => q.type === 'stall' && q.prog >= 1 && q.id !== c.stall).map(q => ({ q, why: Sim.moveCowBlock(c.id, q.id), d: Math.round(Math.hypot(q.x - c.x, q.z - c.z)) })).sort((p, q) => p.d - q.d); return st.length ? `<div class="row"><span>Umstellen in</span></div>` + Seiten.liste('umstall', st.map(o => `<button class="btn wide" data-act="umstall:${o.q.id}" ${o.why ? 'disabled' : ''} title="${o.why}">Kuhstall, ${o.d} m entfernt (${S.cows.filter(x => x.stall === o.q.id).length} Kühe)</button>`), 3) : ''; })()}`;
     }
     if (sel.kind === 'bush') { const b = S.bushes[sel.ref]; return `<h3>Holunderstrauch</h3><div class="sub">Wild gewachsen am Bach</div><div class="row"><span>${ic('holunder')} Reife Dolden</span>${bar(b.n / BALANCE.bushMax * 100)}</div><div class="hint">Eine Sudhütte in der Nähe erntet die Dolden und kocht Sirup daraus.</div>`; }
     if (sel.kind === 'trader') return `<h3>Händler Xaver</h3><div class="sub">Fahrender Händler aus dem Tal</div><div class="status">${sel.ref.state === 'waiting' ? 'Wartet am Almhaus auf Kundschaft' : sel.ref.state === 'coming' ? 'Steigt den Saumpfad herauf' : 'Zieht zurück ins Tal'}</div>${sel.ref.state === 'waiting' ? `<button class="btn gold wide" data-act="trade">${ic('taler')} Handeln</button>` : ''}`;
     if (EXT.sel[sel.kind]) return EXT.sel[sel.kind](sel, S);
     const b = sel.ref; if (!S.buildings.includes(b)) return null;
     const d = BUILDINGS[b.type], host = b.host && Sim.getB(b.host); let h = `<h3>${Sim.prop(b, 'name')}</h3>${host ? `<div class="sub">Eingebaut: <a data-act="goto:${host.id}">${Sim.prop(host, 'name')}</a></div>` : ''}<div class="desc">${Sim.prop(b, 'desc') || d.desc}</div>`;   // eine Ausbaustufe darf ihre eigene Beschreibung mitbringen
+    for (const f of EXT.bau) h += f(b, S) || '';   // Zusatz unter der Beschreibung – in jedem Zustand, auch auf der Baustelle (z. B. „Wartet auf Material“)
     if (b.prog < 1 && b.rod && b.rod.left.length) return h + `<div class="row"><span>Bauplatz wird gerodet …</span><b>${b.rod.n - b.rod.left.length} von ${b.rod.n} Bäumen</b></div>${bar((b.rod.n - b.rod.left.length) / b.rod.n * 100)}<div class="hint">Der Bau beginnt, sobald die Bäume gefällt sind. Holzknechte in der Nähe roden zuerst hier – sonst greifen die Bauleute selbst zur Axt (langsam, ohne Bretter).</div>`;
     if (b.prog < 1) return h + `<div class="row"><span>Im Bau …</span>${bar(b.prog * 100)}</div>`;
     if (Sim.hpOf(b) < 1) {
@@ -20296,12 +20555,14 @@ const UI = (() => {
       h += `<div class="row"><span>Zustand</span>${bar(Sim.hpOf(b) * 100, Sim.hpOf(b) < 0.5 ? 'low' : '')}</div>${Sim.usable(b) ? '' : '<div class="status bad">Schwer beschädigt – der Betrieb steht still.</div>'}
         <button class="btn gold wide" data-act="repair" ${can ? '' : 'disabled'}>Reparieren (${Object.keys(rc).map(k => `${ic(k)} ${rc[k]}`).join(' ')})</button>`;
     }
+    const pg = Seiten.seite, paged = infoPaged === b;
     if (d.worker) {
-      const crew = Sim.crewOf(b), want = Sim.staffOf(b), max = Sim.maxStaff(b);
+      const crew = Sim.crewOf(b), want = Sim.staffOf(b), max = Sim.maxStaff(b); let h0 = h; h = '';
       h += crew.map(w => `<div class="row"><span>${d.worker}</span><b>${esc(w.name)}</b></div><div class="status">${esc(w.status)}</div>`).join('');
       if (max > 1 || want === 0) h += `<div class="row"><span>${ic('pop')} Personal</span><div class="seg"><button data-act="staff-" ${want > 0 ? '' : 'disabled'}>−</button><button class="on" disabled>${crew.length} / ${want}</button><button data-act="staff+" ${want < max ? '' : 'disabled'}>+</button></div></div>`;
       if (want === 0) h += `<div class="status">Der Betrieb ruht – niemand ist zugeteilt.</div>`;
       else if (crew.length < want) h += `<div class="status bad">${crew.length ? 'Es fehlen Leute' : 'Kein Arbeiter frei'} – baue oder erweitere eine Wohnhütte, dann zieht ein Knecht zu.</div>`;
+      h = h0 + pg('leute', h);
     }
     if (Sim.prop(b, 'housing')) { const res = S.agents.filter(a => a.home === b.id); h += `<div class="row"><span>${ic('pop')} Bewohner</span><b>${res.length} / ${Sim.prop(b, 'housing')}</b></div><div class="list">${res.map(a => a.name).join(', ') || '– noch niemand –'}</div>`;
       const noise = Sim.prop(b, 'annexNoise'), c0 = Sim.prop(b, 'comfort'), c1 = Sim.comfortOf(b);   // Betriebe im Wohnhaus stören ein wenig
@@ -20320,7 +20581,7 @@ const UI = (() => {
         const shared = S.buildings.filter(q => q.type === 'stall' && q !== b && mine && Sim.pastureOfStall(q) === mine).length;
         h += `<div class="row"><span>Weide</span><b>${mine ? Math.round(Math.hypot(mine.x - b.x, mine.z - b.z)) + ' m entfernt' : '–'}${b.weideFix ? '' : ' · automatisch'}</b></div>`;
         if (shared) h += `<div class="status">Teilt sich die Weide mit ${shared === 1 ? 'einem anderen Stall' : shared + ' anderen Ställen'} – eine weitere Weide entzerrt die Herden.</div>`;
-        if (weiden.length > 1) h += `<div class="row"><span>Weide wählen</span><div class="seg"><button class="${b.weideFix ? '' : 'on'}" data-act="weide:0">Auto</button>${weiden.map((o, i) => `<button class="${b.weideFix && mine === o.w ? 'on' : ''}" data-act="weide:${o.w.id}" title="${Math.round(o.d)} m entfernt">${i + 1}</button>`).join('')}</div></div><div class="hint">Die Weiden sind nach Entfernung nummeriert (1 = nächste).</div>`;
+        if (weiden.length > 1) h += `<div class="row"><span>Weide wählen</span><div class="seg wrap"><button class="${b.weideFix ? '' : 'on'}" data-act="weide:0">Auto</button>${weiden.map((o, i) => `<button class="${b.weideFix && mine === o.w ? 'on' : ''}" data-act="weide:${o.w.id}" title="${Math.round(o.d)} m entfernt">${i + 1}</button>`).join('')}</div></div><div class="hint">Die Weiden sind nach Entfernung nummeriert (1 = nächste).</div>`;
       }
       h += `<button class="btn gold wide" data-act="buycow" ${block ? 'disabled' : ''}>Kuh holen (${ic('taler')} ${BALANCE.cowPrice})</button>`;
       if (block) h += `<div class="status bad">${block}</div>`;
@@ -20332,19 +20593,21 @@ const UI = (() => {
     // Ausbau statt Neubau: höhere Stufe (mehr Betten) und Einbauten (Betrieb im Haus)
     const costHTML = c => Object.keys(c).map(k => `${ic(k)} ${c[k]}`).join(' ');
     const nl = Sim.nextLevel(b);
-    if (b.up) h += `<div class="row"><span>Wird ausgebaut …</span>${bar(100 - b.up / (nl && nl.time || 10) * 100)}</div>`;
-    else if (nl) h += `<button class="btn gold wide" data-act="upgrade" ${Object.keys(nl.cost).every(k => S.res[k] >= nl.cost[k]) ? '' : 'disabled'}>Ausbauen: ${nl.name} (${costHTML(nl.cost)})</button><ul class="perks">${Sim.ausbau.perks(b.type, b.lvl || 0).map(t => `<li>${t}</li>`).join('')}</ul><div class="hint">Umbauzeit ${nl.time || 10} s – der Betrieb läuft weiter, und die Alm braucht dafür keinen Bauplatz.</div>`;
     const slots = Sim.prop(b, 'annexSlots');
+    if (b.up) h += `<div class="row"><span>Wird ausgebaut …</span>${bar(100 - b.up / (nl && nl.time || 10) * 100)}</div>`;
+    else if (nl) h += pg('ausbau', `<button class="btn gold wide" data-act="upgrade" ${Object.keys(nl.cost).every(k => S.res[k] >= nl.cost[k]) ? '' : 'disabled'}>Ausbauen: ${nl.name} (${costHTML(nl.cost)})</button><ul class="perks">${Sim.ausbau.perks(b.type, b.lvl || 0).map(t => `<li>${t}</li>`).join('')}</ul><div class="hint">Umbauzeit ${nl.time || 10} s – der Betrieb läuft weiter, und die Alm braucht dafür keinen Bauplatz.</div>`);
     if (slots && !b.host) {
+      const h0 = h; h = '';
       // Einbauten: bei vielen Möglichkeiten klappt die Auswahl auf; jeder Eintrag nennt vorab, was der Betrieb als Einbau kann und kostet
-      const ax = Sim.annexesOf(b), opts = Sim.annexOptions(b), free = slots - ax.length, open = opts.length <= 3 || annexOpen || (hlSel || '').includes('annex:');
+      const ax = Sim.annexesOf(b), opts = Sim.annexOptions(b), free = slots - ax.length, open = opts.length <= 3 || annexOpen || paged || (hlSel || '').includes('annex:');   // auf der eigenen Seite „Einbauten“ steht die Auswahl immer offen
       if (ax.length || opts.length) h += `<div class="row"><span>Einbauten</span><b>${ax.length} / ${slots}</b></div>` + ax.map(q => `<button class="btn wide" data-act="goto:${q.id}">${BUILDINGS[q.type].name}${q.prog < 1 ? ' (im Bau)' : ''}</button>`).join('');
-      if (opts.length > 3) h += `<button class="btn wide" data-act="annexlist">${open ? '▾' : '▸'} Einbauen … <small>(${free > 0 ? opts.filter(o => o.ok).length + ' von ' + opts.length + ' möglich' : 'kein Platz frei'})</small></button>`;
-      if (open && opts.length) h += `<div class="annexlist">` + opts.slice().sort((p, q) => (q.ok ? 1 : 0) - (p.ok ? 1 : 0)).map(o => `<button class="btn wide" data-act="annex:${o.type}" ${o.ok ? '' : 'disabled'} title="${o.why}">${opts.length > 3 ? '' : 'Einbauen: '}${BUILDINGS[o.type].name} (${costHTML(o.cost)})</button><div class="anote${o.ok ? '' : ' bad'}">${o.ok ? Sim.ausbau.annexNotes(o.type, b).join(' · ') : o.why}</div>`).join('') + `</div>`;
+      if (opts.length > 3 && !paged) h += `<button class="btn wide" data-act="annexlist">${open ? '▾' : '▸'} Einbauen … <small>(${free > 0 ? opts.filter(o => o.ok).length + ' von ' + opts.length + ' möglich' : 'kein Platz frei'})</small></button>`;
+      if (open && opts.length) h += Seiten.liste('einbau', opts.slice().sort((p, q) => (q.ok ? 1 : 0) - (p.ok ? 1 : 0)).map(o => `<div><button class="btn wide" data-act="annex:${o.type}" ${o.ok ? '' : 'disabled'} title="${o.why}">${opts.length > 3 ? '' : 'Einbauen: '}${BUILDINGS[o.type].name} (${costHTML(o.cost)})</button><div class="anote${o.ok ? '' : ' bad'}">${o.ok ? Sim.ausbau.annexNotes(o.type, b).join(' · ') : o.why}</div></div>`), [3, 3, 2, 2], 'annexlist');
       const an = Sim.prop(b, 'annexNoise'); if (an && opts.length) h += `<div class="hint">Ein Betrieb im Wohnhaus spart den Bauplatz, stört aber die Bewohner (Lärm, Rauch): je Einbau bis zu ${an} Punkte weniger Wohnlichkeit.</div>`;
+      h = h0 + pg('einbauten', h);
     }
     if (b.host && host) { const n = Sim.ausbau.annexNotes(b.type, host).filter(t => !/kostet|zählt|braucht/.test(t)); if (n.length) h += `<div class="hint">Als Einbau: ${n.join(' · ')}. Der Einbau teilt das Schicksal des Hauses.</div>`; }
-    if (!d.fixed || b.host) h += `<button class="btn danger wide" data-act="demolish">${demolishArm > 0 ? 'Wirklich abreißen?' : 'Abreißen (halbe Kosten zurück)'}</button>`;
+    if (!d.fixed || b.host) { const dem = `<button class="btn danger wide" data-act="demolish">${demolishArm > 0 ? 'Wirklich abreißen?' : 'Abreißen (halbe Kosten zurück)'}</button>`; h += nl && !b.up ? pg('ausbau', dem) : dem; }
     return h;
   }
   function onInfoClick(e) {
@@ -20370,7 +20633,7 @@ const UI = (() => {
     infoHTML = ''; refreshInfo();
   }
   function select(sel) {
-    if (!sel || !infoSel || sel.ref !== infoSel.ref) annexOpen = false;
+    if (!sel || !infoSel || sel.ref !== infoSel.ref) { annexOpen = false; infoPaged = null; }
     infoSel = sel; Gfx.setSelection(sel); demolishArm = 0; infoHTML = '';
     if (sel && sel.kind === 'agent') Sim.S.flags.inspectedResident = true;
     if (sel && pop && small()) togglePop('');
@@ -20380,8 +20643,59 @@ const UI = (() => {
     const p = $('#info');
     const h = infoSel ? infoFor(infoSel) : null;
     if (!h) { if (infoSel) { infoSel = null; Gfx.setSelection(null); } show('#info', false); $('#hud').classList.remove('sel'); return; }
-    if (h !== infoHTML) { infoHTML = h; const y = p.scrollTop; p.innerHTML = `<button class="close" title="Schließen">✕</button>` + h; p.scrollTop = y; }
     show('#info', true); $('#hud').classList.add('sel');
+    if (h !== infoHTML) { infoHTML = h; renderInfo(p, h); }
+  }
+  // Aufbau des Infofensters: Kopf (Titel), darunter der Inhalt. Passt er nicht in die verfügbare Höhe und haben die Beiträge Seiten
+  // (UI.seite), wird daraus ein Fenster mit Reitern – der zuletzt gewählte Reiter bleibt je Gebäudetyp erhalten. Kurze Fenster bleiben einseitig.
+  function renderInfo(p, h) {
+    const sc = p.querySelector('.rt-page:not(.rt-off)') || p.querySelector('.ibody'), y = sc ? sc.scrollTop : 0;
+    const build = html => {
+      const tmp = el('div', '', html), head = el('div', 'ihead'), body = el('div', 'ibody');
+      while (tmp.firstElementChild && (tmp.firstElementChild.tagName === 'H3' || tmp.firstElementChild.classList.contains('sub'))) head.appendChild(tmp.firstElementChild);
+      while (tmp.firstChild) body.appendChild(tmp.firstChild);
+      p.innerHTML = `<button class="close" title="Schließen">✕</button>`; p.appendChild(head); p.appendChild(body);
+      Seiten.apply(p);
+      return body;
+    };
+    let body = build(h);
+    const ref = infoSel.ref, pages = () => body.querySelector(':scope > .iseite');
+    // (Handy quer: Für Reiter ist das Fenster zu niedrig – dort bleibt es bei einem Blatt, das in sich scrollt)
+    if (pages() && infoPaged !== ref && Seiten.format() !== 3 && body.scrollHeight > body.clientHeight + 2) {   // zu lang: ab jetzt (bis zur nächsten Auswahl) mit Reitern
+      infoPaged = ref; const h2 = infoFor(infoSel); if (h2) { infoHTML = h = h2; body = build(h); }
+    }
+    if (infoPaged === ref && pages()) {
+      const groups = new Map([['betrieb', el('section', 'rt-page')]]);
+      for (const n of [...body.childNodes]) {
+        if (n.nodeType === 1 && n.classList.contains('sc-more')) { n.remove(); continue; }   // Scroll-Hinweis des einseitigen Blatts
+        const id = n.nodeType === 1 && n.classList.contains('iseite') ? n.dataset.seite : 'betrieb';
+        if (!groups.has(id)) { const s = el('section', 'rt-page'); if (n.dataset.titel) s.dataset.titel = n.dataset.titel; groups.set(id, s); }
+        if (id === 'betrieb') groups.get(id).appendChild(n); else while (n.firstChild) groups.get(id).appendChild(n.firstChild);
+      }
+      const order = Object.keys(Seiten.TITEL), rank = id => order.includes(id) ? order.indexOf(id) : order.indexOf('ausbau') - 0.5;   // eigene Seiten der Module stehen vor „Ausbau“
+      const rt = el('div', 'rt irt'); rt.dataset.reiter = 'info:' + (ref && ref.type || infoSel.kind);
+      for (const id of [...groups.keys()].sort((a, b) => rank(a) - rank(b))) { const s = groups.get(id); s.dataset.rt = id; rt.appendChild(s); }
+      // Steht unter „Betrieb“ nur Beschreibung und Abreißen (alles andere hat eigene Seiten), schlägt das Fenster beim ersten Mal die inhaltsreichste Seite auf
+      if (Seiten.get('r', rt.dataset.reiter) === undefined && ![...groups.get('betrieb').children].some(c => !c.matches('.desc, .btn.danger'))) {
+        let best = null, n = 0; for (const [id, s] of groups) { const k = s.querySelectorAll('button, .row').length; if (id !== 'betrieb' && k > n) { n = k; best = id; } }
+        if (best) Seiten.setze('r', rt.dataset.reiter, best);
+      }
+      body.replaceWith(rt); Seiten.apply(p);
+      // Passt eine Seite trotz Reitern nicht, wandern ihre Erklärtexte (.hint) in einen Klappabschnitt am Seitenende
+      const key = rt.dataset.reiter, cur = (rt.querySelector('.rt-tab.on') || { dataset: {} }).dataset.rt;
+      for (const s of rt.querySelectorAll(':scope > .rt-page')) {
+        const hints = [...s.children].filter(c => c.classList.contains('hint')); if (!hints.length || !s.childElementCount) continue;
+        Seiten.setze('r', key, s.dataset.rt); if (s.scrollHeight <= s.clientHeight + 2) continue;
+        const d = el('details', 'klapp', `<summary>Gut zu wissen <small>${hints.length === 1 ? 'ein Hinweis' : hints.length + ' Hinweise'}</small></summary>`); d.dataset.klapp = `hilfe:${key}:${s.dataset.rt}`;
+        for (const x of hints) d.appendChild(x); s.appendChild(d);
+      }
+      // Reicht auch das nicht, schrumpft die Beschreibung auf zwei Zeilen – ein Klick darauf zeigt sie ganz (bleibt je Gebäudetyp gemerkt)
+      const dsc = rt.querySelector(':scope > .rt-page > .desc'), ds = dsc && dsc.parentElement;
+      if (dsc) { Seiten.setze('r', key, ds.dataset.rt); if (Seiten.get('k', 'desc:' + key) || ds.scrollHeight > ds.clientHeight + 2) { dsc.classList.add('kurz'); dsc.title = 'Klick: ganze Beschreibung'; dsc.classList.toggle('auf', !!Seiten.get('k', 'desc:' + key)); dsc.onclick = () => { Seiten.setze('k', 'desc:' + key, !dsc.classList.contains('auf')); dsc.classList.toggle('auf'); Seiten.apply(p); }; } }
+      if (cur) Seiten.setze('r', key, cur);
+    }
+    const now = p.querySelector('.rt-page:not(.rt-off)') || p.querySelector('.ibody'); if (now) now.scrollTop = y;
+    Seiten.apply(p);
   }
 
   // ------------------------------ Meldungen --------------------------------
@@ -20401,7 +20715,7 @@ const UI = (() => {
   function updateBadge() { const b = $('#btn-log .badge'); b.textContent = unread > 9 ? '9+' : unread; b.classList.toggle('hidden', !unread); }
   const hhmm = c => `${String(Math.floor(c)).padStart(2, '0')}:${String(Math.floor((c % 1) * 6) * 10).padStart(2, '0')}`;
   function logHTML() {
-    return `<button class="close" title="Schließen">✕</button><h3>Meldungen</h3>` + (log.length ? log.map(m => `<div class="lrow ${m.kind}"><small>Tag ${m.day} · ${hhmm(m.clock)}${m.n > 1 ? ' · ' + m.n + '×' : ''}</small>${esc(m.text)}</div>`).join('') : '<div class="hint">Noch ist nichts vorgefallen.</div>');
+    return `<button class="close" title="Schließen">✕</button><h3>Meldungen</h3>` + (log.length ? Seiten.liste('meldungen', log.map(m => `<div class="lrow ${m.kind}"><small>Tag ${m.day} · ${hhmm(m.clock)}${m.n > 1 ? ' · ' + m.n + '×' : ''}</small>${esc(m.text)}</div>`), [6, 5, 6]) : '<div class="hint">Noch ist nichts vorgefallen.</div>');
   }
 
   // ------------------------------ Vorratsfenster ----------------------------
@@ -20413,14 +20727,16 @@ const UI = (() => {
     const row = k => {
       const i = Oberflaeche.resInfo(k), v = Math.floor(S.res[k] || 0), sp = spoil[k], f = Oberflaeche.resFacts(k);
       const keep = !RES[k].perish ? '' : sp ? (sp.left <= 0 ? '<span class="bad">verdirbt gerade!</span>' : `verdirbt in ${std(sp.left)}`) : live ? '' : 'verdirbt nur, wenn das Jahr läuft';
-      return `<div class="vrow${v ? '' : ' zero'}" data-ware="${k}">${ic(k)}<div class="vn"><b>${RES[k].name}</b><small>${[i.use, i.from ? 'Woher: ' + i.from : ''].filter(Boolean).join(' ')}</small><small class="vf">${f.concat(keep || []).join(' · ')}</small></div><b class="vv">${v}</b></div>`;
+      // Zeile: Name, Kennwerte, Bestand; Zweck und Herkunft klappen auf Klick auf (bleibt je Ware gemerkt)
+      return `<details class="vrow${v ? '' : ' zero'}" data-klapp="ware:${k}" data-ware="${k}"><summary>${ic(k)}<div class="vn"><b>${RES[k].name}</b><small class="vf">${f.concat(keep || []).join(' · ')}</small></div><b class="vv">${v}</b></summary><div class="vd">${[i.use, i.from ? 'Woher: ' + i.from : ''].filter(Boolean).join(' ') || 'Dazu ist nichts weiter bekannt.'}</div></details>`;
     };
     const heads = S.agents.filter(a => !a.arriving).length || 1, meal = heads * BALANCE.eatPerHead * BALANCE.rations[S.ration];
     const food = FOOD.reduce((n, f) => n + Math.floor(S.res[f[0]] || 0) * f[1], 0), meals = Math.floor(food / meal);
     return `<button class="close" title="Schließen">✕</button><h3>Vorrat</h3>
       <div class="row"><span>Das Essen reicht für</span><b class="${meals < 8 ? 'bad' : ''}">${meals} Mahlzeiten</b></div>
       <div class="hint">${heads} ${heads === 1 ? 'Esser' : 'Esser'}, Rationen „${BALANCE.rationNames[S.ration]}“ – gegessen wird ${Math.round(BALANCE.dayLength / BALANCE.eatInterval)}-mal am Tag, das Billigste zuerst.</div>` +
-      Oberflaeche.resGroups().map(g => `<h4>${g.group.name}</h4>` + g.list.filter(k => !RES[k].when || RES[k].when(S)).map(row).join('')).join('');   // RES.x.when(S): Ware erscheint erst, wenn es sie gibt (z. B. Molke)
+      Seiten.reiter('vorrat', Oberflaeche.resGroups().map(g => { const l = g.list.filter(k => !RES[k].when || RES[k].when(S));   // RES.x.when(S): Ware erscheint erst, wenn es sie gibt (z. B. Molke)
+        return { id: g.group.id, titel: g.group.short || g.group.name, n: l.filter(k => Math.floor(S.res[k] || 0) > 0).length, html: l.length ? Seiten.liste('vorrat:' + g.group.id, l.map(row), [5, 4, 6]) : '' }; }));
   }
   function togglePop(which) {
     pop = pop === which ? '' : which; popHTML = '';
@@ -20433,7 +20749,7 @@ const UI = (() => {
   function updatePop() {
     if (!pop || !Sim.S) return;
     const h = pop === 'vorrat' ? vorratHTML(Sim.S) : logHTML();
-    if (h !== popHTML) { popHTML = h; const e = $(pop === 'vorrat' ? '#vorrat' : '#logpanel'), y = e.scrollTop; e.innerHTML = h; e.scrollTop = y; }
+    if (h !== popHTML) { popHTML = h; const e = $(pop === 'vorrat' ? '#vorrat' : '#logpanel'), y = e.scrollTop; e.innerHTML = h; Seiten.apply(e); e.scrollTop = y; }
   }
   // Andockbereiche: Leisten der Module (per Id aus DOCK oder über UI.dock) wandern in die linke Spalte und stapeln sich dort, statt sich
   // mit festen Abständen zu überlagern. Dazu die Maße für das Raster: --top (unter der oberen Leiste), --bar (Bau-/Platzierleiste), --bot.
@@ -20452,28 +20768,33 @@ const UI = (() => {
   function floater(html, x, z) { const e = el('div', 'floater', html); $('#floaters').appendChild(e); floaters.push({ e, x, z, t: 0 }); }
 
   // -------------------------------- Modal ----------------------------------
-  function openModal(kind, html) { modalKind = kind; $('#modal-box').innerHTML = html; $('#modal-box').className = 'wood panel m-' + kind; show('#modal', true); Bus.emit('ui:modal', true); }
+  function openModal(kind, html) { modalKind = kind; const box = $('#modal-box'); box.innerHTML = html; box.className = 'wood panel m-' + kind; box.scrollTop = 0; show('#modal', true); Seiten.apply(box); Bus.emit('ui:modal', true); }
   function closeModal() { if (!modalKind) return; modalKind = null; show('#modal', false); Bus.emit('ui:modal', false); }
   function tradeHTML() {
     const S = Sim.S, t = S.trader; if (!t || t.state !== 'waiting') return null;
     const tg = (S.mode === 'tutorial' && MISSIONS[S.mission] && MISSIONS[S.mission].tradeGoals) || {};   // Zielmarken der laufenden Mission
     const goal = k => tg[k] ? `<small>verkauft ${Math.min(Sim.stat('sold.' + k), tg[k])} / ${tg[k]}</small>` : '';
-    const row = (k, extra) => `<div class="trow">${ic(k, 'lg')}<div class="tn"><b>${RES[k].name}</b>${extra || ''}</div><div class="ts">Vorrat <b>${Math.floor(S.res[k])}</b></div><div class="tp${Sim.priceNow(k) < t.prices[k] - 0.05 ? ' low' : ''}" title="${Sim.priceNow(k) < t.prices[k] - 0.05 ? 'Der Markt ist gesättigt – für weitere Stücke zahlt der Händler weniger. Er erholt sich über die nächsten Tage.' : ''}">${ic('taler')} ${Sim.priceNow(k) < t.prices[k] - 0.05 ? Sim.priceNow(k).toFixed(1).replace('.', ',') + ' ↓' : t.prices[k]}</div>
+    const row = (k, extra) => `<div class="trow">${ic(k, 'lg')}<div class="tn"><b>${RES[k].name}</b>${extra || ''}<small class="t-stock">Vorrat ${Math.floor(S.res[k])}</small></div><div class="ts">Vorrat <b>${Math.floor(S.res[k])}</b></div><div class="tp${Sim.priceNow(k) < t.prices[k] - 0.05 ? ' low' : ''}" title="${Sim.priceNow(k) < t.prices[k] - 0.05 ? 'Der Markt ist gesättigt – für weitere Stücke zahlt der Händler weniger. Er erholt sich über die nächsten Tage.' : ''}">${ic('taler')} ${Sim.priceNow(k) < t.prices[k] - 0.05 ? Sim.priceNow(k).toFixed(1).replace('.', ',') + ' ↓' : t.prices[k]}</div>
       <div class="tb">${[1, 5, 999].map(n => `<button class="btn" data-sell="${k}:${n}" ${S.res[k] >= 1 ? '' : 'disabled'}>${n === 999 ? 'Alle' : n}</button>`).join('')}</div></div>`;
-    const brow = k => `<div class="trow">${ic(k, 'lg')}<div class="tn"><b>${RES[k].name}</b></div><div class="ts">Vorrat <b>${Math.floor(S.res[k])}</b></div><div class="tp">${ic('taler')} ${Sim.buyPrice(k)}</div>
+    // Verkaufsliste: Zielwaren der Mission, Bergkäse und Sirup vorn, dann was auf Lager ist, zuletzt der Rest – die Reihenfolge steht beim Öffnen fest, damit beim Verkaufen nichts springt
+    const all = ['bergkaese', 'sirup'].concat(RES_ORDER.filter(k => t.prices[k] > 0 && k !== 'bergkaese' && k !== 'sirup')), rank = k => tg[k] ? 0 : k === 'bergkaese' || k === 'sirup' ? 1 : S.res[k] >= 1 ? 2 : 3;
+    if (!tradeOrder) tradeOrder = all.map((k, i) => [rank(k), i, k]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+    const sell = tradeOrder.concat(all.filter(k => !tradeOrder.includes(k))).filter(k => all.includes(k) && (!RES[k].when || RES[k].when(S))), buy = RES_ORDER.filter(k => BALANCE.buy[k] > 0 && (!RES[k].when || RES[k].when(S)));
+    const brow = k => `<div class="trow">${ic(k, 'lg')}<div class="tn"><b>${RES[k].name}</b><small class="t-stock">Vorrat ${Math.floor(S.res[k])}</small></div><div class="ts">Vorrat <b>${Math.floor(S.res[k])}</b></div><div class="tp">${ic('taler')} ${Sim.buyPrice(k)}</div>
       <div class="tb">${[1, 5, 20].map(n => `<button class="btn" data-buy="${k}:${n}" ${S.res.taler >= Sim.buyPrice(k) ? '' : 'disabled'}>${n}</button>`).join('')}</div></div>`;
     return `<button class="close">✕</button><div class="t-head"><img src="${Portraits('xaver')}"><div><h2>Händler Xaver</h2><p>„Griaß di! Was host heit Guats für mi?“</p></div><div class="t-gold">${ic('taler', 'lg')}<b>${Math.floor(S.res.taler)}</b></div></div>
-      <h4>Verkaufen</h4>${row('bergkaese', goal('bergkaese'))}${row('sirup', goal('sirup'))}${RES_ORDER.filter(k => t.prices[k] > 0 && k !== 'bergkaese' && k !== 'sirup' && (!RES[k].when || RES[k].when(S))).map(k => row(k, goal(k))).join('')}
-      <h4>Kaufen</h4>${RES_ORDER.filter(k => BALANCE.buy[k] > 0 && (!RES[k].when || RES[k].when(S))).map(brow).join('')}`;
+      ${Seiten.reiter('handel', [{ id: 'verkauf', titel: 'Verkaufen', n: sell.filter(k => S.res[k] >= 1).length, html: Seiten.liste('handel:verkauf', sell.map(k => row(k, goal(k))), [8, 7, 5, 3]) },
+        { id: 'kauf', titel: 'Kaufen', n: buy.length, html: Seiten.liste('handel:kauf', buy.map(brow), [8, 7, 5, 3]) }])}`;
   }
   function openTrade() {
-    const h = tradeHTML(); if (!h) { toast('Der Händler ist noch nicht da.'); return; }
+    tradeOrder = null; const h = tradeHTML(); if (!h) { toast('Der Händler ist noch nicht da.'); return; }
+    Seiten.setze('r', 'handel', 'verkauf'); Seiten.setze('p', 'handel:verkauf', 0); Seiten.setze('p', 'handel:kauf', 0);
     openModal('trade', h); Sound.play('open');
     $('#modal-box').onclick = e => {
       if (e.target.closest('.close')) { click(); closeModal(); return; }
       const s = e.target.closest('[data-sell]'), b = e.target.closest('[data-buy]');
       if (s && !s.disabled) { const [k, n] = s.dataset.sell.split(':'); Sim.sell(k, +n); } else if (b && !b.disabled) { const [k, n] = b.dataset.buy.split(':'); Sim.buy(k, +n); } else return;
-      const nh = tradeHTML(); if (nh) $('#modal-box').innerHTML = nh; else closeModal();
+      const nh = tradeHTML(); if (nh) { $('#modal-box').innerHTML = nh; Seiten.apply($('#modal-box')); } else closeModal();
     };
   }
   function openSettings(set, onChange, back) {
@@ -20584,7 +20905,7 @@ const UI = (() => {
   }
   function reset() { lastRes = {}; log = []; unread = 0; updateBadge(); lastToast = ''; hlAuto = ''; bbOpen = false; if (pop) togglePop(''); select(null); highlight(null); floaters.forEach(f => f.e.remove()); floaters = []; $('#toasts').innerHTML = ''; dlg = null; show('#dialog', false); setObjectives(null); closeModal(); }
   return { init, update, reset, showMenu, hideMenu, showHUD, setBuildList, setPlacing, dialog, dialogOpen, nextDialog, setObjectives, highlight, select, toast, floater,
-    openTrade, openSettings, openPause, openEndless, victory, defeat, confirm, notice, cinematic, closeModal, openModal, ext: EXT, ic, bar, thumb, dock, togglePop, get log() { return log; }, refresh() { infoHTML = ''; refreshInfo(); }, get modal() { return modalKind; }, get selection() { return infoSel; } };
+    openTrade, openSettings, openPause, openEndless, victory, defeat, confirm, notice, cinematic, closeModal, openModal, ext: EXT, ic, bar, thumb, dock, togglePop, seite: Seiten.seite, seiten: Seiten, zeige(sel) { const e = [...document.querySelectorAll(sel)].find(x => !x.offsetParent) || document.querySelector(sel); return !!e && Seiten.zeige(e); }, get log() { return log; }, refresh() { infoHTML = ''; refreshInfo(); }, get modal() { return modalKind; }, get selection() { return infoSel; } };
 })();
 
 
@@ -20632,11 +20953,11 @@ const Oberflaeche = (() => {
   const groups = types => CATS.map(c => ({ cat: c, types: types.filter(t => catOf(t) === c.id) })).filter(g => g.types.length);
 
   const RES_GROUPS = [
-    { id: 'handel', name: 'Geld & Handelsware' },
+    { id: 'handel', name: 'Geld & Handelsware', short: 'Handel' },   // short: Aufschrift des Reiters im Vorratsfenster (sonst der Name)
     { id: 'nahrung', name: 'Nahrung' },
-    { id: 'rohstoff', name: 'Rohstoffe' },
-    { id: 'ausruestung', name: 'Ausrüstung' },
-    { id: 'sonstiges', name: 'Sonstiges' },
+    { id: 'rohstoff', name: 'Rohstoffe', short: 'Rohstoffe' },
+    { id: 'ausruestung', name: 'Ausrüstung', short: 'Ausrüstung' },
+    { id: 'sonstiges', name: 'Sonstiges', short: 'Sonstiges' },
   ];
   const RES_INFO = {
     taler:     { group: 'handel', core: 1, use: 'Für Kühe, Hühner, Ausbauten und alles, was der Händler bringt.', from: 'Verkauf beim Händler, Gäste im Berggasthaus.' },
@@ -21274,7 +21595,7 @@ const KampfView = (() => {
       <button class="btn gold wide" data-act="kMusterAll" ${free ? '' : 'disabled'}>Alle aufbieten (${free})</button>
       <button class="btn wide" data-act="kDismissAll" ${w.length ? '' : 'disabled'}>Alle entlassen</button>
       <button class="btn wide" data-act="kSelAll" ${w.length ? '' : 'disabled'}>Alle Wehrleute auswählen</button>
-      ${rosterHTML(S, false)}
+      ${UI.seite('wehr', rosterHTML(S, false), 'Wehrleute')}
       <div class="hint">Gewehre und Munition gibt es beim Händler. Wer kein Gewehr bekommt, kämpft mit Axt, Mistgabel oder Knüppel. Ohne Munition geht es in den Nahkampf.</div>`;
   };
   UI.ext.info.wachturm = (b, S) => {
@@ -21323,9 +21644,9 @@ const KampfView = (() => {
     const list = kf.roster(), on = kf.alarmed(), pats = full ? kf.patrol.list() : [];
     for (const r of list) { const a = Sim.getA(r.id); r.pat = kf.patrol.of(r.id); if (kf.patrol.resting(a)) { r.state = 'wehr'; r.rest = true; r.weapon = (a.duty.back || {}).arm || r.weapon; } }
     const patSel = r => !pats.length || !(r.state === 'wehr' || r.can) ? '' : `<select data-kpat="${r.id}" title="Streife zuteilen"><option value="0">– keine Streife –</option>${pats.map(p => `<option value="${p.id}" ${r.pat === p ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`;
-    const rows = list.map(r => `<div class="kampf-ros"><span><b>${esc(r.name)}</b> <small>${r.rest ? 'dienstfrei' : ROS[r.state] || r.state}${r.pat ? ' · ' + esc(r.pat.name) : ''}${r.state === 'wehr' || r.can ? ' · ' + ((K.weapons[r.weapon] || {}).name || '') : ''}</small></span>${patSel(r)}${r.state === 'wehr' ? `<button class="btn" data-kwho="${r.id}">Entlassen</button>` : `<button class="btn gold" data-kwho="${r.id}" ${r.can ? '' : 'disabled'}>Aufbieten</button>`}</div>`).join('');
-    if (!full) return `<h4>Wehrfähige</h4>${rows || '<div class="hint">Niemand da.</div>'}`;
-    return `<button class="close">✕</button><h2>Wehr-Übersicht</h2>${patrolsHTML(pats)}${rows || '<div class="hint">Es ist niemand auf der Alm, der zu den Waffen greifen könnte.</div>'}
+    const rows = list.map(r => `<div class="kampf-ros"><span><b>${esc(r.name)}</b> <small>${r.rest ? 'dienstfrei' : ROS[r.state] || r.state}${r.pat ? ' · ' + esc(r.pat.name) : ''}${r.state === 'wehr' || r.can ? ' · ' + ((K.weapons[r.weapon] || {}).name || '') : ''}</small></span>${patSel(r)}${r.state === 'wehr' ? `<button class="btn" data-kwho="${r.id}">Entlassen</button>` : `<button class="btn gold" data-kwho="${r.id}" ${r.can ? '' : 'disabled'}>Aufbieten</button>`}</div>`);
+    if (!full) return `<h4>Wehrfähige</h4>${rows.length ? UI.seiten.liste('wehr-info', rows, [6, 5, 4]) : '<div class="hint">Niemand da.</div>'}`;
+    return `<button class="close">✕</button><h2>Wehr-Übersicht</h2>${patrolsHTML(pats)}${rows.length ? UI.seiten.liste('wehr', rows, [9, 8, 6]) : '<div class="hint">Es ist niemand auf der Alm, der zu den Waffen greifen könnte.</div>'}
       <button class="btn ${on ? '' : 'gold'} wide" data-k="alarm">🔔 ${on ? 'Entwarnung – alle entlassen' : 'Sturm läuten – alle wecken und aufbieten'}</button><button class="btn wide" data-k="close">Schließen</button>
       <div class="hint">Auch wer schläft, lässt sich hier aufbieten. Nach der Entwarnung gehen nachts alle wieder ins Bett.</div>`;
   }
@@ -21909,10 +22230,12 @@ __MOD = '64_ereignisse_view';
     if (b.type === 'almhaus' && (S.res.medizin >= 1 || Sim.events.sick().length)) h += `<div class="row"><span>${UI.ic('medizin')} Medizin</span><b>${Math.floor(S.res.medizin)}</b></div>`;
     return h;
   }
+  let evNest = 0;
   function wrapInfo() {
     for (const t in BUILDINGS) {
       const old = UI.ext.info[t]; if (old && old.evWrapped) continue;
-      const f = (b, S) => (old ? old(b, S) || '' : '') + buildingInfo(b, S); f.evWrapped = true; UI.ext.info[t] = f;
+      // Hängt sich später ein anderes Modul an, wird erneut umhüllt – nur die äußerste Hülle steuert den Zusatz bei
+      const f = (b, S) => { evNest++; let h; try { h = old ? old(b, S) || '' : ''; } finally { evNest--; } return evNest ? h : h + buildingInfo(b, S); }; f.evWrapped = true; UI.ext.info[t] = f;
     }
   }
   UI.ext.agent.push((a, S) => {
@@ -22759,6 +23082,9 @@ __MOD = '67_almen_view';
   // ------------------------------ Infofenster ------------------------------
   const almInfo = (b, S) => {
     const a = Sim.almen.list().find(q => q.hut === b.id); if (!a) return '';
+    return UI.seite('alm', almRows(a, S));
+  };
+  const almRows = (a, S) => {
     let h = `<div class="row"><span>Alm</span><b>${a.name}</b></div>
       <div class="row"><span>Hauptgebäude</span><b>${a.main} / ${a.mainMax}</b></div>
       <div class="row"><span>Weiden</span><b>${a.pastures} / ${a.pastureMax}</b></div>`;
@@ -22988,10 +23314,10 @@ __MOD = '68_gaeste_view';
       <div class="row"><span>Ruf der Alm</span>${UI.bar(S.inn.rep, S.inn.rep < 25 ? 'low' : '')}</div><div class="row sm"><span>${repText(S.inn.rep)}</span><b>${S.inn.rep.toFixed(0)} / 100</b></div>
       <div class="row"><span>${UI.ic('taler')} Heute eingenommen</span><b>${inc.today}</b></div><div class="row sm"><span>gestern</span><b>${inc.yesterday}</b></div>
       <div class="row"><span>Zustrom</span></div><div class="status">${inflowText(S)}</div>
-      <div class="row big"><span>Ausschank</span><small>Vorrat · Preis</small></div>
+      ${UI.seite('karte', `<div class="row big"><span>Ausschank</span><small>Vorrat · Preis</small></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px">${G.menu().map(m => `<div class="seg"><button style="flex:1;padding:5px 6px;white-space:nowrap${m.on ? '' : ';opacity:.6'}" class="${m.on ? 'on' : ''}" data-act="ausschank_${m.res}" title="${short(m.res)}: ${m.on ? 'wird ausgeschenkt – zum Sperren klicken' : 'gesperrt – zum Freigeben klicken'}">${m.on ? '✔' : '✕'} ${UI.ic(m.res)} ${m.stock} · ${m.price} T</button></div>`).join('')}</div>
       <div class="row sm"><span>${G.menu().filter(m => !m.on).map(m => short(m.res)).join(', ') || 'Alles'} ${G.menu().some(m => !m.on) ? 'gesperrt' : 'freigegeben'}</span></div>
-      <div class="hint">Jeder Gast bestellt eine Speise und ein Getränk aus dem Vorrat der Alm – zu besseren Preisen als beim Händler (Bergkäse ${G.price('bergkaese')} statt ${BALANCE.prices.bergkaese}). Ein Bett kostet ${BALANCE.gaeste.bedPrice} Taler. Am liebsten ist ihnen frisch Gekochtes aus der Almküche – es bringt am meisten ein, und die Köchin kocht vor, wonach gefragt wird. Zufriedene Gäste mehren den Ruf, und der lockt mehr Wanderer herauf.</div>`;
+      <div class="hint">Jeder Gast bestellt eine Speise und ein Getränk aus dem Vorrat der Alm – zu besseren Preisen als beim Händler (Bergkäse ${G.price('bergkaese')} statt ${BALANCE.prices.bergkaese}). Ein Bett kostet ${BALANCE.gaeste.bedPrice} Taler. Am liebsten ist ihnen frisch Gekochtes aus der Almküche – es bringt am meisten ein, und die Köchin kocht vor, wonach gefragt wird. Zufriedene Gäste mehren den Ruf, und der lockt mehr Wanderer herauf.</div>`)}`;
   };
   UI.ext.info.lager_gaeste = (b, S) => {
     if (!S.inn) return '';
@@ -23487,9 +23813,11 @@ __MOD = '6a_jahr_view';
     if (!Y.active()) return '';
     const sun = Y.sun(), list = Y.spoilage();
     let s = `<div class="row"><span>Tagwerk im ${SEASONS[S.season].name}</span><b>${hhmm(sun[0])} – ${hhmm(sun[1])} Uhr</b></div>`;
-    s += list.map(e => `<div class="row sm"><span>${ic(e.res)} ${RES[e.res].name}</span><b class="${e.left <= 0 ? 'bad' : ''}">${e.left <= 0 ? 'verdirbt gerade!' : 'verdirbt in ' + span(e.left)}</b></div>`).join('');
+    const bald = list.filter(e => e.left <= 12);   // was heute noch verdirbt, steht immer da; die ganze Liste klappt auf
+    s += bald.map(e => `<div class="row sm"><span>${ic(e.res)} ${RES[e.res].name}</span><b class="bad">${e.left <= 0 ? 'verdirbt gerade!' : 'verdirbt in ' + span(e.left)}</b></div>`).join('');
+    s += UI.seiten.klapp('verderb', `Verderbliches im Vorrat <small>${list.length} ${list.length === 1 ? 'Ware' : 'Waren'}</small>`, list.map(e => `<div class="row sm"><span>${ic(e.res)} ${RES[e.res].name}</span><b class="${e.left <= 0 ? 'bad' : ''}">${e.left <= 0 ? 'verdirbt gerade!' : 'verdirbt in ' + span(e.left)}</b></div>`).join(''));
     s += `<div class="hint">Frisches verdirbt: Milch nach etwa einem Tag, Eier, Fisch und Wild nach zwei bis drei Tagen${S.season === 'winter' ? ' – in der Winterkälte hält alles dreimal so lang' : ''}. Käse, Sirup, Proviant und Mehl halten. ${PRICE_HINT[S.season] || ''}</div>`;
-    return s;
+    return UI.seite('jahr', s);
   });
   const HOLLER = { fruehling: 'Der Holunder blüht – gute Ernte.', sommer: 'Hochsommer: Die Blüte ist vorbei, die Beeren sind noch grün – die Sträucher geben wenig her.', herbst: 'Die Beeren sind reif – beste Erntezeit.', winter: 'Im Winter wächst nichts nach.' };
   chain('sudhuette', (b, S) => Y.active() ? `<div class="hint">${HOLLER[S.season]}</div>` : '');
@@ -24469,12 +24797,14 @@ const Almanach = (() => {
           d.levels ? `Ausbau: ${d.levels.map((l, i) => `${l.name} (${kosten(l.cost)}${Sim.ausbau.perks(t, i).length ? ': ' + Sim.ausbau.perks(t, i).join(', ') : ''})`).join(' → ')}` : '', d.annexOf && Sim.ausbau.hosts(t).length ? `Einbau möglich in: ${Sim.ausbau.hosts(t).map(h => h.name).join(', ')}` : '',
           Sim.ausbau.guests(t).length ? `nimmt als Einbau auf: ${Sim.ausbau.guests(t).map(name).join(', ')}` : '', d.small ? 'Kleinbau – zählt nicht zur Alm-Grenze' : ''].filter(Boolean);
         return `<div class="alm-card${locked ? ' locked' : ''}" data-typ="${t}"><img src="${UI.thumb(t)}" alt=""><div><b>${d.name}</b>${locked ? ' <small>(noch nicht freigeschaltet)</small>' : ''}<p>${d.desc || ''}</p><small>${facts.join(' · ')}</small></div></div>`; };
-      return `<h3>Gebäude</h3>` + Oberflaeche.groups(types).map(g => `<h4>${g.cat.name}</h4>` + g.types.map(card).join('')).join(''); } },
+      return `<h3>Gebäude</h3>` + gruppen('alm-gebaeude', Oberflaeche.groups(types).map(g => ({ id: g.cat.id, titel: g.cat.name, kurz: g.cat.short, n: g.types.length, html: g.types.map(card).join('') }))); } },
 
-    { id: 'waren', title: 'Waren', html: S => `<h3>Waren</h3>` + Oberflaeche.resGroups().map(g => `<h4>${g.group.name}</h4>` + g.list.map(k => { const i = Oberflaeche.resInfo(k), f = Oberflaeche.resFacts(k);
-      return `<div class="alm-card" data-ware="${k}">${ic(k)}<div><b>${RES[k].name}</b>${S ? ` <small>(Vorrat: ${Math.floor(S.res[k] || 0)})</small>` : ''}<p>${i.use}${i.from ? ` <i>Woher:</i> ${i.from}` : ''}</p><small>${f.join(' · ')}</small></div></div>`; }).join('')).join('') },
+    { id: 'waren', title: 'Waren', html: S => `<h3>Waren</h3>` + gruppen('alm-waren', Oberflaeche.resGroups().map(g => ({ id: g.group.id, titel: g.group.name, n: g.list.length, html: g.list.map(k => { const i = Oberflaeche.resInfo(k), f = Oberflaeche.resFacts(k);
+      return `<div class="alm-card" data-ware="${k}">${ic(k)}<div><b>${RES[k].name}</b>${S ? ` <small>(Vorrat: ${Math.floor(S.res[k] || 0)})</small>` : ''}<p>${i.use}${i.from ? ` <i>Woher:</i> ${i.from}` : ''}</p><small>${f.join(' · ')}</small></div></div>`; }).join('') }))) },
   ];
 
+  // Lange Seiten aus gleichartigen Karten: je Gruppe ein Reiter (5b_seiten.js); ohne den Baustein (Tests ohne DOM) untereinander mit Überschrift
+  function gruppen(key, l) { return typeof Seiten !== 'undefined' ? Seiten.reiter(key, l.map(g => ({ id: g.id, titel: g.kurz || g.titel, n: g.n, html: g.html }))) : l.map(g => `<h4>${g.titel}</h4>${g.html}`).join(''); }
   const pages = () => PAGES.filter(p => !p.need || p.need()).concat(UI.ext.almanach || []);
   function render(id, S) {
     const p = pages().find(q => q.id === id) || pages()[0];
@@ -24485,13 +24815,14 @@ const Almanach = (() => {
     if (id && pages().some(p => p.id === id)) cur = id;
     if (!pages().some(p => p.id === cur)) cur = pages()[0].id;
     const html = () => `<button class="close" title="Schließen">✕</button><h2>Almanach</h2>
-      <div class="alm-wrap"><div class="alm-nav">${pages().map(p => `<button class="${p.id === cur ? 'on' : ''}" data-alm="${p.id}">${p.title}</button>`).join('')}</div>
+      <div class="alm-wrap">${(typeof Seiten !== 'undefined' ? Seiten.liste : (k, r) => `<div class="alm-nav">${r.join('')}</div>`)('alm-nav', pages().map(p => `<button class="${p.id === cur ? 'on' : ''}" data-alm="${p.id}">${p.title}</button>`), [13, 12, 8, 7], 'alm-nav')}
       <div class="alm-body">${render(cur, Sim.S)}</div></div>`;
-    UI.openModal('almanach', html()); Sound.play('open');
+    const zeig = () => { if (typeof Seiten === 'undefined') return; const b = document.getElementById('modal-box'), on = b.querySelector('.alm-nav .on'); Seiten.apply(b); if (on) Seiten.zeige(on); };   // im Inhaltsverzeichnis zur Seite mit dem aufgeschlagenen Thema blättern
+    UI.openModal('almanach', html()); zeig(); Sound.play('open');
     const box = document.getElementById('modal-box');
     box.onclick = e => {
       const n = e.target.closest('[data-alm]');
-      if (n) { Sound.play('click'); cur = n.dataset.alm; box.innerHTML = html(); const on = box.querySelector('.alm-nav .on'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+      if (n) { Sound.play('click'); cur = n.dataset.alm; box.innerHTML = html(); zeig(); }
       else if (e.target.closest('.close')) { Sound.play('click'); UI.closeModal(); if (back) back(); }
     };
   }
@@ -24513,7 +24844,7 @@ __MOD = '6d_schwierigkeit_view';
     let h = prev ? prev(b, S) || '' : '';
     if (S.mode !== 'endless') return h;
     const cur = sw.info();
-    h += `<div class="row"><span>Schwierigkeit</span><b>${cur.name}</b></div><div class="seg" id="diff-row" style="margin:2px 0 4px">${sw.list().map(d => `<button style="flex:1;padding:6px 4px" class="${d.id === cur.id ? 'on' : ''}" data-act="diff_${d.id}">${d.name}</button>`).join('')}</div><div class="hint">${cur.desc}</div>`;
+    h += UI.seite('alm', `<div class="row"><span>Schwierigkeit</span><b>${cur.name}</b></div><div class="seg" id="diff-row" style="margin:2px 0 4px">${sw.list().map(d => `<button style="flex:1;padding:6px 4px" class="${d.id === cur.id ? 'on' : ''}" data-act="diff_${d.id}">${d.name}</button>`).join('')}</div><div class="hint">${cur.desc}</div>`);
     return h;
   };
   for (const d of sw.list()) UI.ext.act['diff_' + d.id] = () => {
@@ -25449,11 +25780,12 @@ const GaudiView = (() => {
       <div class="row"><div class="seg">${arts.map(k => `<button class="${D.art === k ? 'on' : ''}" data-act="gdArt_${k}" title="${G.block(k, { in: 1 }) || ''}">${winter && FESTE[k].winter ? FESTE[k].winter : FESTE[k].name}</button>`).join('')}</div></div>
       <div class="row"><span>Wann</span><div class="seg">${[0, 1, 2, 3].map(n => `<button class="${D.in === n ? 'on' : ''}" data-act="gdIn_${n}">${n === 0 ? 'Heute' : n === 1 ? 'Morgen' : `+${n} T.`}</button>`).join('')}</div></div>
       <div class="row sm"><span>Beginn ${uhr(pv.von)}, Aufbau ${Oberflaeche.num(FESTE[D.art].aufbau)} Stunden vorher · ${pv.vk === 'boden' ? 'am Tanzboden' : pv.vk === 'wirt' ? 'vor dem Gasthaus' : 'in der Stube'}</span></div>
+${UI.seiten.klapp('fest-tafel', `Tafel und Musik <small>${GB.tafel[D.tafel].name}${D.schnaps ? ' · Schnaps' : ''}${D.musi ? ` · ${D.musi} Musikanten` : ''}</small>`, `
       <div class="row"><span>Tafel</span><div class="seg">${GB.tafel.map((t, i) => `<button class="${D.tafel === i ? 'on' : ''}" data-act="gdTafel_${i}">${t.name}</button>`).join('')}</div></div>
       <div class="row sm"><span>Aufgetragen wird</span><b style="text-align:right">${take}</b></div>
       <div class="row"><span>${UI.ic('schnaps')} Schnaps</span><div class="seg"><button class="${D.schnaps ? 'on' : ''}" data-act="gdSchnaps1">Ja${D.schnaps ? ` (${pv.schnaps} / ${pv.schnapsSoll})` : ''}</button><button class="${D.schnaps ? '' : 'on'}" data-act="gdSchnaps0">Nein</button></div></div>
       <div class="row"><span>Musikanten aus dem Tal</span><div class="seg">${[0, 1, 2, 3, 4].map(n => `<button class="${D.musi === n ? 'on' : ''}" data-act="gdMusi_${n}">${n}</button>`).join('')}</div></div>
-      <div class="row sm"><span>Musik (${musikText(pv.musik)}): ${instList(pv.band)}</span></div>
+      <div class="row sm"><span>Musik (${musikText(pv.musik)}): ${instList(pv.band)}</span></div>`)}
       <div class="row"><span>Gäste aus dem Tal</span><b>etwa ${pv.gaeste}</b></div>
       <div class="row sm"><span>${UI.ic('bretter')} Brennholz ${pv.holz} / ${pv.holzSoll}${pv.kosten ? ` · Musikanten ${UI.ic('taler')} ${pv.kosten}` : ''}</span></div>
       <div class="row sm"><span>Wetter: ${pv.wetter.text}</span></div>
@@ -25471,13 +25803,13 @@ const GaudiView = (() => {
     if (!S.gaudi) return '';
     if (!Sim.usable(b)) return '<div class="status bad">Die Bretter sind hin – erst reparieren, dann tanzen.</div>';
     const mu = G.musicians(), hb = G.hireBlock(2), tal = mu.tal.length, f = G.fest(), busy = f && f.phase !== 'abbau';
-    return `${planPanel(S)}
+    return `${UI.seite('fest', planPanel(S))}${UI.seite('musik', `
       <div class="row big"><span>Musik</span></div>
       <div class="row sm"><span>Eigene Musikanten</span><b style="text-align:right">${mu.talente.map(t => `${esc(t.name)} (${GB.instr[t.inst]})`).join(', ') || 'niemand'}</b></div>
       <div class="row"><span>Feierabendmusik</span><div class="seg"><button class="${b.musi ? 'on' : ''}" data-act="gdAbend1">An</button><button class="${b.musi ? '' : 'on'}" data-act="gdAbend0">Aus</button></div></div>
       ${busy ? '' : `<button class="btn wide" data-act="gdHire" ${hb ? 'disabled' : ''} title="${hb}">${tal ? `${tal} Musikanten sind verpflichtet` : `Zwei Musikanten für heute Abend holen (${UI.ic('taler')} ${G.hireCost(2)})`}</button>`}
       ${common(S)}
-      <div class="hint">Feste bringen Ruf, Gäste aus dem Tal und Taler und stillen das Bedürfnis „Feiern“. Wer bis spät feiert und Schnaps trinkt, hat am nächsten Tag einen Kater – und wer zu oft feiert, dem reißt der Schlendrian ein.</div>`;
+      <div class="hint">Feste bringen Ruf, Gäste aus dem Tal und Taler und stillen das Bedürfnis „Feiern“. Wer bis spät feiert und Schnaps trinkt, hat am nächsten Tag einen Kater – und wer zu oft feiert, dem reißt der Schlendrian ein.</div>`, 'Musik')}`;
   };
   const chain = (type, fn) => { const prev = UI.ext.info[type]; UI.ext.info[type] = (b, S) => (prev ? prev(b, S) || '' : '') + (fn(b, S) || ''); };
   chain('wirtshaus', (b, S) => {
@@ -25488,7 +25820,7 @@ const GaudiView = (() => {
     if (tb && S.season !== 'winter') h += `${f ? festStatus(S, f) : ''}<button class="btn wide" data-act="goto:${tb.id}">Feste setzt du am Tanzboden an</button>`;
     else if (f && f.phase !== 'abbau' || D.open) h += planPanel(S) + (f && f.phase !== 'abbau' ? '' : '<button class="btn wide" data-act="gdOpen">Planung schließen</button>');
     else h += `<button class="btn wide" data-act="gdOpen">${S.season === 'winter' ? 'Stubenmusi ansetzen …' : 'Fest vor dem Gasthaus ansetzen …'}</button>`;
-    return h + common(S);
+    return UI.seite('fest', h + common(S));
   });
   UI.ext.info.brennerei = (b, S) => {
     if (!S.gaudi) return '';
@@ -25821,6 +26153,7 @@ const BergView = (() => {
   function overview(S) {
     const bg = Sim.berg, segsL = bg.segments(), ws = bg.storm(), falls = bg.falls(), P = Terrain.pass;
     let h = `<h3>Steig und Gipfel</h3><div class="sub">${Terrain.floors.length ? 'Bergalm – vom Tal zum Gipfel' : hg() ? 'Hochgebirge' : 'Gipfelanstieg auf den ' + esc(Terrain.summit.name)}</div>`;
+    const kopf = h; h = '';   // Seiten des Fensters (erst wenn es zu lang wird, werden Reiter daraus): Übersicht · Erschließung · Saumzug · Gipfelkreuz · Abschnitte
     if (ws) h += `<div class="status bad">${ws.phase === 'warn' ? 'Ein Wettersturz zieht auf!' : 'Wettersturz – wer oben ist, kehrt um.'}</div>`;
     if (P) h += `<div class="row"><span>${esc(P.name)}</span><b class="${bg.passOpen() ? '' : 'bad'}">${bg.passOpen() ? 'offen' : 'geschlossen'}</b></div>`;
     if (bg.snow() > 0.02) h += `<div class="row"><span>Neuschnee</span>${UI.bar(bg.snow() * 100)}</div>`;
@@ -25830,12 +26163,13 @@ const BergView = (() => {
     const zg = bg.zeug(), zu = bg.sperre();
     h += `<div class="row"><span>${UI.ic('bergzeug')} Bergzeug</span><b class="${zg.gesamt ? '' : 'bad'}">${zg.gesamt}${zg.unterwegs ? ` (${zg.unterwegs} unterwegs)` : ''}${zg.fuehrer ? ' · Führer hat eigenes' : ''}</b></div>`;
     if (zu) h += `<div class="status bad">Klettersteig gesperrt: ${esc(zu.text)}.</div>`;
+    const t0 = h; h = '';
     if (er.length > 1) h += '<div class="row"><span>Erschließung</span><b></b></div>' + er.map(e => `<div class="row sm"><span>${esc(e.name)}</span><b class="${e.stufe ? '' : 'bad'}">${esc(e.zustand)}</b></div>${UI.bar(e.stufe / 3 * 100, e.stufe ? '' : 'low')}`).join('') + (er.find(e => e.hinweis) ? `<div class="hint"><b>Nächster Schritt:</b> ${esc(er.find(e => e.hinweis).hinweis)}</div>` : '');
     if (fl.length) { const so = bg.soemmerung(); if (so.oben + so.platzOben > 0) h += `<div class="row"><span>Vieh am Hochleger</span><b>${so.oben} oben · ${so.unten} unten</b></div><div class="row"><button class="btn" style="flex:1" data-berg="auf" ${so.unten && so.platzOben ? '' : 'disabled'}>Auftrieb</button><button class="btn" style="flex:1" data-berg="ab" ${so.oben && so.platzUnten ? '' : 'disabled'}>Abtrieb</button></div><div class="hint">${so.bonus ? `Sommerweide: oben geben die Kühe jetzt ${Math.round(so.bonus * 100)} % mehr Milch.` : 'Die Sommerweide oben lohnt im Frühling und Sommer; im Herbst gehört das Vieh herunter.'}</div>`; }
-    if (fl.length && typeof SaumView !== 'undefined') h += SaumView.block(S);   // Bergalm: Saumzug zum Hochleger (6u_saumzug_view.js)
-    h += kreuzBlock(S) + '<div class="row"><span>Abschnitte</span><b>Sicherung</b></div>';
-    for (const s of segsL) h += `<button class="btn wide" data-berg="seg:${s.id}" style="display:flex;justify-content:space-between;gap:8px"><span>${s.klettern ? '🧗 ' : ''}${esc(s.name)} <small>· ${K.seg[s.gefahr].name}</small></span><b class="${s.klettern && !s.offen ? 'bad' : ''}">${s.job ? (s.job.wartet ? 'wartet auf Material' : 'Bau …') : s.klettern && !s.offen ? 'gesperrt' : pct(s.sicher)}</b></button>`;
-    return h + `<div class="hint">Abschnitt wählen (hier oder am Steig), um ihn zu sichern. Gesicherte Abschnitte sind bei Nebel und Neuschnee weniger gefährlich – Winter, Lawinen und Steinschlag setzen den Sicherungen zu. <b>Felsabschnitte</b> (🧗) sind erst mit „${K.secure.seil.name}“ gangbar; wer über Gletscher und Fels geht, nimmt sich ein <b>Bergzeug</b> aus dem Vorrat und bringt es wieder.</div>`;
+    const t1 = h, t2 = kreuzBlock(S), segBtns = [], tS = fl.length && typeof SaumView !== 'undefined' ? SaumView.block(S) : '';   // Bergalm: Saumzug zum Hochleger (6u_saumzug_view.js) – eigene Seite
+    h = '<div class="row"><span>Abschnitte</span><b>Sicherung</b></div>';
+    for (const s of segsL) segBtns.push(`<button class="btn wide" data-berg="seg:${s.id}" style="display:flex;justify-content:space-between;gap:8px"><span>${s.klettern ? '🧗 ' : ''}${esc(s.name)} <small>· ${K.seg[s.gefahr].name}</small></span><b style="white-space:nowrap" class="${s.klettern && !s.offen ? 'bad' : ''}">${s.job ? (s.job.wartet ? 'wartet auf Material' : 'Bau …') : s.klettern && !s.offen ? 'gesperrt' : pct(s.sicher)}</b></button>`);
+    return kopf + UI.seite('uebersicht', t0, 'Übersicht') + UI.seite('erschliessung', t1, 'Erschließung') + UI.seite('saumzug', tS, 'Saumzug') + UI.seite('kreuz', t2, 'Gipfelkreuz') + UI.seite('abschnitte', h + UI.seiten.liste('steig-abschnitte', segBtns, [5, 3, 4]) + `<div class="hint">Abschnitt wählen (hier oder am Steig), um ihn zu sichern. Gesicherte Abschnitte sind bei Nebel und Neuschnee weniger gefährlich – Winter, Lawinen und Steinschlag setzen den Sicherungen zu. <b>Felsabschnitte</b> (🧗) sind erst mit „${K.secure.seil.name}“ gangbar; wer über Gletscher und Fels geht, nimmt sich ein <b>Bergzeug</b> aus dem Vorrat und bringt es wieder.</div>`, 'Abschnitte');
   }
   UI.ext.sel.steig = (sel, S) => {
     if (!S.berg || !Sim.berg) return null;
@@ -26451,7 +26785,7 @@ const SchmuggelView = (() => {
   const hh = h => `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 6) * 10).padStart(2, '0')}`;
 
   // Eigene Warengruppe im Vorratsfenster (vor „Sonstiges“); leer bleibt sie unsichtbar
-  if (!Oberflaeche.RES_GROUPS.some(g => g.id === 'schwarz')) Oberflaeche.RES_GROUPS.splice(Oberflaeche.RES_GROUPS.length - 1, 0, { id: 'schwarz', name: 'Schmuggelware' });
+  if (!Oberflaeche.RES_GROUPS.some(g => g.id === 'schwarz')) Oberflaeche.RES_GROUPS.splice(Oberflaeche.RES_GROUPS.length - 1, 0, { id: 'schwarz', name: 'Schmuggelware', short: 'Schmuggel' });
 
   // -------------------------------- Symbole --------------------------------
   const sack = (g, c1, c2) => { g.fillStyle = c2; g.beginPath(); g.moveTo(14, 56); g.quadraticCurveTo(8, 30, 22, 20); g.lineTo(42, 20); g.quadraticCurveTo(56, 30, 50, 56); g.closePath(); g.fill(); g.fillStyle = c1; g.beginPath(); g.moveTo(18, 54); g.quadraticCurveTo(13, 32, 24, 23); g.lineTo(38, 23); g.quadraticCurveTo(46, 32, 42, 54); g.closePath(); g.fill(); g.strokeStyle = '#4a3320'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(21, 20); g.lineTo(26, 10); g.lineTo(38, 10); g.lineTo(43, 20); g.stroke(); g.beginPath(); g.moveTo(20, 20); g.lineTo(44, 20); g.stroke(); };
@@ -26814,9 +27148,9 @@ const SchmuggelView = (() => {
   function initDom() {
     if (hud) return;
     const st = document.createElement('style');
-    st.textContent = `#modal-box.m-schwarz{width:min(680px,100%);display:flex;flex-direction:column;max-height:calc(100vh - 24px);overflow:hidden}
-      .sw-tabs{display:flex;gap:4px;overflow-x:auto;touch-action:pan-x;padding-bottom:4px;flex:none}.sw-tabs button{font:inherit;color:var(--cream);background:linear-gradient(#5a4028,#3a2616);border:2px solid var(--iron);border-radius:7px;padding:6px 10px;cursor:pointer;white-space:nowrap;min-height:36px}
-      .sw-tabs button.on{background:linear-gradient(#e2b54a,#9a6a18);color:#2a1a06;font-weight:700}.sw-body{overflow:auto;flex:1;min-height:0;padding-right:4px}.sw-body .btn{margin:2px}.sw-body .btn.wide{margin:6px 0}
+    st.textContent = `#modal-box.m-schwarz{width:min(680px,100%);display:flex;flex-direction:column;max-height:calc(100dvh - 24px);overflow:hidden}
+      .sw-tabs{display:flex;flex-wrap:wrap;gap:4px;padding-bottom:6px;flex:none}.sw-tabs button{font:inherit;color:var(--cream);background:linear-gradient(#5a4028,#3a2616);border:2px solid var(--iron);border-radius:7px;padding:6px 10px;cursor:pointer;white-space:nowrap;min-height:36px}
+      .sw-tabs button.on{background:linear-gradient(#e2b54a,#9a6a18);color:#2a1a06;font-weight:700}.sw-body{overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;flex:1;min-height:0;padding-right:6px}.sw-body .btn{margin:2px}.sw-body .btn.wide{margin:6px 0}
       .sw-lage{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13.5px;padding:6px 9px;border-radius:7px;background:rgba(0,0,0,.28);margin-bottom:4px}
       #schwarz-hud{display:flex;flex-direction:column;gap:5px;align-items:flex-start;max-width:min(360px,62vw);pointer-events:auto}
       #schwarz-hud .sw-line{padding:5px 10px;border-radius:8px;background:rgba(38,26,16,.9);border:2px solid #7a6ca8;color:#f6ead2;font:600 13.5px Georgia,serif;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -27149,6 +27483,7 @@ const KriseView = (() => {
     const Y = S.krise, on = K.an(), j = K.jahr(), wb = K.winterbericht(), sn = K.schnee(), om = K.vorzeichen(), p = pending(S), ap = K.alarmplan();
     let h = `<button class="close">✕</button><h2>Lage</h2>`;
     if (p.length) h += `<h4>Zu entscheiden</h4>` + p.map(q => `<div class="row"><span><b>${q.text}</b>${q.frist ? ` – noch ${mmss(q.frist)}` : ''}</span><button class="btn gold" data-l="frage:${q.art}">${q.knopf}</button></div>`).join('');
+    const kopf = h; h = '';   // Reiter: Jahr & Winter · Obrigkeit & Nachbarn · Verteidigung
     if (on.jahre) {
       h += `<h4>Das Jahr</h4><div class="row"><span><b>${j.name}</b> (${j.n}. Jahr)</span><b>${SEASONS[S.season].name}</b></div><div class="hint" style="margin-top:2px">${j.text}</div>` + om.map(z => `<div class="kr-om">${esc(z.text)}</div>`).join('');
       if (!om.length) h += `<div class="hint">Noch hat niemand Zeichen gesehen. Im Herbst zeigt sich, was der Winter und das nächste Jahr bringen.</div>`;
@@ -27163,6 +27498,7 @@ const KriseView = (() => {
         <div class="row"><span>Schneelast auf ${sn.daecher.length} Dächern (höchste)</span>${UI.bar(worst * 100, worst > 0.6 ? 'low' : '')}<button class="btn" data-l="daecher" ${sn.daecher.some(d => !d.auftrag) ? '' : 'disabled'}>Alle abschaufeln</button></div>
         <div class="row"><span>Von selbst räumen (bindet Leute)</span><div class="seg"><button class="${sn.auto ? '' : 'on'}" data-l="auto:0">Aus</button><button class="${sn.auto ? 'on' : ''}" data-l="auto:1">An</button></div></div>`;
     }
+    const t1 = h; h = '';
     if (on.obrigkeit || Y.ford || Y.ob.rel) {
       const ob = K.obrigkeit(), f = K.forderung();
       h += `<h4>Obrigkeit</h4><div class="row"><span>Beziehung: <b>${ob.haltung}</b> (${ob.rel > 0 ? '+' : ''}${Math.round(ob.rel)})</span>${UI.bar((ob.rel + 100) / 2, ob.rel < -10 ? 'low' : '')}</div>`;
@@ -27181,11 +27517,12 @@ const KriseView = (() => {
       if (n.bote) return s + `<div class="status">${esc(n.bote)} ist als Bote unterwegs.</div></div>`;
       return s + `<div class="kr-btns"><button class="btn" data-l="nb:tausch:${n.id}">Tauschen</button><button class="btn" data-l="nb:hilfe:${n.id}">${n.bitte && n.bitte.was === 'wehr' ? 'Beistehen' : 'Helfen'}</button><button class="btn" data-l="nb:bitte:${n.id}">Bitten</button>${n.bund ? '' : `<button class="btn" data-l="nb:bund:${n.id}">Bündnis</button>`}</div></div>`;
     }).join('') + `</div><div class="hint">Ein Bote braucht einige Stunden hin und zurück und trägt höchstens ${B.bote.last} Stück. Verbündete kommen, wenn die Sturmglocke geht.</div>`;
+    const t2 = h; h = '';
     h += `<h4>Verteidigung</h4><div class="row"><span>Alarmplan: bei Sturmläuten Vieh in den Stall</span><div class="seg"><button class="${ap.an ? '' : 'on'}" data-l="plan:0">Aus</button><button class="${ap.an ? 'on' : ''}" data-l="plan:1">An</button></div></div>
       <div class="status${ap.ring ? '' : ' bad'}">${ap.ring ? 'Die Palisade schließt das Almhaus ein – Plünderer müssen erst durchs Tor.' : 'Keine geschlossene Palisade ums Almhaus: Marodeure kommen ungehindert an die Vorräte.'}</div>`;
     const k = K.kennzahlen();
     h += `<h4>Was bleibt</h4><div class="hint" style="margin-top:2px">Geholfen ${k.geholfen} · gegeben ${k.gegeben} · aufgenommen ${k.aufgenommen} · abgewiesen ${k.abgewiesen} · geliefert ${k.geliefert} · widersetzt ${k.widersetzt} · verloren ${k.verloren} · Bündnisse ${k.buendnisse}</div>`;
-    return h;
+    return kopf + UI.seiten.reiter('lage', [{ id: 'jahr', titel: 'Jahr & Winter', html: t1 }, { id: 'nachbarn', titel: 'Obrigkeit & Nachbarn', html: t2 }, { id: 'wehr', titel: 'Verteidigung', html: h }]);
   }
   function lage() {
     const S = Sim.S; if (!S || !S.krise) return;
@@ -27231,14 +27568,14 @@ const KriseView = (() => {
   chain('almhaus', (b, S) => {
     if (!K.active()) return '';
     const wb = K.winterbericht(), j = K.jahr();
-    return `<div class="row"><span>${dot(wb.ampel)} Winterbericht</span><b class="${wb.ampel === 'rot' ? 'bad' : ''}">${wb.ampel === 'gruen' ? 'Vorräte reichen' : wb.ampel === 'gelb' ? 'wird knapp' : 'reicht nicht'}</b></div><div class="hint" style="margin-top:2px">${wb.text}${j.aktiv ? ' ' + j.name + '.' : ''}</div><button class="btn wide" data-act="krLage">${ic('lage')} Lage</button>`;
+    return UI.seite('jahr', `<div class="row"><span>${dot(wb.ampel)} Winterbericht</span><b class="${wb.ampel === 'rot' ? 'bad' : ''}">${wb.ampel === 'gruen' ? 'Vorräte reichen' : wb.ampel === 'gelb' ? 'wird knapp' : 'reicht nicht'}</b></div><div class="hint" style="margin-top:2px">${wb.text}${j.aktiv ? ' ' + j.name + '.' : ''}</div><button class="btn wide" data-act="krLage">${ic('lage')} Lage</button>`);
   });
   chain('speicher', (b, S) => {
     const sp = K.speicher(), keys = RES_ORDER.filter(k => K.storable(k) && ((sp.lager[k] || 0) > 0 || Math.floor(S.res[k] || 0) >= 1 || sp.soll[k]));
     let s = `<div class="row"><span>Eingelagert</span><b>${Math.round(sp.used)} / ${sp.cap}</b></div><div class="row">${UI.bar(sp.cap ? sp.used / sp.cap * 100 : 0)}</div>`;
-    s += keys.map(k => `<div class="kr-st">${ic(k)}<span>${RES[k].name}: <b>${sp.lager[k] || 0}</b> <small>(offen ${Math.floor(S.res[k] || 0)}${sp.soll[k] ? ', Soll ' + sp.soll[k] : ''})</small></span><button class="btn" data-act="krOut_${k}" ${sp.lager[k] ? '' : 'disabled'} title="5 auslagern">−5</button><button class="btn" data-act="krIn_${k}" ${Math.floor(S.res[k] || 0) >= 1 && sp.frei >= 1 ? '' : 'disabled'} title="5 einlagern">+5</button><button class="btn" data-act="krSoll_${k}" title="Sollbestand: füllt sich aus Überschüssen selbst auf (0 → 10 → 20 → 40 → aus)">Soll</button></div>`).join('');
+    s += UI.seiten.liste('speicher', keys.map(k => `<div class="kr-st">${ic(k)}<span>${RES[k].name}: <b>${sp.lager[k] || 0}</b> <small>(offen ${Math.floor(S.res[k] || 0)}${sp.soll[k] ? ', Soll ' + sp.soll[k] : ''})</small></span><button class="btn" data-act="krOut_${k}" ${sp.lager[k] ? '' : 'disabled'} title="5 auslagern">−5</button><button class="btn" data-act="krIn_${k}" ${Math.floor(S.res[k] || 0) >= 1 && sp.frei >= 1 ? '' : 'disabled'} title="5 einlagern">+5</button><button class="btn" data-act="krSoll_${k}" title="Sollbestand: füllt sich aus Überschüssen selbst auf (0 → 10 → 20 → 40 → aus)">Soll</button></div>`), [6, 5, 4]);
     if (!keys.length) s += `<div class="status">Noch liegt nichts da, was sich einlagern ließe.</div>`;
-    return s + `<div class="hint">Im Speicher verdirbt nichts; Mäuse, Hochwasser und Plünderer kommen nicht heran. Gegessen, verheizt und verfüttert wird daraus erst, wenn das offene Lager leer ist. Der Vorratsmeister dörrt Holunder zu ${RES.doerrobst.name} und Wild oder Fisch zu ${RES.doerrfleisch.name} – beides hält unbegrenzt. Frische Milch lässt sich nicht einlagern.</div>`;
+    return UI.seite('lager', s + UI.seiten.klapp('speicher-hilfe', 'So arbeitet der Speicher', `<div class="hint" style="margin-top:0">Im Speicher verdirbt nichts; Mäuse, Hochwasser und Plünderer kommen nicht heran. Gegessen, verheizt und verfüttert wird daraus erst, wenn das offene Lager leer ist. Der Vorratsmeister dörrt Holunder zu ${RES.doerrobst.name} und Wild oder Fisch zu ${RES.doerrfleisch.name} – beides hält unbegrenzt. Frische Milch lässt sich nicht einlagern.</div>`));
   });
   const snowInfo = (b, S) => !(b.schnee > 0.05) ? '' : `<div class="row"><span>Schneelast</span>${UI.bar(b.schnee * 100, b.schnee >= B.schnee.warn ? 'low' : '')}</div>${b.schnee >= B.schnee.warn ? '<div class="status bad">Die Balken ächzen – bei voller Last bricht das Dach ein.</div>' : ''}<button class="btn wide" data-act="krDach" ${b.raeum ? 'disabled' : ''}>${b.raeum ? 'Wird abgeschaufelt …' : 'Dach abschaufeln'}</button>`;
   UI.ext.act.krDach = sel => { K.schaufeln(sel.ref.id); };
@@ -30753,7 +31090,7 @@ const Feedback = (() => {
       <input class="fb-in" id="fb-title" maxlength="90" placeholder="Kurzer Titel" value="${esc(st.title)}">
       <textarea class="fb-in" id="fb-body" rows="6" maxlength="4000" placeholder="${esc(KINDS[st.kind][1])}">${esc(st.body)}</textarea>
       <label class="fb-chk"><input type="checkbox" id="fb-ctx" ${st.ctx ? 'checked' : ''}> Technische Angaben anhängen (Version, Browser, Spielstand in Stichworten)</label>
-      ${st.ctx ? `<pre class="fb-ctx">${esc(context())}</pre>` : ''}
+      ${st.ctx ? Seiten.klapp('rueckmeldung-angaben', 'Was mitgeschickt wird', `<pre class="fb-ctx">${esc(context())}</pre>`) : ''}
       <button class="btn gold wide" data-fx="github">Auf GitHub melden</button>
       <button class="btn wide" data-fx="copy">Text kopieren</button>
       <div class="hint">„Auf GitHub melden“ öffnet ein vorausgefülltes Formular in einem neuen Fenster – abgeschickt wird erst dort, mit einem GitHub-Konto. Ohne Konto: Text kopieren und auf anderem Weg schicken.</div>`;
@@ -31315,8 +31652,8 @@ __MOD = '6u_saumzug_view';
 // Lieferungen, Zustand des Wegs. Baustellen, Ausbauten und Reparaturen oben zeigen „Wartet auf Material (3 Bretter fehlen)“.
 // Dazu Bretterstapel am Lager oben, am Fuß der Geländestufe und an wartenden Baustellen. Logik: 2n_saumzug.js (Sim.saum).
 //
-// Der Hinweis im Gebäudefenster hängt an der Beschreibung (Sim.prop(b, 'desc')): Das Fenster einer Baustelle kennt keinen eigenen
-// Erweiterungspunkt (60_ui.js zeigt dort nur „Im Bau …“), die Beschreibung steht aber in jedem Zustand darüber.
+// Der Hinweis im Gebäudefenster kommt über UI.ext.bau (60_ui.js): Er steht gleich unter der Beschreibung, auch auf der Baustelle.
+// Im Fenster „Steig und Gipfel“ ist der Block die Seite „Saumzug“, im Fenster der Almhütte die Seite „Lager“ (5b_seiten.js).
 // Für Prüfskripte: SaumView.block(S) (HTML), SaumView.info() → { stapel }.
 // ---------------------------------------------------------------------------
 const SaumView = (() => {
@@ -31362,17 +31699,15 @@ const SaumView = (() => {
     Sound.play('click'); UI.refresh();
   });
 
-  // Hinweis im Gebäudefenster (Baustelle, Ausbau, Reparatur oben): hängt an der Beschreibung
-  const prop0 = Sim.prop;
-  Sim.prop = (b, key) => {
-    const v = prop0(b, key);
-    if (key !== 'desc' || !b || !b.mat || !an()) return v;
-    const f = M().fehlt(b); if (!f || !Object.keys(f).length) return v;
+  // Hinweis im Gebäudefenster (Baustelle, Ausbau, Reparatur oben): gleich unter der Beschreibung, auch solange gebaut wird (UI.ext.bau)
+  UI.ext.bau.push(b => {
+    if (!b.mat || !an()) return '';
+    const f = M().fehlt(b); if (!f || !Object.keys(f).length) return '';
     const was = b.mat.up ? 'Der Ausbau beginnt' : b.mat.rep ? 'Ausgebessert wird' : 'Der Bau geht weiter';
-    return (v || BUILDINGS[b.type].desc || '') + `</div><div class="status bad">${M().fehltText(f)}. ${was}, sobald die Träger es über die Stufe gebracht haben.</div><div>`;
-  };
+    return `<div class="status bad">${M().fehltText(f)}. ${was}, sobald die Träger es über die Stufe gebracht haben.</div>`;
+  });
   // Almhütte am Hochleger: das Lager oben
-  { const prev = UI.ext.info.almhuette; UI.ext.info.almhuette = (b, S) => (prev ? prev(b, S) || '' : '') + (an() && Terrain.region(b.x, b.z) === 'hoch' ? block(S, true) + '<button class="btn wide" data-berg="open">Erschließung · Steig und Gipfel</button>' : ''); }
+  { const prev = UI.ext.info.almhuette; UI.ext.info.almhuette = (b, S) => (prev ? prev(b, S) || '' : '') + (an() && Terrain.region(b.x, b.z) === 'hoch' ? UI.seite('lager', block(S, true) + '<button class="btn wide" data-berg="open">Erschließung · Steig und Gipfel</button>') : ''); }
   UI.ext.agent.push(a => {
     const d = a.duty; if (!d || d.k !== 'saum' || !an()) return '';
     return `<div class="status">Träger im Saumzug${d.load ? `: ${d.load.n} ${name(d.load.res)} ${wohin(d.to)}` : ' – holt die nächste Traglast am Almhaus'}.</div>`;
