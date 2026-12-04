@@ -139,10 +139,12 @@
     if (b.type === 'almhaus' && (S.res.medizin >= 1 || Sim.events.sick().length)) h += `<div class="row"><span>${UI.ic('medizin')} Medizin</span><b>${Math.floor(S.res.medizin)}</b></div>`;
     return h;
   }
+  let evNest = 0;
   function wrapInfo() {
     for (const t in BUILDINGS) {
       const old = UI.ext.info[t]; if (old && old.evWrapped) continue;
-      const f = (b, S) => (old ? old(b, S) || '' : '') + buildingInfo(b, S); f.evWrapped = true; UI.ext.info[t] = f;
+      // Hängt sich später ein anderes Modul an, wird erneut umhüllt – nur die äußerste Hülle steuert den Zusatz bei
+      const f = (b, S) => { evNest++; let h; try { h = old ? old(b, S) || '' : ''; } finally { evNest--; } return evNest ? h : h + buildingInfo(b, S); }; f.evWrapped = true; UI.ext.info[t] = f;
     }
   }
   UI.ext.agent.push((a, S) => {

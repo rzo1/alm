@@ -1,13 +1,14 @@
 // Sichtprüfung des Moduls „komfort“ im Browser: node tools/probe-komfort.mjs <outdir> [qualität] [touch]
 // Baut eine fertige Alm mit Dorfplatz, Wetterhahn und zwei Ställen auf und fotografiert Tag, Abend am Feuer, Nacht und Gewitter.
 import { chromium } from 'playwright-core';
+import { blaettern } from './blaettern.mjs';
 import { fileURLToPath } from 'node:url';
 const [out, q = 'high', mode = ''] = process.argv.slice(2);
 if (!out) { console.log('Aufruf: node tools/probe-komfort.mjs <outdir> [low|medium|high|ultra] [touch]'); process.exit(1); }
 const mobile = mode === 'touch';
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
 const ctx = await browser.newContext(mobile ? { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 } : { viewport: { width: 1440, height: 810 } });
-const page = await ctx.newPage(); page.setDefaultTimeout(8000);
+const page = await ctx.newPage(); page.setDefaultTimeout(8000); blaettern(page);
 let errors = 0; const seen = new Set();
 page.on('console', m => { if (m.type() !== 'error' && m.type() !== 'warning') return; const t = m.text().slice(0, 400); if (seen.has(t)) return; seen.add(t); if (m.type() === 'error') errors++; console.log('[' + m.type() + ']', t); });
 page.on('pageerror', e => { errors++; console.log('[pageerror]', e.message, (e.stack || '').split('\n').slice(1, 4).join(' | ')); });

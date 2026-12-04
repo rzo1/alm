@@ -3,6 +3,7 @@
 // Rechtsklick, Vorschau-Ring, „Bleibt Wiese“, Bauplatz im Wald (Hinweis in der Bauvorschau, markierte Bäume, Rodung), Almanach,
 // dasselbe per Touch. Jeder Konsolenfehler und jede nicht erfüllte Erwartung ist ein Fehlschlag (Exit-Code 1).
 import { chromium } from 'playwright-core';
+import { blaettern } from './blaettern.mjs';
 import { fileURLToPath } from 'node:url';
 const [out = '.', q = 'high'] = process.argv.slice(2);
 const url = 'file://' + fileURLToPath(new URL('../index.html', import.meta.url));
@@ -13,7 +14,7 @@ const expect = (ok, t) => { if (!ok) fail(t); else console.log('  ok:', t); };
 
 async function open(touch) {
   const ctx = await browser.newContext(touch ? { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 } : { viewport: { width: 1440, height: 810 } });
-  const page = await ctx.newPage(); page.setDefaultTimeout(15000);
+  const page = await ctx.newPage(); page.setDefaultTimeout(15000); blaettern(page);
   const seen = new Set();
   page.on('console', m => { if (m.type() !== 'error' && m.type() !== 'warning') return; const t = m.text().slice(0, 500); if (seen.has(t)) return; seen.add(t); errors++; console.log('[' + m.type() + ']', t); });
   page.on('pageerror', e => { errors++; console.log('[pageerror]', e.message, (e.stack || '').split('\n').slice(1, 4).join(' | ')); });

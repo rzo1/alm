@@ -392,7 +392,7 @@ const KampfView = (() => {
       <button class="btn gold wide" data-act="kMusterAll" ${free ? '' : 'disabled'}>Alle aufbieten (${free})</button>
       <button class="btn wide" data-act="kDismissAll" ${w.length ? '' : 'disabled'}>Alle entlassen</button>
       <button class="btn wide" data-act="kSelAll" ${w.length ? '' : 'disabled'}>Alle Wehrleute auswählen</button>
-      ${rosterHTML(S, false)}
+      ${UI.seite('wehr', rosterHTML(S, false), 'Wehrleute')}
       <div class="hint">Gewehre und Munition gibt es beim Händler. Wer kein Gewehr bekommt, kämpft mit Axt, Mistgabel oder Knüppel. Ohne Munition geht es in den Nahkampf.</div>`;
   };
   UI.ext.info.wachturm = (b, S) => {
@@ -427,9 +427,9 @@ const KampfView = (() => {
     const list = kf.roster(), on = kf.alarmed(), pats = full ? kf.patrol.list() : [];
     for (const r of list) { const a = Sim.getA(r.id); r.pat = kf.patrol.of(r.id); if (kf.patrol.resting(a)) { r.state = 'wehr'; r.rest = true; r.weapon = (a.duty.back || {}).arm || r.weapon; } }
     const patSel = r => !pats.length || !(r.state === 'wehr' || r.can) ? '' : `<select data-kpat="${r.id}" title="Streife zuteilen"><option value="0">– keine Streife –</option>${pats.map(p => `<option value="${p.id}" ${r.pat === p ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`;
-    const rows = list.map(r => `<div class="kampf-ros"><span><b>${esc(r.name)}</b> <small>${r.rest ? 'dienstfrei' : ROS[r.state] || r.state}${r.pat ? ' · ' + esc(r.pat.name) : ''}${r.state === 'wehr' || r.can ? ' · ' + ((K.weapons[r.weapon] || {}).name || '') : ''}</small></span>${patSel(r)}${r.state === 'wehr' ? `<button class="btn" data-kwho="${r.id}">Entlassen</button>` : `<button class="btn gold" data-kwho="${r.id}" ${r.can ? '' : 'disabled'}>Aufbieten</button>`}</div>`).join('');
-    if (!full) return `<h4>Wehrfähige</h4>${rows || '<div class="hint">Niemand da.</div>'}`;
-    return `<button class="close">✕</button><h2>Wehr-Übersicht</h2>${patrolsHTML(pats)}${rows || '<div class="hint">Es ist niemand auf der Alm, der zu den Waffen greifen könnte.</div>'}
+    const rows = list.map(r => `<div class="kampf-ros"><span><b>${esc(r.name)}</b> <small>${r.rest ? 'dienstfrei' : ROS[r.state] || r.state}${r.pat ? ' · ' + esc(r.pat.name) : ''}${r.state === 'wehr' || r.can ? ' · ' + ((K.weapons[r.weapon] || {}).name || '') : ''}</small></span>${patSel(r)}${r.state === 'wehr' ? `<button class="btn" data-kwho="${r.id}">Entlassen</button>` : `<button class="btn gold" data-kwho="${r.id}" ${r.can ? '' : 'disabled'}>Aufbieten</button>`}</div>`);
+    if (!full) return `<h4>Wehrfähige</h4>${rows.length ? UI.seiten.liste('wehr-info', rows, [6, 5, 4]) : '<div class="hint">Niemand da.</div>'}`;
+    return `<button class="close">✕</button><h2>Wehr-Übersicht</h2>${patrolsHTML(pats)}${rows.length ? UI.seiten.liste('wehr', rows, [9, 8, 6]) : '<div class="hint">Es ist niemand auf der Alm, der zu den Waffen greifen könnte.</div>'}
       <button class="btn ${on ? '' : 'gold'} wide" data-k="alarm">🔔 ${on ? 'Entwarnung – alle entlassen' : 'Sturm läuten – alle wecken und aufbieten'}</button><button class="btn wide" data-k="close">Schließen</button>
       <div class="hint">Auch wer schläft, lässt sich hier aufbieten. Nach der Entwarnung gehen nachts alle wieder ins Bett.</div>`;
   }

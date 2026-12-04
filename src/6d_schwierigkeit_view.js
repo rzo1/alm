@@ -10,7 +10,7 @@
     let h = prev ? prev(b, S) || '' : '';
     if (S.mode !== 'endless') return h;
     const cur = sw.info();
-    h += `<div class="row"><span>Schwierigkeit</span><b>${cur.name}</b></div><div class="seg" id="diff-row" style="margin:2px 0 4px">${sw.list().map(d => `<button style="flex:1;padding:6px 4px" class="${d.id === cur.id ? 'on' : ''}" data-act="diff_${d.id}">${d.name}</button>`).join('')}</div><div class="hint">${cur.desc}</div>`;
+    h += UI.seite('alm', `<div class="row"><span>Schwierigkeit</span><b>${cur.name}</b></div><div class="seg" id="diff-row" style="margin:2px 0 4px">${sw.list().map(d => `<button style="flex:1;padding:6px 4px" class="${d.id === cur.id ? 'on' : ''}" data-act="diff_${d.id}">${d.name}</button>`).join('')}</div><div class="hint">${cur.desc}</div>`);
     return h;
   };
   for (const d of sw.list()) UI.ext.act['diff_' + d.id] = () => {

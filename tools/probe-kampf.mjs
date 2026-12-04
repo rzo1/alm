@@ -2,12 +2,13 @@
 // Baut eine fertige Alm auf, bietet die Knechte auf, prüft die Bedienung (Auswahl, Rahmen, Rechtsklick, Kamera unverändert)
 // und macht Bilder von Wölfen, Viehdieben und Söldnern. Vorher: node build.mjs
 import { chromium } from 'playwright-core';
+import { blaettern } from './blaettern.mjs';
 import { fileURLToPath } from 'node:url';
 const [out, scen = 'desktop', q = 'high'] = process.argv.slice(2);
 const mobile = scen === 'touch' || scen === 'hoch';   // touch = Handy quer (844×390), hoch = Handy hochkant (390×844), notebook = 1280×720
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
 const ctx = await browser.newContext(mobile ? { viewport: scen === 'hoch' ? { width: 390, height: 844 } : { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 } : { viewport: scen === 'notebook' ? { width: 1280, height: 720 } : { width: 1440, height: 810 } });
-const page = await ctx.newPage(); page.setDefaultTimeout(8000);
+const page = await ctx.newPage(); page.setDefaultTimeout(8000); blaettern(page);
 const seen = new Set(); let errors = 0;
 page.on('console', m => { if (m.type() !== 'error' && m.type() !== 'warning') return; const t = m.text().slice(0, 400); if (seen.has(t)) return; seen.add(t); if (m.type() === 'error') errors++; console.log('[' + m.type() + ']', t); });
 page.on('pageerror', e => { errors++; console.log('[pageerror]', e.message, (e.stack || '').split('\n').slice(1, 4).join(' | ')); });
@@ -249,10 +250,10 @@ if (!mobile) {
   await ev(() => ALM.UI.select({ kind: 'building', ref: ALM.Sim.builtOf('almhaus')[0] })); await page.waitForTimeout(300);
   check('Almhaus zeigt den Grad', await ev(() => !!document.querySelector('#info #diff-row .on')) && await ev(() => ALM.Sim.S.diff) === await ev(() => document.querySelector('#info #diff-row .on').dataset.act.slice(5)));
   await ev(() => ALM.Sim.schwierigkeit.set('normal')); await ev(() => ALM.UI.refresh());
-  await ev(() => document.querySelector('#info [data-act="diff_friedlich"]').scrollIntoView()); await page.click('#info [data-act="diff_friedlich"]'); await page.waitForTimeout(300);
+  await ev(() => { ALM.UI.zeige('#info [data-act="diff_friedlich"]'); document.querySelector('#info [data-act="diff_friedlich"]').scrollIntoView(); }); await page.click('#info [data-act="diff_friedlich"]'); await page.waitForTimeout(300);
   check('leichter stellen geht sofort', await ev(() => ALM.Sim.S.diff) === 'friedlich');
   await shot('desktop-24-schwierigkeit');
-  await ev(() => document.querySelector('#info [data-act="diff_hart"]').scrollIntoView()); await page.click('#info [data-act="diff_hart"]'); await page.waitForTimeout(300);
+  await ev(() => { ALM.UI.zeige('#info [data-act="diff_hart"]'); document.querySelector('#info [data-act="diff_hart"]').scrollIntoView(); }); await page.click('#info [data-act="diff_hart"]'); await page.waitForTimeout(300);
   check('schwerer stellen fragt nach', await ev(() => ALM.Sim.S.diff) === 'friedlich' && await ev(() => !!document.querySelector('#modal-box [data-c="yes"]')));
   await page.click('#modal-box [data-c="yes"]'); await page.waitForTimeout(300);
   check('nach der Rückfrage gilt der neue Grad', await ev(() => ALM.Sim.S.diff) === 'hart');

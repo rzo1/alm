@@ -207,12 +207,14 @@ const Almanach = (() => {
           d.levels ? `Ausbau: ${d.levels.map((l, i) => `${l.name} (${kosten(l.cost)}${Sim.ausbau.perks(t, i).length ? ': ' + Sim.ausbau.perks(t, i).join(', ') : ''})`).join(' → ')}` : '', d.annexOf && Sim.ausbau.hosts(t).length ? `Einbau möglich in: ${Sim.ausbau.hosts(t).map(h => h.name).join(', ')}` : '',
           Sim.ausbau.guests(t).length ? `nimmt als Einbau auf: ${Sim.ausbau.guests(t).map(name).join(', ')}` : '', d.small ? 'Kleinbau – zählt nicht zur Alm-Grenze' : ''].filter(Boolean);
         return `<div class="alm-card${locked ? ' locked' : ''}" data-typ="${t}"><img src="${UI.thumb(t)}" alt=""><div><b>${d.name}</b>${locked ? ' <small>(noch nicht freigeschaltet)</small>' : ''}<p>${d.desc || ''}</p><small>${facts.join(' · ')}</small></div></div>`; };
-      return `<h3>Gebäude</h3>` + Oberflaeche.groups(types).map(g => `<h4>${g.cat.name}</h4>` + g.types.map(card).join('')).join(''); } },
+      return `<h3>Gebäude</h3>` + gruppen('alm-gebaeude', Oberflaeche.groups(types).map(g => ({ id: g.cat.id, titel: g.cat.name, kurz: g.cat.short, n: g.types.length, html: g.types.map(card).join('') }))); } },
 
-    { id: 'waren', title: 'Waren', html: S => `<h3>Waren</h3>` + Oberflaeche.resGroups().map(g => `<h4>${g.group.name}</h4>` + g.list.map(k => { const i = Oberflaeche.resInfo(k), f = Oberflaeche.resFacts(k);
-      return `<div class="alm-card" data-ware="${k}">${ic(k)}<div><b>${RES[k].name}</b>${S ? ` <small>(Vorrat: ${Math.floor(S.res[k] || 0)})</small>` : ''}<p>${i.use}${i.from ? ` <i>Woher:</i> ${i.from}` : ''}</p><small>${f.join(' · ')}</small></div></div>`; }).join('')).join('') },
+    { id: 'waren', title: 'Waren', html: S => `<h3>Waren</h3>` + gruppen('alm-waren', Oberflaeche.resGroups().map(g => ({ id: g.group.id, titel: g.group.name, n: g.list.length, html: g.list.map(k => { const i = Oberflaeche.resInfo(k), f = Oberflaeche.resFacts(k);
+      return `<div class="alm-card" data-ware="${k}">${ic(k)}<div><b>${RES[k].name}</b>${S ? ` <small>(Vorrat: ${Math.floor(S.res[k] || 0)})</small>` : ''}<p>${i.use}${i.from ? ` <i>Woher:</i> ${i.from}` : ''}</p><small>${f.join(' · ')}</small></div></div>`; }).join('') }))) },
   ];
 
+  // Lange Seiten aus gleichartigen Karten: je Gruppe ein Reiter (5b_seiten.js); ohne den Baustein (Tests ohne DOM) untereinander mit Überschrift
+  function gruppen(key, l) { return typeof Seiten !== 'undefined' ? Seiten.reiter(key, l.map(g => ({ id: g.id, titel: g.kurz || g.titel, n: g.n, html: g.html }))) : l.map(g => `<h4>${g.titel}</h4>${g.html}`).join(''); }
   const pages = () => PAGES.filter(p => !p.need || p.need()).concat(UI.ext.almanach || []);
   function render(id, S) {
     const p = pages().find(q => q.id === id) || pages()[0];
@@ -223,13 +225,14 @@ const Almanach = (() => {
     if (id && pages().some(p => p.id === id)) cur = id;
     if (!pages().some(p => p.id === cur)) cur = pages()[0].id;
     const html = () => `<button class="close" title="Schließen">✕</button><h2>Almanach</h2>
-      <div class="alm-wrap"><div class="alm-nav">${pages().map(p => `<button class="${p.id === cur ? 'on' : ''}" data-alm="${p.id}">${p.title}</button>`).join('')}</div>
+      <div class="alm-wrap">${(typeof Seiten !== 'undefined' ? Seiten.liste : (k, r) => `<div class="alm-nav">${r.join('')}</div>`)('alm-nav', pages().map(p => `<button class="${p.id === cur ? 'on' : ''}" data-alm="${p.id}">${p.title}</button>`), [13, 12, 8, 7], 'alm-nav')}
       <div class="alm-body">${render(cur, Sim.S)}</div></div>`;
-    UI.openModal('almanach', html()); Sound.play('open');
+    const zeig = () => { if (typeof Seiten === 'undefined') return; const b = document.getElementById('modal-box'), on = b.querySelector('.alm-nav .on'); Seiten.apply(b); if (on) Seiten.zeige(on); };   // im Inhaltsverzeichnis zur Seite mit dem aufgeschlagenen Thema blättern
+    UI.openModal('almanach', html()); zeig(); Sound.play('open');
     const box = document.getElementById('modal-box');
     box.onclick = e => {
       const n = e.target.closest('[data-alm]');
-      if (n) { Sound.play('click'); cur = n.dataset.alm; box.innerHTML = html(); const on = box.querySelector('.alm-nav .on'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+      if (n) { Sound.play('click'); cur = n.dataset.alm; box.innerHTML = html(); zeig(); }
       else if (e.target.closest('.close')) { Sound.play('click'); UI.closeModal(); if (back) back(); }
     };
   }

@@ -337,11 +337,12 @@ const GaudiView = (() => {
       <div class="row"><div class="seg">${arts.map(k => `<button class="${D.art === k ? 'on' : ''}" data-act="gdArt_${k}" title="${G.block(k, { in: 1 }) || ''}">${winter && FESTE[k].winter ? FESTE[k].winter : FESTE[k].name}</button>`).join('')}</div></div>
       <div class="row"><span>Wann</span><div class="seg">${[0, 1, 2, 3].map(n => `<button class="${D.in === n ? 'on' : ''}" data-act="gdIn_${n}">${n === 0 ? 'Heute' : n === 1 ? 'Morgen' : `+${n} T.`}</button>`).join('')}</div></div>
       <div class="row sm"><span>Beginn ${uhr(pv.von)}, Aufbau ${Oberflaeche.num(FESTE[D.art].aufbau)} Stunden vorher · ${pv.vk === 'boden' ? 'am Tanzboden' : pv.vk === 'wirt' ? 'vor dem Gasthaus' : 'in der Stube'}</span></div>
+${UI.seiten.klapp('fest-tafel', `Tafel und Musik <small>${GB.tafel[D.tafel].name}${D.schnaps ? ' · Schnaps' : ''}${D.musi ? ` · ${D.musi} Musikanten` : ''}</small>`, `
       <div class="row"><span>Tafel</span><div class="seg">${GB.tafel.map((t, i) => `<button class="${D.tafel === i ? 'on' : ''}" data-act="gdTafel_${i}">${t.name}</button>`).join('')}</div></div>
       <div class="row sm"><span>Aufgetragen wird</span><b style="text-align:right">${take}</b></div>
       <div class="row"><span>${UI.ic('schnaps')} Schnaps</span><div class="seg"><button class="${D.schnaps ? 'on' : ''}" data-act="gdSchnaps1">Ja${D.schnaps ? ` (${pv.schnaps} / ${pv.schnapsSoll})` : ''}</button><button class="${D.schnaps ? '' : 'on'}" data-act="gdSchnaps0">Nein</button></div></div>
       <div class="row"><span>Musikanten aus dem Tal</span><div class="seg">${[0, 1, 2, 3, 4].map(n => `<button class="${D.musi === n ? 'on' : ''}" data-act="gdMusi_${n}">${n}</button>`).join('')}</div></div>
-      <div class="row sm"><span>Musik (${musikText(pv.musik)}): ${instList(pv.band)}</span></div>
+      <div class="row sm"><span>Musik (${musikText(pv.musik)}): ${instList(pv.band)}</span></div>`)}
       <div class="row"><span>Gäste aus dem Tal</span><b>etwa ${pv.gaeste}</b></div>
       <div class="row sm"><span>${UI.ic('bretter')} Brennholz ${pv.holz} / ${pv.holzSoll}${pv.kosten ? ` · Musikanten ${UI.ic('taler')} ${pv.kosten}` : ''}</span></div>
       <div class="row sm"><span>Wetter: ${pv.wetter.text}</span></div>
@@ -359,13 +360,13 @@ const GaudiView = (() => {
     if (!S.gaudi) return '';
     if (!Sim.usable(b)) return '<div class="status bad">Die Bretter sind hin – erst reparieren, dann tanzen.</div>';
     const mu = G.musicians(), hb = G.hireBlock(2), tal = mu.tal.length, f = G.fest(), busy = f && f.phase !== 'abbau';
-    return `${planPanel(S)}
+    return `${planPanel(S)}${UI.seite('musik', `
       <div class="row big"><span>Musik</span></div>
       <div class="row sm"><span>Eigene Musikanten</span><b style="text-align:right">${mu.talente.map(t => `${esc(t.name)} (${GB.instr[t.inst]})`).join(', ') || 'niemand'}</b></div>
       <div class="row"><span>Feierabendmusik</span><div class="seg"><button class="${b.musi ? 'on' : ''}" data-act="gdAbend1">An</button><button class="${b.musi ? '' : 'on'}" data-act="gdAbend0">Aus</button></div></div>
       ${busy ? '' : `<button class="btn wide" data-act="gdHire" ${hb ? 'disabled' : ''} title="${hb}">${tal ? `${tal} Musikanten sind verpflichtet` : `Zwei Musikanten für heute Abend holen (${UI.ic('taler')} ${G.hireCost(2)})`}</button>`}
       ${common(S)}
-      <div class="hint">Feste bringen Ruf, Gäste aus dem Tal und Taler und stillen das Bedürfnis „Feiern“. Wer bis spät feiert und Schnaps trinkt, hat am nächsten Tag einen Kater – und wer zu oft feiert, dem reißt der Schlendrian ein.</div>`;
+      <div class="hint">Feste bringen Ruf, Gäste aus dem Tal und Taler und stillen das Bedürfnis „Feiern“. Wer bis spät feiert und Schnaps trinkt, hat am nächsten Tag einen Kater – und wer zu oft feiert, dem reißt der Schlendrian ein.</div>`, 'Musik')}`;
   };
   const chain = (type, fn) => { const prev = UI.ext.info[type]; UI.ext.info[type] = (b, S) => (prev ? prev(b, S) || '' : '') + (fn(b, S) || ''); };
   chain('wirtshaus', (b, S) => {
@@ -376,7 +377,7 @@ const GaudiView = (() => {
     if (tb && S.season !== 'winter') h += `${f ? festStatus(S, f) : ''}<button class="btn wide" data-act="goto:${tb.id}">Feste setzt du am Tanzboden an</button>`;
     else if (f && f.phase !== 'abbau' || D.open) h += planPanel(S) + (f && f.phase !== 'abbau' ? '' : '<button class="btn wide" data-act="gdOpen">Planung schließen</button>');
     else h += `<button class="btn wide" data-act="gdOpen">${S.season === 'winter' ? 'Stubenmusi ansetzen …' : 'Fest vor dem Gasthaus ansetzen …'}</button>`;
-    return h + common(S);
+    return UI.seite('fest', h + common(S));
   });
   UI.ext.info.brennerei = (b, S) => {
     if (!S.gaudi) return '';

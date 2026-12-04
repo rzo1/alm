@@ -34,7 +34,7 @@ const Feedback = (() => {
       <input class="fb-in" id="fb-title" maxlength="90" placeholder="Kurzer Titel" value="${esc(st.title)}">
       <textarea class="fb-in" id="fb-body" rows="6" maxlength="4000" placeholder="${esc(KINDS[st.kind][1])}">${esc(st.body)}</textarea>
       <label class="fb-chk"><input type="checkbox" id="fb-ctx" ${st.ctx ? 'checked' : ''}> Technische Angaben anhängen (Version, Browser, Spielstand in Stichworten)</label>
-      ${st.ctx ? `<pre class="fb-ctx">${esc(context())}</pre>` : ''}
+      ${st.ctx ? Seiten.klapp('rueckmeldung-angaben', 'Was mitgeschickt wird', `<pre class="fb-ctx">${esc(context())}</pre>`) : ''}
       <button class="btn gold wide" data-fx="github">Auf GitHub melden</button>
       <button class="btn wide" data-fx="copy">Text kopieren</button>
       <div class="hint">„Auf GitHub melden“ öffnet ein vorausgefülltes Formular in einem neuen Fenster – abgeschickt wird erst dort, mit einem GitHub-Konto. Ohne Konto: Text kopieren und auf anderem Weg schicken.</div>`;

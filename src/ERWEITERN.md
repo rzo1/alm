@@ -386,6 +386,25 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
   Bausteine in `Almanach.fmt` (`sek`, `uhr`, `kosten`, `tabelle`, `zitat`, `liste`). Gebäude und Waren erscheinen dort von selbst.
 - Eigene Leisten: nicht frei über die Karte legen, sondern andocken – `UI.dock(element, 'dock-left' | 'dock-top')` (linke Spalte unten bzw. oben unter der
   Leiste; die Bereiche stapeln und weichen einander aus). Meldungen über `UI.toast` landen zusätzlich im Protokoll (`UI.log`).
+- **Volle Fenster entzerren – `Seiten` (`5b_seiten.js`, auch als `UI.seiten`)**: Reines Markup, das nachträglich belebt wird; der Zustand (Reiter, Seite, auf/zu)
+  hängt am Schlüssel und übersteht jedes Neuzeichnen. Kein Modul muss dafür seine Klick-Behandlung ändern.
+  - Infofenster eines Gebäudes: Beiträge mit `UI.seite('ausbau', html)` einer Seite zuordnen (dritter Parameter = eigener Titel, z. B. `UI.seite('musik', html, 'Musik')`).
+    Bekannte Seiten in Anzeigereihenfolge: `Seiten.TITEL` (`betrieb` – alles ohne Kennzeichen –, `leute`, `vieh`, `karte`, `fest`, `lager`, `wehr`, `alm`, `jahr`, `lage`,
+    `ausbau`, `einbauten`); eigene Kennungen stehen vor „Ausbau“. Solange das Fenster in die verfügbare Höhe passt, bleibt es einseitig; erst wenn es scrollen müsste, werden
+    daraus Reiter (bis zur nächsten Auswahl), der gewählte Reiter bleibt je Gebäudetyp erhalten, und Erklärtexte (`.hint`) überlanger Seiten klappen unter „Gut zu wissen“ ein.
+  - Reiter in eigenen Fenstern: `Seiten.reiter('schluessel', [{ id, titel, html, n? }])` (leere Seiten entfallen; `n` = Zähler am Reiter).
+  - Lange gleichartige Listen: `Seiten.liste('schluessel', [zeileHtml, …], [groß, mittel, klein, flach])` → „‹ Seite 1 / 3 ›“. Die Zahlen sind Einträge je Seite für
+    Desktop / Notebook und iPad quer / Handy hoch / Handy quer (`Seiten.format()`; ohne vierte Zahl gilt quer die Hälfte von „klein“); die letzte Seite behält
+    die Höhe einer vollen.
+  - Selten Gebrauchtes: `Seiten.klapp('schluessel', 'Titel <small>Zusatz</small>', html, offen?)`.
+  - Bedienung kommt von selbst: Klick/Tipp, **Bild auf/ab** blättert (im Dialog wechseln **←/→** die Reiter bzw. blättern), **Wischen** auf Touch.
+  - Missions-Hervorhebungen (`hl`) finden ihr Ziel auch auf einer anderen Seite: Es wird einmal von selbst dorthin geblättert, danach zeigt der Pfeil auf den
+    Reiter bzw. die Blätterknöpfe. Prüfskripte, die mit echten Klicks arbeiten, binden `blaettern(page)` aus `tools/blaettern.mjs` ein (ruft vor jedem
+    Klick `ALM.UI.zeige(selektor)` auf); `Seiten.zu(element)` sagt, ob etwas in einem zugeklappten Abschnitt steckt.
+  - Scrollen: Scrollbalken sind einheitlich gestaltet (`style.css`, Abschnitt „Scrollbalken“), auf Touch unsichtbar; wo ein Bereich weitergeht, liegt unten ein
+    weicher Verlauf. Eigene Scrollbereiche bekommen ihn mit dem Attribut `data-scroll`. Regeln: nie ein Scrollbereich im anderen, nie waagrecht scrollen
+    (umbrechen oder blättern), kein Fenster höher als der Bildschirm – `node tools/probe-menues.mjs <ordner>` prüft das in fünf Formaten
+    (Desktop, Notebook, Handy hoch, iPad quer, Handy quer). Auf dem Handy im Querformat bleibt das Infofenster einseitig (zu niedrig für eine Reiterleiste).
 - Symbole: `Icons.D.name = g => { … }` (Canvas-2D, 64×64). Jede neue Ware braucht ein Symbol gleichen Namens.
 - Klänge: `Sound.FX.name = (a, b) => { … }` mit `Sound.kit` (`tone`, `noise`, `now`), abspielen mit `Sound.play/playAt`.
 - Eingabe: `Game.hooks.click.push((sx, sy, hit, touch) => true|false)`; `Game.hooks.rclick.push((sx, sy) => true|false)` (Rechtsklick ohne Ziehen, `true` = war ein Befehl);

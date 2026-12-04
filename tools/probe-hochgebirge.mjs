@@ -6,13 +6,14 @@
 // wachsen) und lädt einen Hochgebirgs-Stand. Mit „perf“ wird die Bildrate auf low und medium gemessen – neben der Alm-Karte „mittel“
 // als Vergleich. Jeder Konsolenfehler ist ein Fehlschlag (Exit-Code 1).
 import { chromium } from 'playwright-core';
+import { blaettern } from './blaettern.mjs';
 import { fileURLToPath } from 'node:url';
 const [out = '.', q = 'high', mode = ''] = process.argv.slice(2);
 const perf = mode === 'perf';
 const args = ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'];
 if (perf) args.push('--disable-gpu-vsync', '--disable-frame-rate-limit');
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args });
-const page = await (await browser.newContext({ viewport: { width: 1440, height: 810 } })).newPage(); page.setDefaultTimeout(20000);
+const page = await (await browser.newContext({ viewport: { width: 1440, height: 810 } })).newPage(); page.setDefaultTimeout(20000); blaettern(page);
 const seen = new Set(); let errors = 0;
 const fail = t => { errors++; console.log('[FEHLER]', t); };
 page.on('console', m => { if (m.type() !== 'error' && m.type() !== 'warning') return; const t = m.text().slice(0, 600); if (seen.has(t)) return; seen.add(t); errors++; console.log('[' + m.type() + ']', t); });

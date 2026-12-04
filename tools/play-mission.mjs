@@ -22,6 +22,7 @@ const shot = async n => { await page.waitForTimeout(500); await page.screenshot(
 await page.evaluate(`window.__bot = (() => { const makeApi = ${makeApi.toString()}; const A = makeApi(window.ALM, true); const bots = { ${BOTS[id].toString()} }; return () => bots[${JSON.stringify(id)}](A); })();`);
 if (profil) await page.evaluate(p => { window.ALM.profil = p; }, profil);
 await shot('00-menue');
+if (id !== 'tutorial') await page.evaluate(id => ALM.UI.zeige(`[data-m="mission:${id}"]`), id);   // Missionslisten blättern: zur Seite mit der Mission
 await page.click(id === 'tutorial' ? '[data-m="start"]' : `[data-m="mission:${id}"]`);
 await page.waitForFunction(() => ALM.Game.state === 'game' && ALM.Sim.S.mode === 'tutorial', null, { timeout: 15000 });
 await page.waitForTimeout(900);

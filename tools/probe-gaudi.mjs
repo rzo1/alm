@@ -3,13 +3,14 @@
 // Geprüft wird auch der Klang: Während des Fests müssen Töne geplant werden (Sound.festInfo().notes steigt) und am Regler der Festmusik
 // ein Signal anliegen (AnalyserNode); nahe am Tanzboden lauter als fern davon. Anhören lässt es sich hier nicht.
 import { chromium } from 'playwright-core';
+import { blaettern } from './blaettern.mjs';
 import { fileURLToPath } from 'node:url';
 import { mkdirSync } from 'node:fs';
 const [out, q = 'high'] = process.argv.slice(2);
 if (!out) { console.log('Aufruf: node tools/probe-gaudi.mjs <ausgabeordner> [low|medium|high|ultra]'); process.exit(1); }
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
-const page = await (await browser.newContext({ viewport: { width: 1440, height: 810 } })).newPage(); page.setDefaultTimeout(8000);
+const page = await (await browser.newContext({ viewport: { width: 1440, height: 810 } })).newPage(); page.setDefaultTimeout(8000); blaettern(page);
 let errors = 0; const seen = new Set();
 page.on('console', m => { if (m.type() !== 'error' && m.type() !== 'warning') return; const t = m.text().slice(0, 400); if (seen.has(t)) return; seen.add(t); if (m.type() === 'error') errors++; console.log('[' + m.type() + ']', t); });
 page.on('pageerror', e => { errors++; console.log('[pageerror]', e.message, (e.stack || '').split('\n').slice(1, 4).join(' | ')); });

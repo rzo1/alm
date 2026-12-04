@@ -3,10 +3,11 @@
 // lässt Kühe und Hennen darin leben, öffnet das Infofenster jedes Einbaus und jedes ausgebauten Gebäudes und achtet auf Konsolenfehler.
 // (Bilder aller Stufenmodelle und Einbau-Plätze: tools/probe-gfx.mjs <outdir> ausbau high "betrieb|wirt|fenster" und … hang.)
 import { chromium } from 'playwright-core';
+import { blaettern } from './blaettern.mjs';
 import { fileURLToPath } from 'node:url';
 const [out = '.'] = process.argv.slice(2);
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
-const page = await (await browser.newContext({ viewport: { width: 1440, height: 810 } })).newPage(); page.setDefaultTimeout(15000);
+const page = await (await browser.newContext({ viewport: { width: 1440, height: 810 } })).newPage(); page.setDefaultTimeout(15000); blaettern(page);
 let errors = 0;
 page.on('console', m => { if (m.type() === 'error') { errors++; console.log('[error]', m.text().slice(0, 600)); } });
 page.on('pageerror', e => { errors++; console.log('[pageerror]', e.message, (e.stack || '').split('\n').slice(1, 4).join(' | ')); });

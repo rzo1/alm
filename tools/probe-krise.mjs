@@ -3,6 +3,7 @@
 // Requirierungstrupp mit Entscheidungsfenster, Flüchtlinge, Bettler, harter Winter (Schneelast), Almanach-Seite – in vier Bildschirmgrößen
 // wird gemessen, dass Leiste, Fenster und Knöpfe im Bild bleiben. Achtet auf Konsolenfehler; endet mit Fehlercode 1 bei Problemen.
 import { chromium } from 'playwright-core';
+import { blaettern } from './blaettern.mjs';
 import { fileURLToPath } from 'node:url';
 import { mkdirSync } from 'node:fs';
 const [out, q = 'low'] = process.argv.slice(2);
@@ -18,7 +19,7 @@ const browser = await chromium.launch({ channel: 'chrome', headless: true, args:
 let problems = 0;
 for (const size of Object.keys(SIZES)) {
   const cfg = SIZES[size], touch = !!cfg.hasTouch, W = cfg.viewport.width, H = cfg.viewport.height, big = size === 'desktop';
-  const ctx = await browser.newContext(cfg), page = await ctx.newPage(); page.setDefaultTimeout(8000);
+  const ctx = await browser.newContext(cfg), page = await ctx.newPage(); page.setDefaultTimeout(8000); blaettern(page);
   const problem = t => { problems++; console.log(`PROBLEM [${size}] ${t}`); };
   page.on('console', m => { if (m.type() === 'error') problem('Konsole: ' + m.text().slice(0, 300)); });
   page.on('pageerror', e => problem('Seitenfehler: ' + e.message + ' ' + (e.stack || '').split('\n').slice(1, 3).join(' | ')));

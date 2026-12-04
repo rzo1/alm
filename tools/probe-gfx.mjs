@@ -2,6 +2,7 @@
 // Macht an festen Kamerapositionen Bilder (Tag, Dämmerung, Nacht, Regen, Gewitter, alle Grafikstufen)
 // und misst die Bildrate ohne VSync-Begrenzung samt Draw-Calls/Dreiecken (Gfx.info()).
 import { chromium } from 'playwright-core';
+import { blaettern } from './blaettern.mjs';
 import { fileURLToPath } from 'node:url';
 const [out, mode = 'all', q0 = 'high', only = ''] = process.argv.slice(2);   // only = Regex auf Bildnamen (z. B. "tag-|regen")
 const onlyRe = only ? new RegExp(only) : null;
@@ -10,7 +11,7 @@ const args = ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--
 if (perf) args.push('--disable-gpu-vsync', '--disable-frame-rate-limit');
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args });
 const ctx = await browser.newContext(mobile ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 } : { viewport: { width: 1440, height: 810 } });
-const page = await ctx.newPage(); page.setDefaultTimeout(10000);
+const page = await ctx.newPage(); page.setDefaultTimeout(10000); blaettern(page);
 const seen = new Set(); let errors = 0;
 page.on('console', m => { if (m.type() !== 'error' && m.type() !== 'warning') return; const t = m.text().slice(0, 900); if (seen.has(t)) return; seen.add(t); errors++; console.log('[' + m.type() + ']', t); });
 page.on('pageerror', e => { errors++; console.log('[pageerror]', e.message, (e.stack || '').split('\n').slice(1, 4).join(' | ')); });

@@ -237,6 +237,7 @@ const BergView = (() => {
   function overview(S) {
     const bg = Sim.berg, segsL = bg.segments(), ws = bg.storm(), falls = bg.falls(), P = Terrain.pass;
     let h = `<h3>Steig und Gipfel</h3><div class="sub">${Terrain.floors.length ? 'Bergalm – vom Tal zum Gipfel' : hg() ? 'Hochgebirge' : 'Gipfelanstieg auf den ' + esc(Terrain.summit.name)}</div>`;
+    const kopf = h; h = '';   // Seiten des Fensters (erst wenn es zu lang wird, werden Reiter daraus): Übersicht · Erschließung · Gipfelkreuz · Abschnitte
     if (ws) h += `<div class="status bad">${ws.phase === 'warn' ? 'Ein Wettersturz zieht auf!' : 'Wettersturz – wer oben ist, kehrt um.'}</div>`;
     if (P) h += `<div class="row"><span>${esc(P.name)}</span><b class="${bg.passOpen() ? '' : 'bad'}">${bg.passOpen() ? 'offen' : 'geschlossen'}</b></div>`;
     if (bg.snow() > 0.02) h += `<div class="row"><span>Neuschnee</span>${UI.bar(bg.snow() * 100)}</div>`;
@@ -246,11 +247,12 @@ const BergView = (() => {
     const zg = bg.zeug(), zu = bg.sperre();
     h += `<div class="row"><span>${UI.ic('bergzeug')} Bergzeug</span><b class="${zg.gesamt ? '' : 'bad'}">${zg.gesamt}${zg.unterwegs ? ` (${zg.unterwegs} unterwegs)` : ''}${zg.fuehrer ? ' · Führer hat eigenes' : ''}</b></div>`;
     if (zu) h += `<div class="status bad">Klettersteig gesperrt: ${esc(zu.text)}.</div>`;
+    const t0 = h; h = '';
     if (er.length > 1) h += '<div class="row"><span>Erschließung</span><b></b></div>' + er.map(e => `<div class="row sm"><span>${esc(e.name)}</span><b class="${e.stufe ? '' : 'bad'}">${esc(e.zustand)}</b></div>${UI.bar(e.stufe / 3 * 100, e.stufe ? '' : 'low')}`).join('') + (er.find(e => e.hinweis) ? `<div class="hint"><b>Nächster Schritt:</b> ${esc(er.find(e => e.hinweis).hinweis)}</div>` : '');
     if (fl.length) { const so = bg.soemmerung(); if (so.oben + so.platzOben > 0) h += `<div class="row"><span>Vieh am Hochleger</span><b>${so.oben} oben · ${so.unten} unten</b></div><div class="row"><button class="btn" style="flex:1" data-berg="auf" ${so.unten && so.platzOben ? '' : 'disabled'}>Auftrieb</button><button class="btn" style="flex:1" data-berg="ab" ${so.oben && so.platzUnten ? '' : 'disabled'}>Abtrieb</button></div><div class="hint">${so.bonus ? `Sommerweide: oben geben die Kühe jetzt ${Math.round(so.bonus * 100)} % mehr Milch.` : 'Die Sommerweide oben lohnt im Frühling und Sommer; im Herbst gehört das Vieh herunter.'}</div>`; }
-    h += kreuzBlock(S) + '<div class="row"><span>Abschnitte</span><b>Sicherung</b></div>';
-    for (const s of segsL) h += `<button class="btn wide" data-berg="seg:${s.id}" style="display:flex;justify-content:space-between;gap:8px"><span>${s.klettern ? '🧗 ' : ''}${esc(s.name)} <small>· ${K.seg[s.gefahr].name}</small></span><b class="${s.klettern && !s.offen ? 'bad' : ''}">${s.job ? 'Bau …' : s.klettern && !s.offen ? 'gesperrt' : pct(s.sicher)}</b></button>`;
-    return h + `<div class="hint">Abschnitt wählen (hier oder am Steig), um ihn zu sichern. Gesicherte Abschnitte sind bei Nebel und Neuschnee weniger gefährlich – Winter, Lawinen und Steinschlag setzen den Sicherungen zu. <b>Felsabschnitte</b> (🧗) sind erst mit „${K.secure.seil.name}“ gangbar; wer über Gletscher und Fels geht, nimmt sich ein <b>Bergzeug</b> aus dem Vorrat und bringt es wieder.</div>`;
+    const t1 = h, t2 = kreuzBlock(S), segBtns = []; h = '<div class="row"><span>Abschnitte</span><b>Sicherung</b></div>';
+    for (const s of segsL) segBtns.push(`<button class="btn wide" data-berg="seg:${s.id}" style="display:flex;justify-content:space-between;gap:8px"><span>${s.klettern ? '🧗 ' : ''}${esc(s.name)} <small>· ${K.seg[s.gefahr].name}</small></span><b class="${s.klettern && !s.offen ? 'bad' : ''}">${s.job ? 'Bau …' : s.klettern && !s.offen ? 'gesperrt' : pct(s.sicher)}</b></button>`);
+    return kopf + UI.seite('uebersicht', t0, 'Übersicht') + UI.seite('erschliessung', t1, 'Erschließung') + UI.seite('kreuz', t2, 'Gipfelkreuz') + UI.seite('abschnitte', h + UI.seiten.liste('steig-abschnitte', segBtns, [6, 5, 4]) + `<div class="hint">Abschnitt wählen (hier oder am Steig), um ihn zu sichern. Gesicherte Abschnitte sind bei Nebel und Neuschnee weniger gefährlich – Winter, Lawinen und Steinschlag setzen den Sicherungen zu. <b>Felsabschnitte</b> (🧗) sind erst mit „${K.secure.seil.name}“ gangbar; wer über Gletscher und Fels geht, nimmt sich ein <b>Bergzeug</b> aus dem Vorrat und bringt es wieder.</div>`, 'Abschnitte');
   }
   UI.ext.sel.steig = (sel, S) => {
     if (!S.berg || !Sim.berg) return null;

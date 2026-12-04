@@ -249,6 +249,7 @@ const KriseView = (() => {
     const Y = S.krise, on = K.an(), j = K.jahr(), wb = K.winterbericht(), sn = K.schnee(), om = K.vorzeichen(), p = pending(S), ap = K.alarmplan();
     let h = `<button class="close">✕</button><h2>Lage</h2>`;
     if (p.length) h += `<h4>Zu entscheiden</h4>` + p.map(q => `<div class="row"><span><b>${q.text}</b>${q.frist ? ` – noch ${mmss(q.frist)}` : ''}</span><button class="btn gold" data-l="frage:${q.art}">${q.knopf}</button></div>`).join('');
+    const kopf = h; h = '';   // Reiter: Jahr & Winter · Obrigkeit & Nachbarn · Verteidigung
     if (on.jahre) {
       h += `<h4>Das Jahr</h4><div class="row"><span><b>${j.name}</b> (${j.n}. Jahr)</span><b>${SEASONS[S.season].name}</b></div><div class="hint" style="margin-top:2px">${j.text}</div>` + om.map(z => `<div class="kr-om">${esc(z.text)}</div>`).join('');
       if (!om.length) h += `<div class="hint">Noch hat niemand Zeichen gesehen. Im Herbst zeigt sich, was der Winter und das nächste Jahr bringen.</div>`;
@@ -263,6 +264,7 @@ const KriseView = (() => {
         <div class="row"><span>Schneelast auf ${sn.daecher.length} Dächern (höchste)</span>${UI.bar(worst * 100, worst > 0.6 ? 'low' : '')}<button class="btn" data-l="daecher" ${sn.daecher.some(d => !d.auftrag) ? '' : 'disabled'}>Alle abschaufeln</button></div>
         <div class="row"><span>Von selbst räumen (bindet Leute)</span><div class="seg"><button class="${sn.auto ? '' : 'on'}" data-l="auto:0">Aus</button><button class="${sn.auto ? 'on' : ''}" data-l="auto:1">An</button></div></div>`;
     }
+    const t1 = h; h = '';
     if (on.obrigkeit || Y.ford || Y.ob.rel) {
       const ob = K.obrigkeit(), f = K.forderung();
       h += `<h4>Obrigkeit</h4><div class="row"><span>Beziehung: <b>${ob.haltung}</b> (${ob.rel > 0 ? '+' : ''}${Math.round(ob.rel)})</span>${UI.bar((ob.rel + 100) / 2, ob.rel < -10 ? 'low' : '')}</div>`;
@@ -281,11 +283,12 @@ const KriseView = (() => {
       if (n.bote) return s + `<div class="status">${esc(n.bote)} ist als Bote unterwegs.</div></div>`;
       return s + `<div class="kr-btns"><button class="btn" data-l="nb:tausch:${n.id}">Tauschen</button><button class="btn" data-l="nb:hilfe:${n.id}">${n.bitte && n.bitte.was === 'wehr' ? 'Beistehen' : 'Helfen'}</button><button class="btn" data-l="nb:bitte:${n.id}">Bitten</button>${n.bund ? '' : `<button class="btn" data-l="nb:bund:${n.id}">Bündnis</button>`}</div></div>`;
     }).join('') + `</div><div class="hint">Ein Bote braucht einige Stunden hin und zurück und trägt höchstens ${B.bote.last} Stück. Verbündete kommen, wenn die Sturmglocke geht.</div>`;
+    const t2 = h; h = '';
     h += `<h4>Verteidigung</h4><div class="row"><span>Alarmplan: bei Sturmläuten Vieh in den Stall</span><div class="seg"><button class="${ap.an ? '' : 'on'}" data-l="plan:0">Aus</button><button class="${ap.an ? 'on' : ''}" data-l="plan:1">An</button></div></div>
       <div class="status${ap.ring ? '' : ' bad'}">${ap.ring ? 'Die Palisade schließt das Almhaus ein – Plünderer müssen erst durchs Tor.' : 'Keine geschlossene Palisade ums Almhaus: Marodeure kommen ungehindert an die Vorräte.'}</div>`;
     const k = K.kennzahlen();
     h += `<h4>Was bleibt</h4><div class="hint" style="margin-top:2px">Geholfen ${k.geholfen} · gegeben ${k.gegeben} · aufgenommen ${k.aufgenommen} · abgewiesen ${k.abgewiesen} · geliefert ${k.geliefert} · widersetzt ${k.widersetzt} · verloren ${k.verloren} · Bündnisse ${k.buendnisse}</div>`;
-    return h;
+    return kopf + UI.seiten.reiter('lage', [{ id: 'jahr', titel: 'Jahr & Winter', html: t1 }, { id: 'nachbarn', titel: 'Obrigkeit & Nachbarn', html: t2 }, { id: 'wehr', titel: 'Verteidigung', html: h }]);
   }
   function lage() {
     const S = Sim.S; if (!S || !S.krise) return;
@@ -331,14 +334,14 @@ const KriseView = (() => {
   chain('almhaus', (b, S) => {
     if (!K.active()) return '';
     const wb = K.winterbericht(), j = K.jahr();
-    return `<div class="row"><span>${dot(wb.ampel)} Winterbericht</span><b class="${wb.ampel === 'rot' ? 'bad' : ''}">${wb.ampel === 'gruen' ? 'Vorräte reichen' : wb.ampel === 'gelb' ? 'wird knapp' : 'reicht nicht'}</b></div><div class="hint" style="margin-top:2px">${wb.text}${j.aktiv ? ' ' + j.name + '.' : ''}</div><button class="btn wide" data-act="krLage">${ic('lage')} Lage</button>`;
+    return UI.seite('jahr', `<div class="row"><span>${dot(wb.ampel)} Winterbericht</span><b class="${wb.ampel === 'rot' ? 'bad' : ''}">${wb.ampel === 'gruen' ? 'Vorräte reichen' : wb.ampel === 'gelb' ? 'wird knapp' : 'reicht nicht'}</b></div><div class="hint" style="margin-top:2px">${wb.text}${j.aktiv ? ' ' + j.name + '.' : ''}</div><button class="btn wide" data-act="krLage">${ic('lage')} Lage</button>`);
   });
   chain('speicher', (b, S) => {
     const sp = K.speicher(), keys = RES_ORDER.filter(k => K.storable(k) && ((sp.lager[k] || 0) > 0 || Math.floor(S.res[k] || 0) >= 1 || sp.soll[k]));
     let s = `<div class="row"><span>Eingelagert</span><b>${Math.round(sp.used)} / ${sp.cap}</b></div><div class="row">${UI.bar(sp.cap ? sp.used / sp.cap * 100 : 0)}</div>`;
-    s += keys.map(k => `<div class="kr-st">${ic(k)}<span>${RES[k].name}: <b>${sp.lager[k] || 0}</b> <small>(offen ${Math.floor(S.res[k] || 0)}${sp.soll[k] ? ', Soll ' + sp.soll[k] : ''})</small></span><button class="btn" data-act="krOut_${k}" ${sp.lager[k] ? '' : 'disabled'} title="5 auslagern">−5</button><button class="btn" data-act="krIn_${k}" ${Math.floor(S.res[k] || 0) >= 1 && sp.frei >= 1 ? '' : 'disabled'} title="5 einlagern">+5</button><button class="btn" data-act="krSoll_${k}" title="Sollbestand: füllt sich aus Überschüssen selbst auf (0 → 10 → 20 → 40 → aus)">Soll</button></div>`).join('');
+    s += UI.seiten.liste('speicher', keys.map(k => `<div class="kr-st">${ic(k)}<span>${RES[k].name}: <b>${sp.lager[k] || 0}</b> <small>(offen ${Math.floor(S.res[k] || 0)}${sp.soll[k] ? ', Soll ' + sp.soll[k] : ''})</small></span><button class="btn" data-act="krOut_${k}" ${sp.lager[k] ? '' : 'disabled'} title="5 auslagern">−5</button><button class="btn" data-act="krIn_${k}" ${Math.floor(S.res[k] || 0) >= 1 && sp.frei >= 1 ? '' : 'disabled'} title="5 einlagern">+5</button><button class="btn" data-act="krSoll_${k}" title="Sollbestand: füllt sich aus Überschüssen selbst auf (0 → 10 → 20 → 40 → aus)">Soll</button></div>`), [6, 5, 4]);
     if (!keys.length) s += `<div class="status">Noch liegt nichts da, was sich einlagern ließe.</div>`;
-    return s + `<div class="hint">Im Speicher verdirbt nichts; Mäuse, Hochwasser und Plünderer kommen nicht heran. Gegessen, verheizt und verfüttert wird daraus erst, wenn das offene Lager leer ist. Der Vorratsmeister dörrt Holunder zu ${RES.doerrobst.name} und Wild oder Fisch zu ${RES.doerrfleisch.name} – beides hält unbegrenzt. Frische Milch lässt sich nicht einlagern.</div>`;
+    return s + UI.seiten.klapp('speicher-hilfe', 'So arbeitet der Speicher', `<div class="hint" style="margin-top:0">Im Speicher verdirbt nichts; Mäuse, Hochwasser und Plünderer kommen nicht heran. Gegessen, verheizt und verfüttert wird daraus erst, wenn das offene Lager leer ist. Der Vorratsmeister dörrt Holunder zu ${RES.doerrobst.name} und Wild oder Fisch zu ${RES.doerrfleisch.name} – beides hält unbegrenzt. Frische Milch lässt sich nicht einlagern.</div>`);
   });
   const snowInfo = (b, S) => !(b.schnee > 0.05) ? '' : `<div class="row"><span>Schneelast</span>${UI.bar(b.schnee * 100, b.schnee >= B.schnee.warn ? 'low' : '')}</div>${b.schnee >= B.schnee.warn ? '<div class="status bad">Die Balken ächzen – bei voller Last bricht das Dach ein.</div>' : ''}<button class="btn wide" data-act="krDach" ${b.raeum ? 'disabled' : ''}>${b.raeum ? 'Wird abgeschaufelt …' : 'Dach abschaufeln'}</button>`;
   UI.ext.act.krDach = sel => { K.schaufeln(sel.ref.id); };

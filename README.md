@@ -145,6 +145,7 @@ Der Quelltext liegt getrennt nach Zuständigkeit in `src/` und wird von `build.m
 | `30_gfx_core.js` – `36_gfx.js` | Renderer, Himmel, Tag/Nacht, Post-Processing; prozedurale PBR-Texturen, Gelände, Bach, Gras, Wald (Jahreszeiten, Nässe, Schnee); Modelle, Szene |
 | `50_audio.js` | Web-Audio: Atmosphäre, Glocken, Jodler, Ländler |
 | `60_ui.js`, `style.css` | Oberfläche |
+| `5b_seiten.js` | Bausteine gegen volle Fenster: Reiter, Blättern („Seite 1 / 3“), Klappabschnitte, Seiten im Infofenster, einheitliche Scrollbalken – geprüft mit `node tools/probe-menues.mjs <ordner>` (Desktop, Notebook, Handy hoch, iPad) |
 | `21_`–`2d_` (Logik) und `61_`–`6e_` (Darstellung) | Module: Komfort, Kampf, Ereignisse, Nahrung, Kadaver, Almen, Gäste, Hof, Jahr, Schwierigkeit, Wald, Almanach – Aufbau und Erweiterungspunkte in `src/ERWEITERN.md` |
 | `2m_stein.js`, `6t_stein_view.js` | Stein: Ware, Steinbruch (Standort und Ertrag nach Gestein, Steinbrecher), Steinmauer und Steintor als Ausbaustufe von Palisade und Tor, Ausbau je Abschnitt/Ring (`Sim.stein`); Modelle, gemeinsam gezeichnete Mauer, Infofenster, Almanach-Seite |
 | `2j_krise.js`, `6l_krise_view.js` | Krise („Unsichere Zeiten“): Jahrgänge, Vorratsspeicher, Winterbericht, Obrigkeit, Nachbarn, Bettler und Marodeure, Enden; Leiste und Fenster „Lage“, Entscheidungsfenster `UI.entscheid` |

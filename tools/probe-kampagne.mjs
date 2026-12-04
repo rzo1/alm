@@ -2,6 +2,7 @@
 // Dazu je ein Bild vom Missionsstart mit Aufgabenliste (und Stichtag). Vorher: node build.mjs
 //   node tools/probe-kampagne.mjs <bildordner> [grafikstufe]
 import { chromium } from 'playwright-core';
+import { blaettern } from './blaettern.mjs';
 import { fileURLToPath } from 'node:url';
 const [out = '/tmp', q = 'low'] = process.argv.slice(2);
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
@@ -9,6 +10,7 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 810 } });
 let errors = 0, bad = 0;
 page.on('console', m => { if (m.type() === 'error') { errors++; console.log('[error]', m.text().slice(0, 300)); } });
 page.on('pageerror', e => { errors++; console.log('[pageerror]', e.message); });
+blaettern(page);   // Fenster mit Reitern/Seiten: vor jedem echten Klick zur Seite mit dem Ziel blättern (im Spiel tut das die Hervorhebung der Mission)
 const ev = (fn, arg) => page.evaluate(fn, arg);
 const check = (label, ok) => { console.log(ok ? 'ok  ' : 'FEHL', label); if (!ok) bad++; };
 const visible = sel => ev(sel => { const e = document.querySelector(sel); return !!e && !!e.offsetParent; }, sel);
@@ -35,7 +37,7 @@ const sel = (type, put) => ev(([type, put]) => {
 }, [type, put]);
 // Einbau-Knöpfe liegen ab vier Möglichkeiten in einer eingeklappten Liste (im Spiel öffnet sie der Missionshinweis von selbst)
 const has = async (label, selector) => {
-  await page.waitForTimeout(250);
+  await page.waitForTimeout(250); await ev(s => { ALM.UI.zeige(s); }, selector);
   if (selector.includes('annex:') && !(await visible(selector)) && await page.locator('[data-act="annexlist"]').count()) { await page.click('[data-act="annexlist"]'); await page.waitForTimeout(250); }
   check(label + ' → ' + selector, await visible(selector));
 };

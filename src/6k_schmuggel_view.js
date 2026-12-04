@@ -13,7 +13,7 @@ const SchmuggelView = (() => {
   const hh = h => `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 6) * 10).padStart(2, '0')}`;
 
   // Eigene Warengruppe im Vorratsfenster (vor „Sonstiges“); leer bleibt sie unsichtbar
-  if (!Oberflaeche.RES_GROUPS.some(g => g.id === 'schwarz')) Oberflaeche.RES_GROUPS.splice(Oberflaeche.RES_GROUPS.length - 1, 0, { id: 'schwarz', name: 'Schmuggelware' });
+  if (!Oberflaeche.RES_GROUPS.some(g => g.id === 'schwarz')) Oberflaeche.RES_GROUPS.splice(Oberflaeche.RES_GROUPS.length - 1, 0, { id: 'schwarz', name: 'Schmuggelware', short: 'Schmuggel' });
 
   // -------------------------------- Symbole --------------------------------
   const sack = (g, c1, c2) => { g.fillStyle = c2; g.beginPath(); g.moveTo(14, 56); g.quadraticCurveTo(8, 30, 22, 20); g.lineTo(42, 20); g.quadraticCurveTo(56, 30, 50, 56); g.closePath(); g.fill(); g.fillStyle = c1; g.beginPath(); g.moveTo(18, 54); g.quadraticCurveTo(13, 32, 24, 23); g.lineTo(38, 23); g.quadraticCurveTo(46, 32, 42, 54); g.closePath(); g.fill(); g.strokeStyle = '#4a3320'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(21, 20); g.lineTo(26, 10); g.lineTo(38, 10); g.lineTo(43, 20); g.stroke(); g.beginPath(); g.moveTo(20, 20); g.lineTo(44, 20); g.stroke(); };
@@ -376,9 +376,9 @@ const SchmuggelView = (() => {
   function initDom() {
     if (hud) return;
     const st = document.createElement('style');
-    st.textContent = `#modal-box.m-schwarz{width:min(680px,100%);display:flex;flex-direction:column;max-height:calc(100vh - 24px);overflow:hidden}
-      .sw-tabs{display:flex;gap:4px;overflow-x:auto;touch-action:pan-x;padding-bottom:4px;flex:none}.sw-tabs button{font:inherit;color:var(--cream);background:linear-gradient(#5a4028,#3a2616);border:2px solid var(--iron);border-radius:7px;padding:6px 10px;cursor:pointer;white-space:nowrap;min-height:36px}
-      .sw-tabs button.on{background:linear-gradient(#e2b54a,#9a6a18);color:#2a1a06;font-weight:700}.sw-body{overflow:auto;flex:1;min-height:0;padding-right:4px}.sw-body .btn{margin:2px}.sw-body .btn.wide{margin:6px 0}
+    st.textContent = `#modal-box.m-schwarz{width:min(680px,100%);display:flex;flex-direction:column;max-height:calc(100dvh - 24px);overflow:hidden}
+      .sw-tabs{display:flex;flex-wrap:wrap;gap:4px;padding-bottom:6px;flex:none}.sw-tabs button{font:inherit;color:var(--cream);background:linear-gradient(#5a4028,#3a2616);border:2px solid var(--iron);border-radius:7px;padding:6px 10px;cursor:pointer;white-space:nowrap;min-height:36px}
+      .sw-tabs button.on{background:linear-gradient(#e2b54a,#9a6a18);color:#2a1a06;font-weight:700}.sw-body{overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;flex:1;min-height:0;padding-right:6px}.sw-body .btn{margin:2px}.sw-body .btn.wide{margin:6px 0}
       .sw-lage{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13.5px;padding:6px 9px;border-radius:7px;background:rgba(0,0,0,.28);margin-bottom:4px}
       #schwarz-hud{display:flex;flex-direction:column;gap:5px;align-items:flex-start;max-width:min(360px,62vw);pointer-events:auto}
       #schwarz-hud .sw-line{padding:5px 10px;border-radius:8px;background:rgba(38,26,16,.9);border:2px solid #7a6ca8;color:#f6ead2;font:600 13.5px Georgia,serif;display:flex;gap:8px;align-items:center;flex-wrap:wrap}

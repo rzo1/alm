@@ -73,6 +73,9 @@
   // ------------------------------ Infofenster ------------------------------
   const almInfo = (b, S) => {
     const a = Sim.almen.list().find(q => q.hut === b.id); if (!a) return '';
+    return UI.seite('alm', almRows(a, S));
+  };
+  const almRows = (a, S) => {
     let h = `<div class="row"><span>Alm</span><b>${a.name}</b></div>
       <div class="row"><span>Hauptgebäude</span><b>${a.main} / ${a.mainMax}</b></div>
       <div class="row"><span>Weiden</span><b>${a.pastures} / ${a.pastureMax}</b></div>`;

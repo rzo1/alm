@@ -1,12 +1,13 @@
 // Sichtprüfung des Ereignismoduls im Browser: node tools/probe-ereignisse.mjs <outdir> [low|high] [touch]
 // Baut eine fertige Alm auf, löst nacheinander alle Ereignisse aus und macht Screenshots.
 import { chromium } from 'playwright-core';
+import { blaettern } from './blaettern.mjs';
 import { fileURLToPath } from 'node:url';
 const [out = '/tmp', q = 'high', mode = ''] = process.argv.slice(2);
 const mobile = mode === 'touch';
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
 const ctx = await browser.newContext(mobile ? { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 } : { viewport: { width: 1440, height: 810 } });
-const page = await ctx.newPage(); page.setDefaultTimeout(8000);
+const page = await ctx.newPage(); page.setDefaultTimeout(8000); blaettern(page);
 const seen = new Set(); let errors = 0;
 page.on('console', m => { if (m.type() !== 'error' && m.type() !== 'warning') return; const t = m.text().slice(0, 400); if (seen.has(t)) return; seen.add(t); errors++; console.log('[' + m.type() + ']', t); });
 page.on('pageerror', e => { errors++; console.log('[pageerror]', e.message, (e.stack || '').split('\n').slice(1, 4).join(' | ')); });

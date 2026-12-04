@@ -4,13 +4,14 @@
 // Almanach, Speichern/Laden. Dazu das Hochgebirge (Bruch am Geröllfeld, Ablehnungsgründe) und das Hochformat mit Touch.
 // Meldet Konsolenfehler und endet dann mit Fehlercode.
 import { chromium } from 'playwright-core';
+import { blaettern } from './blaettern.mjs';
 import { fileURLToPath } from 'node:url';
 const [out = '.', q = 'high'] = process.argv.slice(2);
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
 const seen = new Set(); let errors = 0, fails = 0;
 const check = (ok, text) => { console.log((ok ? '  ok   ' : '  FEHLER ') + text); if (!ok) fails++; };
 async function open(cfg) {
-  const page = await (await browser.newContext(cfg)).newPage(); page.setDefaultTimeout(15000);
+  const page = await (await browser.newContext(cfg)).newPage(); page.setDefaultTimeout(15000); blaettern(page);
   page.on('console', m => { if (m.type() !== 'error' && m.type() !== 'warning') return; const t = m.text().slice(0, 400); if (seen.has(t)) return; seen.add(t); errors++; console.log('[' + m.type() + ']', t); });
   page.on('pageerror', e => { errors++; console.log('[pageerror]', e.message, (e.stack || '').split('\n').slice(1, 4).join(' | ')); });
   await page.goto('file://' + fileURLToPath(new URL('../index.html', import.meta.url)) + '?q=' + q);

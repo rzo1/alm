@@ -66,11 +66,16 @@ for (const size of Object.keys(SIZES)) {
       const p = document.querySelector('#info'); if (!p || !p.offsetParent) return { none: true };
       const hit = e => { const b = e.getBoundingClientRect(), t = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!t && (t === e || e.contains(t)); };
       const res = { n: 0, bad: [], scroll: p.scrollHeight - p.clientHeight };
-      for (const e of [...p.querySelectorAll('button:not(.close), a[data-act], .hint, .row')]) {
+      // mit Reitern (langes Fenster): jede Seite einzeln; verborgene Seiten und Blätter-Einträge zählen dort, wo sie sichtbar sind
+      const tabs = [...p.querySelectorAll('.rt-tab')].map(t => t.dataset.rt); res.tabs = tabs.length;
+      for (const tab of tabs.length ? tabs : [null]) { if (tab) { p.querySelector(`.rt-tab[data-rt="${tab}"]`).click(); await new Promise(f => setTimeout(f, 40)); }
+      for (const e of [...p.querySelectorAll('button:not(.close):not(.rt-tab), a[data-act], .hint, .row')]) {
+        if (!e.offsetParent || e.closest('details:not([open])') && !e.closest('summary')) continue;   // zugeklappt: einen Klick entfernt
         e.scrollIntoView({ block: 'center' }); await new Promise(f => setTimeout(f, 20));
         const b = e.getBoundingClientRect(), pr = p.getBoundingClientRect(); res.n++;
         if (b.top < pr.top - 1 || b.bottom > pr.bottom + 1 || b.bottom > innerHeight || !hit(e)) res.bad.push((e.dataset.act || e.className || e.tagName) + ':' + (e.textContent || '').trim().slice(0, 30));
-      }
+      } }
+      if (tabs.length) p.querySelector('.rt-tab').click();
       const c = p.querySelector('.close'); p.scrollTop = p.scrollHeight; await new Promise(f => setTimeout(f, 30)); res.closeBottom = hit(c); p.scrollTop = 0; await new Promise(f => setTimeout(f, 30)); res.closeTop = hit(c);
       const b = p.getBoundingClientRect(); res.rect = [b.left, b.top, b.right, b.bottom].map(Math.round); res.h = innerHeight;
       return res;
@@ -170,7 +175,7 @@ for (const size of Object.keys(SIZES)) {
   await ev(() => ALM.UI.highlight(null));
   // Vorratsfenster
   await press('#btn-vorrat'); await wait(400);
-  const vor = await ev(() => { const p = document.querySelector('#vorrat'), b = p.getBoundingClientRect(); return { rows: p.querySelectorAll('.vrow').length, groups: p.querySelectorAll('h4').length, r: [b.left, b.top, b.right, b.bottom].map(Math.round), spoil: /verdirbt in/.test(p.textContent), meals: /Mahlzeiten/.test(p.textContent) }; });
+  const vor = await ev(() => { const p = document.querySelector('#vorrat'), b = p.getBoundingClientRect(); return { rows: p.querySelectorAll('.vrow').length, groups: p.querySelectorAll('h4, .rt-tab').length, r: [b.left, b.top, b.right, b.bottom].map(Math.round), spoil: /verdirbt in/.test(p.textContent), meals: /Mahlzeiten/.test(p.textContent) }; });
   console.log('   Vorrat:', JSON.stringify(vor));
   check(vor.rows >= 18 && vor.groups >= 4 && vor.meals, 'Vorratsfenster unvollständig');
   check(vor.spoil, 'Vorratsfenster zeigt keine Haltbarkeit');
@@ -218,7 +223,7 @@ for (const size of Object.keys(SIZES)) {
   const al = await ev(() => ({ modal: ALM.UI.modal, t: ALM.Sim.S.t, pages: [...document.querySelectorAll('[data-alm]')].map(e => e.dataset.alm) }));
   check(al.modal === 'almanach', 'Almanach öffnet nicht'); check(al.t === t0, 'Almanach pausiert das Spiel nicht'); check(al.pages.length >= 13, 'Almanach: Seiten fehlen ' + al.pages);
   for (const id of al.pages) {
-    await press(`[data-alm="${id}"]`); await wait(id === 'gebaeude' ? 900 : 120);
+    await ev(id => ALM.UI.zeige(`[data-alm="${id}"]`), id); await press(`[data-alm="${id}"]`);   // das Inhaltsverzeichnis blättert await wait(id === 'gebaeude' ? 900 : 120);
     const m = await ev(() => { const b = document.querySelector('.alm-body'), box = document.querySelector('#modal-box').getBoundingClientRect(), img = [...b.querySelectorAll('img')]; return { over: b.scrollWidth - b.clientWidth, len: b.textContent.length, box: [box.left, box.top, box.right, box.bottom].map(Math.round), broken: img.filter(i => !i.complete || !i.naturalWidth).length, imgs: img.length, on: document.querySelector('.alm-nav .on').dataset.alm, bad: /undefined|NaN/.test(b.textContent) }; });
     check(m.on === id, `Almanach: Seite ${id} lässt sich nicht aufschlagen`); check(m.over <= 1, `Almanach/${id}: läuft quer über (${m.over}px)`); check(!m.bad && m.len > 200, `Almanach/${id}: Inhalt fehlerhaft`);
     check(m.broken === 0, `Almanach/${id}: ${m.broken} Bilder fehlen`); check(m.box[0] >= 0 && m.box[1] >= 0 && m.box[2] <= W && m.box[3] <= H, `Almanach/${id}: Fenster ragt aus dem Bild ${m.box}`);

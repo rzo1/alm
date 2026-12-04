@@ -185,9 +185,11 @@
     if (!Y.active()) return '';
     const sun = Y.sun(), list = Y.spoilage();
     let s = `<div class="row"><span>Tagwerk im ${SEASONS[S.season].name}</span><b>${hhmm(sun[0])} – ${hhmm(sun[1])} Uhr</b></div>`;
-    s += list.map(e => `<div class="row sm"><span>${ic(e.res)} ${RES[e.res].name}</span><b class="${e.left <= 0 ? 'bad' : ''}">${e.left <= 0 ? 'verdirbt gerade!' : 'verdirbt in ' + span(e.left)}</b></div>`).join('');
+    const bald = list.filter(e => e.left <= 12);   // was heute noch verdirbt, steht immer da; die ganze Liste klappt auf
+    s += bald.map(e => `<div class="row sm"><span>${ic(e.res)} ${RES[e.res].name}</span><b class="bad">${e.left <= 0 ? 'verdirbt gerade!' : 'verdirbt in ' + span(e.left)}</b></div>`).join('');
+    s += UI.seiten.klapp('verderb', `Verderbliches im Vorrat <small>${list.length} ${list.length === 1 ? 'Ware' : 'Waren'}</small>`, list.map(e => `<div class="row sm"><span>${ic(e.res)} ${RES[e.res].name}</span><b class="${e.left <= 0 ? 'bad' : ''}">${e.left <= 0 ? 'verdirbt gerade!' : 'verdirbt in ' + span(e.left)}</b></div>`).join(''));
     s += `<div class="hint">Frisches verdirbt: Milch nach etwa einem Tag, Eier, Fisch und Wild nach zwei bis drei Tagen${S.season === 'winter' ? ' – in der Winterkälte hält alles dreimal so lang' : ''}. Käse, Sirup, Proviant und Mehl halten. ${PRICE_HINT[S.season] || ''}</div>`;
-    return s;
+    return UI.seite('jahr', s);
   });
   const HOLLER = { fruehling: 'Der Holunder blüht – gute Ernte.', sommer: 'Hochsommer: Die Blüte ist vorbei, die Beeren sind noch grün – die Sträucher geben wenig her.', herbst: 'Die Beeren sind reif – beste Erntezeit.', winter: 'Im Winter wächst nichts nach.' };
   chain('sudhuette', (b, S) => Y.active() ? `<div class="hint">${HOLLER[S.season]}</div>` : '');

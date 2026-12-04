@@ -40,11 +40,11 @@ const Oberflaeche = (() => {
   const groups = types => CATS.map(c => ({ cat: c, types: types.filter(t => catOf(t) === c.id) })).filter(g => g.types.length);
 
   const RES_GROUPS = [
-    { id: 'handel', name: 'Geld & Handelsware' },
+    { id: 'handel', name: 'Geld & Handelsware', short: 'Handel' },   // short: Aufschrift des Reiters im Vorratsfenster (sonst der Name)
     { id: 'nahrung', name: 'Nahrung' },
-    { id: 'rohstoff', name: 'Rohstoffe' },
-    { id: 'ausruestung', name: 'Ausrüstung' },
-    { id: 'sonstiges', name: 'Sonstiges' },
+    { id: 'rohstoff', name: 'Rohstoffe', short: 'Rohstoffe' },
+    { id: 'ausruestung', name: 'Ausrüstung', short: 'Ausrüstung' },
+    { id: 'sonstiges', name: 'Sonstiges', short: 'Sonstiges' },
   ];
   const RES_INFO = {
     taler:     { group: 'handel', core: 1, use: 'Für Kühe, Hühner, Ausbauten und alles, was der Händler bringt.', from: 'Verkauf beim Händler, Gäste im Berggasthaus.' },

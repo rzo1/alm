@@ -98,7 +98,7 @@ const Portraits = (() => {
 
 const UI = (() => {
   const $ = s => document.querySelector(s), el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
-  let root, hl = null, hlSel = null, hlTab = false, hlAuto = '', infoSel = null, infoHTML = '', infoT = 0, thumbs = {}, lastRes = {}, dlg = null, floaters = [], modalKind = null, demolishArm = 0, annexOpen = false;
+  let root, hl = null, hlSel = null, hlTab = false, hlAuto = '', infoSel = null, infoHTML = '', infoT = 0, thumbs = {}, lastRes = {}, dlg = null, floaters = [], modalKind = null, demolishArm = 0, annexOpen = false, infoPaged = null, tradeOrder = null;
   const ic = (n, cls = '') => `<img class="ic ${cls}" src="${Icons(n)}" alt="">`;
   const bar = (v, cls = '') => `<span class="bar ${cls}"><i style="width:${clamp(v, 0, 100).toFixed(0)}%"></i></span>`;
   const click = () => Sound.play('click');
@@ -180,6 +180,7 @@ const UI = (() => {
     $('#info').addEventListener('click', onInfoClick);
     $('#modal').addEventListener('click', e => { if (e.target.id === 'modal' && modalKind !== 'victory') closeModal(); });
     for (const id of ['hud', 'menu', 'modal']) $('#' + id).addEventListener('pointerdown', e => e.stopPropagation());
+    Seiten.init();
     Bus.on('toast', toast);
     Bus.on('produced', (res, n, at) => { if (Sim.S.mode !== 'menu') floater(`+${n} ${ic(res)}`, at.x, at.z); });
     Bus.on('sold', () => { infoHTML = ''; });
@@ -195,7 +196,9 @@ const UI = (() => {
     const missionList = (c, ci) => c.missions.map((ms, k) => {
       const exists = !!(ms.id && MISSIONS[ms.id]), open = exists && campOpen(ci) && (k === 0 || all || done[c.missions[k - 1].id]);
       return `<button class="mis ${done[ms.id] ? 'done' : ''}" data-m="mission:${ms.id || ''}" ${open ? '' : 'disabled'} title="${!exists ? 'Demnächst' : open ? 'Mission starten' : k === 0 ? 'Erst die vorige Kampagne meistern' : 'Erst die vorige Mission meistern'}"><i>${done[ms.id] ? '✔' : k + 1}</i>${ms.title}</button>`;
-    }).join('');
+    });
+    // Jede Kampagne schlägt die Seite mit ihrer nächsten offenen Mission auf
+    CAMPAIGNS.forEach((c, i) => { const k = c.missions.findIndex(ms => !done[ms.id]); Seiten.setze('p', 'kampagne' + i, Math.floor((k < 0 ? 0 : k) / Seiten.je(4))); });
     const m = $('#menu');
     m.innerHTML = `
       <button class="ibtn" id="btn-fs" data-m="fullscreen" data-fs title="Vollbild (F)">⛶</button>
@@ -209,12 +212,12 @@ const UI = (() => {
       <div id="campaigns">${CAMPAIGNS.map((c, i) => `
         <div class="camp wood ${playable(c) ? '' : 'locked'}" style="--cc:${c.color}">
           <div class="camp-n">Kampagne ${['I', 'II', 'III', 'IV', 'V'][i]}</div><h3>${c.title}</h3><p>${c.desc}</p>
-          ${playable(c) ? `<div class="mis-list">${missionList(c, i)}</div>` : ''}
+          ${playable(c) ? Seiten.liste('kampagne' + i, missionList(c, i), 4, 'mis-list') : ''}
           <div class="camp-f">${!playable(c) ? `${ic('lock')}<span>Demnächst</span>` : `<span>${c.missions.filter(ms => done[ms.id]).length} von ${c.missions.length} gemeistert</span>`}<small>${c.missions.length} Missionen</small></div>
         </div>`).join('')}</div>
       <div id="menu-foot">Alles in diesem Spiel – Landschaft, Figuren, Klänge und Musik – entsteht prozedural im Browser. <button class="linkbtn" data-m="feedback">Fehler melden · Rückmeldung</button><br>Spielstand: <button class="linkbtn" data-m="export">als Datei sichern</button> · <button class="linkbtn" data-m="import">aus Datei laden</button></div>`;
     m.onclick = e => { const b = e.target.closest('[data-m]'); if (b && !b.disabled) { click(); Bus.emit('ui:menu', b.dataset.m); } };
-    show('#menu', true); show('#hud', false);
+    show('#menu', true); show('#hud', false); Seiten.apply(m);
   }
   function hideMenu() { show('#menu', false); }
   function showHUD(on) { show('#hud', on); }
@@ -270,7 +273,7 @@ const UI = (() => {
     const l = dlg.lines[dlg.i];
     $('#dlg-portrait').src = Portraits(l.who); $('#dlg-name').textContent = PORTRAITS[l.who]; dlg.full = l.text; dlg.shown = 0; dlg.tick = 0; $('#dlg-text').textContent = '';
     $('#dlg-next').textContent = dlg.i === dlg.lines.length - 1 ? 'Auf geht’s ▸' : 'Weiter ▸';
-    const d = $('#dialog'); d.classList.remove('pop'); void d.offsetWidth; d.classList.add('pop');
+    const d = $('#dialog'); d.classList.remove('dlg-in'); void d.offsetWidth; d.classList.add('dlg-in');
   }
   const dialogOpen = () => !!dlg;
 
@@ -283,13 +286,19 @@ const UI = (() => {
     if (o.dataset.h !== html) { o.dataset.h = html; o.innerHTML = html; }
     show('#objectives', true);
   }
-  function highlight(sel) { if (hlSel === sel) return; hlSel = sel; hlTab = false; if (hl) hl.classList.remove('hl'); hl = null; }
-  const visible = e => !!(e && e.offsetParent && e.getBoundingClientRect().width);
+  function highlight(sel) { if (hlSel === sel) return; hlSel = sel; hlTab = false; hlAuto = ''; if (hl) hl.classList.remove('hl'); hl = null; }
+  const visible = e => !!(e && e.offsetParent && e.getBoundingClientRect().width) && !Seiten.zu(e);
   // Zielt die Hervorhebung auf ein Gebäude der Bauleiste, das in einer nicht geöffneten Kategorie liegt, geht die Kategorie einmal
   // von selbst auf; wechselt der Spieler danach woandershin, zeigt der Pfeil auf den Reiter.
   function resolveHighlight() {
-    let e = document.querySelector(hlSel); hlTab = false;
+    const all = [...document.querySelectorAll(hlSel)]; let e = all.find(visible) || all[0]; hlTab = false;
     if (visible(e)) return e;
+    // Das Ziel steht auf einer anderen Seite (Reiter, Blättern, eingeklappter Abschnitt): einmal von selbst dorthin blättern,
+    // danach zeigt der Pfeil auf den Reiter bzw. die Blätterknöpfe.
+    if (e && e.closest('#ui') && Seiten.griff(e)) {
+      if (hlAuto !== hlSel) { hlAuto = hlSel; if (Seiten.zeige(e) && visible(e)) return e; }
+      const g = Seiten.griff(e); if (visible(g)) { hlTab = true; return g; }
+    }
     const m = /^\[data-build="([\w-]+)"\]$/.exec(hlSel), t = m && m[1];
     if (!t || !bbUnlocked.includes(t) || !buildCats()) return null;
     const cat = Oberflaeche.catOf(t);
@@ -299,7 +308,7 @@ const UI = (() => {
   }
   function updateHighlight() {
     const a = $('#arrow');
-    if (hl && (!hl.isConnected || !visible(hl) || (hlTab && visible(document.querySelector(hlSel))))) { hl.classList.remove('hl'); hl = null; }
+    if (hl && (!hl.isConnected || !visible(hl) || (hlTab && [...document.querySelectorAll(hlSel)].some(visible)))) { hl.classList.remove('hl'); hl = null; }
     if (hlSel && !hl) { const e = resolveHighlight(); if (e) { hl = e; e.classList.add('hl'); } }
     if (!hl || !hlSel || dlg || modalKind) { a.classList.add('hidden'); return; }
     const r = hl.getBoundingClientRect(); if (!r.width) { a.classList.add('hidden'); return; }
@@ -327,7 +336,7 @@ const UI = (() => {
     }
     if (sel.kind === 'cow') {
       const c = sel.ref; if (!S.cows.includes(c)) return null;
-      return `<h3>${esc(c.name)}</h3><div class="sub">Milchkuh${c.stall ? '' : ' · herrenlos'}</div><div class="status${c.stall ? '' : ' bad'}">${c.stall ? STATE_COW[c.state] || '' : 'Hat keinen Stall – ein Kuhstall mit freiem Platz nimmt sie auf.'}</div><div class="row"><span>${ic('milch')} Milch</span>${bar(c.milk / BALANCE.milkMax * 100)}</div>${EXT.cow.map(f => f(c, S) || '').join('')}<button class="btn gold wide" data-act="milk" ${Sim.milkBlock(c.id) ? 'disabled' : ''} title="${Sim.milkBlock(c.id)}">${ic('milch')} Selber melken</button><div class="hint">${Sim.milkBlock(c.id) || 'Eine Kanne ist bereit.'} Kühe geben nur auf der Weide Milch. Bei Gewitter gehören sie in den Stall.</div>${(() => { const st = S.buildings.filter(q => q.type === 'stall' && q.prog >= 1 && q.id !== c.stall).map(q => ({ q, why: Sim.moveCowBlock(c.id, q.id), d: Math.round(Math.hypot(q.x - c.x, q.z - c.z)) })).sort((p, q) => p.d - q.d); return st.length ? `<div class="row"><span>Umstellen in</span></div>` + st.map(o => `<button class="btn wide" data-act="umstall:${o.q.id}" ${o.why ? 'disabled' : ''} title="${o.why}">Kuhstall, ${o.d} m entfernt (${S.cows.filter(x => x.stall === o.q.id).length} Kühe)</button>`).join('') : ''; })()}`;
+      return `<h3>${esc(c.name)}</h3><div class="sub">Milchkuh${c.stall ? '' : ' · herrenlos'}</div><div class="status${c.stall ? '' : ' bad'}">${c.stall ? STATE_COW[c.state] || '' : 'Hat keinen Stall – ein Kuhstall mit freiem Platz nimmt sie auf.'}</div><div class="row"><span>${ic('milch')} Milch</span>${bar(c.milk / BALANCE.milkMax * 100)}</div>${EXT.cow.map(f => f(c, S) || '').join('')}<button class="btn gold wide" data-act="milk" ${Sim.milkBlock(c.id) ? 'disabled' : ''} title="${Sim.milkBlock(c.id)}">${ic('milch')} Selber melken</button><div class="hint">${Sim.milkBlock(c.id) || 'Eine Kanne ist bereit.'} Kühe geben nur auf der Weide Milch. Bei Gewitter gehören sie in den Stall.</div>${(() => { const st = S.buildings.filter(q => q.type === 'stall' && q.prog >= 1 && q.id !== c.stall).map(q => ({ q, why: Sim.moveCowBlock(c.id, q.id), d: Math.round(Math.hypot(q.x - c.x, q.z - c.z)) })).sort((p, q) => p.d - q.d); return st.length ? `<div class="row"><span>Umstellen in</span></div>` + Seiten.liste('umstall', st.map(o => `<button class="btn wide" data-act="umstall:${o.q.id}" ${o.why ? 'disabled' : ''} title="${o.why}">Kuhstall, ${o.d} m entfernt (${S.cows.filter(x => x.stall === o.q.id).length} Kühe)</button>`), 3) : ''; })()}`;
     }
     if (sel.kind === 'bush') { const b = S.bushes[sel.ref]; return `<h3>Holunderstrauch</h3><div class="sub">Wild gewachsen am Bach</div><div class="row"><span>${ic('holunder')} Reife Dolden</span>${bar(b.n / BALANCE.bushMax * 100)}</div><div class="hint">Eine Sudhütte in der Nähe erntet die Dolden und kocht Sirup daraus.</div>`; }
     if (sel.kind === 'trader') return `<h3>Händler Xaver</h3><div class="sub">Fahrender Händler aus dem Tal</div><div class="status">${sel.ref.state === 'waiting' ? 'Wartet am Almhaus auf Kundschaft' : sel.ref.state === 'coming' ? 'Steigt den Saumpfad herauf' : 'Zieht zurück ins Tal'}</div>${sel.ref.state === 'waiting' ? `<button class="btn gold wide" data-act="trade">${ic('taler')} Handeln</button>` : ''}`;
@@ -341,12 +350,14 @@ const UI = (() => {
       h += `<div class="row"><span>Zustand</span>${bar(Sim.hpOf(b) * 100, Sim.hpOf(b) < 0.5 ? 'low' : '')}</div>${Sim.usable(b) ? '' : '<div class="status bad">Schwer beschädigt – der Betrieb steht still.</div>'}
         <button class="btn gold wide" data-act="repair" ${can ? '' : 'disabled'}>Reparieren (${Object.keys(rc).map(k => `${ic(k)} ${rc[k]}`).join(' ')})</button>`;
     }
+    const pg = Seiten.seite, paged = infoPaged === b;
     if (d.worker) {
-      const crew = Sim.crewOf(b), want = Sim.staffOf(b), max = Sim.maxStaff(b);
+      const crew = Sim.crewOf(b), want = Sim.staffOf(b), max = Sim.maxStaff(b); let h0 = h; h = '';
       h += crew.map(w => `<div class="row"><span>${d.worker}</span><b>${esc(w.name)}</b></div><div class="status">${esc(w.status)}</div>`).join('');
       if (max > 1 || want === 0) h += `<div class="row"><span>${ic('pop')} Personal</span><div class="seg"><button data-act="staff-" ${want > 0 ? '' : 'disabled'}>−</button><button class="on" disabled>${crew.length} / ${want}</button><button data-act="staff+" ${want < max ? '' : 'disabled'}>+</button></div></div>`;
       if (want === 0) h += `<div class="status">Der Betrieb ruht – niemand ist zugeteilt.</div>`;
       else if (crew.length < want) h += `<div class="status bad">${crew.length ? 'Es fehlen Leute' : 'Kein Arbeiter frei'} – baue oder erweitere eine Wohnhütte, dann zieht ein Knecht zu.</div>`;
+      h = h0 + pg('leute', h);
     }
     if (Sim.prop(b, 'housing')) { const res = S.agents.filter(a => a.home === b.id); h += `<div class="row"><span>${ic('pop')} Bewohner</span><b>${res.length} / ${Sim.prop(b, 'housing')}</b></div><div class="list">${res.map(a => a.name).join(', ') || '– noch niemand –'}</div>`;
       const noise = Sim.prop(b, 'annexNoise'), c0 = Sim.prop(b, 'comfort'), c1 = Sim.comfortOf(b);   // Betriebe im Wohnhaus stören ein wenig
@@ -365,7 +376,7 @@ const UI = (() => {
         const shared = S.buildings.filter(q => q.type === 'stall' && q !== b && mine && Sim.pastureOfStall(q) === mine).length;
         h += `<div class="row"><span>Weide</span><b>${mine ? Math.round(Math.hypot(mine.x - b.x, mine.z - b.z)) + ' m entfernt' : '–'}${b.weideFix ? '' : ' · automatisch'}</b></div>`;
         if (shared) h += `<div class="status">Teilt sich die Weide mit ${shared === 1 ? 'einem anderen Stall' : shared + ' anderen Ställen'} – eine weitere Weide entzerrt die Herden.</div>`;
-        if (weiden.length > 1) h += `<div class="row"><span>Weide wählen</span><div class="seg"><button class="${b.weideFix ? '' : 'on'}" data-act="weide:0">Auto</button>${weiden.map((o, i) => `<button class="${b.weideFix && mine === o.w ? 'on' : ''}" data-act="weide:${o.w.id}" title="${Math.round(o.d)} m entfernt">${i + 1}</button>`).join('')}</div></div><div class="hint">Die Weiden sind nach Entfernung nummeriert (1 = nächste).</div>`;
+        if (weiden.length > 1) h += `<div class="row"><span>Weide wählen</span><div class="seg wrap"><button class="${b.weideFix ? '' : 'on'}" data-act="weide:0">Auto</button>${weiden.map((o, i) => `<button class="${b.weideFix && mine === o.w ? 'on' : ''}" data-act="weide:${o.w.id}" title="${Math.round(o.d)} m entfernt">${i + 1}</button>`).join('')}</div></div><div class="hint">Die Weiden sind nach Entfernung nummeriert (1 = nächste).</div>`;
       }
       h += `<button class="btn gold wide" data-act="buycow" ${block ? 'disabled' : ''}>Kuh holen (${ic('taler')} ${BALANCE.cowPrice})</button>`;
       if (block) h += `<div class="status bad">${block}</div>`;
@@ -377,19 +388,21 @@ const UI = (() => {
     // Ausbau statt Neubau: höhere Stufe (mehr Betten) und Einbauten (Betrieb im Haus)
     const costHTML = c => Object.keys(c).map(k => `${ic(k)} ${c[k]}`).join(' ');
     const nl = Sim.nextLevel(b);
-    if (b.up) h += `<div class="row"><span>Wird ausgebaut …</span>${bar(100 - b.up / (nl && nl.time || 10) * 100)}</div>`;
-    else if (nl) h += `<button class="btn gold wide" data-act="upgrade" ${Object.keys(nl.cost).every(k => S.res[k] >= nl.cost[k]) ? '' : 'disabled'}>Ausbauen: ${nl.name} (${costHTML(nl.cost)})</button><ul class="perks">${Sim.ausbau.perks(b.type, b.lvl || 0).map(t => `<li>${t}</li>`).join('')}</ul><div class="hint">Umbauzeit ${nl.time || 10} s – der Betrieb läuft weiter, und die Alm braucht dafür keinen Bauplatz.</div>`;
     const slots = Sim.prop(b, 'annexSlots');
+    if (b.up) h += `<div class="row"><span>Wird ausgebaut …</span>${bar(100 - b.up / (nl && nl.time || 10) * 100)}</div>`;
+    else if (nl) h += pg('ausbau', `<button class="btn gold wide" data-act="upgrade" ${Object.keys(nl.cost).every(k => S.res[k] >= nl.cost[k]) ? '' : 'disabled'}>Ausbauen: ${nl.name} (${costHTML(nl.cost)})</button><ul class="perks">${Sim.ausbau.perks(b.type, b.lvl || 0).map(t => `<li>${t}</li>`).join('')}</ul><div class="hint">Umbauzeit ${nl.time || 10} s – der Betrieb läuft weiter, und die Alm braucht dafür keinen Bauplatz.</div>`);
     if (slots && !b.host) {
+      const h0 = h; h = '';
       // Einbauten: bei vielen Möglichkeiten klappt die Auswahl auf; jeder Eintrag nennt vorab, was der Betrieb als Einbau kann und kostet
-      const ax = Sim.annexesOf(b), opts = Sim.annexOptions(b), free = slots - ax.length, open = opts.length <= 3 || annexOpen || (hlSel || '').includes('annex:');
+      const ax = Sim.annexesOf(b), opts = Sim.annexOptions(b), free = slots - ax.length, open = opts.length <= 3 || annexOpen || paged || (hlSel || '').includes('annex:');   // auf der eigenen Seite „Einbauten“ steht die Auswahl immer offen
       if (ax.length || opts.length) h += `<div class="row"><span>Einbauten</span><b>${ax.length} / ${slots}</b></div>` + ax.map(q => `<button class="btn wide" data-act="goto:${q.id}">${BUILDINGS[q.type].name}${q.prog < 1 ? ' (im Bau)' : ''}</button>`).join('');
-      if (opts.length > 3) h += `<button class="btn wide" data-act="annexlist">${open ? '▾' : '▸'} Einbauen … <small>(${free > 0 ? opts.filter(o => o.ok).length + ' von ' + opts.length + ' möglich' : 'kein Platz frei'})</small></button>`;
-      if (open && opts.length) h += `<div class="annexlist">` + opts.slice().sort((p, q) => (q.ok ? 1 : 0) - (p.ok ? 1 : 0)).map(o => `<button class="btn wide" data-act="annex:${o.type}" ${o.ok ? '' : 'disabled'} title="${o.why}">${opts.length > 3 ? '' : 'Einbauen: '}${BUILDINGS[o.type].name} (${costHTML(o.cost)})</button><div class="anote${o.ok ? '' : ' bad'}">${o.ok ? Sim.ausbau.annexNotes(o.type, b).join(' · ') : o.why}</div>`).join('') + `</div>`;
+      if (opts.length > 3 && !paged) h += `<button class="btn wide" data-act="annexlist">${open ? '▾' : '▸'} Einbauen … <small>(${free > 0 ? opts.filter(o => o.ok).length + ' von ' + opts.length + ' möglich' : 'kein Platz frei'})</small></button>`;
+      if (open && opts.length) h += Seiten.liste('einbau', opts.slice().sort((p, q) => (q.ok ? 1 : 0) - (p.ok ? 1 : 0)).map(o => `<div><button class="btn wide" data-act="annex:${o.type}" ${o.ok ? '' : 'disabled'} title="${o.why}">${opts.length > 3 ? '' : 'Einbauen: '}${BUILDINGS[o.type].name} (${costHTML(o.cost)})</button><div class="anote${o.ok ? '' : ' bad'}">${o.ok ? Sim.ausbau.annexNotes(o.type, b).join(' · ') : o.why}</div></div>`), [3, 3, 2, 2], 'annexlist');
       const an = Sim.prop(b, 'annexNoise'); if (an && opts.length) h += `<div class="hint">Ein Betrieb im Wohnhaus spart den Bauplatz, stört aber die Bewohner (Lärm, Rauch): je Einbau bis zu ${an} Punkte weniger Wohnlichkeit.</div>`;
+      h = h0 + pg('einbauten', h);
     }
     if (b.host && host) { const n = Sim.ausbau.annexNotes(b.type, host).filter(t => !/kostet|zählt|braucht/.test(t)); if (n.length) h += `<div class="hint">Als Einbau: ${n.join(' · ')}. Der Einbau teilt das Schicksal des Hauses.</div>`; }
-    if (!d.fixed || b.host) h += `<button class="btn danger wide" data-act="demolish">${demolishArm > 0 ? 'Wirklich abreißen?' : 'Abreißen (halbe Kosten zurück)'}</button>`;
+    if (!d.fixed || b.host) { const dem = `<button class="btn danger wide" data-act="demolish">${demolishArm > 0 ? 'Wirklich abreißen?' : 'Abreißen (halbe Kosten zurück)'}</button>`; h += nl && !b.up ? pg('ausbau', dem) : dem; }
     return h;
   }
   function onInfoClick(e) {
@@ -415,7 +428,7 @@ const UI = (() => {
     infoHTML = ''; refreshInfo();
   }
   function select(sel) {
-    if (!sel || !infoSel || sel.ref !== infoSel.ref) annexOpen = false;
+    if (!sel || !infoSel || sel.ref !== infoSel.ref) { annexOpen = false; infoPaged = null; }
     infoSel = sel; Gfx.setSelection(sel); demolishArm = 0; infoHTML = '';
     if (sel && sel.kind === 'agent') Sim.S.flags.inspectedResident = true;
     if (sel && pop && small()) togglePop('');
@@ -425,8 +438,51 @@ const UI = (() => {
     const p = $('#info');
     const h = infoSel ? infoFor(infoSel) : null;
     if (!h) { if (infoSel) { infoSel = null; Gfx.setSelection(null); } show('#info', false); $('#hud').classList.remove('sel'); return; }
-    if (h !== infoHTML) { infoHTML = h; const y = p.scrollTop; p.innerHTML = `<button class="close" title="Schließen">✕</button>` + h; p.scrollTop = y; }
     show('#info', true); $('#hud').classList.add('sel');
+    if (h !== infoHTML) { infoHTML = h; renderInfo(p, h); }
+  }
+  // Aufbau des Infofensters: Kopf (Titel), darunter der Inhalt. Passt er nicht in die verfügbare Höhe und haben die Beiträge Seiten
+  // (UI.seite), wird daraus ein Fenster mit Reitern – der zuletzt gewählte Reiter bleibt je Gebäudetyp erhalten. Kurze Fenster bleiben einseitig.
+  function renderInfo(p, h) {
+    const sc = p.querySelector('.rt-page:not(.rt-off)') || p.querySelector('.ibody'), y = sc ? sc.scrollTop : 0;
+    const build = html => {
+      const tmp = el('div', '', html), head = el('div', 'ihead'), body = el('div', 'ibody');
+      while (tmp.firstElementChild && (tmp.firstElementChild.tagName === 'H3' || tmp.firstElementChild.classList.contains('sub'))) head.appendChild(tmp.firstElementChild);
+      while (tmp.firstChild) body.appendChild(tmp.firstChild);
+      p.innerHTML = `<button class="close" title="Schließen">✕</button>`; p.appendChild(head); p.appendChild(body);
+      Seiten.apply(p);
+      return body;
+    };
+    let body = build(h);
+    const ref = infoSel.ref, pages = () => body.querySelector(':scope > .iseite');
+    // (Handy quer: Für Reiter ist das Fenster zu niedrig – dort bleibt es bei einem Blatt, das in sich scrollt)
+    if (pages() && infoPaged !== ref && Seiten.format() !== 3 && body.scrollHeight > body.clientHeight + 2) {   // zu lang: ab jetzt (bis zur nächsten Auswahl) mit Reitern
+      infoPaged = ref; const h2 = infoFor(infoSel); if (h2) { infoHTML = h = h2; body = build(h); }
+    }
+    if (infoPaged === ref && pages()) {
+      const groups = new Map([['betrieb', el('section', 'rt-page')]]);
+      for (const n of [...body.childNodes]) {
+        if (n.nodeType === 1 && n.classList.contains('sc-more')) { n.remove(); continue; }   // Scroll-Hinweis des einseitigen Blatts
+        const id = n.nodeType === 1 && n.classList.contains('iseite') ? n.dataset.seite : 'betrieb';
+        if (!groups.has(id)) { const s = el('section', 'rt-page'); if (n.dataset.titel) s.dataset.titel = n.dataset.titel; groups.set(id, s); }
+        if (id === 'betrieb') groups.get(id).appendChild(n); else while (n.firstChild) groups.get(id).appendChild(n.firstChild);
+      }
+      const order = Object.keys(Seiten.TITEL), rank = id => order.includes(id) ? order.indexOf(id) : order.indexOf('ausbau') - 0.5;   // eigene Seiten der Module stehen vor „Ausbau“
+      const rt = el('div', 'rt irt'); rt.dataset.reiter = 'info:' + (ref && ref.type || infoSel.kind);
+      for (const id of [...groups.keys()].sort((a, b) => rank(a) - rank(b))) { const s = groups.get(id); s.dataset.rt = id; rt.appendChild(s); }
+      body.replaceWith(rt); Seiten.apply(p);
+      // Passt eine Seite trotz Reitern nicht, wandern ihre Erklärtexte (.hint) in einen Klappabschnitt am Seitenende
+      const key = rt.dataset.reiter, cur = (rt.querySelector('.rt-tab.on') || { dataset: {} }).dataset.rt;
+      for (const s of rt.querySelectorAll(':scope > .rt-page')) {
+        const hints = [...s.children].filter(c => c.classList.contains('hint')); if (!hints.length || !s.childElementCount) continue;
+        Seiten.setze('r', key, s.dataset.rt); if (s.scrollHeight <= s.clientHeight + 2) continue;
+        const d = el('details', 'klapp', `<summary>Gut zu wissen <small>${hints.length === 1 ? 'ein Hinweis' : hints.length + ' Hinweise'}</small></summary>`); d.dataset.klapp = `hilfe:${key}:${s.dataset.rt}`;
+        for (const x of hints) d.appendChild(x); s.appendChild(d);
+      }
+      if (cur) Seiten.setze('r', key, cur);
+    }
+    const now = p.querySelector('.rt-page:not(.rt-off)') || p.querySelector('.ibody'); if (now) now.scrollTop = y;
+    Seiten.apply(p);
   }
 
   // ------------------------------ Meldungen --------------------------------
@@ -446,7 +502,7 @@ const UI = (() => {
   function updateBadge() { const b = $('#btn-log .badge'); b.textContent = unread > 9 ? '9+' : unread; b.classList.toggle('hidden', !unread); }
   const hhmm = c => `${String(Math.floor(c)).padStart(2, '0')}:${String(Math.floor((c % 1) * 6) * 10).padStart(2, '0')}`;
   function logHTML() {
-    return `<button class="close" title="Schließen">✕</button><h3>Meldungen</h3>` + (log.length ? log.map(m => `<div class="lrow ${m.kind}"><small>Tag ${m.day} · ${hhmm(m.clock)}${m.n > 1 ? ' · ' + m.n + '×' : ''}</small>${esc(m.text)}</div>`).join('') : '<div class="hint">Noch ist nichts vorgefallen.</div>');
+    return `<button class="close" title="Schließen">✕</button><h3>Meldungen</h3>` + (log.length ? Seiten.liste('meldungen', log.map(m => `<div class="lrow ${m.kind}"><small>Tag ${m.day} · ${hhmm(m.clock)}${m.n > 1 ? ' · ' + m.n + '×' : ''}</small>${esc(m.text)}</div>`), [7, 5, 6]) : '<div class="hint">Noch ist nichts vorgefallen.</div>');
   }
 
   // ------------------------------ Vorratsfenster ----------------------------
@@ -458,14 +514,16 @@ const UI = (() => {
     const row = k => {
       const i = Oberflaeche.resInfo(k), v = Math.floor(S.res[k] || 0), sp = spoil[k], f = Oberflaeche.resFacts(k);
       const keep = !RES[k].perish ? '' : sp ? (sp.left <= 0 ? '<span class="bad">verdirbt gerade!</span>' : `verdirbt in ${std(sp.left)}`) : live ? '' : 'verdirbt nur, wenn das Jahr läuft';
-      return `<div class="vrow${v ? '' : ' zero'}" data-ware="${k}">${ic(k)}<div class="vn"><b>${RES[k].name}</b><small>${[i.use, i.from ? 'Woher: ' + i.from : ''].filter(Boolean).join(' ')}</small><small class="vf">${f.concat(keep || []).join(' · ')}</small></div><b class="vv">${v}</b></div>`;
+      // Zeile: Name, Kennwerte, Bestand; Zweck und Herkunft klappen auf Klick auf (bleibt je Ware gemerkt)
+      return `<details class="vrow${v ? '' : ' zero'}" data-klapp="ware:${k}" data-ware="${k}"><summary>${ic(k)}<div class="vn"><b>${RES[k].name}</b><small class="vf">${f.concat(keep || []).join(' · ')}</small></div><b class="vv">${v}</b></summary><div class="vd">${[i.use, i.from ? 'Woher: ' + i.from : ''].filter(Boolean).join(' ') || 'Dazu ist nichts weiter bekannt.'}</div></details>`;
     };
     const heads = S.agents.filter(a => !a.arriving).length || 1, meal = heads * BALANCE.eatPerHead * BALANCE.rations[S.ration];
     const food = FOOD.reduce((n, f) => n + Math.floor(S.res[f[0]] || 0) * f[1], 0), meals = Math.floor(food / meal);
     return `<button class="close" title="Schließen">✕</button><h3>Vorrat</h3>
       <div class="row"><span>Das Essen reicht für</span><b class="${meals < 8 ? 'bad' : ''}">${meals} Mahlzeiten</b></div>
       <div class="hint">${heads} ${heads === 1 ? 'Esser' : 'Esser'}, Rationen „${BALANCE.rationNames[S.ration]}“ – gegessen wird ${Math.round(BALANCE.dayLength / BALANCE.eatInterval)}-mal am Tag, das Billigste zuerst.</div>` +
-      Oberflaeche.resGroups().map(g => `<h4>${g.group.name}</h4>` + g.list.filter(k => !RES[k].when || RES[k].when(S)).map(row).join('')).join('');   // RES.x.when(S): Ware erscheint erst, wenn es sie gibt (z. B. Molke)
+      Seiten.reiter('vorrat', Oberflaeche.resGroups().map(g => { const l = g.list.filter(k => !RES[k].when || RES[k].when(S));   // RES.x.when(S): Ware erscheint erst, wenn es sie gibt (z. B. Molke)
+        return { id: g.group.id, titel: g.group.short || g.group.name, n: l.filter(k => Math.floor(S.res[k] || 0) > 0).length, html: l.length ? Seiten.liste('vorrat:' + g.group.id, l.map(row), [7, 4, 6]) : '' }; }));
   }
   function togglePop(which) {
     pop = pop === which ? '' : which; popHTML = '';
@@ -478,7 +536,7 @@ const UI = (() => {
   function updatePop() {
     if (!pop || !Sim.S) return;
     const h = pop === 'vorrat' ? vorratHTML(Sim.S) : logHTML();
-    if (h !== popHTML) { popHTML = h; const e = $(pop === 'vorrat' ? '#vorrat' : '#logpanel'), y = e.scrollTop; e.innerHTML = h; e.scrollTop = y; }
+    if (h !== popHTML) { popHTML = h; const e = $(pop === 'vorrat' ? '#vorrat' : '#logpanel'), y = e.scrollTop; e.innerHTML = h; Seiten.apply(e); e.scrollTop = y; }
   }
   // Andockbereiche: Leisten der Module (per Id aus DOCK oder über UI.dock) wandern in die linke Spalte und stapeln sich dort, statt sich
   // mit festen Abständen zu überlagern. Dazu die Maße für das Raster: --top (unter der oberen Leiste), --bar (Bau-/Platzierleiste), --bot.
@@ -497,28 +555,33 @@ const UI = (() => {
   function floater(html, x, z) { const e = el('div', 'floater', html); $('#floaters').appendChild(e); floaters.push({ e, x, z, t: 0 }); }
 
   // -------------------------------- Modal ----------------------------------
-  function openModal(kind, html) { modalKind = kind; $('#modal-box').innerHTML = html; $('#modal-box').className = 'wood panel m-' + kind; show('#modal', true); Bus.emit('ui:modal', true); }
+  function openModal(kind, html) { modalKind = kind; const box = $('#modal-box'); box.innerHTML = html; box.className = 'wood panel m-' + kind; box.scrollTop = 0; show('#modal', true); Seiten.apply(box); Bus.emit('ui:modal', true); }
   function closeModal() { if (!modalKind) return; modalKind = null; show('#modal', false); Bus.emit('ui:modal', false); }
   function tradeHTML() {
     const S = Sim.S, t = S.trader; if (!t || t.state !== 'waiting') return null;
     const tg = (S.mode === 'tutorial' && MISSIONS[S.mission] && MISSIONS[S.mission].tradeGoals) || {};   // Zielmarken der laufenden Mission
     const goal = k => tg[k] ? `<small>verkauft ${Math.min(Sim.stat('sold.' + k), tg[k])} / ${tg[k]}</small>` : '';
-    const row = (k, extra) => `<div class="trow">${ic(k, 'lg')}<div class="tn"><b>${RES[k].name}</b>${extra || ''}</div><div class="ts">Vorrat <b>${Math.floor(S.res[k])}</b></div><div class="tp${Sim.priceNow(k) < t.prices[k] - 0.05 ? ' low' : ''}" title="${Sim.priceNow(k) < t.prices[k] - 0.05 ? 'Der Markt ist gesättigt – für weitere Stücke zahlt der Händler weniger. Er erholt sich über die nächsten Tage.' : ''}">${ic('taler')} ${Sim.priceNow(k) < t.prices[k] - 0.05 ? Sim.priceNow(k).toFixed(1).replace('.', ',') + ' ↓' : t.prices[k]}</div>
+    const row = (k, extra) => `<div class="trow">${ic(k, 'lg')}<div class="tn"><b>${RES[k].name}</b>${extra || ''}<small class="t-stock">Vorrat ${Math.floor(S.res[k])}</small></div><div class="ts">Vorrat <b>${Math.floor(S.res[k])}</b></div><div class="tp${Sim.priceNow(k) < t.prices[k] - 0.05 ? ' low' : ''}" title="${Sim.priceNow(k) < t.prices[k] - 0.05 ? 'Der Markt ist gesättigt – für weitere Stücke zahlt der Händler weniger. Er erholt sich über die nächsten Tage.' : ''}">${ic('taler')} ${Sim.priceNow(k) < t.prices[k] - 0.05 ? Sim.priceNow(k).toFixed(1).replace('.', ',') + ' ↓' : t.prices[k]}</div>
       <div class="tb">${[1, 5, 999].map(n => `<button class="btn" data-sell="${k}:${n}" ${S.res[k] >= 1 ? '' : 'disabled'}>${n === 999 ? 'Alle' : n}</button>`).join('')}</div></div>`;
-    const brow = k => `<div class="trow">${ic(k, 'lg')}<div class="tn"><b>${RES[k].name}</b></div><div class="ts">Vorrat <b>${Math.floor(S.res[k])}</b></div><div class="tp">${ic('taler')} ${Sim.buyPrice(k)}</div>
+    // Verkaufsliste: Zielwaren der Mission, Bergkäse und Sirup vorn, dann was auf Lager ist, zuletzt der Rest – die Reihenfolge steht beim Öffnen fest, damit beim Verkaufen nichts springt
+    const all = ['bergkaese', 'sirup'].concat(RES_ORDER.filter(k => t.prices[k] > 0 && k !== 'bergkaese' && k !== 'sirup')), rank = k => tg[k] ? 0 : k === 'bergkaese' || k === 'sirup' ? 1 : S.res[k] >= 1 ? 2 : 3;
+    if (!tradeOrder) tradeOrder = all.map((k, i) => [rank(k), i, k]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+    const sell = tradeOrder.concat(all.filter(k => !tradeOrder.includes(k))).filter(k => all.includes(k) && (!RES[k].when || RES[k].when(S))), buy = RES_ORDER.filter(k => BALANCE.buy[k] > 0 && (!RES[k].when || RES[k].when(S)));
+    const brow = k => `<div class="trow">${ic(k, 'lg')}<div class="tn"><b>${RES[k].name}</b><small class="t-stock">Vorrat ${Math.floor(S.res[k])}</small></div><div class="ts">Vorrat <b>${Math.floor(S.res[k])}</b></div><div class="tp">${ic('taler')} ${Sim.buyPrice(k)}</div>
       <div class="tb">${[1, 5, 20].map(n => `<button class="btn" data-buy="${k}:${n}" ${S.res.taler >= Sim.buyPrice(k) ? '' : 'disabled'}>${n}</button>`).join('')}</div></div>`;
     return `<button class="close">✕</button><div class="t-head"><img src="${Portraits('xaver')}"><div><h2>Händler Xaver</h2><p>„Griaß di! Was host heit Guats für mi?“</p></div><div class="t-gold">${ic('taler', 'lg')}<b>${Math.floor(S.res.taler)}</b></div></div>
-      <h4>Verkaufen</h4>${row('bergkaese', goal('bergkaese'))}${row('sirup', goal('sirup'))}${RES_ORDER.filter(k => t.prices[k] > 0 && k !== 'bergkaese' && k !== 'sirup' && (!RES[k].when || RES[k].when(S))).map(k => row(k, goal(k))).join('')}
-      <h4>Kaufen</h4>${RES_ORDER.filter(k => BALANCE.buy[k] > 0 && (!RES[k].when || RES[k].when(S))).map(brow).join('')}`;
+      ${Seiten.reiter('handel', [{ id: 'verkauf', titel: 'Verkaufen', n: sell.filter(k => S.res[k] >= 1).length, html: Seiten.liste('handel:verkauf', sell.map(k => row(k, goal(k))), [8, 7, 5, 3]) },
+        { id: 'kauf', titel: 'Kaufen', n: buy.length, html: Seiten.liste('handel:kauf', buy.map(brow), [8, 7, 5, 3]) }])}`;
   }
   function openTrade() {
-    const h = tradeHTML(); if (!h) { toast('Der Händler ist noch nicht da.'); return; }
+    tradeOrder = null; const h = tradeHTML(); if (!h) { toast('Der Händler ist noch nicht da.'); return; }
+    Seiten.setze('r', 'handel', 'verkauf'); Seiten.setze('p', 'handel:verkauf', 0); Seiten.setze('p', 'handel:kauf', 0);
     openModal('trade', h); Sound.play('open');
     $('#modal-box').onclick = e => {
       if (e.target.closest('.close')) { click(); closeModal(); return; }
       const s = e.target.closest('[data-sell]'), b = e.target.closest('[data-buy]');
       if (s && !s.disabled) { const [k, n] = s.dataset.sell.split(':'); Sim.sell(k, +n); } else if (b && !b.disabled) { const [k, n] = b.dataset.buy.split(':'); Sim.buy(k, +n); } else return;
-      const nh = tradeHTML(); if (nh) $('#modal-box').innerHTML = nh; else closeModal();
+      const nh = tradeHTML(); if (nh) { $('#modal-box').innerHTML = nh; Seiten.apply($('#modal-box')); } else closeModal();
     };
   }
   function openSettings(set, onChange, back) {
@@ -629,5 +692,5 @@ const UI = (() => {
   }
   function reset() { lastRes = {}; log = []; unread = 0; updateBadge(); lastToast = ''; hlAuto = ''; bbOpen = false; if (pop) togglePop(''); select(null); highlight(null); floaters.forEach(f => f.e.remove()); floaters = []; $('#toasts').innerHTML = ''; dlg = null; show('#dialog', false); setObjectives(null); closeModal(); }
   return { init, update, reset, showMenu, hideMenu, showHUD, setBuildList, setPlacing, dialog, dialogOpen, nextDialog, setObjectives, highlight, select, toast, floater,
-    openTrade, openSettings, openPause, openEndless, victory, defeat, confirm, notice, cinematic, closeModal, openModal, ext: EXT, ic, bar, thumb, dock, togglePop, get log() { return log; }, refresh() { infoHTML = ''; refreshInfo(); }, get modal() { return modalKind; }, get selection() { return infoSel; } };
+    openTrade, openSettings, openPause, openEndless, victory, defeat, confirm, notice, cinematic, closeModal, openModal, ext: EXT, ic, bar, thumb, dock, togglePop, seite: Seiten.seite, seiten: Seiten, zeige(sel) { const e = [...document.querySelectorAll(sel)].find(x => !x.offsetParent) || document.querySelector(sel); return !!e && Seiten.zeige(e); }, get log() { return log; }, refresh() { infoHTML = ''; refreshInfo(); }, get modal() { return modalKind; }, get selection() { return infoSel; } };
 })();

@@ -2,12 +2,13 @@
 // Schaltet den Modus in den Einstellungen ein, beginnt ein Endlosspiel, lässt eine Nacht kommen (Nebel, Untote, Anzeige),
 // bietet die Knechte auf, prüft Gefallene/Bestatten, das Ende mit Neubeginn und dass das Tutorial unberührt bleibt. Vorher: node build.mjs
 import { chromium } from 'playwright-core';
+import { blaettern } from './blaettern.mjs';
 import { fileURLToPath } from 'node:url';
 const [out, scen = 'desktop', q = 'high'] = process.argv.slice(2);
 const mobile = scen === 'touch';
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
 const ctx = await browser.newContext(mobile ? { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 } : { viewport: { width: 1440, height: 810 } });
-const page = await ctx.newPage(); page.setDefaultTimeout(8000);
+const page = await ctx.newPage(); page.setDefaultTimeout(8000); blaettern(page);
 const seen = new Set(); let errors = 0;
 page.on('console', m => { if (m.type() !== 'error' && m.type() !== 'warning') return; const t = m.text().slice(0, 400); if (seen.has(t)) return; seen.add(t); if (m.type() === 'error') errors++; console.log('[' + m.type() + ']', t); });
 page.on('pageerror', e => { errors++; console.log('[pageerror]', e.message, (e.stack || '').split('\n').slice(1, 4).join(' | ')); });
