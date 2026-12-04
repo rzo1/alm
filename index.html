@@ -246,7 +246,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 <script>
 (function(){
 'use strict';
-const VERSION = "2026-12-04 · 2dce10e";
+const VERSION = "2026-12-04 · f6089f9";
 
 /* ===================== 00_core.js ===================== */
 // ---------------------------------------------------------------------------
@@ -1532,6 +1532,7 @@ const Sim = (() => {
   const CELL = 2;
   let NH, NN, navStatic, navWater, nav, navFoe, navOpen, wallId, gS, fS, from, mark, shut, pathGuard;
   let wallN = 0;
+  let comp = null, compOpen = null, fremd = false;   // Zusammenhangsgebiete des Wegegitters (siehe wandTrennt); fremd = Wegsuche auf einem anderen Gitter (pathOn)
   const gridSnap = v => Math.floor(v / CELL) * CELL + CELL / 2;   // Mitte der Gitterzelle (für Bauten mit grid: true)
   const VALLEY = { z: 128 };                   // Tal-Eingang des Saumpfads (wandert mit der Kartengröße)
   function buildNav() {
@@ -1545,7 +1546,7 @@ const Sim = (() => {
       navStatic[j * NN + i] = (!Terrain.inPlay(x, z) || Terrain.slope(x, z) > 0.62) ? 1 : 0;
       navWater[j * NN + i] = Terrain.isWater(x, z) ? 1 : 0;
     }
-    nav.set(navStatic); navFoe.set(navStatic); navOpen.set(navStatic);
+    nav.set(navStatic); navFoe.set(navStatic); navOpen.set(navStatic); comp = compOpen = null;
   }
   const cellOf = (x, z) => {
     const i = Math.floor((x + NH) / CELL), j = Math.floor((z + NH) / CELL);
@@ -1642,11 +1643,62 @@ const Sim = (() => {
     }
     return sum * d / Math.max(1, n);
   }
-  // strict: liefert null statt der Luftlinie, wenn es keinen Weg gibt
-  function findPath(ax, az, bx, bz, strict) {
+  // ---- Erreichbarkeit hinter Wänden: Zusammenhangsgebiete des Wegegitters (comp) und des Gitters ohne Wandstücke (compOpen). Nur bei Bedarf
+  // berechnet (erst wenn Wände stehen) und bei jeder Änderung am Wegegitter verworfen. „Die Wand trennt“ heißt: ohne Wandstücke gäbe es einen Weg.
+  function gebiete(grid) {
+    const out = new Int32Array(NN * NN), q = new Int32Array(NN * NN); let id = 0;
+    for (let c0 = 0; c0 < out.length; c0++) {
+      if (grid[c0] || out[c0]) continue;
+      id++; let h = 0, t = 0; q[t++] = c0; out[c0] = id;
+      while (h < t) {
+        const c = q[h++], i = c % NN;
+        if (i > 0 && !grid[c - 1] && !out[c - 1]) { out[c - 1] = id; q[t++] = c - 1; }
+        if (i < NN - 1 && !grid[c + 1] && !out[c + 1]) { out[c + 1] = id; q[t++] = c + 1; }
+        if (c >= NN && !grid[c - NN] && !out[c - NN]) { out[c - NN] = id; q[t++] = c - NN; }
+        if (c < NN * NN - NN && !grid[c + NN] && !out[c + NN]) { out[c + NN] = id; q[t++] = c + NN; }
+      }
+    }
+    return out;
+  }
+  function zellenGetrennt(s, g) {
+    if (!comp) comp = gebiete(nav);
+    if (comp[s] === comp[g]) return false;
+    if (!compOpen) compOpen = gebiete(navOpen);
+    return compOpen[s] === compOpen[g];
+  }
+  // Liegt zwischen den beiden Stellen eine Wand ohne Tor (Ring ohne Tor)? Ohne Wände immer false.
+  function wandTrennt(ax, az, bx, bz) {
+    if (!wallN) return false;
+    const s = freeCell(ax, az), g = freeCell(bx, bz);
+    return s >= 0 && g >= 0 && s !== g && zellenGetrennt(s, g);
+  }
+  // Die Zelle des Gebiets id, die der Zelle g am nächsten liegt (dort endet der Weg vor der Wand); -1 = keine
+  function naechsteZelle(g, id) {
+    const gi = g % NN, gj = Math.floor(g / NN); let best = -1, bd = 1e9, bis = NN;
+    for (let r = 1; r <= bis; r++) {
+      for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
+        if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
+        const i = gi + di, j = gj + dj; if (i < 0 || j < 0 || i >= NN || j >= NN) continue;
+        const k = j * NN + i; if (comp[k] !== id) continue;
+        const d = di * di + dj * dj; if (d < bd) { bd = d; best = k; }
+      }
+      if (best >= 0 && bis === NN) bis = Math.ceil(r * 1.42);   // noch bis zum Umkreis der Fundstelle weitersuchen (Ecken des Rings liegen weiter weg)
+    }
+    return best;
+  }
+  // strict: liefert null statt der Luftlinie, wenn es keinen Weg gibt.
+  // Trennt eine Wand ohne Tor Start und Ziel, endet der Weg vor der Wand – an der Stelle, die dem Ziel am nächsten liegt (path.cut = true).
+  // Niemand außer den Feinden geht durch ein Wandstück: follow hält davor an. Ob das Ziel hinter der Wand liegt, sagt X.wandTrennt.
+  // luft: wie früher – ohne Weg die Luftlinie, auch durch die Wand (nur für Feinde: sie brechen durch oder ziehen ab; X.pathRaw).
+  function findPath(ax, az, bx, bz, strict, luft) {
     const s = freeCell(ax, az), g = freeCell(bx, bz);
     if (strict && (s < 0 || g < 0)) return null;
     if (s < 0 || g < 0 || s === g) return [[bx, bz]];
+    if (wallN && !luft && !fremd && zellenGetrennt(s, g)) {
+      if (strict) return null;
+      const t = naechsteZelle(g, comp[s]), o = t < 0 || t === s ? [[ax, az]] : findPath(ax, az, cellX(t), cellZ(t));
+      o.cut = true; return o;
+    }
     // Luftlinie: nur, wenn sie frei ist und (fast) keinen Wald durchquert – oder das Ziel gleich nebenan liegt
     if (!nav[cellOf(bx, bz)]) { const lf = lineForest(ax, az, bx, bz); if (lf >= 0 && (lf <= 1.5 || dist2(ax, az, bx, bz) < 9)) return [[bx, bz]]; }
     const WC = BALANCE.wald ? BALANCE.wald.cost : 0;
@@ -1699,21 +1751,26 @@ const Sim = (() => {
     return out;
   }
   // Wegsuche auf einem anderen Gitter (Feinde, Durchbruch): null, wenn das Ziel nicht erreichbar ist
-  function pathOn(grid, ax, az, bx, bz) { const keep = nav; nav = grid; try { return findPath(ax, az, bx, bz, true); } finally { nav = keep; } }
+  function pathOn(grid, ax, az, bx, bz) { const keep = nav; nav = grid; fremd = true; try { return findPath(ax, az, bx, bz, true); } finally { nav = keep; fremd = false; } }
   // wood: wie stark der Wald diesen Läufer bremst (1 = Mensch, Vieh mehr) – im dichten Wald geht es nur mit BALANCE.wald.slow voran
   const COW_WOOD = 1.4;   // Vieh tut sich im Wald schwerer als Leute
   // Wandstück (kein Tor) an dieser Stelle?
   const wallCell = (x, z) => { const c = cellOf(x, z); return c >= 0 && !!wallId[c] && !!nav[c]; };
   // Viele Wege sind feste Punktfolgen (Saumpfad, Steige, Triebe) und wissen nichts von Palisaden. Führt das nächste Wegstück durch ein
-  // Wandstück, wird hier ein Umweg durchs Tor eingefügt. Gibt es keinen (Ring ohne Tor), geht es wie bisher geradeaus.
+  // Wandstück, wird hier ein Umweg durchs Tor eingefügt. Gibt es keinen (Ring ohne Tor), geht es bis an die Wand – dort hält follow an.
   function umWand(e, path) {
     const p = path[e.pi], dx = p[0] - e.x, dz = p[1] - e.z, d = Math.hypot(dx, dz); if (d < 0.01) return;
     let hit = false; for (let s = 0.6; s <= Math.min(d, 2.6); s += 0.6) if (wallCell(e.x + dx / d * s, e.z + dz / d * s)) { hit = true; break; }
     if (!hit || wallCell(e.x, e.z)) return;
     e.nw = S.t + 1.5;   // nicht in jedem Bild neu suchen
+    umweg(e, path);
+  }
+  // Umweg um das Wandstück vor dem Läufer einfügen (zum nächsten Wegpunkt dahinter); false = es gibt keinen
+  function umweg(e, path) {
     let j = e.pi; while (j < path.length - 1 && (wallCell(path[j][0], path[j][1]) || dist2(e.x, e.z, path[j][0], path[j][1]) < 3)) j++;
-    const um = findPath(e.x, e.z, path[j][0], path[j][1], true); if (!um || !um.length) return;
+    const um = findPath(e.x, e.z, path[j][0], path[j][1], true); if (!um || !um.length) return false;
     path.splice(e.pi, j - e.pi + 1, ...um);
+    return true;
   }
   // ------------------------------- Zäune ---------------------------------
   // Ein Zaun ist ein Rechteck mit einem Gatter (lokale Koordinaten des Gebäudes): FENCES[typ] = { x0, x1, z0, z1, gate: [gx, gz], gw }.
@@ -1738,9 +1795,22 @@ const Sim = (() => {
     return t0;
   }
   const inRect = (f, P) => P[0] > f.x0 && P[0] < f.x1 && P[1] > f.z0 && P[1] < f.z1;
+  // Punkt draußen im Randstreifen (näher als 0,3 m am Zaun): derselbe Punkt, 0,45 m vom Zaun abgerückt – sonst der Punkt selbst
+  function vomZaun(f, P) {
+    const m = 0.3, w = 0.45;
+    if (P[0] <= f.x0 - m || P[0] >= f.x1 + m || P[1] <= f.z0 - m || P[1] >= f.z1 + m || inRect(f, P)) return P;
+    return [P[0] <= f.x0 ? f.x0 - w : P[0] >= f.x1 ? f.x1 + w : P[0], P[1] <= f.z0 ? f.z0 - w : P[1] >= f.z1 ? f.z1 + w : P[1]];
+  }
   // außen herum von P nach Q (beide draußen): Eckpunkte, über die der Weg den Zaun nicht schneidet
   function aussenrum(f, P, Q) {
-    if (segRect(f, P, Q, 0.3) < 0) return [];
+    // Steht einer der beiden dicht am Zaun (im Randstreifen), gilt von dort jede Strecke als „durch den Zaun“ und es fände sich kein Umweg –
+    // die Kuh ginge quer durch. Deshalb erst einen Schritt vom Zaun weg (bzw. zuletzt einen hin) und von dort außen herum.
+    if (segRect(f, P, Q, 0) < 0 && segRect(f, P, Q, 0.3) < 0) return [];
+    const P2 = vomZaun(f, P), Q2 = vomZaun(f, Q);
+    if (P2 !== P || Q2 !== Q) {
+      if (segRect(f, P, Q, 0) < 0) return [];   // am Zaun entlang, ohne ihn zu schneiden
+      const L = aussenrum(f, P2, Q2); if (P2 !== P) L.unshift(P2); if (Q2 !== Q) L.push(Q2); return L;
+    }
     const m = 1.0, C = [[f.x0 - m, f.z0 - m], [f.x1 + m, f.z0 - m], [f.x1 + m, f.z1 + m], [f.x0 - m, f.z1 + m]], frei = (A, B) => segRect(f, A, B, 0.3) < 0;
     let best = null, bl = 1e9; const len = L => { let d = 0, a = P; for (const q of L.concat([Q])) { d += Math.hypot(q[0] - a[0], q[1] - a[1]); a = q; } return d; };
     for (let i = 0; i < 4; i++) {
@@ -1789,19 +1859,27 @@ const Sim = (() => {
     const fc = cellOf(e.x, e.z), fo = fc >= 0 ? WF[navForest[fc]] : 0;
     if (fo && BALANCE.wald) speed *= Math.max(0.3, 1 - fo * (1 - BALANCE.wald.slow) * (wood || 1));
     let rem = speed * dt;
+    const wand = wallN && !raw;
     while (rem > 0 && e.pi < path.length) {
       const p = path[e.pi], dx = p[0] - e.x, dz = p[1] - e.z, d = Math.hypot(dx, dz);
+      // Vor einem Wandstück ist Schluss (Ring ohne Tor, Weg ohne Umweg): Der Weg endet hier (path.cut). Wer schon in einem steht (alter
+      // Spielstand, Wand über ihm gebaut), darf heraus.
+      if (wand && d > 0 && wallCell(d <= rem ? p[0] : e.x + dx / d * rem, d <= rem ? p[1] : e.z + dz / d * rem) && !wallCell(e.x, e.z)) {
+        // erst noch einmal einen Umweg suchen (ein alter Weg, über den inzwischen eine Wand gebaut wurde; ein Wegstück, das die Vorausschau nicht sah)
+        if (!(path.um >= 4) && umweg(e, path)) { path.um = (path.um || 0) + 1; continue; }
+        path.length = e.pi; path.cut = true; break;
+      }
       if (d <= rem) { e.x = p[0]; e.z = p[1]; rem -= d; e.pi++; }
       else { e.x += dx / d * rem; e.z += dz / d * rem; e.hd = Math.atan2(dx, dz); rem = 0; }
     }
     return e.pi >= path.length;
   }
   // Saumpfad vom Tal herauf, danach normaler Weg zum Ziel
-  function trailFromValley(tx, tz) {
+  function trailFromValley(tx, tz, luft) {
     const pts = [];
     for (let z = VALLEY.z - 5; z > 15; z -= 5) pts.push([Terrain.pathX(z), z]);
     const l = pts[pts.length - 1];
-    return pts.concat(findPath(l[0], l[1], tx, tz));
+    return pts.concat(findPath(l[0], l[1], tx, tz, false, luft));
   }
 
   // ------------------------------ Gebäude-Geometrie ------------------------
@@ -1867,6 +1945,7 @@ const Sim = (() => {
     }
     navFoe.set(nav);
     if (wallN) for (let c = 0; c < wallId.length; c++) if (wallId[c]) navFoe[c] = 1;
+    comp = compOpen = null;
     buildFences();
   }
 
@@ -2293,6 +2372,24 @@ const Sim = (() => {
     const ang = Math.random() * TAU, r = 2 + Math.random() * 6;
     a.plan = [wait(3 + Math.random() * 5, a.base === 'vroni' ? 'Sieht sich auf der Alm um' : 'Wartet auf Arbeit'), go(d[0] + Math.sin(ang) * r, d[1] + 2 + Math.abs(Math.cos(ang)) * r, 'Schlendert umher')];
   }
+  // Das Ziel liegt hinter einer Wand ohne Tor: Der Bewohner bleibt an der Wand stehen, lässt den Plan fallen (samt Vormerkungen) und versucht es
+  // gleich wieder – sobald ein Tor steht, geht alles seinen gewohnten Gang. Gemeldet wird es gedrosselt (S.wandT, je Art); Bus 'wand:halt' (wer, art).
+  function wandMeldung(art, text) {
+    const T = S.wandT || (S.wandT = {});
+    if (S.mode === 'menu' || S.t < (T[art] || 0)) return;
+    T[art] = S.t + BALANCE.dayLength / 3; Bus.emit('toast', text, 'warn');
+  }
+  function wandHalt(a) {
+    if (a.arriving) {   // ein Neuer vom Tal: wartet vor der Wand und versucht denselben Weg wieder (sein Einzug steht noch im Plan)
+      const st = a.plan[0]; st.path = null; st.trail = false;
+      a.plan.unshift(wait(5 + Math.random() * 3, 'Steht vor der Palisade – kommt nicht herein'));
+    } else {
+      releaseHolds(a); a.carry = null;
+      a.plan = [wait(4 + Math.random() * 3, 'Kommt nicht durch – die Palisade hat kein Tor')];
+    }
+    Bus.emit('wand:halt', a, 'bewohner');
+    wandMeldung('bewohner', `${a.name} kommt nicht durch: Der Ring hat kein Tor – niemand kommt hinein oder hinaus. Setz ein Tor in die Wand!`);
+  }
   function stepAgent(a, dt) {
     if (!a.plan.length) { planAgent(a); if (!a.plan.length) { a.anim = 'idle'; return; } }
     const st = a.plan[0];
@@ -2301,7 +2398,13 @@ const Sim = (() => {
       case 'go':
         if (!st.path) { st.path = st.trail ? trailFromValley(st.x, st.z) : findPath(a.x, a.z, st.x, st.z); a.pi = 0; }
         a.anim = a.carry ? 'carry' : 'walk';
-        if (follow(a, st.path, BALANCE.walkSpeed * (0.85 + S.workSpeed * 0.15) * (Sim.krise ? Sim.krise.faktor('wege') : 1), dt)) a.plan.shift();   // tiefer Schnee (2j_krise.js)
+        if (follow(a, st.path, BALANCE.walkSpeed * (0.85 + S.workSpeed * 0.15) * (Sim.krise ? Sim.krise.faktor('wege') : 1), dt)) {   // tiefer Schnee (2j_krise.js)
+          if (wallN && wandTrennt(a.x, a.z, st.x, st.z)) wandHalt(a);
+          // das Ziel liegt in oder dicht hinter einem Wandstück (Jäger, der dem Wolf an der Palisade nachstellt): kurz innehalten statt jeden Takt neu zu planen
+          // der Weg brach an einem Wandstück ab, das Ziel ist aber erreichbar (alter Weg, neue Wand): von hier neu suchen – höchstens ein paarmal
+          else if (st.path.cut && dist2(a.x, a.z, st.x, st.z) > 3 && (st.rt = (st.rt || 0) + 1) <= 3 && !wallCell(st.x, st.z)) { st.path = null; st.trail = false; }
+          else { a.plan.shift(); if (st.path.cut && !a.plan.length) a.plan.push(wait(1.2, st.s)); }
+        }
         break;
       case 'anim':
         a.anim = st.a;
@@ -2474,11 +2577,29 @@ const Sim = (() => {
   // Herrenlose Kühe haben keinen Stall und zählen hier nicht mit
   const cowsSheltered = () => S.cows.some(c => c.stall) && S.cows.every(c => !c.stall || c.state === 'inStall');
   const cowsGrazing = () => S.cows.length > 0 && S.cows.every(c => c.state !== 'inStall' && c.next !== 'inStall' || c.state === 'graze');
+  // Am Ende ihres Wegs vor einer Wand ohne Tor: Die Kuh bleibt auf ihrer Seite und grast dort (nicht in den Stall, nicht ins Tal, nicht gestohlen).
+  // Liefert true, wenn sie nicht ans Ziel kam.
+  function cowHalt(c) {
+    if (!wallN) return false;
+    const st = c.next === 'inStall' && c.stall ? getB(c.stall) : null, d = st ? doorOf(st) : null;
+    const ring = !!(d && wandTrennt(c.x, c.z, d[0], d[1]));
+    if (!(c.path && c.path.cut) && !ring) { delete c.wr; return false; }
+    // der Weg brach an einem Wandstück ab, der Stall ist aber erreichbar (alter Weg, neue Wand): von hier neu suchen – höchstens ein paarmal
+    if (d && !ring && dist2(c.x, c.z, d[0], d[1]) > 2 && (c.wr = (c.wr || 0) + 1) <= 3) { c.path = findPath(c.x, c.z, d[0], d[1]); c.pi = 0; return true; }
+    delete c.wr;
+    if (d && !ring && dist2(c.x, c.z, d[0], d[1]) <= 2) return false;
+    const next = c.next;
+    c.state = 'graze'; c.next = 'graze'; c.moving = false; c.hurry = false; c.t = 4 + Math.random() * 6;
+    Bus.emit('wand:halt', c, 'kuh');
+    if (next !== 'graze' && (ring || !d)) wandMeldung('kuh', `${c.name} steht vor der Wand: Der Ring hat kein Tor – das Vieh kommt nicht ${next === 'inStall' ? 'in den Stall' : 'hindurch'}. Setz ein Tor in die Wand!`);
+    return true;
+  }
   function stepCow(c, dt) {
     switch (c.state) {
       case 'path': {
         c.anim = c.hurry ? 'run' : 'walk';
         if (follow(c, c.path, BALANCE.cowSpeed * (c.hurry ? 3 : 1.4), dt, COW_WOOD)) {
+          if (cowHalt(c)) break;
           c.state = c.next; c.hurry = false; c.t = 2 + Math.random() * 5;
           if (c.state === 'inStall') Bus.emit('cow:install', c);
         }
@@ -2554,6 +2675,12 @@ const Sim = (() => {
     if (bf) { S.trader.buy = {}; for (const k in bf) if (BALANCE.buy[k]) S.trader.buy[k] = Math.max(1, Math.round(BALANCE.buy[k] * bf[k])); }
     Bus.emit('trader:spawn', S.trader);
   }
+  // Weg von einer Stelle auf der Alm hinunter ins Tal (zum Saumpfad und ihn hinab)
+  function talweg(x, z) {
+    const p = findPath(x, z, Terrain.pathX(20), 20);
+    for (let q = 25; q <= VALLEY.z; q += 5) p.push([Terrain.pathX(q), q]);
+    return p;
+  }
   function stepTrader(dt) {
     const t = S.trader;
     if (!t) {
@@ -2567,12 +2694,31 @@ const Sim = (() => {
     }
     if (t.state === 'coming') {
       t.anim = 'walk';
-      if (follow(t, t.path, 2.9, dt)) { t.state = 'waiting'; t.anim = 'idle'; t.hd = 0.6; S.flags.traderArrived = true; Bus.emit('trader:arrived', t); }
+      if (follow(t, t.path, 2.9, dt)) {
+        t.state = 'waiting'; t.anim = 'idle'; t.hd = 0.6; S.flags.traderArrived = true;
+        // Ring ohne Tor: Er bleibt draußen vor der Wand stehen – gehandelt wird dort
+        if (wallN && wandTrennt(t.x, t.z, MARKET[0], MARKET[1])) { t.vor = 1; Bus.emit('wand:halt', t, 'haendler'); if (S.mode !== 'menu') Bus.emit('toast', 'Der Händler kommt nicht durch die Palisade – der Ring hat kein Tor. Er wartet draußen vor der Wand.', 'warn'); }
+        Bus.emit('trader:arrived', t);
+      }
     } else if (t.state === 'waiting') {
-      if (S.mode === 'endless') { t.t -= dt; if (t.t <= 0 || S.clock >= BALANCE.marketTo || S.clock < BALANCE.marketFrom - 2) { t.state = 'leaving'; t.path = t.path.slice().reverse(); t.pi = 0; Bus.emit('toast', 'Der Händler zieht wieder ins Tal.'); } }
+      // stand er draußen vor der Wand und gibt es jetzt ein Tor, geht er weiter zum Marktplatz
+      if (t.vor) { t.vt = (t.vt || 0) - dt; if (t.vt <= 0) { t.vt = 2; if (!wandTrennt(t.x, t.z, MARKET[0], MARKET[1])) { delete t.vor; delete t.vt; t.state = 'coming'; t.pi = t.path.length; t.path = t.path.concat(findPath(t.x, t.z, MARKET[0], MARKET[1])); } } }
+      if (S.mode === 'endless') {
+        t.t -= dt;
+        if (t.t <= 0 || S.clock >= BALANCE.marketTo || S.clock < BALANCE.marketFrom - 2) {
+          // eingeschlossen (der Ring wurde hinter ihm geschlossen): Er wartet, bis es ein Tor gibt, und versucht es dann wieder
+          if (t.fest && wallN && wandTrennt(t.x, t.z, Terrain.pathX(VALLEY.z - 6), VALLEY.z - 6)) t.t = 20;
+          else { const fest = t.fest; delete t.fest; t.state = 'leaving'; t.path = fest ? talweg(t.x, t.z) : t.path.slice().reverse(); t.pi = 0; Bus.emit('toast', 'Der Händler zieht wieder ins Tal.'); }
+        }
+      }
     } else if (t.state === 'leaving') {
       t.anim = 'walk';
-      if (follow(t, t.path, 2.9, dt)) { S.trader = null; Bus.emit('trader:gone'); if (t.again) spawnTrader(); }
+      if (follow(t, t.path, 2.9, dt)) {
+        if (wallN && t.z < VALLEY.z - 8 && wandTrennt(t.x, t.z, Terrain.pathX(VALLEY.z - 6), VALLEY.z - 6)) {   // kommt nicht hinaus
+          t.state = 'waiting'; t.anim = 'idle'; t.t = 20;
+          if (!t.fest) { t.fest = 1; Bus.emit('wand:halt', t, 'haendler'); Bus.emit('toast', 'Der Händler ist eingeschlossen: Der Ring hat kein Tor. Er wartet, bis er wieder hinauskann.', 'warn'); }
+        } else { S.trader = null; Bus.emit('trader:gone'); if (t.again) spawnTrader(); }
+      }
     }
   }
   // Tage bis zum nächsten Markttag (0 = heute), -1 = vorerst keiner (Winter) bzw. außerhalb des Endlosspiels unbestimmt
@@ -2858,7 +3004,11 @@ const Sim = (() => {
     X: { PLANNERS, ACTIONS, DUTIES, DUTY_END, endDuty, NIGHT, depot, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley, FENCES,
       done, isNight, driveToStall, trimMilk, liveIn, rehome, isUnlocked, get navWater() { return navWater; }, cellX, cellZ, pasturePoint, freshName, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
       blocked: (x, z) => { const c = cellOf(x, z); return c < 0 || !!nav[c]; },
+      // Ring ohne Tor: wandTrennt(ax, az, bx, bz) = zwischen den Stellen liegt eine Wand ohne Tor; inWand(x, z) = Stelle in einem Wandstück (kein Tor);
+      // wandVor(x0, z0, x1, z1) = der Schritt führte in ein Wandstück (für Läufer ohne follow); cowHalt(kuh) = Kuh am Wegende vor der Wand anhalten
+      wandTrennt, inWand: wallCell, wandVor: (x0, z0, x1, z1) => wallN > 0 && wallCell(x1, z1) && !wallCell(x0, z0), cowHalt, wandMeldung,
       // Palisaden: Wege der Feinde (null = nicht erreichbar), Weg ohne Wände (zum Durchbrechen), Wandstück an einer Stelle, Raster-Einrasten
+      pathRaw: (ax, az, bx, bz) => findPath(ax, az, bx, bz, false, true),   // Weg der Feinde ohne Rücksicht auf Wände (ohne Weg: Luftlinie)
       pathFoe: (ax, az, bx, bz) => pathOn(navFoe, ax, az, bx, bz), pathOpen: (ax, az, bx, bz) => pathOn(navOpen, ax, az, bx, bz),
       blockedFoe: (x, z) => { const c = cellOf(x, z); return c < 0 || !!navFoe[c]; }, wallAt: (x, z) => { const c = cellOf(x, z); return c < 0 ? 0 : wallId[c]; },
       wallCount: () => wallN, snap: gridSnap, get NN() { return NN; },
@@ -3154,7 +3304,10 @@ __MOD = '22_kampf';
 //   jobOf(a)              { type, name } der Stelle eines Bewohners (bei Wehrleuten die Stelle vor dem Aufgebot) oder null
 //   wallLine(x0, z0, x1, z1)        Rasterpunkte einer lückenlosen Wandlinie [[x, z], …]
 //   buildLine(typ, x0, z0, x1, z1)  setzt die Linie, soweit Platz und Bretter reichen → { placed, blocked, short }
-//   enclosed()            { n, buildings, agents, cows } – was hinter Wänden ohne Tor vom Saumpfad abgeschnitten ist
+//   enclosed()            { n, buildings, agents, cows } – was hinter Wänden ohne Tor vom Saumpfad abgeschnitten ist · locked() = es ist etwas abgeschnitten
+//   gateBlock(wandId) / toGate(wandId)   ein Wandstück zum Tor umbauen ('' = möglich bzw. das neue Tor | null); kostet ein Tor
+//                         Ring ohne Tor: Niemand außer den Feinden geht durch die Wand (20_sim.js) – gewarnt wird beim Schließen und dann alle
+//                         BALANCE.kampf.lockWarn Sekunden; Bus kampf:locked (enclosed()) / kampf:unlocked / kampf:togate (tor)
 //   patrol                Streifen (Patrouillen): set, preset, assign, update, clear, list, of … – siehe den Abschnitt STREIFEN am Dateiende
 //   warners               zusätzliche Vorwarnzeit zufälliger Überfälle: warners.push(art => sekunden)
 //   kinds                 Register der Feindarten (siehe unten) · ai  Werkzeuge für eigene Arten (moveTo, fight, attacker, nearestAgent, exitPath …)
@@ -3222,6 +3375,7 @@ BALANCE.kampf = {
   eagle: { range: 38, circle: 0.14, dive: 0.4, cd: 4, hunterCd: 6 },   // Adler: Schussweite, Trefferchance kreisend / im Sturzflug, Pause der Schützen
   lureRange: 70, henEat: 5,      // so weit wittert ein Rudel Aas und Hühner; so lange frisst ein Wolf an einem Huhn
   lineMax: 60,                   // längste Wandlinie in einem Zug
+  lockWarn: 240,                 // Ring ohne Tor: so oft (s) wird daran erinnert, solange etwas abgeschnitten ist
   weakSeek: 12, weakGain: 0.6,   // vor einer Steinmauer: schwächere Stelle in diesem Umkreis suchen, wenn sie höchstens diesen Anteil der Zeit kostet
   weapons: {
     knueppel: { name: 'Knüppel', dmg: 9, range: 1.8, cd: 1.1 },
@@ -3306,13 +3460,13 @@ Sim.kampf = (() => {
         // Steht der Feind selbst noch außerhalb des Wegegitters (Schlange im Tal), gibt es von dort keine Wegsuche: erst den Saumpfad herauf
         if (!p && X.blocked(e.x, e.z)) { const up = trailUp(0).filter(q => q[1] < e.z - 1).slice(0, 3); if (up.length) { m.path = up; m.stuck = false; m.rp = 1.5; } }
       }
-      else { m.path = Sim.findPath(e.x, e.z, x, z); if (foe) m.stuck = false; }
+      else { m.path = foe ? X.pathRaw(e.x, e.z, x, z) : Sim.findPath(e.x, e.z, x, z); if (foe) m.stuck = false; }
     }
     if (foe && m.stuck) return false;
     return X.follow(e, m.path, speed, dt, 1, !!foe);
   }
   const foeTo = (f, x, z, speed, dt) => moveTo(f, f, x, z, speed, dt, true);
-  const foePath = (ax, az, bx, bz) => (X.wallCount() && X.pathFoe(ax, az, bx, bz)) || Sim.findPath(ax, az, bx, bz);
+  const foePath = (ax, az, bx, bz) => (X.wallCount() && X.pathFoe(ax, az, bx, bz)) || X.pathRaw(ax, az, bx, bz);
   const TOP = 20;   // oberes Ende des Saumpfads
   function trailDown(fromZ) { const p = []; for (let z = TOP + 5; z < X.VALLEY.z; z += 5) if (z > fromZ + 1) p.push([Terrain.pathX(z), z]); p.push([Terrain.pathX(X.VALLEY.z), X.VALLEY.z]); return p; }
   function trailUp(off) { const p = []; for (let z = X.VALLEY.z - 5; z > TOP - 1; z -= 5) p.push([Terrain.pathX(z) + off, z]); return p; }
@@ -4002,34 +4156,61 @@ Sim.kampf = (() => {
   function enclosed() {
     const S = Sim.S, out = { n: 0, buildings: [], agents: [], cows: [] };
     if (!X.wallCount()) return out;
-    const NN = X.NN, seen = new Uint8Array(NN * NN), free = c => !X.blocked(X.cellX(c), X.cellZ(c));
-    const s = X.freeCell(Terrain.pathX(TOP + 6), TOP + 6); if (s < 0) return out;
-    const q = [s]; seen[s] = 1;
-    for (let h = 0; h < q.length; h++) {
-      const c = q[h], i = c % NN, j = (c - i) / NN;
-      if (i > 0 && !seen[c - 1] && free(c - 1)) { seen[c - 1] = 1; q.push(c - 1); }
-      if (i < NN - 1 && !seen[c + 1] && free(c + 1)) { seen[c + 1] = 1; q.push(c + 1); }
-      if (j > 0 && !seen[c - NN] && free(c - NN)) { seen[c - NN] = 1; q.push(c - NN); }
-      if (j < NN - 1 && !seen[c + NN] && free(c + NN)) { seen[c + NN] = 1; q.push(c + NN); }
-    }
-    const cut = (x, z) => { const c = X.freeCell(x, z); return c >= 0 && !seen[c]; };
+    // vom Tal her gesehen: die unterste begehbare Stelle des Saumpfads (ein Ring, der auch das obere Ende des Pfads umschließt, schneidet alles ab).
+    // Abgeschnitten ist nur, was eine Wand vom Saumpfad trennt (X.wandTrennt) – nicht, was ohnehin abseits des Wegegitters liegt (Steig, Fels).
+    let sz = TOP + 6; for (let z = X.VALLEY.z; z > TOP + 6; z -= 2) if (!X.blocked(Terrain.pathX(z), z)) { sz = z; break; }
+    const sx = Terrain.pathX(sz), cut = (x, z) => X.wandTrennt(sx, sz, x, z);
     for (const b of S.buildings) { if (b.host || isBar(b)) continue; const d = BUILDINGS[b.type].open ? [b.x, b.z] : Sim.doorOf(b); if (cut(d[0], d[1])) out.buildings.push(b.id); }
     for (const a of S.agents) if (!a.arriving && !a.onTower && cut(a.x, a.z)) out.agents.push(a.id);
     for (const c of S.cows) if (c.state !== 'inStall' && c.state !== 'gone' && c.next !== 'gone' && cut(c.x, c.z)) out.cows.push(c.id);
     out.n = out.buildings.length + out.agents.length + out.cows.length;
     return out;
   }
+  // Ring ohne Tor: Niemand geht durch die Wand (20_sim.js: findPath/follow) – also wird gewarnt, sobald das schließende Stück gesetzt ist, und
+  // dann immer wieder (K.lockWarn), solange etwas abgeschnitten ist. S.kampf.locked = abgeschnitten, S.kampf.lockT = nächste Erinnerung.
+  const lockText = e => {
+    const t = [e.buildings.length ? `${e.buildings.length} Gebäude` : '', e.agents.length ? `${e.agents.length} Bewohner` : '', e.cows.length ? `${e.cows.length} ${e.cows.length === 1 ? 'Kuh' : 'Kühe'}` : ''].filter(Boolean);
+    return t.length ? ` (abgeschnitten: ${t.join(', ')})` : '';
+  };
   function checkWalls(S) {
     wallDirty = false;
     alignGates(S);
     const e = enclosed(), was = !!S.kampf.locked;
     S.kampf.locked = e.n > 0;
     if (e.n > 0 && !was) {
+      S.kampf.lockT = S.t + K.lockWarn;
       Bus.emit('kampf:locked', e);
-      if (S.mode !== 'menu') toast('Die Palisade hat kein Tor: Ein Teil der Alm ist abgeschnitten – deine Leute müssen über die Wand klettern, Vieh und Händler kommen nicht durch. Setz ein Palisadentor in die Wand!', 'warn');
+      if (S.mode !== 'menu') toast(`Der Ring hat kein Tor – niemand kommt hinein oder hinaus${lockText(e)}! Deine Leute bleiben vor der Wand stehen, Vieh, Händler und Gäste kommen nicht durch. Wähle ein Wandstück an und setze dort ein Tor ein.`, 'warn');
+    } else if (!e.n && was) {
+      Bus.emit('kampf:unlocked');
+      if (S.mode !== 'menu') toast('Die Palisade hat wieder einen Durchgang: Leute, Vieh, Händler und Gäste kommen hinein und hinaus.', 'good');
     }
   }
-  for (const ev of ['building:add', 'building:remove', 'state:new']) Bus.on(ev, b => { if (ev === 'state:new' || (b && BUILDINGS[b.type] && isBar(b))) wallDirty = true; });
+  function remindWalls(S) {
+    if (!S.kampf.locked || S.t < (S.kampf.lockT || 0)) return;
+    const e = enclosed(); S.kampf.locked = e.n > 0; S.kampf.lockT = S.t + K.lockWarn;
+    if (e.n > 0 && S.mode !== 'menu') { Bus.emit('kampf:locked', e); toast(`Der Ring hat noch immer kein Tor – niemand kommt hinein oder hinaus${lockText(e)}. Wähle ein Wandstück an und setze dort ein Tor ein!`, 'warn'); }
+  }
+  // Ein Wandstück zum Tor umbauen (Infofenster der Palisade: „Hier ein Tor einsetzen“): kostet ein Tor, das Wandstück wird dafür abgetragen.
+  // Das Tor ist sofort begehbar (auch als Baustelle) und wird wie jedes Tor fertig gebaut; ein gemauertes Stück wird zum hölzernen Tor.
+  function gateBlock(id) {
+    const S = Sim.S, b = Sim.getB(id), c = BUILDINGS.tor.cost || {};
+    if (!b || !BUILDINGS[b.type].wall) return 'Das ist kein Wandstück.';
+    for (const k in c) if ((S.res[k] || 0) < c[k]) return `Zu wenig ${RES[k] ? RES[k].name : k} (${Math.floor(S.res[k] || 0)} von ${c[k]}).`;
+    return '';
+  }
+  function toGate(id) {
+    if (gateBlock(id)) return null;
+    const S = Sim.S, b = Sim.getB(id), x = b.x, z = b.z, c = BUILDINGS.tor.cost || {}, res = Object.assign({}, S.res);
+    if (!Sim.demolish(id)) return null;
+    Object.assign(S.res, res);   // kein halber Erlös für das Wandstück: es wird ins Tor verbaut
+    const g = Sim.place('tor', x, z, 0, { free: true });
+    if (!g) { Sim.place('palisade', x, z, 0, { free: true, instant: true }); return null; }
+    for (const k in c) S.res[k] -= c[k];
+    wallDirty = true; Bus.emit('kampf:togate', g);
+    return g;
+  }
+  for (const ev of ['building:add', 'building:remove', 'state:new']) Bus.on(ev, b => { if (ev === 'state:new' || (b && BUILDINGS[b.type] && (isBar(b) || X.wallCount()))) wallDirty = true; });
 
   // ------------------------------ Sturmläuten ------------------------------
   // Alarm: weckt und bietet alle Wehrfähigen auf (auch Schlafende, auch ohne Waffenkammer); Entwarnung schickt alle zurück – nachts ins Bett.
@@ -4119,6 +4300,7 @@ Sim.kampf = (() => {
     const slow = slowT <= 0; if (slow) slowT = 0.5;
     if (slow) {
       if (wallDirty) checkWalls(S);
+      remindWalls(S);
       if (k.alarm && !S.agents.some(isWehr)) { k.alarm = false; k.auto = false; }
       if (k.alerted && !S.foes.length && !k.pending && !(S.zombies && S.zombies.length)) k.alerted = false;   // auch Untote (2b_zombie.js) halten den Wächter wach
       for (const b of S.buildings) {   // Turmwächter: Dienst rund um die Uhr
@@ -4214,7 +4396,7 @@ Sim.kampf = (() => {
   return { spawn, muster, dismiss, order, foes: () => Sim.S.foes, threat: () => Sim.S.foes.length > 0, pending: () => Sim.S.kampf.pending,
     wehr: () => Sim.S.agents.filter(isWehr), isWehr, hpOf: hpA, weaponOf, meleeFor, eligible, hurtAgent, hurtFoe, hasArmory, towerManned,
     nearFire: (x, z) => { refreshFires(); return nearFire(x, z); },
-    sight, cover, hiding: () => Sim.S.agents.filter(isHiding), isHiding, jobOf, wallLine, buildLine, enclosed,
+    sight, cover, hiding: () => Sim.S.agents.filter(isHiding), isHiding, jobOf, wallLine, buildLine, enclosed, gateBlock, toGate, locked: () => !!Sim.S.kampf.locked,
     alarm, allClear, alarmed, setSturm, towerAlert, roster, lures: LURES, shootEagle, warners: WARNERS, towerLead, signalLit,
     kinds: KINDS, defOf, ai: { moveTo, foeTo, fight, attacker, nearestAgent, nearestFoe, exitPath, face, breach, approach, canTarget, alive } };
 })();
@@ -5955,6 +6137,7 @@ __MOD = '25_kadaver';
 RES.fell = { name: 'Wolfsfell' }; if (!RES_ORDER.includes('fell')) RES_ORDER.push('fell');
 BALANCE.prices.fell = 9;
 BALANCE.kadaver = {
+  quiet: 120,                // tote Feinde ohne Beute: höchstens eine Meldung „verscharrt“ in so vielen Sekunden (nach einem Gefecht liegen viele)
   warnAt: 16, rotAfter: 24, boneAfter: 96,   // Spielstunden: Warnung, Verwesung beginnt, Zerfall zu Knochen
   meat: 3, meatHours: 6,                     // Proviant von einer frisch gerissenen Kuh, wenn sie so rasch geborgen wird
   pickTime: 2.5, graveTime: 9, digTime: 6,   // Sekunden: aufladen, Grab ausheben, verscharren
@@ -5976,6 +6159,7 @@ Sim.kadaver = (() => {
   const get = id => list().find(c => c.id === id) || null;
   const rnd = r => r[0] + Math.floor(Math.random() * (r[1] - r[0] + 1));
   const FOE = { dieb: 'Viehdieb', soeldner: 'Söldner' };
+  let plainT = 0;   // bis dahin wird ein verscharrter Feind ohne Beute nicht noch einmal gemeldet
   const label = c => c.kind === 'mensch' ? `Leichnam von ${c.name}` : c.kind === 'kuh' || c.kind === 'sau' ? `Kadaver von ${c.name}` : c.kind === 'wolf' ? 'Wolfskadaver' : `Toter ${FOE[c.sub] || 'Fremder'}`;
   const der = c => c.kind === 'mensch' ? `Der Leichnam von ${c.name}` : c.kind === 'kuh' || c.kind === 'sau' ? `Der Kadaver von ${c.name}` : c.kind === 'wolf' ? 'Ein Wolfskadaver' : `Ein toter ${FOE[c.sub] || 'Fremder'}`;
   // Wo liegt er? (für Meldungen)
@@ -6101,7 +6285,9 @@ Sim.kadaver = (() => {
         Sim.addStat('kadaver.verscharrt', 1);
         const txt = got.map(l => `${l.n} ${RES[l.res].name}`).join(', ');
         if (got.length) Bus.emit('loot', c, got, a || null);
-        toast(c.kind === 'kuh' || c.kind === 'sau' ? `${who === 'Man' ? 'Der Kadaver von ' + c.name + ' ist verscharrt' : who + ' hat ' + c.name + ' verscharrt'}${txt ? ` – vom frischen Riss ließ sich noch Fleisch retten (+${txt})` : ''}.`
+        // nach einem großen Gefecht liegen viele Tote: ohne Beute wird nicht jeder einzeln gemeldet (höchstens einer je K.quiet Sekunden)
+        const stumm = c.kind === 'feind' && !got.length && S.t >= plainT - K.quiet && S.t < plainT; if (c.kind === 'feind' && !got.length && !stumm) plainT = S.t + K.quiet;
+        if (!stumm) toast(c.kind === 'kuh' || c.kind === 'sau' ? `${who === 'Man' ? 'Der Kadaver von ' + c.name + ' ist verscharrt' : who + ' hat ' + c.name + ' verscharrt'}${txt ? ` – vom frischen Riss ließ sich noch Fleisch retten (+${txt})` : ''}.`
           : c.kind === 'wolf' ? `Der Wolfskadaver ist verscharrt${txt ? ` (+${txt})` : c.rot ? ' – das Fell war nicht mehr zu gebrauchen' : ''}.`
           : `Der tote ${FOE[c.sub] || 'Fremde'} ist am Waldrand verscharrt${txt ? `. Beute: ${txt}` : ''}.`, got.length ? 'good' : undefined);
       }
@@ -6628,6 +6814,7 @@ __MOD = '27_gaeste';
 //                      2 = ist nach der Nacht aufgebrochen, 3 = zurück), g.heim (zügig auf dem Rückweg vom Berg)
 //             goal:  'einkehr' | 'gipfel' (will zum Hausberg und übernachtet) | 'durch' (Durchwanderer, bringt nichts ein)
 //             g.asleep / g.inside (Schutz vor dem Gewitter) = nicht sichtbar; g.cos = nur Belebung (Titelbild)
+//             g.wt (wartet im Gehen noch so viele Sekunden, z. B. am Sammelpunkt g.wx/g.wz auf den Bergführer), g.wn (danach Weg neu suchen)
 //           S.inn = { on, rep, t, today, last, total, day, serve: { ware: false = gesperrt }, warned }
 //             on: null = Zustrom nur im Endlosspiel, true/false = von der Mission geschaltet
 //
@@ -6655,6 +6842,10 @@ __MOD = '27_gaeste';
 //   umkehr(g, grund)      Gast (und wer mit ihm am Seil geht) kehrt um: 'wetter' | 'nacht' | 'zu' | 'fuehrer' | 'bergung' | … → bool
 //   halt(g, sek, anteil?) Gast am Berg sitzt fest (hat sich verstiegen; ab dem Anteil des Anstiegs, sonst sofort) – nach sek steigt er allein ab
 //   tourZeit(g)           geschätzte Dauer der Gipfeltour vom Gasthaus und zurück (s)
+//   warte(g, sek, x?, z?, status?)  ein gehender Gast wartet (am Sammelpunkt x/z) – nach sek geht er allein weiter; sek = 0 hebt das Warten auf
+//   aufbruch(gäste)       gemeinsamer Aufbruch zum Einstieg: der Erste voraus, die anderen auf demselben Weg in kurzem Abstand dahinter → Anzahl
+//   voraus(g, m)          Punkt m Meter voraus auf dem Weg eines gehenden Gastes ([x, z]) – dort geht der Bergführer vor seiner Gruppe
+//   absage(g, status?)    ein Gipfelgeher im Aufbruch bleibt doch im Gasthaus (Wetter) · wartet(g)
 //   addMenu(ware, getränk?)   weitere Ware auf die Karte setzen (z. B. Schnaps aus 2f_gaudi.js); mods: Faktoren auf den Zustrom (mods.push(S => zahl))
 //   spawn(n, { stay: nächte, rich: faktor })   Sommerfrischler: bleiben mehrere Nächte (g.stay), zahlen je Nacht bedPrice × rich; jeden Morgen kommt
 //                         Bus 'guest:morning' (g) – wer sie verwöhnt oder vergrault, ändert ihre Stimmung mit mood(g, änderung)
@@ -6695,6 +6886,7 @@ BALANCE.gaeste = {
   // Gipfelanstieg: Tempo der Gipfelgeher (Bergschritt, auch am Seil), Mindestrast am Gipfel (s), Abstand am Seil und vor dem Kreuz (m), so lange
   // warten Geführte am Einstieg aufs Anseilen (s), so viele Stunden vor Feierabend will man zurück sein, so weit abseits sitzt ein Verstiegener (m)
   climb: 3.6, gipfelRast: 15, seilGap: 1.6, kreuzGap: 2.6, seilWait: 90, backBy: 0.5, abseits: 2.5,
+  marschGap: 1.8,            // Abstand der Geführten hintereinander auf dem Weg zum Einstieg (m)
   lateFrom: 15.5, bedtime: 20.3, wakeFrom: 6,
   choice: 3, choiceRich: 6,  // ab so vielen verschiedenen Waren im Ausschank gilt die Karte als reichhaltig bzw. als üppig (halber Bonus obendrauf)
   mood: { full: 25, half: 10, nothing: -30, unserved: -30, choice: 8, dish: 10, bed: 12, noBed: -35, chapel: 5, fire: 8, summit: 5, shelter: 5, trouble: -25, closed: -15 },
@@ -6842,7 +7034,56 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     if (!p.length) p.push([Terrain.pathX(X.VALLEY.z + 2), X.VALLEY.z + 2]);
     return p;
   }
-  function go(g, path, then, status) { g.state = 'walk'; g.path = path; g.pi = 0; g.then = then; g.anim = 'walk'; g.sit = 0; if (status) g.status = status; }
+  function go(g, path, then, status) { g.state = 'walk'; g.path = path; g.pi = 0; g.then = then; g.anim = 'walk'; g.sit = 0; if (status) g.status = status; wartFrei(g); }
+  // Warten im Gehen (g.wt = Sekunden): Der Gast bleibt stehen bzw. stellt sich an den Sammelpunkt (g.wx/g.wz) – so sammelt der Bergführer seine
+  // Gäste am Gasthaus (2h_schafe.js). Läuft die Zeit ab, geht er allein weiter; g.wn = der Weg wird danach vom Standort aus neu gesucht.
+  function wartFrei(g) { delete g.wt; delete g.wx; delete g.wz; delete g.wn; }
+  function warte(g, sek, x, z, status) {
+    if (!g || g.state !== 'walk') return false;
+    if (!(sek > 0)) { if (g.wt > 0) wartEnde(g); return true; }
+    g.wt = +sek; g.wn = 1; if (x !== undefined) { g.wx = +x.toFixed(2); g.wz = +z.toFixed(2); } if (status) g.status = status;
+    return true;
+  }
+  function wartEnde(g) {
+    const neu = g.wn; wartFrei(g); g.anim = 'walk';
+    if (neu && g.then === 'exitN' && g.goal === 'gipfel') { const p = tourPlan(g); g.path = p.path; g.pi = 0; g.sh = +(p.L / G.climb).toFixed(1); g.status = `Steigt zum ${gipfelName()} auf`; }
+    else if (neu) { const l = g.path[g.path.length - 1]; if (l) { g.path = Sim.findPath(g.x, g.z, l[0], l[1]); g.pi = 0; } }
+  }
+  // Gemeinsamer Aufbruch: Der Erste geht seinen Weg zum Einstieg, die anderen folgen auf demselben Weg in kurzem Abstand (G.marschGap) → Anzahl
+  function aufbruch(gs) {
+    const l = gs.filter(g => g && g.state === 'walk' && g.then === 'exitN'); if (!l.length) return 0;
+    const lead = l[0]; wartFrei(lead);
+    const p = tourPlan(lead), sh = +(p.L / G.climb).toFixed(1);
+    lead.path = p.path; lead.pi = 0; lead.sh = sh; lead.anim = 'walk'; lead.status = `Bricht mit dem Bergführer zum ${gipfelName()} auf`;
+    for (let i = 1; i < l.length; i++) {
+      const g = l[i]; wartFrei(g);
+      g.path = [[lead.x, lead.z]].concat(p.path.map(q => [q[0], q[1]])); g.pi = 0; g.sh = sh; g.wt = +(i * G.marschGap / Math.max(G.speed, G.climb)).toFixed(2);
+      g.status = `Bricht mit dem Bergführer zum ${gipfelName()} auf`;
+    }
+    return l.length;
+  }
+  // Punkt m Meter voraus auf dem Weg eines gehenden Gastes → [x, z] (am Wegende: der letzte Punkt) oder null
+  function voraus(g, m) {
+    if (!g || g.state !== 'walk' || !g.path) return null;
+    let x = g.x, z = g.z;
+    for (let i = g.pi; i < g.path.length && m > 0; i++) {
+      const q = g.path[i], d = dist2(x, z, q[0], q[1]);
+      if (d >= m) { const t = m / d; return [lerp(x, q[0], t), lerp(z, q[1], t)]; }
+      m -= d; x = q[0]; z = q[1];
+    }
+    return [x, z];
+  }
+  // geradewegs zurück ins Gasthaus (ohne den Umweg über den Steig, den heim() vom Joch herunter nimmt)
+  function zurueck(g, status) {
+    const b = (isInn(Sim.getB(g.inn)) && Sim.usable(Sim.getB(g.inn)) && Sim.getB(g.inn)) || pickInn();
+    if (b) { toInn(g, b); g.status = status; } else leave(g, 'Findet kein Gasthaus – steigt wieder ab');
+  }
+  // Die Tour fällt aus (Wetter): Der Gast bleibt heute im Gasthaus
+  function absage(g, status) {
+    if (!g || g.state !== 'walk' || g.then !== 'exitN') return false;
+    g.goal = 'einkehr'; zurueck(g, status || 'Bleibt bei dem Wetter lieber im Gasthaus');
+    return true;
+  }
   // via: Wegstück, das zuerst gegangen wird (der Steig vom Joch herunter) – von seinem Ende geht es wie gewohnt zum Haus
   function toInn(g, b, trail, via) {
     const i = freeSeat(b), d = Sim.doorOf(b), o = via && via.length ? via[via.length - 1] : [g.x, g.z];
@@ -7006,6 +7247,36 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     }
     g.state = 'rest'; g.evening = false; g.t = G.restTime * (0.6 + 0.8 * Math.random()); g.anim = 'idle'; g.status = 'Rastet und schaut ins Tal';
   }
+  const b0 = g => (g.inn && Sim.getB(g.inn)) || null;
+  // Ring ohne Tor: Steht der Gast am Ende seines Wegs vor einer Wand, statt am Ziel zu sein? (Das Ziel je Wegart; geprüft wird die Lage, nicht
+  // der Weg – so gilt es auch nach dem Laden.)
+  function vorWand(g) {
+    if (!X.wallCount || !X.wallCount()) return false;
+    if (g.then === 'inn') { const b = b0(g); if (!b) return false; const d = Sim.doorOf(b); return X.wandTrennt(g.x, g.z, d[0], d[1]); }
+    if (g.then === 'exitS') return g.z < X.VALLEY.z - 8 && X.wandTrennt(g.x, g.z, Terrain.pathX(X.VALLEY.z - 6), X.VALLEY.z - 6);
+    if (g.then === 'exitN') { const C = steig(), n = C ? C.pts[0] : northExit(); return dist2(g.x, g.z, n[0], n[1]) > 6 && X.wandTrennt(g.x, g.z, n[0], n[1]); }
+    return !!(g.path && g.path.cut);
+  }
+  // … dann kehrt er um (Rufverlust wie vor einem geschlossenen Gasthaus); wer eingeschlossen ist, wartet auf der Alm, bis es ein Tor gibt
+  function wandUmkehr(g) {
+    const S = st(), real = !g.cos && g.goal !== 'durch';
+    if (g.then === 'exitS') {   // eingeschlossen: kommt nicht mehr ins Tal
+      if (!g.fest) { g.fest = 1; if (real) { mood(g, G.mood.closed); warnOnce('fest', 'Wanderer sind auf der Alm eingeschlossen: Der Ring hat kein Tor – sie kommen nicht mehr ins Tal.'); } }
+      g.state = 'rest'; g.evening = false; g.t = 20; g.anim = 'idle'; g.sit = 0; g.seat = null; g.status = 'Eingeschlossen – wartet auf ein Tor in der Palisade';
+      Bus.emit('wand:halt', g, 'gast'); return;
+    }
+    if (g.then === 'exitN') {   // kommt nicht aus dem Ring hinaus zum Berg
+      Bus.emit('wand:halt', g, 'gast');
+      if (!real) { leave(g, 'Kommt nicht weiter – kehrt um'); return; }
+      g.goal = 'einkehr'; if (g.gf) delete g.gf;
+      warnOnce('wandN', `Gipfelgeher kommen nicht hinaus zum ${gipfelName()}: Der Ring hat kein Tor.`);
+      zurueck(g, 'Kommt nicht durch die Palisade – bleibt im Gasthaus'); return;
+    }
+    // auf dem Weg herein (Gasthaus, Rundgang): vor der Wand umkehren
+    Bus.emit('wand:halt', g, 'gast');
+    if (real && !g.fest) { g.fest = 1; mood(g, G.mood.closed); Sim.addStat('guests.abgewiesen', 1); warnOnce('wand', 'Wanderer stehen vor der Palisade und kehren um: Der Ring hat kein Tor – ohne Tor kommt kein Gast herein.'); }
+    leave(g, 'Steht vor der Palisade – kehrt um');
+  }
   const ARRIVE = {
     inn(g) {
       const S = st(), b = Sim.getB(g.inn);
@@ -7065,9 +7336,16 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     }
     switch (g.state) {
       case 'walk':
+        if (g.wt > 0) {   // wartet am Sammelpunkt auf den Bergführer bzw. lässt dem Vordermann den Vortritt
+          g.wt -= dt;
+          if (g.wx !== undefined && dist2(g.x, g.z, g.wx, g.wz) > 0.25) { const pi = g.pi; g.pi = 0; g.anim = 'walk'; X.follow(g, [[g.wx, g.wz]], G.speed, dt); g.pi = pi; }
+          else { g.anim = 'idle'; if (g.wx !== undefined && b0(g)) g.hd = Math.atan2(g.x - b0(g).x, g.z - b0(g).z); }
+          if (g.wt <= 0) wartEnde(g);
+          break;
+        }
         g.anim = 'walk';
         // Gipfelgeher gehen im Bergschritt (zum Einstieg und von dort zurück ins Gasthaus)
-        if (X.follow(g, g.path, (g.goal === 'gipfel' && g.then === 'exitN') || (g.heim && g.then === 'inn') ? Math.max(G.speed, G.climb) : G.speed * (g.run ? 1.7 : 1), dt)) ARRIVE[g.then](g);
+        if (X.follow(g, g.path, (g.goal === 'gipfel' && g.then === 'exitN') || (g.heim && g.then === 'inn') ? Math.max(G.speed, G.climb) : G.speed * (g.run ? 1.7 : 1), dt)) { if (vorWand(g)) wandUmkehr(g); else ARRIVE[g.then](g); }
         break;
       case 'eat': case 'rest': {
         const b = g.inn && Sim.getB(g.inn);
@@ -7259,6 +7537,7 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     seatOf, open, guestsAt, addMenu, mods: MODS, mood,
     steig: g => { const k = g && g.kl; return k ? { ph: k.ph, d: k.d, len: k.D, frac: k.D > 0 ? clamp(k.d / k.D, 0, 1) : 1, slot: k.slot || 0, halt: k.halt > 0, top: !!k.top, x: g.x, z: g.z } : null; },
     steigPos: d => (steig() ? steigPos(d, [0, 0, 0]) : null), seilschaft, umkehr, halt, tourZeit: g => tourPlan(g).sek,
+    warte, aufbruch, voraus, absage, wartet: g => !!g && g.state === 'walk' && g.wt > 0,
     goalText: g => g.stay ? `Sommerfrische – bleibt noch ${g.stay} ${g.stay === 1 ? 'Nacht' : 'Nächte'}` : g.cos || g.goal === 'durch' ? 'Wandert nur durch' : g.goal === 'gipfel' ? (g.summited ? `War auf dem ${gipfelName()}${g.top === 0 ? ' unterwegs' : ''}, bleibt über Nacht` : g.morgen === 1 ? `Will morgen früh auf den ${gipfelName()}` : `Will auf den ${gipfelName()} und über Nacht bleiben`) : g.bed ? 'Bleibt über Nacht' : 'Will einkehren und wieder absteigen',
     get MENU() { return syncMenu(); },
   };
@@ -8460,7 +8739,7 @@ Sim.zombie = (() => {
   // -------------------------------- Bewegung -------------------------------
   function moveTo(e, x, z, speed, dt) {
     e.rp = (e.rp || 0) - dt;
-    if (!e.path || e.rp <= 0 || dist2(e.gx, e.gz, x, z) > 2.5) { e.path = Sim.findPath(e.x, e.z, x, z); e.gx = x; e.gz = z; e.rp = 3 + Math.random() * 2; e.pi = 0; }
+    if (!e.path || e.rp <= 0 || dist2(e.gx, e.gz, x, z) > 2.5) { e.path = X.pathRaw(e.x, e.z, x, z); e.gx = x; e.gz = z; e.rp = 3 + Math.random() * 2; e.pi = 0; }
     return X.follow(e, e.path, speed, dt, 1, true);
   }
   const centre = S => { const b = S.buildings.find(q => q.type === 'almhaus'); return b ? [b.x, b.z] : [0, 0]; };
@@ -11599,11 +11878,14 @@ __MOD = '2h_schafe';
 //   buyDog(schaefereiId)    Hirtenhund kaufen (einer je Schäferei) → Hund | null · dogBlock(id) Hinderungsgrund
 //   dogMode(id, 'herde' | 'hof')   Befehl an den Hund
 //   guide()                 der Bergführer (Bewohner) oder null · setGuide(bewohnerId | null) → bool · guideBlock(id)
-//   tour()                  laufende Führung/Bergung ({ st: 'auf' (Anmarsch zum Einstieg) | 'seil' (seilt am Einstieg an, wartet auf Nachzügler) |
+//   tour()                  laufende Führung/Bergung ({ st: 'sammeln' (holt seine Gäste am Gasthaus ab; sie warten dort auf ihn) | 'auf' (gemeinsamer
+//                           Anmarsch zum Einstieg: er voraus, die Gäste in kurzem Abstand dahinter) | 'seil' (seilt am Einstieg an, wartet auf Nachzügler) |
 //                           'oben' (Seilschaft am Berg: Aufstieg, Gipfel, Abstieg) | 'bergung' (s: 1 = versorgt den Verstiegenen, 2 = bringt ihn
 //                           am Seil herunter), … }) oder null. Der Führer geht seinen Gästen voraus zum Einstieg des Gipfelanstiegs, seilt sie
 //                           dort an (Sim.gaeste.seilschaft) und geht dann sichtbar vor ihnen über den Steig – hinauf wie hinunter eine Seillänge
 //                           über dem ersten Gast (im Abstieg sichert er von oben). Bis zu BALANCE.schafe.guide.max Gäste an einem Seil.
+//                           Nach der Tour geht er hinter seinen Gästen zurück zum Gasthaus (S.schafe.hz; tour() ist dann wieder null).
+//                           Ungeführte gehen einzeln. Hund: dog:alarm kommt je Gefahr (Art und Trupp) einmal, nicht wiederholt (d.am).
 //   accident(gastId?)       ein Wanderer am Berg versteigt sich (Missionen, Tests) → Gast | null · lostGuests() Verstiegene
 //   trieb.plan(opt)         Trieb durchrechnen, ohne ihn zu beginnen → { ok, why, von, ziel, zweck, n, len, dauer (Sek.), stunden, crew, hund, fuehrer,
 //                           preis, erloes, risiko: 'gering' | 'mittel' | 'hoch', warn: [Hinweise] }
@@ -11666,7 +11948,13 @@ BALANCE.schafe = {
   dog: { price: 20, speed: 6.5, sense: 55, fight: 28, dmg: 8, cd: 1.1, hurt: 0.06, low: 0.3, fit: 0.7, heal: 1 / 220, guard: 12, drive: 1.35, calm: 30 },
   // sammeln = so lange wartet der Führer am Einstieg auf Nachzügler (s), max = Gäste an einem Seil, irr = ein Einzelgänger verläuft sich nach
   // diesem Anteil des Anstiegs
-  guide: { fee: 8, rep: 1.5, mood: 12, accident: 0.12, lost: 220, rescue: 60, repLoss: 5, wait: 180, sammeln: 30, max: 4, irr: 0.35 },
+  guide: { fee: 8, rep: 1.5, mood: 12, accident: 0.12, lost: 220, rescue: 60, repLoss: 5, wait: 180, sammeln: 30, max: 4, irr: 0.35,
+    // Sammeln am Gasthaus: treff = so lange wartet der Führer dort mindestens (s), treffMax = so lange
+    // warten die Gäste höchstens auf ihn, vor/hinter = sein Abstand vor der Gruppe im Anmarsch bzw. hinter ihr auf dem Heimweg (m), nah = nur in
+    // diesem Umkreis geht er im Gleichschritt mit (sonst seinen eigenen Weg), eile = Faktor aufs Tempo der Gäste, mit dem er aufschließt
+    // seilZeit = so lange dauert das Anseilen am Einstieg mindestens (s)
+    // gruppe = so lange wartet er auf Tischnachbarn derselben Gruppe, die noch essen (s; die Zeit beginnt mit jedem, der dazukommt, neu)
+    treff: 4, treffMax: 100, seilZeit: 3, gruppe: 75, vor: 2.4, hinter: 2.2, nah: 16, eile: 1.6 },
   trieb: {
     speed: 1.25, dog: 1.25, guide: 1.12, helper: 0.05, empty: 1.5, bad: 0.6, night: 0.7,   // Tempo (m/s) und Faktoren
     gather: 25, deal: 20, tal: 110, decide: 25,                                            // Sekunden: Sammeln, Übergabe am Pass, Markt im Tal, Bedenkzeit
@@ -11868,6 +12156,7 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
     }
     if (!pen) s.in = false;
     const d = Math.sqrt(d2), fast = run || d > 9, v = (fast ? Z.run * (d > 16 ? 1.3 : 1) : Z.speed) * (s.lamb > 0 ? 1.1 : 1), m = Math.min(d, v * dt);
+    if (X.wandVor(s.x, s.z, s.x + dx / d * m, s.z + dz / d * m)) { s.mv = 0; return; }   // kein Schaf geht durch ein Wandstück
     s.x += dx / d * m; s.z += dz / d * m; s.hd = Math.atan2(dx, dz); s.mv = fast ? 2 : 1;
   }
   function flock(id) {
@@ -11999,9 +12288,16 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
   function buyDog(id) { if (dogBlock(id)) return null; st().res.taler -= ZD.price; const d = addDog(id); if (d) warn(`${d.name}, der neue Hirtenhund, gehört jetzt zur Schäferei.`, 'good'); return d; }
   function dogMode(id, mode) { const d = getDog(id); if (!d || (mode !== 'herde' && mode !== 'hof')) return false; d.mode = mode; d.tg = 0; return true; }
   const foesNear = (x, z, r) => { const S = st(); let best = null, bd = r; for (const f of S.foes || []) { if (f.dead || f.gone || f.state === 'flee' || f.kind === 'soeldner') continue; const q = dist2(f.x, f.z, x, z); if (q < bd) { bd = q; best = f; } } return best; };
+  // Der Hund schlägt je Gefahr einmal an: Solange er Feinde wittert, bleibt der Alarm stehen (d.al wird aufgefrischt, die Herde bleibt am Pferch),
+  // gemeldet wird erst wieder, wenn eine andere Art oder ein anderer Trupp auftaucht. Ein Trupp, der lange auf
+  // der Alm steht (Soldaten, die Haus für Haus durchkämmen), löst so keine Meldungsflut aus (d.am = zuletzt gemeldete „art:trupp“).
   function dogAlarm(d, kind, f) {
-    const S = st(); if (d.al > 0) return;
+    const S = st(), key = kind + ':' + ((f && f.pack) || 0);
+    if (!(d.al > 0)) d.am = (d.am || []).filter(q => !q.endsWith(':0'));   // nach einer Ruhepause: Einzelgänger ohne Trupp gelten wieder als neu
     d.al = ZD.calm; S.schafe.alarm = Math.max(S.schafe.alarm, ZD.calm);
+    const am = d.am || (d.am = []);
+    if (am.includes(key)) return;
+    am.push(key); if (am.length > 8) am.shift();
     Sim.addStat('schafe.hundAlarm', 1); Bus.emit('dog:alarm', d, kind, f || null);
     const def = BALANCE.kampf && BALANCE.kampf.foes[kind];
     warn(`${d.name} schlägt an – ${def && def.plural ? def.plural[1] : 'Gefahr'} bei der Herde! Die Schafe drängen zum Pferch.`, 'warn');
@@ -12010,6 +12306,7 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
     const dx = x - d.x, dz = z - d.z, q = Math.hypot(dx, dz); if (q < 0.4) { d.anim = 'idle'; return true; }
     const m = Math.min(q, v * dt); let nx = d.x + dx / q * m, nz = d.z + dz / q * m;
     if (X.blocked(nx, nz) && !X.blocked(d.x, d.z)) { nx = d.x - dz / q * m; nz = d.z + dx / q * m; if (X.blocked(nx, nz)) { nx = d.x + dx / q * m; nz = d.z + dz / q * m; } }   // am Hindernis seitlich ausweichen
+    if (X.wandVor(d.x, d.z, nx, nz)) { d.anim = 'idle'; return false; }   // vor einem Wandstück bleibt er stehen (Ring ohne Tor)
     d.x = nx; d.z = nz; d.hd = Math.atan2(dx, dz); d.anim = v > 3 ? 'run' : 'walk'; return false;
   }
   function stepDog(d, dt, S) {
@@ -12074,7 +12371,7 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
       if (!dogFit(d) || d.st !== 'idle' || d.tr) continue;
       for (const c of S.cows) {
         if (dist2(c.x, c.z, d.x, d.z) > 34) continue;
-        if (c.state === 'path' && c.next === 'inStall' && !c.thief && c.path) { if (X.follow(c, c.path, BALANCE.cowSpeed, dt, 1.4)) { c.state = 'inStall'; c.hurry = false; c.t = 2; Bus.emit('cow:install', c); } }
+        if (c.state === 'path' && c.next === 'inStall' && !c.thief && c.path) { if (X.follow(c, c.path, BALANCE.cowSpeed, dt, 1.4) && !X.cowHalt(c)) { c.state = 'inStall'; c.hurry = false; c.t = 2; Bus.emit('cow:install', c); } }
         else if (c.state === 'panic') c.t -= dt;
       }
     }
@@ -12202,13 +12499,55 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
   function endTour(S, paid) {
     const Y = S.schafe, t = Y.tour; Y.tour = null; if (!t) return;
     const a = Y.guide ? Sim.getA(Y.guide) : null; if (a) { delete a.roped; if (a.duty && a.duty.k === 'fuehrer') a.plan = []; }
+    Y.hz = paid && t.st === 'oben' ? t.id : 0;   // die Geführten dieser Tour begleitet er noch zurück zum Gasthaus (stepHeim)
     for (const g of S.guests || []) {
       if (g.gf !== t.id) continue;
+      delete g.mo;
+      if (Sim.gaeste && Sim.gaeste.wartet && Sim.gaeste.wartet(g)) Sim.gaeste.warte(g, 0);   // wer am Gasthaus auf ihn wartet, geht allein los
       // nicht mehr geführt: wer am Einstieg wartet, geht allein los – wer schon am Seil im Berg ist (auch ein Geborgener: g.pd), kehrt um
       // bzw. steigt ohne Seil weiter ab
       if (!g.pd) { if (paid && g.aw && g.gs) { payGuide(S, g); continue; } delete g.gf; }
       const k = stg(g); if (k && k.ph !== 'seil') Sim.gaeste.umkehr(g, 'fuehrer');
     }
+  }
+  // Sammelpunkt vor dem Gasthaus (dort wartet der Führer ohnehin) und die Plätze der Gäste daneben
+  const TREFF = [[-1.3, 1.5], [0.2, 2.1], [1.6, 1.4], [-0.5, 3.2], [1.2, 3.1]];
+  function treff(S, t) {
+    const b = (t.inn && Sim.getB(t.inn)) || null, d = b ? Sim.doorOf(b) : null;
+    if (d) return [d[0] + 2, d[1] + 1];
+    const g = S.guests.find(q => q.gf === t.id); return g ? [g.x, g.z] : null;
+  }
+  const marschierer = (S, t) => S.guests.filter(q => q.gf === t.id && !q.pd && q.state === 'walk' && q.then === 'exitN');
+  // Ziel des Führers im Anmarsch: ein Stück vor dem vordersten Gast auf dessen Weg
+  function marschZiel(S, t) {
+    let lead = null; for (const q of marschierer(S, t)) if (!lead || (q.mo || 99) < (lead.mo || 99)) lead = q;
+    return lead && Sim.gaeste.voraus ? Sim.gaeste.voraus(lead, ZG.vor) : null;
+  }
+  // Im Gleichschritt: höchstens mit dem Tempo der Gäste × eile auf das Ziel zu (kurze Strecken – der Weg der Gäste liegt unmittelbar daneben)
+  function zieh(a, x, z, dt, halt) {
+    const dx = x - a.x, dz = z - a.z, d = Math.hypot(dx, dz); a.asleep = false;
+    if (d <= (halt || 0.05)) { a.anim = 'idle'; return; }
+    const m = Math.min(d - (halt || 0), Math.max(BALANCE.gaeste.speed, BALANCE.gaeste.climb) * ZG.eile * dt), nx = a.x + dx / d * m, nz = a.z + dz / d * m;
+    if (X.wallAt(nx, nz) && X.blocked(nx, nz) && !(X.wallAt(a.x, a.z) && X.blocked(a.x, a.z))) { a.anim = 'idle'; return; }   // nie durch ein Wandstück
+    a.x = nx; a.z = nz; a.hd = Math.atan2(dx, dz); a.anim = 'walk';
+  }
+  // Anmarsch als Gruppe: Der Führer geht voraus, die Gäste (27_gaeste.js: aufbruch) in kurzem Abstand dahinter
+  function stepMarsch(S, t, dt) {
+    const a = guide(); if (!a) return;
+    const z = marschZiel(S, t);
+    if (!z || dist2(a.x, a.z, z[0], z[1]) > ZG.nah) { if (t.m) { t.m = 0; delete a.roped; a.plan = []; } return; }
+    if (!t.m) { t.m = 1; a.plan = []; }
+    zieh(a, z[0], z[1], dt); a.roped = true;   // wer mit dem Führer geht, ist auf dem Gletscher am Seil sicher (secured())
+  }
+  // Heimweg als Gruppe: Die Geführten der letzten Tour gehen vom Einstieg zurück zum Gasthaus, der Führer hinter dem Letzten
+  const heimGaeste = S => S.guests.filter(q => q.gf === S.schafe.hz && q.state === 'walk' && q.then === 'inn' && q.heim);
+  function heimLetzter(S, a) { let best = null, bd = ZG.nah; for (const q of heimGaeste(S)) { const d = dist2(q.x, q.z, a.x, a.z); if (d < bd) { bd = d; best = q; } } return best; }
+  function stepHeim(S, dt) {
+    const Y = S.schafe, a = guide();
+    if (Y.tour || !a || onTrieb(a) || !heimGaeste(S).length) { Y.hz = 0; return; }
+    const g = heimLetzter(S, a); if (!g) return;
+    if (a.plan.length && a.plan[0].k !== 'wait') a.plan = [];
+    zieh(a, g.x, g.z, dt, ZG.hinter);
   }
   function payGuide(S, g) {
     g.pd = 1; S.res.taler += ZG.fee; Sim.addStat('earned.fuehrer', ZG.fee); Sim.addStat('earned', ZG.fee); Sim.addStat('schafe.gefuehrt', 1);
@@ -12225,17 +12564,26 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
     warn(`${g.name} hat sich am Berg verstiegen! ${guide() ? 'Der Bergführer steigt auf und holt ihn.' : 'Ohne Bergführer muss er sich allein durchschlagen – das kostet den Ruf der Alm.'}`, 'warn');
     return g;
   }
+  // Ein Gipfelgeher bricht auf: Der Führer nimmt mit, wer aufbricht, solange er noch am Gasthaus sammelt (bis ZG.max an einem Seil) – er sammelt
+  // seine Gäste dort (st 'sammeln') und bricht mit ihnen gemeinsam auf; ist er schon unterwegs, geht man allein. Liefert true, wenn der Gast mitgeht.
+  function anschluss(S, g) {
+    const Y = S.schafe;
+    if (g.cos || g.tk || g.goal !== 'gipfel' || g.summited || !g.bed || g.state !== 'walk' || g.then !== 'exitN') return false;
+    const T = Y.tour, n = T ? S.guests.filter(q => q.gf === T.id).length : 0, t = T && T.st === 'sammeln' && n < ZG.max ? T : null, a = T ? null : guideFree(S);
+    if (a) { Y.tour = { id: S.nextId++, st: 'sammeln', grp: g.grp, lead: g.id, t: 0, g: 0, inn: g.inn || 0 }; Y.hz = 0; a.plan = []; }
+    if (!t && !a) return false;
+    g.gf = Y.tour.id; g.tk = 1;
+    const m = treff(S, Y.tour), o = TREFF[n % TREFF.length];
+    if (m && Sim.gaeste.warte) Sim.gaeste.warte(g, ZG.treffMax, m[0] + o[0], m[1] + o[1], 'Wartet am Gasthaus auf den Bergführer'); else Y.tour.st = 'auf';
+    if (t) { t.g = 0; for (const q of S.guests) if (q.gf === t.id && q !== g && Sim.gaeste.wartet(q)) q.wt = Math.max(q.wt, ZG.sammeln + 20); }   // ein Nachzügler: die Sammelzeit beginnt neu
+    return true;
+  }
   // Wanderer mit Ziel Gipfel (27_gaeste.js): Der Führer schließt sich an, wenn er frei ist; ohne ihn versteigt sich im Hochgebirge gelegentlich einer
   function stepGuests(S) {
     const Y = S.schafe;
     for (const g of S.guests) {
       if (g.cos) continue;
-      if (!g.tk && g.goal === 'gipfel' && !g.summited && g.bed && g.state === 'walk' && g.then === 'exitN') {
-        // der Führer nimmt mit, wer aufbricht, solange er noch nicht angeseilt hat (bis ZG.max an einem Seil); ist er unterwegs, geht man allein
-        const T = Y.tour, t = T && (T.st === 'auf' || T.st === 'seil') && S.guests.filter(q => q.gf === T.id).length < ZG.max ? T : null, a = T ? null : guideFree(S);
-        if (a) { Y.tour = { id: S.nextId++, st: 'auf', grp: g.grp, lead: g.id, t: 0 }; a.plan = []; }
-        if (t || a) { g.gf = Y.tour.id; g.tk = 1; }
-      }
+      anschluss(S, g);
       if (g.state === 'away' && !g.aw) {
         g.aw = 1;
         if (!g.gf && highland() && S.mode === 'endless' && Math.random() < ZG.accident * diff()) accident(g.id);
@@ -12247,6 +12595,8 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
         warn(`${g.name} hat sich allein vom Berg heruntergekämpft – im Tal wird man davon erzählen.`, 'warn');
       }
     }
+    // Sammeln ohne Wartende (alle haben aufgegeben, der Führer ist verhindert): die Führung ist abgesagt
+    if (Y.tour && Y.tour.st === 'sammeln' && !S.guests.some(q => q.gf === Y.tour.id && Sim.gaeste.wartet(q))) endTour(S, false);
     Y.lostG = Y.lostG.filter(id => { const g = S.guests.find(q => q.id === id); return g && g.vs === 1 && g.state === 'away'; });
   }
   const rescueFactor = () => (st().dogs.some(dogFit) ? 0.5 : 1) * (guide() ? 0.7 : 1);
@@ -12255,6 +12605,29 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
     if (Y.guide !== a.id) { a.duty = null; return null; }
     if (T && T.crew.includes(a.id)) return triebPlan(a);
     const t = Y.tour, berg = (Terrain.summit && Terrain.summit.name) || 'Hausberg';
+    if (t && t.st === 'sammeln') {
+      // Sammeln am Gasthaus: Wer das Warten aufgegeben hat (oder umgestimmt wurde), gehört nicht mehr dazu
+      for (const q of S.guests) if (q.gf === t.id && !(q.state === 'walk' && q.then === 'exitN' && Sim.gaeste.wartet(q))) delete q.gf;
+      for (const q of S.guests) anschluss(S, q);   // wer in diesem Augenblick aufgestanden ist, gehört schon dazu (stepGuests läuft nur zweimal je Sekunde)
+      const ms = marschierer(S, t), m = treff(S, t);
+      if (!ms.length || !m) { endTour(S, false); return [X.wait(1, 'Bergführer')]; }
+      if (dist2(a.x, a.z, m[0], m[1]) > 3) return [X.go(m[0], m[1], 'Holt seine Gäste am Gasthaus ab')];
+      t.g = (t.g || 0) + 1;
+      // Tischnachbarn, die noch essen und auch auf den Gipfel wollen: kurz warten, dann geht es ohne sie los
+      const kommt = ms.length < ZG.max && S.guests.some(q => !q.tk && !q.cos && q.goal === 'gipfel' && !q.summited && q.state === 'eat' && ms.some(e => e.grp === q.grp));
+      const da = ms.every(q => q.wx === undefined || dist2(q.x, q.z, q.wx, q.wz) < 0.8);   // alle stehen am Sammelpunkt
+      for (const q of ms) q.wt = Math.max(q.wt, 10);   // solange er bei ihnen sammelt, läuft niemandem die Geduld ab
+      if (t.g < ZG.treff || (!da && t.g < ZG.sammeln) || (kommt && t.g < ZG.gruppe)) return [X.wait(1, kommt ? 'Sammelt seine Gäste am Gasthaus – einer isst noch' : 'Sammelt seine Gäste am Gasthaus')];
+      if (S.weather.type === 'storm' || S.weather.type === 'brewing' || (Sim.berg && Sim.berg.storm && Sim.berg.storm())) {   // bei dem Wetter geht er nicht los
+        for (const q of ms) { delete q.gf; Sim.gaeste.absage(q); }
+        endTour(S, false); warn('Der Bergführer sagt die Gipfeltour ab – das Wetter schlägt um. Die Gäste bleiben im Gasthaus.');
+        return [X.wait(2, 'Sagt die Tour ab – das Wetter schlägt um')];
+      }
+      ms.sort((p, q) => dist2(p.x, p.z, a.x, a.z) - dist2(q.x, q.z, a.x, a.z));
+      ms.forEach((q, i) => { q.mo = i + 1; });
+      Sim.gaeste.aufbruch(ms); t.st = 'auf'; t.n = ms.length;
+      return [X.wait(1, `Bricht mit ${ms.length === 1 ? 'seinem Gast' : 'seinen Gästen'} zum ${berg} auf`)];
+    }
     if (t && t.st !== 'bergung') {
       // Gäste dieser Führung: am Berg (state 'away'), noch im Anmarsch zum Einstieg – oder schon wieder unten (dann ist die Führung vorbei)
       let ms = (S.guests || []).filter(q => q.gf === t.id && !q.pd), up = ms.filter(q => q.state === 'away');
@@ -12269,12 +12642,14 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
       const los = ms.filter(q => q.state === 'walk' && q.then === 'exitN'), wartet = up.filter(q => stg(q));
       if (!up.length && !los.length) { endTour(S, true); return [X.wait(1, 'Bergführer')]; }
       if (up.length && !wartet.length) { t.st = 'oben'; for (const q of up) q.gs = 1; return [X.wait(2, 'Führt Wanderer über den Grat')]; }   // ohne Gipfelanstieg (alter Spielstand): die Gäste sind „fort“
+      // Anmarsch als Gruppe: Solange Gäste unterwegs sind und er bei ihnen ist, geht er im Gleichschritt vor ihnen her (stepMarsch)
+      if (los.length && t.m) return [X.wait(1, `Führt ${los.length + up.length === 1 ? 'seinen Gast' : 'seine Gäste'} zum Einstieg`)];
       const base = Sim.gaeste.steigPos(BALANCE.gaeste.seilGap);   // sein Platz: eine Seillänge über dem Einstieg, vor den Gästen
       if (!base) return [X.wait(1, 'Führt Wanderer zum Hausberg')];   // kein Gipfelanstieg auf dieser Karte: wie früher mitgehen und unten warten
       if (dist2(a.x, a.z, base[0], base[1]) > 0.6) return zumEinstieg(a, base, wartet.length ? 'Steigt zu seinen Gästen am Einstieg auf' : 'Geht den Gipfelgehern voraus zum Einstieg');
       if (!wartet.length) return [X.wait(1, 'Wartet am Einstieg auf seine Gäste')];
       t.st = 'seil'; t.w = (t.w || 0) + 1;
-      if (los.length && t.w < ZG.sammeln) return [X.wait(1, 'Seilt die Gäste an und wartet auf Nachzügler')];
+      if (t.w < ZG.seilZeit || (los.length && t.w < ZG.sammeln)) return [X.wait(1, los.length ? 'Seilt die Gäste an und wartet auf Nachzügler' : 'Seilt seine Gäste an')];
       for (const q of los) delete q.gf;   // Nachzügler gehen allein
       for (const q of wartet) q.gs = 1;
       Sim.gaeste.seilschaft(wartet); t.st = 'oben'; t.n = wartet.length;
@@ -12302,6 +12677,8 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
     }
     // ein Verstiegener geht vor (vom Joch gleich wieder hinauf, nicht erst heim)
     if (!X.isNight() && Y.lostG.length) { Y.tour = { id: S.nextId++, st: 'bergung', g: Y.lostG[0] }; return [X.wait(0.5, 'Macht sich bereit')]; }
+    // nach der Tour: mit den Gästen zurück zum Gasthaus (stepHeim hält ihn hinter dem Letzten)
+    if (Y.hz && heimLetzter(S, a)) return [X.wait(1, 'Bringt seine Gäste zurück zum Gasthaus')];
     // ohne Führung noch am Berg (die Gäste sind fort, die Bergung hat sich erledigt): erst über den Steig hinunter
     // – und vom Joch über den markierten Steig heim, nicht querfeldein über den Gletscher
     const R = Terrain.routes && Terrain.routes.gipfel;
@@ -12735,6 +13112,8 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
       Y.dh = (Y.dh || 0) + dh; if (Y.dh > 0.02 || !S.sheep.length) { stepWinter(S, Y.dh); Y.dh = 0; }
     } else Y.dh = (Y.dh || 0) + dh;
     if (Y.tour && (Y.tour.st === 'oben' || Y.tour.s === 2) && S.guests) stepSeil(S, Y.tour);
+    if (Y.tour && Y.tour.st === 'auf' && S.guests && Sim.gaeste && Sim.gaeste.voraus) stepMarsch(S, Y.tour, dt);
+    if (Y.hz && S.guests) stepHeim(S, dt);
     if (!S.sheep.length && !S.dogs.length && !Y.trieb) return;
     if (slow) {
       for (const b of S.buildings) if (b.type === 'schaeferei' && b.prog >= 1) { control(b, S, 0.5); const fl = b.fl; if (fl.pan > 0) fl.pan -= 0.5; }
@@ -14581,7 +14960,8 @@ if (BALANCE.kampf) {
   function stepZug(Y, dt) {
     for (let i = Y.zug.length - 1; i >= 0; i--) {
       const f = Y.zug[i]; if (!f.path) continue;
-      if (X.follow(f, f.path, f.g === 'trupp' ? 3.1 : 2.4, dt, 1, true)) { f.path = null; f.anim = f.tun || 'idle'; if (f.weg) Y.zug.splice(i, 1); }
+      // der Trupp der Obrigkeit lässt sich von keiner Wand umlenken; Bettler und Flüchtlinge gehen durchs Tor und bleiben sonst vor der Wand stehen
+      if (X.follow(f, f.path, f.g === 'trupp' ? 3.1 : 2.4, dt, 1, f.g === 'trupp')) { f.path = null; f.anim = f.tun || 'idle'; if (f.weg) Y.zug.splice(i, 1); }
     }
   }
 
@@ -14906,16 +15286,18 @@ if (BALANCE.kampf) {
   function stepBoten(S, dt) {
     for (const a of S.agents) { const d = a.duty; if (d && d.k === 'bote' && d.st === 'dort') { d.t -= dt; if (d.t <= 0) { d.st = 'heim'; a.asleep = false; a.plan = []; a.carry = Object.keys((d.erg && d.erg.bekommt) || {}).length ? 'buendel' : null; } } }
   }
+  const gefahr = Y => !!(kf && (kf.threat() || kf.pending())) || !!Y.verst;
   // Verbündete Kämpfer: kommen vom Kartenrand, stehen als Wehrleute bei und gehen heim, wenn Ruhe ist
   function verbuendete(id, n) {
     const S = Sim.S, Y = S.krise, D = NB[id]; if (!D || !(n > 0)) return [];
-    const p = rand(D.wo), z = spot(), out = [];
+    const p = rand(D.wo), z = spot(), out = [], ernst = gefahr(Y);
     for (let i = 0; i < n; i++) {
       const a = X.addAgent({ name: `${X.freshName(NAMES.knecht, S.agents.map(q => q.name.split(' ')[0]))} (${D.name})`, look: 'nachbar', x: p[0] + (i % 2) * 1.2, z: p[1] + Math.floor(i / 2) * 1.2 });
-      a.gast = id; a.gastT = 0; a.status = 'Eilt zu Hilfe'; out.push(a);
-      if (kf) { kf.muster(a.id); kf.order([a.id], { move: [z[0] + i * 1.5 - 2, z[1] + 2] }); }
+      a.gast = id; a.gastT = 0; a.status = ernst ? 'Eilt zu Hilfe' : 'Sieht nach dem Rechten'; out.push(a);
+      // aufgeboten wird nur, wenn (noch) Gefahr ist: Wer erst nach der Entwarnung eintrifft, hält nicht wieder Wache, sondern kehrt um (stepGaeste)
+      if (kf && ernst) { kf.muster(a.id); kf.order([a.id], { move: [z[0] + i * 1.5 - 2, z[1] + 2] }); }
     }
-    toast(`${n} ${n === 1 ? 'Mann' : 'Leute'} vom ${D.name} ${n === 1 ? 'eilt' : 'eilen'} zu Hilfe!`, 'good');
+    toast(ernst ? `${n} ${n === 1 ? 'Mann' : 'Leute'} vom ${D.name} ${n === 1 ? 'eilt' : 'eilen'} zu Hilfe!` : `${n} ${n === 1 ? 'Mann' : 'Leute'} vom ${D.name} ${n === 1 ? 'ist' : 'sind'} herübergekommen – es ist alles ruhig, ${n === 1 ? 'er geht' : 'sie gehen'} wieder heim.`, 'good');
     Bus.emit('krise:hilfe', id, out);
     return out;
   }
@@ -14930,7 +15312,7 @@ if (BALANCE.kampf) {
   X.DUTIES.heimzug = a => { const D = NB[a.gast] || { wo: 0 }, p = rand(D.wo); return [X.go(p[0], p[1], 'Geht heim'), X.act('krAb')]; };
   X.ACTIONS.krAb = a => { removeAgent(a); };
   function stepGaeste(S, Y) {
-    const calm = !(kf && (kf.threat() || kf.pending())) && !Y.verst;
+    const calm = !gefahr(Y);
     for (const a of S.agents.slice()) {
       if (!a.gast) continue;
       a.gastT = (a.gastT || 0) + 1; a.ruhe = calm ? (a.ruhe || 0) + 1 : 0;
@@ -15084,7 +15466,7 @@ if (BALANCE.kampf) {
       else if (f.st === 'da') { if (S.t >= f.bis) abweisen(true); }
       else if (!Y.zug.some(q => q.g === 'flucht')) Y.flucht = null;
     }
-    for (let i = Y.ruf.length - 1; i >= 0; i--) { const r = Y.ruf[i]; r.t -= dt; if (r.t <= 0) { Y.ruf.splice(i, 1); if (Y.nb[r.nb] && !Y.nb[r.nb].tot) verbuendete(r.nb, r.n); } }
+    for (let i = Y.ruf.length - 1; i >= 0; i--) { const r = Y.ruf[i]; r.t -= dt; if (r.t <= 0) { Y.ruf.splice(i, 1); if (Y.nb[r.nb] && !Y.nb[r.nb].tot) { if (gefahr(Y)) verbuendete(r.nb, r.n); else toast(`Die Leute vom ${NB[r.nb].name} kehren auf halbem Weg um – die Gefahr ist vorüber.`); } } }
   }
   if (kf) {
     // Marodeure: wollen ans Essen im offenen Lager (der Speicher ist sicher), scheitern an einer geschlossenen Palisade und ziehen satt wieder ab
@@ -20749,6 +21131,20 @@ const KampfView = (() => {
       <div class="hint">${up ? `Besetzt: Überfälle werden ${Sim.prop(b, 'warn') || K.towerWarn} Sekunden früher gemeldet.${Sim.prop(b, 'signal') ? ' Nachts brennt das Signalfeuer – Wölfe meiden seinen Lichtkreis.' : ''}` : 'Erst wenn der Wächter oben steht, warnt der Turm früher.'}${S.res.munition < 1 ? ' Ohne Munition wirft der Wächter nur Steine.' : ''}</div>
       <div class="row sm"><span>Bei Gefahr selbst Sturm läuten</span><div class="seg"><button class="${b.sturm ? '' : 'on'}" data-act="kSturmOff">Aus</button><button class="${b.sturm ? 'on' : ''}" data-act="kSturmOn">An</button></div></div>
       <div class="hint">${b.sturm ? 'Der Wächter weckt bei Gefahr alle Wehrfähigen und gibt danach Entwarnung.' : 'Der Wächter meldet die Gefahr nur – ob Sturm geläutet wird, entscheidest du.'}</div>${alarmBlock(S)}`;
+  };
+  // Palisade: Ring ohne Tor (niemand geht durch die Wand) – Hinweis und „Hier ein Tor einsetzen“ (baut das angewählte Wandstück zum Tor um)
+  const torCost = () => Object.keys(BUILDINGS.tor.cost || {}).map(k => `${UI.ic(k)} ${BUILDINGS.tor.cost[k]}`).join(' ');
+  const lockNote = S => (S.kampf && S.kampf.locked ? '<div class="status bad">Der Ring hat kein Tor – niemand kommt hinein oder hinaus.</div>' : '');
+  UI.ext.info.palisade = (b, S) => {
+    const why = kf.gateBlock(b.id);
+    return lockNote(S) + `<button class="btn ${S.kampf && S.kampf.locked ? 'gold ' : ''}wide" data-act="kTor" ${why ? 'disabled' : ''}>Hier ein Tor einsetzen (${torCost()})</button>` +
+      `<div class="hint">${why && why !== 'Das ist kein Wandstück.' ? esc(why) + ' ' : ''}Durch ein Tor gehen deine Leute, das Vieh, der Händler und die Gäste – Feinde müssen es erst einschlagen. Ohne Tor geht niemand durch die Wand.</div>`;
+  };
+  UI.ext.info.tor = (b, S) => lockNote(S);
+  UI.ext.act.kTor = sel => {
+    const why = kf.gateBlock(sel.ref.id), g = why ? null : kf.toGate(sel.ref.id);
+    if (!g) { Sound.play('error'); UI.toast(why || 'Hier lässt sich kein Tor einsetzen.'); return; }
+    Sound.play('place'); UI.toast('Das Wandstück wird zum Tor umgebaut – der Durchgang ist sofort offen.', 'good'); UI.select({ kind: 'building', ref: g });
   };
   UI.ext.act.kMuster = sel => { const a = sel.ref; if (kf.muster(a.id)) { Sound.play('place'); UI.select(wehrSel([a.id])); } };
   UI.ext.act.kDismiss = sel => { kf.dismiss(sel.ref.id); };
