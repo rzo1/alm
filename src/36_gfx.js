@@ -245,7 +245,9 @@ const Gfx = (() => {
     if (lean) { const e = 0.9, s = Math.sin(obj.rotation.y), c = Math.cos(obj.rotation.y); obj.rotation.x = lerp(obj.rotation.x, -Math.atan2(Terrain.h(x + s * e, z + c * e) - Terrain.h(x - s * e, z - c * e), 2 * e), Math.min(1, dt * 6)); }
   }
   const pale = new THREE.Color(0xf4ecc4), ripe = new THREE.Color(0xd9962a);
+  let tintBushes = null, bushSeason = 'sommer';
   function updateEntities(S, dt, night) {
+    if (tintBushes && S.season !== bushSeason && SEASONS[S.season]) tintBushes(S.season);
     for (const o of bObj.values()) {
       const b = o.b;
       if (b.prog < 1) {
@@ -416,6 +418,21 @@ const Gfx = (() => {
       World.bushes.forEach((b, i) => { const o = Models.bush(i); mergeUmbels(o); o.g.position.set(b.x, Terrain.h(b.x, b.z) - 0.1, b.z); o.g.rotation.y = b.rot; o.g.scale.setScalar(b.s); o.n = -1; scene.add(o.g); bushObj.push(o); });
     };
     buildBushes(); Bus.on('map:build', buildBushes);
+    // Laub der Holundersträucher je Jahreszeit: im Frühling hell, im Herbst gelb bis rostrot (jeder Strauch und jeder Laubballen etwas anders),
+    // im Winter kahl-graubraun. Umgefärbt werden die Eckenfarben des Laubnetzes – nur beim Wechsel der Jahreszeit, nicht je Bild.
+    const LEAF = { fruehling: [[1.25, 1.3, 0.9]], sommer: [[1, 1, 1]], herbst: [[8.5, 1.9, 0.9], [7.0, 1.05, 0.7], [5.2, 1.75, 0.8], [9.5, 2.3, 1.0]], winter: [[2.6, 0.72, 2.0]] };
+    tintBushes = sn => {
+      const L = LEAF[sn] || LEAF.sommer;
+      bushObj.forEach((o, i) => { for (const m of o.g.children) {
+        if (!m.isMesh || m.material !== Models.M.plain || o.umbels.includes(m) || !m.geometry.attributes.color) continue;
+        const c = m.geometry.attributes.color, a = c.array, b = m.userData.leaf || (m.userData.leaf = Float32Array.from(a));
+        // Laubballen unterscheiden sich im Grünton: daraus (und aus der Nummer des Strauchs) die Herbstfarbe wählen
+        for (let k = 0; k < a.length; k += 3) { const f = L[(Math.round(b[k] / Math.max(b[k + 1], 1e-4) * 400) + i) % L.length]; a[k] = b[k] * f[0]; a[k + 1] = b[k + 1] * f[1]; a[k + 2] = b[k + 2] * f[2]; }
+        c.needsUpdate = true;
+      } });
+      bushSeason = sn;
+    };
+    Bus.on('map:build', () => { bushSeason = ''; });
     Bus.on('quality', buildRain);
     Bus.on('state:new', reset);
     Bus.on('state:new', S => { GfxWorld.WU.uSnow.value = SEASONS[S.season].snowLine; });

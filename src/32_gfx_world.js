@@ -208,7 +208,7 @@ const GfxWorld = (() => {
   let terrainMat, grass, flowers, water, treeMeshes = [], treeIndex = [], rockMesh, terrainInner, terrainOuter;
   const WU = { uNoiseTex: { value: null }, uHeightTex: { value: null }, uMaskTex: { value: null }, uCenter: { value: new THREE.Vector2() }, uGW: { value: 150 }, uGS: { value: 1 }, uGFar: { value: 0 }, uGWide: { value: 1 },
     uSnow: { value: 205 },                                                                 // Ziel-Schneegrenze (setzt die Fassade je Jahreszeit)
-    uSnowS: { value: 205 }, uSeasonT: { value: new THREE.Color(1, 1, 1) }, uFlower: { value: 1 },  // weich nachgeführt: Schneegrenze, Wiesentönung, Blütenanteil
+    uSnowS: { value: 205 }, uSeasonT: { value: new THREE.Color(1, 1, 1) }, uFlower: { value: 1 }, uLarch: { value: new THREE.Vector4(1, 1, 1, 0) },  // weich nachgeführt: Schneegrenze, Wiesentönung, Blütenanteil
     uMapW: { value: 256 }, uMapH: { value: 128 },                                         // Kantenlänge / halbe Kantenlänge des Detailgitters der aktiven Karte (m)
     // Landschaftsart: uLand = 1 im Hochgebirge, uLandTex = R Eis · G Spaltenrisse · B Geröll · A Firn/Schneeflecken (2 Bildpunkte je Meter),
     // uTL = Obergrenze des Bergwalds an den fernen Hängen, uFresh = Neuschnee 0…1 (Wettersturz; setzt 6i_hochgebirge_view.js)
@@ -756,30 +756,35 @@ const GfxWorld = (() => {
   }
   function buildForest() {
     disposeForest();
-    const sway = sh => {
-      sh.uniforms.uTime = U.uTime; sh.uniforms.uWind = U.uWind; sh.uniforms.uSnowAmt = U.uSnowAmt;
+    // larch: Die Nadeln der Lärche (alles Grüne – Stamm und Rinde bleiben) nehmen die Farbe der Jahreszeit an: uLarch.rgb je Helligkeit, .a = Anteil.
+    // Ein bloßes Einfärben über die Instanzfarbe reicht nicht – die Zweigtextur ist selbst grün, mehr als Olivgrün käme dabei nicht heraus.
+    const sway = (sh, larch) => {
+      sh.uniforms.uTime = U.uTime; sh.uniforms.uWind = U.uWind; sh.uniforms.uSnowAmt = U.uSnowAmt; if (larch) sh.uniforms.uLarch = WU.uLarch;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime, uWind;').replace('#include <begin_vertex>', WIND_SWAY);
       // Winter: Schnee auf allem, was nach oben weist – das dunkle Innere bleibt grün
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSnowAmt;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSnowAmt;' + (larch ? ' uniform vec4 uLarch;' : ''))
         .replace('#include <color_fragment>', `#include <color_fragment>
+          ${larch ? '{ vec3 dc = diffuseColor.rgb; float nd = smoothstep(0.08, 0.3, (dc.g - max(dc.r, dc.b))/max(dc.g, 1e-4)); diffuseColor.rgb = mix(dc, dc.g*uLarch.rgb, nd*uLarch.a); }' : ''}
           if (uSnowAmt > 0.01) { float up = dot(normalize(vNormal), viewMatrix[1].xyz);
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80,0.86,0.94), uSnowAmt*smoothstep(0.3, 0.8, up)*smoothstep(0.012, 0.05, diffuseColor.g)*0.88); }`);
     };
     // Kulissenbäume
-    const farMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide });
-    farMat.onBeforeCompile = sway; farMat.customProgramCacheKey = () => 'alm-fartree';
+    const mkFar = larch => { const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide });
+      m.onBeforeCompile = sh => sway(sh, larch); m.customProgramCacheKey = () => 'alm-fartree' + (larch ? '-l' : ''); return m; };
+    const farMat = mkFar(false), farLarch = mkFar(true);
     // Bäume auf der Alm: Astkarten mit Durchsicht; beidseitig gleich beleuchtet, leichter Lichtdurchschein
     const bt = Tex.branch();
-    const cardMat = new THREE.MeshLambertMaterial({ map: bt, alphaTest: 0.24, vertexColors: true, side: THREE.DoubleSide });
-    cardMat.customProgramCacheKey = () => 'alm-conifer';
+    const mkCard = larch => { const cardMat = new THREE.MeshLambertMaterial({ map: bt, alphaTest: 0.24, vertexColors: true, side: THREE.DoubleSide });
+    cardMat.customProgramCacheKey = () => 'alm-conifer' + (larch ? '-l' : '');
     cardMat.onBeforeCompile = sh => {
-      sway(sh);
+      sway(sh, larch);
       sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;')
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
           #if NUM_DIR_LIGHTS > 0
           { float bl = pow(max(dot(normalize(vViewPosition), -directionalLights[0].direction), 0.), 3.); reflectedLight.directDiffuse *= 1. + bl*0.9; }
           #endif`);
-    };
+    }; return cardMat; };
+    const cardMat = mkCard(false), cardLarch = mkCard(true);
     const cardDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: bt, alphaTest: 0.24 });
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s = new THREE.Vector3(), p = new THREE.Vector3(), ic = new THREE.Color(), rc = mulberry32(88);
     // Die Bäume der Alm liegen in Kacheln (Fichten 3 × 3, die selteneren Lärchen 2 × 2 – wenige Zeichenaufrufe): was Kamera und Schattenkamera nicht sehen, wird gar nicht erst gezeichnet.
@@ -788,7 +793,8 @@ const GfxWorld = (() => {
     const thin = Terrain.map.size !== 'klein', mix = mulberry32(4242);
     const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(mix() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } return a; };
     const make = (type, list, far, lods, cone) => {
-      const mesh = new THREE.InstancedMesh(far ? cone : lods[1], far ? farMat : cardMat, list.length);
+      const lm = type === 1, fm = lm ? farLarch : farMat, cm = lm ? cardLarch : cardMat;
+      const mesh = new THREE.InstancedMesh(far ? cone : lods[1], far ? fm : cm, list.length);
       mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = !far;
       list.forEach((ti, k) => {
         const t = World.trees[ti]; treeIndex[ti] = { mesh, k };
@@ -798,7 +804,7 @@ const GfxWorld = (() => {
         mesh.setColorAt(k, ic.setRGB(v * (0.92 + w * 0.2), v, v * (1.08 - w * 0.22)));
       });
       if (!far) { mesh.computeBoundingSphere(); mesh.boundingSphere.radius += 3; }
-      mesh.userData = { far, total: list.length, lods, type, cone, thin, mats: far ? null : [farMat, cardMat], depth: far ? null : cardDepth, base: mesh.instanceColor ? Float32Array.from(mesh.instanceColor.array) : null };
+      mesh.userData = { far, total: list.length, lods, type, cone, thin, mats: far ? null : [fm, cm], depth: far ? null : cardDepth };
       treeMeshes.push(mesh); scene.add(mesh);
     };
     // Baumarten 2 (Zirbe) und 3 (Latsche) gibt es nur im Hochgebirge: gedrungene bzw. flach am Boden liegende Abwandlungen der Fichte
@@ -899,14 +905,14 @@ const GfxWorld = (() => {
   }
   // Jahreszeit: Wiese färbt sich (Frühling frisch, Herbst gelb), Blumen blühen nur im Frühling und Sommer, die Lärchen werden
   // im Herbst golden und stehen im Winter kahl; die Schneegrenze sinkt und steigt allmählich statt zu springen.
-  const MEADOW = { fruehling: [0.88, 1.12, 0.8], sommer: [1, 1, 1], herbst: [1.32, 0.98, 0.58], winter: [0.95, 0.74, 0.5] }, LARCH = { fruehling: [1.0, 1.12, 0.85], sommer: [1, 1, 1], herbst: [2.3, 1.25, 0.30], winter: [0.62, 0.42, 0.34] }, FLOWER = { fruehling: 1, sommer: 1, herbst: 0.22, winter: 0 };
+  const MEADOW = { fruehling: [0.88, 1.12, 0.8], sommer: [1, 1, 1], herbst: [1.75, 0.95, 0.5], winter: [0.95, 0.74, 0.5] },
+    // Lärchennadeln: [r, g, b je Helligkeit, Anteil] – im Frühling hellgrün, im Herbst goldgelb, im Winter kahl (graubraunes Geäst)
+    LARCH = { fruehling: [0.55, 1.2, 0.25, 0.8], sommer: [0.55, 1.2, 0.25, 0], herbst: [2.4, 1.75, 0.22, 1], winter: [0.9, 0.72, 0.5, 1] }, FLOWER = { fruehling: 1, sommer: 1, herbst: 0.22, winter: 0 };
   let seasonNow = '', seasonSnap = true;
   function applySeason(dt) {
     const S = Sim.S, sn = S && SEASONS[S.season] ? S.season : 'sommer', def = SEASONS[sn], k = seasonSnap ? 1 : Math.min(1, dt * 0.12), t = WU.uSeasonT.value;
-    if (sn !== seasonNow) {
-      seasonNow = sn; const lc = LARCH[sn] || LARCH.sommer;
-      for (const m of treeMeshes) if (m.userData.type === 1 && m.userData.base) { const a = m.instanceColor.array, b = m.userData.base; for (let i = 0; i < a.length; i += 3) { a[i] = b[i] * lc[0]; a[i + 1] = b[i + 1] * lc[1]; a[i + 2] = b[i + 2] * lc[2]; } m.instanceColor.needsUpdate = true; }
-    }
+    seasonNow = sn;
+    { const lc = LARCH[sn] || LARCH.sommer, u = WU.uLarch.value, kc = u.w < 0.02 ? 1 : k; u.x = lerp(u.x, lc[0], kc); u.y = lerp(u.y, lc[1], kc); u.z = lerp(u.z, lc[2], kc); u.w = lerp(u.w, lc[3], k); }
     const g = MEADOW[sn] || def.grass || [1, 1, 1], hk = WU.uLand.value === 1 ? [1.12, 0.9, 0.7] : [1, 1, 1];   // Hochgebirge: kurzes, falbes Gras
     t.r = lerp(t.r, g[0] * hk[0], k); t.g = lerp(t.g, g[1] * hk[1], k); t.b = lerp(t.b, g[2] * hk[2], k);
     WU.uFlower.value = lerp(WU.uFlower.value, FLOWER[sn] === undefined ? 1 : FLOWER[sn], k);
