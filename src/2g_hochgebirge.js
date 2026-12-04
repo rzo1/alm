@@ -46,6 +46,9 @@
 //   gefahr()                Faktor ≥ 1 für Gänge fremder Module über das Joch (2i_schmuggel.js): BALANCE.berg.zeug.schmuggel, wenn kein Bergzeug da ist
 //   soemmerung()            Bergalm: { oben, unten (Kühe je Stockwerk), platzOben, platzUnten, bonus (Milchzuschlag der Sommerweide, 0 = gerade keiner) }
 //   auftrieb() / abtrieb()  Kühe von den Ställen unten in die am Hochleger umstellen bzw. zurück (Niederleger – Hochleger) → Anzahl
+//                           (hinauf nur durch eine freie Schneise: schneiseFrei(); herunter immer)
+//   schneiseFrei()          Bergalm: Ist der Steig durch Bannwald und Geländestufe frei von dichtem Wald? (andere Landschaften: true)
+//   X                       Innenleben für 2n_saumzug.js (Träger über den Steig): segById, pathTo, pathDown, walk, stormy, tell, dichte, onMountain
 //   hazard(kind, id?)       lässt an einer Rinne ('rockfall') bzw. einem Lahner ('avalanche') der Karte etwas abgehen (über Sim.events)
 //   guard(slideId)          Schutz eines Lawinenstrichs 0…1 durch Lawinenverbau
 // Bus-Ereignisse: 'berg:warnung' (zustand { phase: 'warn', t, dur }) – ein Wettersturz zieht auf · 'berg:wettersturz' ({ phase: 'run', t, dur }, 'start')
@@ -67,6 +70,7 @@
 // Bergalm (land: 'bergalm'): Der Steig beginnt unten an der Alm – Abschnitt 'bannwald' (Gefahr 'wald': seine „Sicherung“ ist die Schneise,
 //   die die Holzknechte schlagen) und 'stufe' (Gefahr 'stufe': Stufen und Leitern). Über der Stufe (Terrain.region 'hoch') darf erst gebaut
 //   werden, wenn Schneise und Stufen stehen; der Wettersturz gilt nur oberhalb von Terrain.highZ (unten regnet es). Gesicherte Abschnitte
+//   (Saumzug, 2n_saumzug.js: Das Material einer Sicherung muss erst hinaufgetragen sein – job.mat, segments()[i].job.wartet; der Bautrupp wartet so lange.)
 //   gehen sich für Bewohner wirklich schneller (BALANCE.berg.secure.x.fast). Bus 'berg:erschlossen' (id, zustand); Statistik berg.erschlossen.
 // Klettersteig und Bergzeug (BALANCE.berg.zeug):
 //   · Der Gipfel ist ein eigener Berg abseits des Jochs; der Anstieg führt vom Joch in Kehren durch Felsstufe ('wand'), Rinne und Grat. Die
@@ -578,6 +582,7 @@ BALANCE.berg = {
     const o = options(id).find(q => q.art === art); if (!o) return { ok: false, why: 'Das geht hier nicht' };
     if (!o.ok) return { ok: false, why: o.why };
     pay(o.cost); segState(id).job = { art, t: Math.max(10, o.work), all: Math.max(10, o.work), fix: o.repair };
+    if (Sim.saum) Sim.saum.sicherung(id, o.cost);   // Bergalm: Das Material muss erst hinauf (job.mat) – der Bautrupp rückt aus, sobald es oben liegt
     st().crewT = 0; Bus.emit('berg:job', id, art);
     return { ok: true, why: '' };
   }
@@ -589,7 +594,7 @@ BALANCE.berg = {
     if (g && !g.duty && !g.arriving && !(g.sick > 0)) g.duty = { k: 'fuehrer' };
     if (stormy() || X.isNight()) return;
     for (const q of segs()) {
-      const s = B.seg[q.id]; if (!s || !s.job) continue;
+      const s = B.seg[q.id]; if (!s || !s.job || s.job.mat) continue;   // job.mat: wartet auf Material (2n_saumzug.js)
       const have = S.agents.filter(a => a.duty && a.duty.k === 'steigbau' && a.duty.seg === q.id).length, m = segMid(q);
       if (sperre(q.id)) { tell('bau:' + q.id, `Der Bautrupp für „${q.def.name}“ wartet: ${sperreText(sperre(q.id))}.`); continue; }
       const fj = felsJob(q); let got = have;
@@ -647,7 +652,7 @@ BALANCE.berg = {
     return segs().map(q => {
       const s = B.seg[q.id] || { s: {}, job: null }, zs = Object.values(s.s);
       return { id: q.id, name: q.def.name, route: q.route, von: q.pts[q.def.a], bis: q.pts[q.def.b], mitte: segMid(q), gefahr: q.def.gefahr, sicher: sicher(q), klettern: !!q.def.klettern, steil: q.def.steil || 0, offen: !q.def.klettern || segOffen(q),
-        zustand: q.def.gefahr === 'wald' ? sicher(q) : zs.length ? Math.min(...zs) : 1, arten: Object.assign({}, s.s), job: s.job ? { art: s.job.art, left: s.job.t / s.job.all } : null, risk: segRisk(q) };
+        zustand: q.def.gefahr === 'wald' ? sicher(q) : zs.length ? Math.min(...zs) : 1, arten: Object.assign({}, s.s), job: s.job ? { art: s.job.art, left: s.job.t / s.job.all, wartet: !!s.job.mat } : null, risk: segRisk(q) };
     });
   }
 
@@ -792,6 +797,7 @@ BALANCE.berg = {
     const w = segById('bannwald'), t = segById('stufe'), s = st().seg.stufe;
     return !!w && !!t && (!!st().hl || (dichte(w) < K.schneise && dichte(t) < K.schneise)) && !!s && s.s.stufen >= 0.5;
   }
+  const schneiseFrei = () => { const w = segById('bannwald'), t = segById('stufe'); return !w || !t || (dichte(w) < K.schneise && dichte(t) < K.schneise); };
   function erschlossen() {
     const B = st(); if (!B) return [];
     const out = [], S = Sim.S;
@@ -848,6 +854,8 @@ BALANCE.berg = {
   function umstellen(up) {
     const S = Sim.S; if (!ba()) return 0;
     if (up && !offen('hochleger')) return 0;
+    // Vieh lässt sich nur durch eine freie Schneise treiben: Ist der Bannwald wieder zugewachsen, bleibt die Herde unten (herunter geht es immer)
+    if (up && !schneiseFrei()) { tell('auftrieb', 'Der Bannwald ist wieder zugewachsen – durch den dichten Wald lässt sich kein Vieh auftreiben. Erst die Schneise freischlagen (Arbeitsgebiet einer Holzfällerhütte, „bleibt Wiese“).'); return 0; }
     const to = S.buildings.filter(b => b.type === 'stall' && b.prog >= 1 && stallHigh(b) === up); let n = 0;
     for (const c of S.cows.slice()) {
       const from = c.stall && Sim.getB(c.stall); if (!from || stallHigh(from) === up) continue;
@@ -914,5 +922,8 @@ BALANCE.berg = {
     kreuz, kreuzStart, kreuzWeihe, kreuzHit, kreuzRepair, hazard, guard, STAGES,
     zeug: zeugStand, sperre: () => { const q = st() ? sperre() : null; return q ? { id: q.id, name: q.def.name, text: sperreText(q) } : null; },
     gefahr: () => st() && Terrain.pass && !zeugFrei() ? ZG.schmuggel : 1,
+    schneiseFrei,
+    // Innenleben für 2n_saumzug.js (Träger über den Steig)
+    X: { segById, pathTo, pathDown, walk, stormy, tell, dichte, onMountain },
   };
 })();

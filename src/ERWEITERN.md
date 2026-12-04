@@ -227,6 +227,34 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
 - Darstellung: `GfxWorld.WU.uLand` ist hier 2, `uFreshY` die Höhe, ab der Neuschnee liegt; Nebel und Schneetreiben richten sich danach, ob die
   Kamera über `Terrain.highZ` schaut. `BergView.jump(stockwerkId)` setzt die Kamera auf ein Stockwerk (Sprungleiste im Fenster „Steig und Gipfel“).
 
+## Saumzug – Warentransport über die Geländestufe (`Sim.saum`, `2n_saumzug.js`, `6u_saumzug_view.js`; nur Bergalm)
+
+- Gilt nur, wo es Stockwerke gibt (`Terrain.floors.length`): Dort – und nur dort – gibt es `S.saum`. Auf „Alm“, „Hochgebirge“ und in allen
+  Missionen legt das Modul nichts an und greift in nichts ein (`Sim.saum.aktiv() === false`, `stand() === null`).
+- Der Vorrat bleibt **ein Konto** (`S.res`): bezahlt wird beim Bestellen wie überall, keine Kostenprüfung ändert sich. Neu ist der Ort der
+  Baustoffe: Was über der Stufe verbaut wird (`Terrain.region` `'hoch'`/`'kar'`), wird zur **Lieferung** – `b.mat = { need, got, t, up?, rep? }`
+  an Neubau, Einbau, Ausbau (`up`) und Reparatur (`rep`), `S.berg.seg[id].job.mat` an Sicherungen. Träger (`a.duty = { k: 'saum', load:
+  { res, n } | null, to }`, höchstens `S.saum.n`) laden am Almmittelpunkt unten auf und tragen über die Route `'pass'` hinauf; `b.wartet`
+  hält Bau und Ausbau im Kern an (`20_sim.js`, zwei Stellen in `update`). Wer ein eigenes Vorhaben oben mit Material versorgen will,
+  gibt ihm ein `mat` nach diesem Muster oder ruft `Sim.saum.sicherung(segId, kosten)`.
+- **Lager oben** `S.saum.lager` (Almhütte am Hochleger, vorher Stapelplatz am Stufenkopf) ist der Teil des Vorrats, der schon oben liegt
+  (zählt in `S.res` mit, nie mehr als `S.res`); `S.saum.soll` lässt auf Vorrat tragen. Eine Last existiert nur als Auftrag ihres Trägers
+  (`a.duty.load`) – endet der Auftrag (Sturz, `endDuty`, Tod), zählt sie wieder als „unten“.
+- API: `aktiv()`, `stand()` (`{ lager, soll, sollAn, unterwegs, traeger, n, max, offen: [{ key, name, fehlt, seit }], platz, lade, weg }`),
+  `weg()` (`{ leer, voll, frei, dichte, schneise, stufen, offen }` – Wegzeiten Ladeplatz → Stufenkopf), `setSoll(ware, n)`, `setTraeger(n)`,
+  `fehlt(b)`, `text(b)` („Wartet auf Material (3 Bretter fehlen)“), `segFehlt(segId)`, `WAREN`. Bus `saum:bestellt (key)`,
+  `saum:lieferung (ware, n, ziel)`, `saum:fertig (key)`; Statistik `saum.gaenge`, `saum.getragen`, `saum.bestellt`. Kennwerte `BALANCE.saum`
+  (Traglast je Ware, Trägerzahl, Soll, Tempo mit Last im Bannwald `wald`, im Winter `winter`).
+- Tempo mit Last: `BALANCE.wald.slow/cost` gelten unverändert für alle. Nur wer auf der Bergalm nördlich des Steig-Einstiegs eine Last trägt
+  (`a.duty.load`: Saumzug, Kreuzbalken), wird im dichten Wald auf `BALANCE.saum.wald` zurückgenommen (wie `hurry()` in `2g_hochgebirge.js`).
+  `Sim.berg.schneiseFrei()` sagt, ob die Schneise frei ist – `auftrieb()` verlangt sie. `Sim.berg.X` reicht dem Saumzug die Wegfunktionen des
+  Steigs (`segById`, `pathTo`, `pathDown`, `walk`, `stormy`, `tell`, `dichte`).
+- Oberfläche: `SaumView.block(S)` (Block im Fenster „Erschließung · Steig und Gipfel“ und in der Almhütte am Hochleger). Der Hinweis an
+  Baustellen hängt an `Sim.prop(b, 'desc')` – `60_ui.js` hat für Gebäude im Bau keinen Erweiterungspunkt.
+- Alte Stände (kein `S.saum`): laufende Baustellen oben haben kein `b.mat` und werden wie früher fertig; steht oben schon eine Almhütte,
+  bekommt das Lager `BALANCE.saum.gift` als Anfangsbestand. Prüfung: `tools/test/saumzug.test.mjs` (Alt-Stand `fixtures/stand-vor-saumzug.json`),
+  `tools/probe-saumzug.mjs`, Invarianten in `tools/dauerlauf.mjs` (`saumCheck`) und `tools/chaos.mjs`.
+
 ## Wald und Rodung – `Sim.wald` (`2d_wald.js`), Waldraster im Kern
 
 - **Dichter Wald bremst** – zentral in den Kern-Wegfunktionen: `Sim.findPath` rechnet Waldzellen teurer (`BALANCE.wald.cost`), die Glättung kürzt nicht

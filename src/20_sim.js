@@ -1303,11 +1303,11 @@ const Sim = (() => {
     stepWeather(dt);
     for (const b of S.buildings) {
       if (b.prog < 1) {
-        if (b.rod && b.rod.left.length) continue;   // der Bauplatz wird noch gerodet
+        if ((b.rod && b.rod.left.length) || b.wartet) continue;   // der Bauplatz wird noch gerodet · b.wartet: die Baustelle wartet auf Material (Bergalm, 2n_saumzug.js)
         b.prog += dt / BUILDINGS[b.type].buildTime;
         if (b.prog >= 1) { b.prog = 1; Bus.emit('building:done', b); S.jobT = 0; }
       }
-      if (b.up) { b.up -= dt; if (b.up <= 0) { delete b.up; b.lvl = (b.lvl || 0) + 1; S.jobT = 0; Bus.emit('building:upgraded', b); if (!BUILDINGS[b.type].wall && !BUILDINGS[b.type].gate) Bus.emit('toast', `${prop(b, 'name')} ist fertig ausgebaut.`, 'good'); } }   // Wandstücke meldet 2m_stein.js gesammelt
+      if (b.up && !b.wartet) { b.up -= dt; if (b.up <= 0) { delete b.up; b.lvl = (b.lvl || 0) + 1; S.jobT = 0; Bus.emit('building:upgraded', b); if (!BUILDINGS[b.type].wall && !BUILDINGS[b.type].gate) Bus.emit('toast', `${prop(b, 'name')} ist fertig ausgebaut.`, 'good'); } }   // Wandstücke meldet 2m_stein.js gesammelt
       if (b.busyT > 0) b.busyT -= dt;
       if (b.slots && b.prog >= 1) {
         // S.keepKaese: so viele Laibe Jungkäse bleiben für Küche, Gasthaus und Handel im Vorrat, statt in den Keller zu wandern
