@@ -205,7 +205,7 @@ vec3 meadowCol(float n1, float n2, float n4){
 const GfxWorld = (() => {
   const U = GfxCore.U;
   let scene, noiseT, heightT, maskC, maskG, maskT, maskBase, maskDirty = false, maskTimer = 0;
-  let terrainMat, grass, flowers, water, treeMeshes = [], treeIndex = [], rockMesh, terrainInner, terrainOuter;
+  let terrainMat, grass, flowers, water, treeMeshes = [], treeIndex = [], rockMesh, terrainInner, terrainOuter, terrainRing;
   const WU = { uNoiseTex: { value: null }, uHeightTex: { value: null }, uMaskTex: { value: null }, uCenter: { value: new THREE.Vector2() }, uGW: { value: 150 }, uGS: { value: 1 }, uGFar: { value: 0 }, uGWide: { value: 1 },
     uSnow: { value: 205 },                                                                 // Ziel-Schneegrenze (setzt die Fassade je Jahreszeit)
     uSnowS: { value: 205 }, uSeasonT: { value: new THREE.Color(1, 1, 1) }, uFlower: { value: 1 },  // weich nachgeführt: Schneegrenze, Wiesentönung, Blütenanteil
@@ -341,6 +341,19 @@ const GfxWorld = (() => {
           float n5 = n3, n6 = n2;
           #endif
           float slope = 1.-n.y;
+          if (uLand > 0.5) {
+            // Steilwände: Von oben projiziert zöge sich die Körnung zu senkrechten Schlieren – dort von der Seite projizieren (zwei Ebenen, nach der Normalen gemischt)
+            float stp = smoothstep(0.42, 0.68, slope), wz = n.z*n.z/max(n.x*n.x + n.z*n.z, 1e-4);
+            vec2 sa = vec2(wp.z, wp.y*0.8), sb = vec2(wp.x, wp.y*0.8);
+            vec3 sd = mix(texture2D(uNoiseTex, sa*0.13).rgb, texture2D(uNoiseTex, sb*0.13 + 0.37).rgb, wz);
+            n3 = mix(n3, sd.b, stp);
+            #ifdef T_DETAIL
+            vec3 sf = mix(texture2D(uNoiseTex, sa*0.61 + 0.17).rgb, texture2D(uNoiseTex, sb*0.61 + 0.71).rgb, wz);
+            n5 = mix(n5, sf.b, stp); n6 = mix(n6, sf.g, stp);
+            #else
+            n5 = n3;
+            #endif
+          }
           // Wiese: Grundfarbe wie die Halme, darüber fleckige Körnung (Halmschatten)
           #ifdef T_DETAIL
           vec3 g = meadowCol(n1, n2, n4) * uSeasonT * (0.56 + 0.40*n3 + 0.42*n5*n5);
@@ -411,10 +424,30 @@ const GfxWorld = (() => {
             float fs = uFresh*smoothstep(0.75, 0.3, slope)*smoothstep(0.25, 0.6, uFresh + n3*0.5)*smoothstep(uFreshY-5., uFreshY+7., wp.y + (n2-0.5)*6.);
             col = mix(col, vec3(0.86,0.90,0.96), fs*0.92); tRough = mix(tRough, 0.6, fs); tHgt *= 1.-fs*0.8;
           }
-          float snow = smoothstep(uSnowS-12., uSnowS+26., wp.y + (n1-0.5)*90. + (n2-0.5)*26.) * smoothstep(0.82, 0.5, slope);
+          float snowAlt = smoothstep(uSnowS-12., uSnowS+26., wp.y + (n1-0.5)*90. + (n2-0.5)*26.), snow = snowAlt * smoothstep(0.82, 0.5, slope);
           vec3 sc = mix(vec3(0.86,0.92,1.0), vec3(0.62,0.80,0.93), smoothstep(0.55,0.9,n2)*smoothstep(0.25,0.05,slope));   // Gletschereis
+          float back = 0.;
+          if (uLand > 0.5) {
+            // Hochgebirge/Bergalm: Schnee hält nur, wo es nicht zu steil ist – in den Felsbändern (folgen den Höhenlinien) nur auf Absätzen;
+            // an Flanken ist er blau verschattet, auf Rücken vom Wind verharscht. Das gibt dem Gipfel und der Kulisse dahinter Kontur.
+            back = smoothstep(uMapH-8., uMapH+40., max(abs(wp.x), abs(wp.z)));
+            float sl = slope + (n3-0.5)*0.10 + (n2-0.5)*0.10;
+            float fb = smoothstep(0.50, 0.66, texture2D(uNoiseTex, vec2(wp.y*0.017 + n1*0.5, n4*0.6 + 0.21)).r);
+            float hold = mix(smoothstep(0.60, 0.36, sl), smoothstep(0.34, 0.15, sl), fb);
+            // abgeblasene Rücken und Felsinseln in der flachen Kulisse
+            hold *= 1. - back*smoothstep(0.56, 0.68, n1*0.55 + n2*0.45)*smoothstep(0.02, 0.10, slope + n3*0.05)*0.85;
+            snow = snowAlt*hold;
+            sc = mix(sc, vec3(0.66,0.76,0.92), smoothstep(0.08, 0.45, slope)*0.55);
+            sc = mix(sc, vec3(0.74,0.82,0.93), smoothstep(0.45, 0.75, n4*0.55 + n2*0.45)*0.45);
+            sc *= 0.93 + 0.07*n3;
+          }
           col = mix(col, sc, snow);
           tRough = mix(tRough, 0.55, snow); tHgt *= 1.-snow*0.85;
+          if (back > 0.) {
+            // Kulisse: gröberes Relief aus dem Rauschen (Rippen, Mulden) und eine Dunststaffelung nach der Entfernung
+            tHgt += back*(n2*2.2 + n1*7.);
+            col = mix(col, vec3(0.42,0.52,0.70), back*smoothstep(uMapH, uMapH+420., max(abs(wp.x), abs(wp.z)))*0.32);
+          }
           col *= 1. - uWet*0.32*(1.-snow); tRough = mix(tRough, 0.45, uWet*(1.-snow)); tSky = max(tSky, uWet*0.1*(1.-snow));
           return col;
         }`)
@@ -428,20 +461,46 @@ const GfxWorld = (() => {
   }
   // Geländenetze und Höhentextur der aktiven Karte (bei Kartenwechsel neu; die alten Geometrien werden freigegeben)
   function buildTerrainGeo() {
-    for (const m of [terrainInner, terrainOuter]) if (m) { scene.remove(m); m.geometry.dispose(); }
+    for (const m of [terrainInner, terrainOuter, terrainRing]) if (m) { scene.remove(m); m.geometry.dispose(); }
+    terrainRing = null;
     if (heightT) heightT.dispose();
     // inneres Detailgitter
+    const EXT_CELL = 16;   // Maschenweite des Panoramas (EXT * 2 / SEG)
     const H = Terrain.HALF, g1 = new THREE.PlaneGeometry(H * 2, H * 2, H * 2, H * 2); g1.rotateX(-Math.PI / 2);
     const p1 = g1.attributes.position;
     for (let i = 0; i < p1.count; i++) p1.setY(i, Terrain.h(p1.getX(i), p1.getZ(i)));
     g1.computeVertexNormals();
     const inner = terrainInner = new THREE.Mesh(g1, terrainMat); inner.receiveShadow = true; scene.add(inner);
+    // Zwischenring (Hochgebirge, Bergalm): Die Kamera darf dort über den Rand des Detailgitters hinaus zum Gipfel – ein 4-m-Netz von
+    // RING m Breite ums Detailgitter ersetzt in diesem Gürtel die 16-m-Maschen des Panoramas. Innen liegt es auf den Randpunkten des
+    // Detailgitters (eine abgesenkte Reihe darunter als Schürze), außen läuft es über drei Reihen auf die Panorama-Maschen zu (fugenlos).
+    const RING = Terrain.glacier ? 128 : 0, HO = H + RING;
+    if (RING) {
+      const RS = 4, n = HO * 2 / RS, V = n + 1, pos = new Float32Array(V * V * 3), nor = new Float32Array(V * V * 3), use = new Uint8Array(V * V), ix = [], C = EXT_CELL;
+      const coarse = (x, z) => { const x0 = Math.floor(x / C) * C, z0 = Math.floor(z / C) * C, u = (x - x0) / C, v = (z - z0) / C; return lerp(lerp(Terrain.raw(x0, z0), Terrain.raw(x0 + C, z0), u), lerp(Terrain.raw(x0, z0 + C), Terrain.raw(x0 + C, z0 + C), u), v); };
+      const hgt = (x, z) => { const m = Math.max(Math.abs(x), Math.abs(z)), w = clamp((m - (HO - 12)) / 12, 0, 1); return w > 0 ? lerp(Terrain.raw(x, z), coarse(x, z), w) : Terrain.raw(x, z); };
+      for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) {
+        const x = i * RS - HO, z = j * RS - HO, m = Math.max(Math.abs(x), Math.abs(z)), o = (j * V + i) * 3;
+        pos[o] = x; pos[o + 2] = z; nor[o + 1] = 1;
+        if (m < H - RS - 0.1) continue;
+        use[j * V + i] = m < H - 0.1 ? 1 : 2;
+        if (m < H + 0.1) { pos[o + 1] = Terrain.h(x, z) - (m < H - 0.1 ? 3 : 0); const e = 1, dx = Terrain.h(x - e, z) - Terrain.h(x + e, z), dz = Terrain.h(x, z - e) - Terrain.h(x, z + e), l = Math.hypot(dx, 2 * e, dz); nor[o] = dx / l; nor[o + 1] = 2 * e / l; nor[o + 2] = dz / l; }
+        else { pos[o + 1] = hgt(x, z); const e = 2, dx = hgt(x - e, z) - hgt(x + e, z), dz = hgt(x, z - e) - hgt(x, z + e), l = Math.hypot(dx, 2 * e, dz); nor[o] = dx / l; nor[o + 1] = 2 * e / l; nor[o + 2] = dz / l; }
+      }
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+        const a = j * V + i, b = a + 1, c = a + V, d = c + 1;
+        if (!use[a] || !use[b] || !use[c] || !use[d] || (use[a] === 1 && use[b] === 1 && use[c] === 1 && use[d] === 1)) continue;
+        ix.push(a, c, b, b, c, d);
+      }
+      const g3 = new THREE.BufferGeometry(); g3.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g3.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g3.setIndex(ix);
+      terrainRing = new THREE.Mesh(g3, terrainMat); terrainRing.receiveShadow = true; scene.add(terrainRing);
+    }
     // äußeres Bergpanorama
     const SEG = 176, EXT = 1408, g2 = new THREE.PlaneGeometry(EXT * 2, EXT * 2, SEG, SEG); g2.rotateX(-Math.PI / 2);
     const p2 = g2.attributes.position, inside = new Uint8Array(p2.count);
     for (let i = 0; i < p2.count; i++) {
       const x = p2.getX(i), z = p2.getZ(i), m = Math.max(Math.abs(x), Math.abs(z));
-      inside[i] = m < H - 0.1 ? 1 : 0;
+      inside[i] = m < HO - 0.1 ? 1 : 0;
       p2.setY(i, Terrain.raw(x, z) - (inside[i] ? 5 : 0));
     }
     const idx = g2.index.array, keep = [];

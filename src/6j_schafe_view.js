@@ -192,13 +192,27 @@
     axe.position.set(0, -0.56, 0); h.armR.add(axe);
   }
 
-  // Seilschaft: ein dünnes Seil vom Bergführer zum ersten Gast und von Gast zu Gast (Stücke werden wiederverwendet)
-  const ropes = [], ROPE_UP = new THREE.Vector3(0, 1, 0), ropeV = new THREE.Vector3();
+  // Seilschaft: ein rotes Bergseil vom Bergführer zum ersten Gast und von Gast zu Gast (Stücke werden wiederverwendet). Es hängt leicht
+  // durch (im Shader, die Geometrie bleibt geteilt) und wird mit der Kameraentfernung breiter – wie die Grashalme –, damit man die
+  // Seilschaft auch aus Spielentfernung auf Schnee wie auf Fels als solche erkennt.
+  const ropes = [], ROPE_UP = new THREE.Vector3(0, 1, 0), ropeV = new THREE.Vector3(), ROPE_W = { value: 1 };
   let ropeGeo = null, ropeMat = null;
   function ropeSeg(i, x0, z0, x1, z1) {
     let m = ropes[i];
     if (!m) {
-      ropeGeo = ropeGeo || Gfx.share(new THREE.CylinderGeometry(0.028, 0.028, 1, 5)); ropeMat = ropeMat || new THREE.MeshLambertMaterial({ color: 0xe2cf9c });
+      ropeGeo = ropeGeo || Gfx.share(new THREE.CylinderGeometry(0.04, 0.04, 1, 5, 6));
+      if (!ropeMat) {
+        ropeMat = new THREE.MeshLambertMaterial({ color: 0xa02a1a });
+        ropeMat.onBeforeCompile = sh => {
+          sh.uniforms.uRopeW = ROPE_W;
+          sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uRopeW;')
+            .replace('#include <begin_vertex>', 'vec3 transformed = vec3(position.x*uRopeW, position.y, position.z*uRopeW);')
+            .replace('#include <project_vertex>', `vec4 wpR = modelMatrix*vec4(transformed, 1.);
+              wpR.y -= min(0.11*length(modelMatrix[1].xyz), 0.5)*(1. - 4.*position.y*position.y);
+              vec4 mvPosition = viewMatrix*wpR; gl_Position = projectionMatrix*mvPosition;`);
+        };
+        ropeMat.customProgramCacheKey = () => 'alm-seil';
+      }
       m = ropes[i] = new THREE.Mesh(ropeGeo, ropeMat); Gfx.scene.add(m);
     }
     const y0 = Terrain.h(x0, z0) + 0.92, y1 = Terrain.h(x1, z1) + 0.92, dx = x1 - x0, dy = y1 - y0, dz = z1 - z0, len = Math.hypot(dx, dy, dz);
@@ -217,6 +231,7 @@
       }
     }
     for (let i = n; i < ropes.length; i++) ropes[i].visible = false;
+    ROPE_W.value = clamp(Gfx.Cam.dist / 26, 1, 3);
   }
 
   Gfx.hooks.reset.push(() => {

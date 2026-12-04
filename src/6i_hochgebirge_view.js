@@ -7,13 +7,17 @@
 //
 // Bedienung: Abschnitt am Steig anklicken (Kugel-Trefferfläche an der Abschnittsmitte) → Zustand, Gefahr, Sicherungen mit Kosten.
 // Die Übersicht „Steig und Gipfel“ öffnet der Knopf im Fenster der Bergkapelle, ein Klick aufs Passkreuz oder BergView.open().
-// Für Prüfskripte: BergView.open(segId?), BergView.info() → { marks, falls, snowing, fog }.
+// Für Prüfskripte: BergView.open(segId?), BergView.info() → { marks, falls, snowing, fog, high, rain } (Wetter an der Stelle, auf die die Kamera schaut).
 // ---------------------------------------------------------------------------
 const BergView = (() => {
   const K = BALANCE.berg, B = () => Sim.berg;
   const hg = () => Terrain.map.land === 'hochgebirge';
   // Bergalm: Wettersturz, Nebel und Schneetreiben gibt es nur über der Stufe – maßgeblich ist, wohin die Kamera schaut
-  const camHigh = () => Terrain.highZ === null || Gfx.Cam.z < Terrain.highZ + 14;
+  // Früher schaltete das hart um (Kameraziel nördlich der Stufe oder nicht). Jetzt hängt es am Ort: Nördlich von HI_Z() fällt Schnee und
+  // steht der Nebel, südlich regnet es – dazwischen ein Band von ± HI_W m, in dem beides ineinander übergeht (GfxCore.env.hiZ/hiK/fogHi;
+  // Regen: 36_gfx.js, Nebel: 30_gfx_core.js, Schneetreiben: hier). hiAt(z) = Anteil „oben“ an einer Stelle (für Anzeige und Prüfskripte).
+  const HI_W = 20, HI_Z = () => Terrain.highZ + 22;
+  const hiAt = z => Terrain.highZ === null ? 1 : 1 - smooth(HI_Z() - HI_W, HI_Z() + HI_W, z);
 
   // -------------------------------- Symbole --------------------------------
   Icons.D.eisen = g => {
@@ -46,12 +50,21 @@ const BergView = (() => {
   function cross(b, x, z, h, o = {}) {      // Holzkreuz mit Blechdach; lean = Neigung (Blitzschaden)
     const y = Y(x, z) - 0.3, t = h * 0.075, w = h * 0.3, c = o.c || 0x6a4a30, l = o.lean || 0;
     b.at(x, y, z, 0.5, () => {
-      b.box('stone', h * 0.34, h * 0.12, h * 0.34, 0, 0, 0, { c: 0x8f8b84 });
+      if (!o.steine) b.box('stone', h * 0.34, h * 0.12, h * 0.34, 0, 0, 0, { c: 0x8f8b84 });
       // 'plain' statt 'wood': die Bretterfugen der Holztextur lägen am stehenden Balken quer und sähen wie Mauerwerk aus
       b.beam('plain', [0, 0, 0], [l * h, h, 0], t, { c });
       b.beam('plain', [l * h * 0.72 - w, h * 0.72 - l * w, 0], [l * h * 0.72 + w, h * 0.72 + l * w, 0], t, { c });
       if (!o.plain) { b.beam('metal', [l * h - t * 0.9, h + t * 0.15, 0], [l * h, h + t * 0.9, 0], t * 0.2, { c: 0xb8bcc2, t2: t * 1.5 }); b.beam('metal', [l * h + t * 0.9, h + t * 0.15, 0], [l * h, h + t * 0.9, 0], t * 0.2, { c: 0xb8bcc2, t2: t * 1.5 }); }
     });
+  }
+  // Sockel des Gipfelkreuzes: geschichtete Steine wie ein Steinmann. Jeder Stein sitzt eingelassen auf seiner eigenen Geländehöhe, die
+  // nächste Lage rückt nach innen – so ragt auf dem spitzen Gipfel nichts über die Kante, und wer am Kreuz steht, bleibt sichtbar.
+  function sockel(b, x, z, h) {
+    const r = mulberry32(31), R = h * 0.07, y0 = Y(x, z), C = [0x8d8a84, 0x9a968f, 0x7d7a74, 0x86837d];
+    for (const [n, rad, s, up] of [[7, 1, 0.52, 0], [5, 0.56, 0.5, 0.42], [3, 0.2, 0.46, 0.84]]) for (let i = 0; i < n; i++) {
+      const a = i / n * TAU + up * 2.3, px = x + Math.cos(a) * R * rad, pz = z + Math.sin(a) * R * rad, sz = R * s * (0.85 + r() * 0.3);
+      b.ball('stone', sz, px, Math.min(Y(px, pz) + sz * 0.25, y0 - 0.25) + R * up, pz, { c: C[(i + n) % 4], sy: 0.62, sx: 1 + r() * 0.25, ry: r() * 3, detail: 1 });
+    }
   }
   function cairn(b, x, z, s) { const y = Y(x, z); b.ball('stone', 0.42 * s, x, y + 0.2 * s, z, { c: 0x8d8a84, sy: 0.7 }); b.ball('stone', 0.3 * s, x + 0.04, y + 0.62 * s, z, { c: 0x9a968f, sy: 0.75 }); b.ball('stone', 0.2 * s, x - 0.03, y + 0.93 * s, z + 0.03, { c: 0x86837d, sy: 0.8 }); }
   function pole(b, x, z, h) { const y = Y(x, z) - 0.3; b.cyl('wood', 0.045, 0.06, h + 0.3, x, y, z, { c: 0x3a2c20, seg: 5 }); b.cyl('plain', 0.07, 0.07, 0.34, x, y + h, z, { c: 0xc8261c, seg: 5 }); b.cyl('plain', 0.07, 0.07, 0.17, x, y + h - 0.17, z, { c: 0xf2efe8, seg: 5 }); }
@@ -137,7 +150,7 @@ const BergView = (() => {
       // die Größe wächst mit der Entfernung zur Alm – das Kreuz soll von unten zu sehen sein
       const kh = clamp(Math.hypot(G.x, G.z, G.y - 40) / 16, 10, 14);
       if (k.st === 3) cross(b, G.x, G.z, kh * 0.5, { plain: true, lean: 0.55, c: 0x8a6a48 });
-      if (k.st >= 4) cross(b, G.x, G.z, kh, { c: 0xb08a5c, lean: k.hp < 0.5 ? 0.22 : 0 });
+      if (k.st >= 4) { sockel(b, G.x, G.z, kh); cross(b, G.x, G.z, kh, { c: 0xb08a5c, lean: k.hp < 0.5 ? 0.22 : 0, steine: true }); }
       fireAt = null;
       if (weiheT > 0 && k.st === 5) { const y = Y(G.x + 3.5, G.z + 2); b.ball('fire', 0.9, G.x + 3.5, y + 0.7, G.z + 2, { sy: 1.5 }); for (let i = 0; i < 5; i++) b.beam('wood', [G.x + 3.5 + Math.cos(i * 1.26) * 1.1, y, G.z + 2 + Math.sin(i * 1.26) * 1.1], [G.x + 3.5, y + 1.3, G.z + 2], 0.16, { c: 0x3a2a1c }); fireAt = [G.x + 3.5, y + 1.6, G.z + 2]; }
     });
@@ -146,7 +159,7 @@ const BergView = (() => {
   }
 
   // ------------------- Notsignal, Wolkenbank, Schneetreiben ----------------
-  let beacons = null, bank = null, snowMesh = null, snowMat = null, fogK = 0, snowK = 0, built = false;
+  let beacons = null, bank = null, snowMesh = null, snowMat = null, fogK = 0, snowK = 0, stormK = 0, built = false;
   const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), v3 = new THREE.Vector3(), s3 = new THREE.Vector3();
   function buildFx() {
     built = true;
@@ -167,13 +180,14 @@ const BergView = (() => {
     const n = Math.round(q.rain * 1.4), base = new Float32Array(n * 3); for (let i = 0; i < n * 3; i++) base[i] = Math.random();
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(base, 3));
     snowMat = snowMat || new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms: { uTime: GfxCore.U.uTime, uC: { value: new THREE.Vector3() }, uSnow: { value: 0 }, uAmbCol: GfxCore.U.uAmbCol, uWind: GfxCore.U.uWind, uPx: { value: 300 } },
-      vertexShader: `uniform float uTime, uSnow, uWind, uPx; uniform vec3 uC; varying float vA;
+      transparent: true, depthWrite: false, uniforms: { uTime: GfxCore.U.uTime, uC: { value: new THREE.Vector3() }, uSnow: { value: 0 }, uAmbCol: GfxCore.U.uAmbCol, uWind: GfxCore.U.uWind, uPx: { value: 300 }, uHi: { value: new THREE.Vector2(0, 0) } },
+      vertexShader: `uniform float uTime, uSnow, uWind, uPx; uniform vec3 uC; uniform vec2 uHi; varying float vA;
         void main(){ vec3 b = position, p; float sp = 3.2 + b.x*2.4;
           p.y = mod(b.y*46. - uTime*sp, 46.) - 18.;
           p.xz = mod(b.xz*76. + vec2(uTime*uWind*3.4 + sin(uTime*0.9 + b.y*40.)*1.2, uTime*uWind*1.3 + cos(uTime*0.7 + b.x*40.)*1.2) - uC.xz, 76.) - 38.;
           vec4 mv = viewMatrix*vec4(uC + p, 1.);
           vA = step(fract(b.z*17.37 + b.x*3.1), uSnow) * (0.55 + 0.4*b.y);
+          if (uHi.y > 0.) vA *= 1. - smoothstep(uHi.x - uHi.y, uHi.x + uHi.y, uC.z + p.z);   // Bergalm: Schnee nur über der Stufe, zum Tal hin dünnt er aus
           gl_PointSize = clamp(uPx*(0.07 + 0.06*b.z)/max(-mv.z, 1.), 1., 7.); gl_Position = projectionMatrix*mv; }`,
       fragmentShader: `varying float vA; uniform vec3 uAmbCol; void main(){ if (vA < 0.01) discard; vec2 d = gl_PointCoord - 0.5; float r = dot(d, d); if (r > 0.25) discard; gl_FragColor = vec4(vec3(0.95,0.97,1.0)*(uAmbCol*0.7+0.25), vA*(1.-r*3.2)); }`,
     });
@@ -189,7 +203,7 @@ const BergView = (() => {
   Bus.on('berg:warnung', () => { if (live()) Sound.play('bell', 0.4, 240); });
   const live = () => typeof Game !== 'undefined' && Game.state === 'game';
 
-  Gfx.hooks.reset.push(() => { if (!built) buildFx(); placeBank(); dirty = true; weiheT = 0; fogK = snowK = 0; GfxCore.env.fog = 0; GfxWorld.WU.uFresh.value = Sim.berg ? Sim.berg.snow() : 0; });
+  Gfx.hooks.reset.push(() => { if (!built) buildFx(); placeBank(); dirty = true; weiheT = 0; fogK = snowK = stormK = 0; GfxCore.env.fog = GfxCore.env.fogHi = GfxCore.env.hiK = 0; GfxCore.env.hiZ = null; GfxWorld.WU.uFresh.value = Sim.berg ? Sim.berg.snow() : 0; });
   let exported = false;
   Gfx.hooks.update.push((S, dt) => {
     if (!exported && window.ALM) { exported = true; Object.assign(window.ALM, { BergView, GfxCore, GfxWorld }); }   // für Prüfskripte
@@ -197,9 +211,15 @@ const BergView = (() => {
     if (weiheT > 0) { weiheT -= dt; if (weiheT <= 0) dirty = true; else if (fireAt && Math.random() < dt * 9) Gfx.smoke(fireAt[0], fireAt[1], fireAt[2], 1.6); }
     if (dirty) { const k = key(); dirty = false; if (k !== sceneKey) { sceneKey = k; buildScenery(); } }
     // Wettersturz: Nebel und Schneetreiben blenden weich ein und aus; der Neuschnee folgt der Logik
-    const ws = S.berg.ws, storm = S.weather.type === 'wettersturz' || !!(ws && ws.phase === 'run'), run = storm && camHigh(), kf = Math.min(1, dt * (Terrain.highZ === null ? 0.35 : 1.2));
-    fogK = lerp(fogK, run ? 1 : storm ? 0.12 : 0, kf); snowK = lerp(snowK, run ? 1 : 0, Math.min(1, dt * (Terrain.highZ === null ? 0.6 : 1.5)));
-    GfxCore.env.fog = fogK < 0.002 ? 0 : fogK;
+    const ws = S.berg.ws, storm = S.weather.type === 'wettersturz' || !!(ws && ws.phase === 'run'), env = GfxCore.env;
+    if (Terrain.highZ === null) {      // Hochgebirge: der Wettersturz gilt überall
+      fogK = lerp(fogK, storm ? 1 : 0, Math.min(1, dt * 0.35)); snowK = lerp(snowK, storm ? 1 : 0, Math.min(1, dt * 0.6));
+      env.fog = fogK < 0.002 ? 0 : fogK; env.fogHi = env.hiK = 0; env.hiZ = null; snowMat.uniforms.uHi.value.set(0, 0);
+    } else {                           // Bergalm: oben Schneetreiben im Nebel, unten Regen – nach dem Ort, nicht nach der Kamera
+      stormK = lerp(stormK, storm ? 1 : 0, Math.min(1, dt * 0.5)); if (stormK < 0.002 && !storm) stormK = 0;
+      snowK = stormK; fogK = stormK * lerp(0.12, 1, hiAt(Gfx.Cam.z));
+      env.fog = stormK * 0.12; env.fogHi = stormK; env.hiK = stormK; env.hiZ = HI_Z(); env.hiW = HI_W; snowMat.uniforms.uHi.value.set(HI_Z(), HI_W);
+    }
     const U = GfxWorld.WU.uFresh; U.value = lerp(U.value, S.berg.snow, Math.min(1, dt * 0.5)); if (U.value < 0.004 && !S.berg.snow) U.value = 0;
     snowMesh.visible = snowK > 0.01;
     if (snowMesh.visible) { const cam = Gfx.camera; cam.getWorldDirection(v3); snowMat.uniforms.uC.value.copy(cam.position).addScaledVector(v3, 26); snowMat.uniforms.uSnow.value = snowK; snowMat.uniforms.uPx.value = GfxCore.renderer ? GfxCore.renderer.domElement.height : 700; }
@@ -377,5 +397,6 @@ const BergView = (() => {
       ${f.tabelle(['Jahreszeit', 'Schneegrenze (Höhe)', 'zum Vergleich'], SEASON_ORDER.map(k => [SEASONS[k].name, L.snow[k], k === 'sommer' ? 'Alm ≈ 40, Hochleger ≈ 72, Joch ≈ 95' : '']))}`;
   } });
 
-  return { open, jump, info: () => ({ marks: scenery ? scenery.children.length : 0, falls: beacons ? beacons.count : 0, snowing: snowK, fog: fogK, key: sceneKey }) };
+  // info(): snowing/fog/rain gelten an der Stelle, auf die die Kamera schaut (high = Anteil „über der Stufe“ dort)
+  return { open, jump, info: () => { const hi = hiAt(Gfx.Cam.z), S = Sim.S; return { marks: scenery ? scenery.children.length : 0, falls: beacons ? beacons.count : 0, snowing: snowK * hi, fog: fogK, high: hi, rain: S ? S.weather.rain * (1 - hi * (Terrain.highZ === null ? 0 : stormK)) : 0, key: sceneKey }; } };
 })();

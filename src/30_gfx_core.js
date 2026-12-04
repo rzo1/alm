@@ -44,7 +44,7 @@ const GfxCore = (() => {
     uSnowAmt: { value: 0 },                                // Winter 0…1: Schnee auf Dächern, Bäumen und Felsen
   };
   // env.fog = zusätzlicher Nebel 0…1 (setzen Module, z. B. Wettersturz); im Hochgebirge ist die Luft klarer, der Himmel tiefer blau
-  const env = { sunDir: new THREE.Vector3(), elev: 1, night: 0, flash: 0, fogCol: new THREE.Color(), zen: new THREE.Color(), hor: new THREE.Color(), exposure: 1, fog: 0 };
+  const env = { sunDir: new THREE.Vector3(), elev: 1, night: 0, flash: 0, fogCol: new THREE.Color(), zen: new THREE.Color(), hor: new THREE.Color(), exposure: 1, fog: 0, fogHi: 0, hiK: 0, hiZ: null, hiW: 24 };   // fogHi/hiK/hiZ/hiW: Wetter nach dem Ort (Bergalm) – Nebel 0…1 und Anteil Schnee statt Regen nördlich von z = hiZ, Übergang ± hiW
   let sun, hemi, sky, skyMat;
   // --- Post ---
   let rtScene, rtAO, rtComp, rtLDR, bloomRT = [], quadScene, quadCam, quad;
@@ -159,7 +159,7 @@ const GfxCore = (() => {
 
     // Auflösen: AO + Wolkenschatten + Dunst (Luftperspektive) + Höhen-/Talnebel mit Lichtstreuung
     mResolve = sm(`
-      varying vec2 vUv; uniform sampler2D tColor, tAO; uniform vec2 uAOTexel, uCloudOff; uniform float uAO, uTime, uFogDens, uMist, uRain, uCover, uCloudSh;
+      varying vec2 vUv; uniform sampler2D tColor, tAO; uniform vec2 uAOTexel, uCloudOff; uniform float uAO, uTime, uFogDens, uMist, uRain, uCover, uCloudSh; uniform vec3 uHiFog;
       uniform mat4 uCamWorld; uniform vec3 uCamPos, uFogCol, uFogFar, uSunDir, uSunCol; ${DEPTH_FN} ${GLSL_NOISE} ${GLSL_CLOUD}
       void main(){
         vec3 col = texture2D(tColor, vUv).rgb;
@@ -181,11 +181,13 @@ const GfxCore = (() => {
           }
           #endif
           // Dunst mit der Entfernung – in der Ferne bläulicher und heller (Luftperspektive)
-          float haze = 1. - exp(-dist*uFogDens);
+          // Nebel nur über der Stufe (Bergalm im Wettersturz): zählt der Anteil des Sehstrahls, der nördlich von uHiFog.y verläuft – weicher Rand
+          float hf = uHiFog.x > 0. ? uHiFog.x*clamp((uHiFog.y - min(uCamPos.z, wp.z))/max(abs(wp.z - uCamPos.z), uHiFog.z), 0., 1.) : 0.;
+          float haze = 1. - exp(-dist*(uFogDens + hf*0.011));
           // Talnebel: exponentiell mit der Höhe abnehmende Dichte, analytisch entlang des Sehstrahls integriert
           float b = 0.055, y0 = -62.;
           float k = rd.y*b; k = abs(k) < 1e-4 ? 1e-4 : k;
-          float mist = uMist * exp(-(uCamPos.y-y0)*b) * (1. - exp(-dist*k))/k;
+          float mist = (uMist + hf*0.2) * exp(-(uCamPos.y-y0)*b) * (1. - exp(-dist*k))/k;
           float nz = fbm(wp.xz*0.006 + vec2(uTime*0.012, uTime*0.004));
           mist *= 0.55 + 0.9*nz;
           float f = 1. - (1.-haze)*exp(-mist);
@@ -196,7 +198,7 @@ const GfxCore = (() => {
         gl_FragColor = vec4(col, 1.);
       }`, { tColor: { value: null }, tAO: { value: null }, tDepth: { value: null }, uProjInv: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() },
         uCamPos: { value: new THREE.Vector3() }, uFogCol: { value: new THREE.Color() }, uFogFar: { value: new THREE.Color() }, uSunDir: U.uSunDir, uSunCol: { value: new THREE.Color() },
-        uAOTexel: { value: new THREE.Vector2() }, uAO: { value: 1 }, uTime: U.uTime, uFogDens: { value: 0.0006 }, uMist: { value: 0.02 }, uRain: { value: 0 },
+        uAOTexel: { value: new THREE.Vector2() }, uAO: { value: 1 }, uTime: U.uTime, uFogDens: { value: 0.0006 }, uMist: { value: 0.02 }, uRain: { value: 0 }, uHiFog: { value: new THREE.Vector3() },
         uCloudOff: { value: new THREE.Vector2() }, uCover: { value: 0.2 }, uCloudSh: { value: 0 } });
 
     mDown = sm(`
@@ -392,6 +394,7 @@ const GfxCore = (() => {
     ru.uSunCol.value.copy(sunCol).multiplyScalar(sunInt);
     ru.uFogDens.value = (0.00055 + weather.rain * 0.0013 + dark * 0.0005 + golden * 0.0005) * (high ? 0.7 : 1) + env.fog * 0.011;
     ru.uMist.value = 0.012 + golden * 0.012 + night * 0.01 + weather.rain * 0.03 + env.fog * 0.2;
+    ru.uHiFog.value.set(env.hiZ === null ? 0 : env.fogHi, env.hiZ || 0, env.hiW * 2);
     env.exposure = 1.08 + night * 0.75 + dark * 0.15;
     sky.position.copy(camera.position);
   }
