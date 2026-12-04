@@ -56,7 +56,8 @@ const Seiten = (() => {
   function balance(bar) {
     bar.style.display = ''; bar.style.gridTemplateColumns = '';
     const h = bar.firstChild.offsetHeight, rows = h ? Math.round(bar.scrollHeight / (h + 2)) : 1;
-    if (rows > 1) { bar.style.display = 'grid'; bar.style.gridTemplateColumns = `repeat(${Math.ceil(bar.children.length / rows)}, 1fr)`; }
+    if (rows > 1) { bar.style.display = 'grid'; bar.style.gridTemplateColumns = `repeat(${Math.ceil(bar.children.length / rows)}, 1fr)`;
+      if ([...bar.children].some(b => b.scrollWidth > b.clientWidth + 1)) { bar.style.display = ''; bar.style.gridTemplateColumns = ''; } }   // gleich breite Spalten nur, wenn keine Aufschrift abgeschnitten würde
   }
   function showTab(e, id) {
     const bar = e.querySelector(':scope > .rt-bar'); if (!bar) return false;
@@ -113,7 +114,9 @@ const Seiten = (() => {
     if (!i) { i = e._more = document.createElement('i'); i.className = 'sc-more'; i.setAttribute('aria-hidden', 'true'); }
     if (e.lastChild !== i) e.appendChild(i);
   }
-  function hints() { for (const e of document.querySelectorAll(SCROLLER)) hint(e); if (obs) obs.takeRecords(); }
+  // Seitlich wischbare Leisten (Bauleiste auf dem Handy): Geht es rechts weiter, läuft der Rand weich aus
+  const QUER = '.bb-list, .bb-tabs', hintX = e => e.classList.toggle('sc-x', e.scrollWidth - e.clientWidth - e.scrollLeft > 6);
+  function hints() { for (const e of document.querySelectorAll(SCROLLER)) hint(e); for (const e of document.querySelectorAll(QUER)) hintX(e); if (obs) obs.takeRecords(); }
 
   // ------------------------------ Beleben ----------------------------------
   function apply(root) { markup(root); hints(); }
@@ -190,7 +193,7 @@ const Seiten = (() => {
         if (p._rt && p.querySelector(':scope > .rt-bar')) { if (stepTab(p, dx < 0 ? 1 : -1)) klick(); return; }
       }
     }, { passive: true, capture: true });
-    document.addEventListener('scroll', e => { const t = e.target; if (t && t.nodeType === 1 && t.matches(SCROLLER)) { hint(t); if (obs) obs.takeRecords(); } }, true);
+    document.addEventListener('scroll', e => { const t = e.target; if (t && t.nodeType === 1 && t.matches(SCROLLER)) { hint(t); if (obs) obs.takeRecords(); } else if (t && t.nodeType === 1 && t.matches(QUER)) hintX(t); }, true);
     let rz = 0; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(relayout, 120); });
     // Jede Änderung an der Oberfläche belebt neues Markup, bevor das Bild gezeichnet wird. Ausgenommen: was sich ständig ändert.
     const QUIET = '#topbar, #floaters, #toasts, #arrow, #placebar';
