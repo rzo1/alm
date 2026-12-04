@@ -18,6 +18,7 @@ const Models = (() => {
     M = {
       wood: std('wood', 1.0, 1.0, 0xeae4dc), stone: std('stone', 1.0, 1.15, 0xf2f0ea), roof: std('shingle', 1.0, 1.1, 0xe6e2dc), plaster: std('plaster', 1.0, 0.6, 0xffffff),
       plain: Tex.weather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 })),
+      rock: std('plaster', 1.0, 1.5, 0xf6f4f0),     // gewachsener Fels und Bruchstein ohne Mauerfugen: im Winter liegt Schnee auf Bänken und Blöcken
       ground: Tex.weather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), 2),   // bewachsener Boden am Gebäude (Erdhügel): im Winter verschneit
       metal: Tex.weather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.75 })),
       window: new THREE.MeshStandardMaterial({ color: 0x1b222c, emissive: 0xffb04a, emissiveIntensity: 0, roughness: 0.2 }),
