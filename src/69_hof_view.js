@@ -83,13 +83,19 @@
   const henView = new Map(), dummy = new THREE.Object3D(); dummy.rotation.order = 'YXZ'; dummy.scale.setScalar(1.35);   // etwas überzeichnet, damit sie im Almgras nicht verschwinden
   function henGeometry() {
     const b = new Models.MB();
-    b.ball('plain', 0.2, 0, 0.3, -0.02, { sx: 0.8, sy: 0.85, sz: 1.2, detail: 0 });                    // Rumpf
-    b.box('plain', 0.1, 0.2, 0.2, 0, 0.36, -0.3, { rx: -0.6 });                                       // Schwanz
-    b.ball('plain', 0.09, 0, 0.52, 0.2, { detail: 0 });                                               // Kopf
-    b.box('plain', 0.03, 0.07, 0.1, 0, 0.59, 0.2, { c: 0xd8322a });                                   // Kamm
-    b.box('plain', 0.04, 0.03, 0.08, 0, 0.5, 0.3, { c: 0xe9a52a });                                   // Schnabel
-    b.box('plain', 0.03, 0.05, 0.03, 0, 0.43, 0.27, { c: 0xd8322a });                                 // Kehllappen
-    for (const s of [-1, 1]) { b.box('plain', 0.025, 0.16, 0.025, s * 0.07, 0, 0.02, { c: 0xe0a030 }); b.box('plain', 0.06, 0.015, 0.09, s * 0.07, 0, 0.05, { c: 0xe0a030 }); }
+    const E=Organic.ellipsoid,skin=Organic.sculpt('hen-body',[E([0,.33,-.035],[.15,.16,.22]),E([0,.39,.105],[.115,.17,.13]),E([0,.49,.18],[.065,.14,.07]),E([0,.605,.23],[.065,.075,.074])],{step:.017,blend:.04});
+    b.add('plain',skin,{c:0xe9dfca});
+    for(const side of [-1,1]){
+      b.soft('plain',.045,.20,.32,side*.142,.245,-.07,{c:0xd3c5aa,rx:-.28});
+      for(let k=0;k<5;k++)b.soft('plain',.025,.04,.23,side*(.167-k*.006),.26+k*.025,-.13+k*.016,{c:k%2?0xb7aa8f:0xd5c8ae,rx:-.3});
+      b.limb('plain',[side*.07,.20,.02],[side*.07,.025,.05],.016,.01,{c:0xb89952});
+      for(let k=-1;k<=1;k++)b.curve('plain',[[side*.07,.025,.05],[side*.07+k*.025,.018,.10],[side*.07+k*.04,.008,.14]],[.009,.004],{c:0xb89952});
+      b.eye(side*.062,.607,.252,side,.31,0x473b20);
+    }
+    for(let k=-2;k<=2;k++)b.soft('plain',.055,.27,.055,k*.025,.36,-.30,{c:k%2?0x9b947e:0xc9bea5,rx:-.6,rz:-k*.12});
+    for(let k=0;k<4;k++)b.soft('plain',.028,.05+k%2*.016,.042,0,.635,.16+k*.034,{c:0xa64a3b});
+    b.add('plain',new THREE.ConeGeometry(.035,.10,8),{y:.594,z:.327,rx:Math.PI/2,c:0xbda05a});
+    b.soft('plain',.037,.067,.04,0,.51,.28,{c:0xa64a3b});
     return b.build().children[0].geometry;
   }
   function makeHens(cap) {
@@ -121,23 +127,27 @@
   function makeEagle() {
     const root = new THREE.Group(); root.rotation.order = 'YXZ';
     root.add(Models.partMesh(b => {
-      b.ball('plain', 0.3, 0, 0, 0, { sx: 0.8, sy: 0.7, sz: 2.1, c: 0x4a3423, detail: 1 });
-      b.ball('plain', 0.17, 0, 0.08, 0.62, { c: 0xc9a868, detail: 0 });
-      b.box('plain', 0.08, 0.08, 0.2, 0, 0.04, 0.82, { c: 0xe9b42a, rx: 0.35 });
-      b.box('plain', 0.5, 0.04, 0.6, 0, 0, -0.8, { c: 0x3a2819 }); b.box('plain', 0.56, 0.04, 0.16, 0, 0, -1.12, { c: 0xe8e2d2 });
-      for (const s of [-1, 1]) b.box('plain', 0.05, 0.22, 0.05, s * 0.1, -0.3, 0.1, { c: 0xe9b42a });
+      b.soft('plain',.43,.39,1.15,0,-.18,0,{c:0x544736});
+      b.soft('plain',.27,.28,.35,0,-.01,.57,{c:0x98805a});
+      b.curve('plain',[[0,.10,.72],[0,.08,.91],[0,-.02,.92]],[.05,.04,.004],{c:0xbba16c});
+      for(const side of [-1,1]){
+        b.eye(side*.12,.10,.65,side,.7,0xa48a4a);
+        b.limb('plain',[side*.10,-.1,.07],[side*.12,-.36,.15],.04,.02,{c:0xa18b57});
+        for(let k=-1;k<=1;k++)b.curve('plain',[[side*.12,-.34,.16],[side*.12+k*.045,-.38,.26],[side*.12+k*.055,-.44,.27]],[.012,.01,.002],{c:0x534a34});
+      }
+      for(let k=-3;k<=3;k++)b.soft('plain',.12,.035,.68,k*.07,-.04,-.78,{c:k%2?0x74654d:0x4c4233,ry:-k*.09});
     }));
-    const wing = s => {
+    const wing = side => {
       const g = Models.partMesh(b => {
-        b.box('plain', 1.0, 0.05, 0.7, s * 0.5, 0, 0, { c: 0x4a3423 });
-        b.box('plain', 0.9, 0.04, 0.55, s * 1.4, 0, -0.04, { c: 0x3a2819 });
-        for (let i = 0; i < 4; i++) b.box('plain', 0.42, 0.03, 0.1, s * 2.0, 0, 0.2 - i * 0.15, { c: 0x2a1c12, ry: -s * (0.1 + i * 0.12) });
+        b.loft('plain',[[0,.075,.34],[.35,.065,.37],[.85,.042,.29],[1.30,.025,.18],[1.62,.005,.045]],0,0,0,{c:0x5c4d39,rz:-side*Math.PI/2,seg:12});
+        for(let k=0;k<10;k++)b.soft('plain',.16,.035,.48-k*.012,side*(.18+k*.12),-.02,-.31+k*.015,{c:k%2?0x79684e:0x63533f,ry:side*.25});
+        for(let k=0;k<6;k++)b.soft('plain',.72-k*.035,.032,.13,side*(1.55+k*.045),-.015,.16-k*.12,{c:k%2?0x40382c:0x4d4332,ry:-side*(.06+k*.17)});
       });
-      g.position.set(s * 0.2, 0.08, 0.1); root.add(g); return g;
+      g.position.set(side*.18,.06,.10);root.add(g);return g;
     };
     const wl = wing(-1), wr = wing(1);
     const prey = new THREE.Mesh(henGeo || (henGeo = henGeometry()), Models.M.plain); prey.position.set(0, -0.75, 0.1); prey.rotation.x = 0.5; prey.scale.setScalar(0.75); prey.visible = false; root.add(prey);
-    root.scale.setScalar(2.1); root.visible = false; Gfx.scene.add(root);
+    root.scale.setScalar(0.72); root.visible = false; Gfx.scene.add(root);
     return { root, wl, wr, prey, px: 0, py: 0, pz: 0, has: false };
   }
   function updateEagle(S, dt) {

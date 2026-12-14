@@ -18,7 +18,9 @@ const Gfx = (() => {
   function drop(obj) {
     if (!obj) return;
     if (obj.parent) obj.parent.remove(obj);
-    obj.traverse(c => { const g = c.geometry; if (g && !g.userData.shared) g.dispose(); });
+    const skeletons = new Set();
+    obj.traverse(c => { const g = c.geometry; if (g && !g.userData.shared) g.dispose(); if (c.skeleton) skeletons.add(c.skeleton); });
+    for (const skeleton of skeletons) skeleton.dispose();
   }
 
   // ------------------------------- Kamera ----------------------------------
@@ -405,9 +407,9 @@ const Gfx = (() => {
 
   // ---------------------------- Vorschaubilder -----------------------------
   function thumbnail(type) {
-    const S = 168, rt = new THREE.WebGLRenderTarget(S, S), sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, 0.5, 200);
+    const S = 224, rt = new THREE.WebGLRenderTarget(S, S), sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, 0.5, 200);
     const g = Models.building(type, () => 0), size = BUILDINGS[type].size, R = Math.max(size[0], size[1], BUILDINGS[type].h * 1.3);
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.78, R * 0.78, 0.3, 40), new THREE.MeshStandardMaterial({ color: 0x4f7a2a, roughness: 1 })); disc.position.y = -0.2;
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.78, R * 0.78, 0.3, 40), new THREE.MeshStandardMaterial({ color: 0x555c43, roughness: 1 })); disc.position.y = -0.2;
     sc.add(disc, g, new THREE.HemisphereLight(0xdfe9ff, 0x5a5238, 1.6)); const dl = new THREE.DirectionalLight(0xfff0d8, 3.2); dl.position.set(-6, 10, 8); sc.add(dl);
     cam.position.set(R * 1.1, R * 1.0, R * 1.5); cam.lookAt(0, BUILDINGS[type].h * 0.3, 0);
     const oc = renderer.getClearColor(new THREE.Color()).clone(), oa = renderer.getClearAlpha(), wet = GfxCore.U.uWet.value, snw = GfxCore.U.uSnowAmt.value;
@@ -422,7 +424,9 @@ const Gfx = (() => {
       for (let k = 0; k < 3; k++) { const v = px[s + k] / 255 * 1.6; im.data[d + k] = Math.pow(v / (1 + v * 0.35), 1 / 2.2) * 255; }
       im.data[d + 3] = px[s + 3];
     }
-    ctx.putImageData(im, 0, 0); return c.toDataURL();
+    ctx.putImageData(im, 0, 0);
+    g.traverse(o => { if (o.geometry) o.geometry.dispose(); }); disc.geometry.dispose(); disc.material.dispose();
+    return c.toDataURL();
   }
 
   // --------------------------------- API -----------------------------------

@@ -2,6 +2,16 @@
 
 Wirtschaftssimulation in den Alpen im Stil klassischer Aufbauspiele – als **eine einzige, eigenständige `index.html`** mit three.js (WebGL).
 Alle Modelle, Texturen, Animationen, Klänge und die Musik entstehen prozedural im Code; es gibt keine externen Assets.
+Die Herkunft der Grafikdaten und ihre bearbeitbaren Quellen stehen in [ASSET_PROVENANCE.md](ASSET_PROVENANCE.md).
+
+Die Darstellung verbindet fein gekörnte Lärchen-, Kalkstein- und Schindelmaterialien mit modellierten Dachkanten,
+Zimmermannsarbeit und bepflanzten Balkonen. Figuren tragen geformte Kleidung mit Stoffstruktur und haben
+ausgearbeitete Gesichter und bewegliche Knie. Zusammenhängende Hautnetze mit gewichteten Gelenken verbinden
+Hals, Schultern und Gliedmaßen. Vieh und Wild haben eigene Körperformen, Fellzeichnung,
+Wolle, Ohren, Hörner und gespaltene Hufe; Hund und Wolf nutzen ein gemeinsames animiertes Grundgerüst.
+Die Oberfläche ist in dunklem Grün und Messing gehalten. Alle Details bleiben Bestandteil der Offline-Datei.
+
+[Vorher/Nachher-Vergleich](art/reviews/original-assets/comparison.html) · [Figuren und Tiere](art/reviews/original-assets/reference-sheet.png) · [Bewegungsposen](art/reviews/original-assets/poses-sheet.png)
 
 **Spielen:** https://rzo1.github.io/alm/ (oder `index.html` lokal im Browser öffnen)
 
@@ -144,6 +154,7 @@ Der Quelltext liegt getrennt nach Zuständigkeit in `src/` und wird von `build.m
 | `10_data.js` | Waren, Gebäude, Wetter, Jahreszeiten, **Kampagnen und datengetriebene Missionen** |
 | `20_sim.js` | Spiellogik ohne Grafik/DOM (Zustand ist reines JSON → Speichern/Laden) |
 | `30_gfx_core.js` – `36_gfx.js` | Renderer, Himmel, Tag/Nacht, Post-Processing; prozedurale PBR-Texturen, Gelände, Bach, Gras, Wald (Jahreszeiten, Nässe, Schnee); Modelle, Szene |
+| `33_organic.js`, `35_actors.js` | Eigene organische Netze und Hautgewichte; Anatomie, Gesichtsflächen, Fellzeichnung und Skelette der Figuren und Tiere |
 | `50_audio.js` | Web-Audio: Atmosphäre, Glocken, Jodler, Ländler |
 | `60_ui.js`, `style.css` | Oberfläche |
 | `5b_seiten.js` | Bausteine gegen volle Fenster: Reiter, Blättern („Seite 1 / 3“), Klappabschnitte, Seiten im Infofenster, einheitliche Scrollbalken – geprüft mit `node tools/probe-menues.mjs <ordner>` (Desktop, Notebook, Handy hoch, iPad, Handy quer) |
@@ -165,6 +176,7 @@ node tools/dauerlauf.mjs            # Endlosspiel über zwei Spieljahre mit alle
 cd tools && npm i && cd ..          # einmalig für die Browser-Tests (nutzt installiertes Chrome)
 node tools/play.mjs /tmp/shots      # Tutorial im Browser automatisch durchspielen (Screenshots)
 node tools/play-mission.mjs sommer /tmp/shots   # eine Mission im Browser durchspielen (sommer, bluete, schulden, markttag, sauwetter, rauch, wirt, musikanten, almfest)
+node tools/probe-assets.mjs /tmp/assets  # alle Modellstufen/Animationen prüfen, Referenztafel für Figuren und Tiere rendern
 node tools/probe-gfx.mjs /tmp/gfx   # Grafik: feste Kamerapositionen, Tageszeiten, Wetter, Jahreszeiten, alle Stufen + Messung
 node tools/probe-karte.mjs /tmp/karte high [perf]   # Kartengrößen: Übersicht, Ränder, Almen auf „Groß“, Kartenwechsel, Laden (+ Bildrate)
 node tools/probe-wald.mjs /tmp/wald high           # Wald: Arbeitsgebiet per Klick/Touch, Bauplatz im Wald, Markierungen, Ring

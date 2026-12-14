@@ -77,48 +77,65 @@ const Tex = (() => {
     return out;
   }
   const piece = (row, xo) => { let k = 0; while (row.xs[k + 1] <= xo) k++; return k; };
+  function timber(planks) {
+    const S = 512, r = mulberry32(5), grain = tileNoise(S, 4, 53, 4, 128), cloud = tileNoise(S, 4, 54, 4), warp = tileNoise(S, 8, 55, 3, 32);
+    const rows = Array.from({ length: 10 }, () => ({ tone: 0.78 + r() * 0.14, knot: r() * S, ky: 0.25 + r() * 0.5, phase: r() * 6 })), RH = S / rows.length;
+    return bake(S, (x, y, o) => {
+      const i = y * S + x, R = rows[Math.min(9, Math.floor(y / RH))], ly = (y % RH) / RH;
+      const edge = planks ? smooth(0.004, 0.045, Math.min(ly, 1 - ly)) : 1;
+      let dx = Math.abs(x - R.knot); dx = Math.min(dx, S - dx);
+      const knot = Math.exp(-Math.pow(dx / 20, 2) - Math.pow((ly - R.ky) / 0.15, 2));
+      const fiber = Math.sin(y * 1.1 + warp[i] * 6 + knot * 9 + R.phase) * 0.5 + 0.5;
+      o.h = 0.52 * edge + (grain[i] - 0.5) * 0.09 + fiber * 0.018 - knot * 0.06;
+      o.c = (planks ? R.tone : 0.86) * (0.92 + grain[i] * 0.14) * (0.95 + fiber * 0.05) * (0.78 + edge * 0.22) * (1 - knot * 0.18);
+      o.t = 0.2 - cloud[i] * 0.7; o.r = 0.83 + grain[i] * 0.14;
+    }, 2.3, 1.4);
+  }
   const BAKERS = {
-    // Blockbohlen: gewölbte Bohlen mit Fugen, Jahresringe, Äste, Risse, vergraute Stellen
-    wood() {
-      const S = 256, r = mulberry32(5), nA = tileNoise(S, 4, 51, 4), nB = tileNoise(S, 16, 52, 3), fib = tileNoise(S, 4, 53, 3, 96), nW = tileNoise(S, 3, 54, 3);
-      const rows = []; for (let i = 0; i < 8; i++) rows.push({ tone: 0.74 + r() * 0.24, off: Math.floor(r() * S), ph: r() * 9, kx: r() < 0.75 ? r() * S : -99, ky: 9 + r() * 14, jx: r() * S, crack: r() });
-      return bake(S, (x, y, o) => {
-        const R = rows[y >> 5], yy = y & 31, ly = (yy + 0.5) / 32, i = y * S + ((x + R.off) & 255), edge = Math.min(ly, 1 - ly);
-        const prof = smooth(0.0, 0.14, edge), round = 0.72 + 0.28 * Math.sin(ly * Math.PI);
-        const ring = (ly * 4.5 + nA[i] * 3.2 + nB[i] * 0.5 + R.ph) % 1, g1 = smooth(0, 0.55, Math.abs(ring - 0.5) * 2), f = fib[i];
-        let h = prof * round * (0.86 + 0.14 * g1) - (1 - f) * 0.07, c = R.tone * (0.74 + 0.26 * g1) * (0.86 + 0.26 * f);
-        let kd = Math.abs(x - R.kx); kd = Math.min(kd, S - kd); const d = Math.hypot(kd / 7, (yy - R.ky) / 4.2);
-        if (d < 1.6) { const k = smooth(1.6, 0.5, d); c *= 1 - 0.5 * k; h -= k * 0.1; }
-        let jd = Math.abs(x - R.jx); jd = Math.min(jd, S - jd); if (jd < 1.6) { h *= 0.35; c *= 0.55; }
-        const cr = Math.abs(ly - 0.3 - R.crack * 0.4 - (nB[i] - 0.5) * 0.25); if (cr < 0.022 && nA[i] > 0.52) { h -= 0.22; c *= 0.6; }
-        const grey = nW[y * S + x];
-        o.h = h; o.c = c * (0.6 + 0.4 * prof) * (0.88 + 0.26 * grey); o.t = 0.35 - grey * 1.5; o.r = 0.74 + 0.22 * (1 - g1) + (1 - prof) * 0.1;
-      }, 3.2, 2.6);
-    },
-    // Bruchsteinmauerwerk: unregelmäßige, abgerundete Steine in Mörtelfugen
+    // Gealterte Lärche: feine Fasern statt dicker, kontrastreicher Jahresring-Bänder.
+    wood() { return timber(true); },
+    timber() { return timber(false); },
+    // Kalkstein: schmale, helle Mörtelfugen und gebrochene Kanten, keine schwarzen Umrisse.
     stone() {
-      const S = 256, r = mulberry32(8), nA = tileNoise(S, 4, 61, 4), nB = tileNoise(S, 16, 62, 4), nC = tileNoise(S, 64, 63, 2), RH = S / 6, rows = courses(S, 6, 30, 62, r);
+      const S = 512, r = mulberry32(8), nA = tileNoise(S, 4, 61, 4), nB = tileNoise(S, 24, 62, 4), nC = tileNoise(S, 96, 63, 2), RH = S / 8, rows = courses(S, 8, 48, 112, r);
       return bake(S, (x, y, o) => {
-        const i = y * S + x, R = rows[Math.min(5, Math.floor(y / RH))], xo = (x + R.shift) % S, k = piece(R, xo);
-        const ex = Math.min(xo - R.xs[k], R.xs[k + 1] - xo), ey = Math.min(y % RH, RH - (y % RH)), rr = 8, dx = Math.max(rr - ex, 0), dy = Math.max(rr - ey, 0);
-        const ed = (dx > 0 && dy > 0 ? rr - Math.hypot(dx, dy) : Math.min(ex, ey)) + (nB[i] - 0.5) * 5;
-        const prof = smooth(1.6, 6.5, ed), st = R.v[k], chip = smooth(0.62, 0.72, nB[i]) * 0.14;
-        o.h = prof * (0.62 + 0.26 * R.w[k] + (nB[i] - 0.5) * 0.3 + (nC[i] - 0.5) * 0.16 - chip) + (1 - prof) * (0.1 + 0.12 * nC[i]);
-        o.c = lerp(0.42 + 0.14 * nC[i], (0.6 + 0.4 * st) * (0.82 + 0.3 * nB[i]) * (0.9 + 0.2 * nC[i]) - chip, prof);
-        o.t = lerp(0.1, (R.w[k] - 0.5) * 1.4 + (nA[i] - 0.5) * 0.8, prof); o.r = lerp(0.98, 0.8 + 0.16 * nB[i], prof);
-      }, 3.6, 2.4);
+        const i = y * S + x, R = rows[Math.min(7, Math.floor(y / RH))], xo = (x + R.shift) % S, k = piece(R, xo);
+        const ex = Math.min(xo - R.xs[k], R.xs[k + 1] - xo), ey = Math.min(y % RH, RH - y % RH);
+        const edge = Math.min(ex, ey) + (nB[i] - 0.5) * 5, face = smooth(1.0, 5.5, edge), chip = smooth(0.58, 0.78, nB[i]);
+        o.h = lerp(0.36, 0.65 + R.w[k] * 0.09 + (nB[i] - 0.5) * 0.14 - chip * 0.05, face) + (nC[i] - 0.5) * 0.07;
+        o.c = lerp(0.60, 0.70 + R.v[k] * 0.22 + (nA[i] - 0.5) * 0.12 + (nC[i] - 0.5) * 0.1, face);
+        o.t = (R.w[k] - 0.4) * 0.7; o.r = 0.88 + nC[i] * 0.1;
+      }, 2.4, 1.25);
     },
-    // Lärchenschindeln: überlappende Reihen, unten die dicke Stirnkante, Fasern in Fallrichtung, vergraut und bemoost
+    // Gespaltene Schindeln: feinere Deckung, schmale Überlappungen, ausgebleichte Spitzen.
     shingle() {
-      const S = 256, r = mulberry32(3), nA = tileNoise(S, 4, 71, 4), nB = tileNoise(S, 16, 72, 3), fib = tileNoise(S, 80, 73, 2, 4), rows = courses(S, 8, 20, 40, r);
+      const S = 512, r = mulberry32(3), nA = tileNoise(S, 4, 71, 4), nB = tileNoise(S, 24, 72, 3), fib = tileNoise(S, 128, 73, 2, 4), rows = courses(S, 12, 24, 50, r), RH = S / 12;
       return bake(S, (x, y, o) => {
-        const i = y * S + x, R = rows[y >> 5], xo = (x + R.shift) % S, k = piece(R, xo), ly = ((y & 31) + 0.5) / 32;
-        const ex = Math.min(xo - R.xs[k], R.xs[k + 1] - xo), gap = smooth(0.3, 1.9, ex), f = fib[i], split = R.w[k] > 0.7 && Math.abs(ex - 6 - R.v[k] * 6) < 0.8 && ly > 0.35 ? 1 : 0;
-        const ragged = smooth(0.985 - R.v[k] * 0.05, 0.93 - R.v[k] * 0.05, ly);                 // ausgefranste Unterkante
-        o.h = (0.16 + (0.62 * ly + R.v[k] * 0.16) * ragged) * gap + (f - 0.5) * 0.06 - split * 0.2;
-        o.c = (0.6 + 0.38 * R.v[k]) * (0.8 + 0.3 * f) * (0.55 + 0.45 * smooth(0, 0.3, ly)) * (0.45 + 0.55 * gap) * (0.9 + 0.2 * nB[i]) * (1 - split * 0.4);
-        o.t = (R.w[k] - 0.55) * 1.3 + (nA[i] - 0.5) * 1.6; o.r = 0.82 + 0.14 * (1 - f);
-      }, 3.4, 2.8);
+        const i = y * S + x, R = rows[Math.min(11, Math.floor(y / RH))], xo = (x + R.shift) % S, k = piece(R, xo), ly = (y % RH) / RH;
+        const ex = Math.min(xo - R.xs[k], R.xs[k + 1] - xo), gap = smooth(0.4, 1.8, ex), f = fib[i], lip = smooth(0.01, 0.13, ly);
+        const split = R.w[k] > 0.7 && Math.abs(ex - 7 - R.v[k] * 8) < 0.65 && ly > 0.65 ? 1 : 0;
+        o.h = (0.32 + ly * 0.23 + R.v[k] * 0.05) * gap - split * 0.08 + (f - 0.5) * 0.035;
+        o.c = (0.68 + R.v[k] * 0.23) * (0.92 + f * 0.12) * (0.79 + lip * 0.21) * (0.73 + gap * 0.27) * (1 - split * 0.15);
+        o.t = (R.w[k] - 0.6) * 0.7 + (nA[i] - 0.5) * 0.8; o.r = 0.87 + nB[i] * 0.1;
+      }, 2.8, 1.5);
+    },
+    cloth() {
+      const S=256, n=tileNoise(S,16,92,3);
+      return bake(S,(x,y,o)=>{const a=Math.sin(x*Math.PI/2),b=Math.sin(y*Math.PI/2),weave=((x>>1)+(y>>1))%2;
+        o.h=.5+(weave?a:b)*.065;o.c=.94+(n[y*S+x]-.5)*.07;o.r=.96;
+      },1.2,.5);
+    },
+    fur() {
+      const S=256, fibers=tileNoise(S,64,117,2,8), tufts=tileNoise(S,12,118,3);
+      return bake(S,(x,y,o)=>{const i=y*S+x, f=fibers[i], t=tufts[i];
+        o.h=.5+(f-.5)*.24+(t-.5)*.08;o.c=.88+f*.14+(t-.5)*.1;o.r=.96;
+      },2.1,.7);
+    },
+    wool() {
+      const S=256, curls=tileNoise(S,40,119,3), clumps=tileNoise(S,10,120,3);
+      return bake(S,(x,y,o)=>{const i=y*S+x, c=curls[i], t=clumps[i];
+        o.h=.5+(c-.5)*.5+(t-.5)*.18;o.c=.87+c*.16+(t-.5)*.09;o.r=1;
+      },2.8,1.1);
     },
     // Kalkputz: wolkig, feine Körnung, Regenstreifen
     plaster() {
@@ -782,15 +799,15 @@ const GfxWorld = (() => {
     }
     return toGeo(arr);
   }
-  // Nadelbaum aus Astkarten: hängende Äste mit Zweigtextur, spiralig um den Stamm gesetzt (Fichte = 0, Lärche = 1). lod 0/1/2 = 80/48/22 Äste (Stufe „Niedrig“ nimmt stattdessen die Kegelbäume);
+  // Nadelbaum aus Astkarten: hängende Äste mit Zweigtextur, spiralig um den Stamm gesetzt (Fichte = 0, Lärche = 1). lod 0/1/2 = 112/76/34 Äste (Stufe „Niedrig“ nimmt stattdessen die Kegelbäume);
   // ein dunkler, gezackter Kern gibt dem Baum Masse, die Astkarten ragen daraus hervor und zeichnen den gefiederten Umriss.
   function conifer(type, lod) {
     const r = mulberry32((type ? 31 : 17) + lod * 5), pos = [], nor = [], col = [], uv = [];
-    const H = type ? 9.0 : 9.6, R = type ? 2.0 : 2.45, tint = type ? [0.56, 0.62, 0.27] : [0.30, 0.37, 0.34];
+    const H = type ? 9.0 : 9.6, R = type ? 2.0 : 2.45, tint = type ? [0.63, 0.69, 0.38] : [0.40, 0.49, 0.41];
     const V = (x, y, z, nx, ny, nz, u, v, s) => { const l = 1 / Math.hypot(nx, ny, nz); pos.push(x, y, z); nor.push(nx * l, ny * l, nz * l); uv.push(u, v); col.push(tint[0] * s, tint[1] * s, tint[2] * s); };
     const quad = (a, b, c, d) => { for (const v of [a, b, c, b, d, c]) V(...v); };
     // Stamm
-    const seg = 4, r0 = type ? 0.2 : 0.25, bk = type ? [1.0, 1.0, 1.9] : [1.6, 1.3, 1.25];
+    const seg = lod === 0 ? 8 : 6, r0 = type ? 0.2 : 0.25, bk = type ? [1.0, 1.0, 1.9] : [1.6, 1.3, 1.25];
     for (let s = 0; s < seg; s++) {
       const a0 = s / seg * TAU, a1 = (s + 1) / seg * TAU, c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1), u0 = 0.08 + 0.34 * s / seg, u1 = 0.08 + 0.34 * (s + 1) / seg;
       const B = (c, sn, y, rr, u) => { pos.push(c * rr, y, sn * rr); nor.push(c, 0.1, sn); uv.push(u, 0.035); col.push(bk[0] * 0.8, bk[1] * 0.8, bk[2] * 0.8); };
@@ -799,15 +816,15 @@ const GfxWorld = (() => {
     // Kern: gestapelte, gezackte Kegel in dunklem Nadelgrün
     const y0 = type ? 2.3 : 1.2, V0 = 0.125, NC = lod === 2 ? 4 : 6, NS = lod === 2 ? 6 : 8;
     for (let i = 0; i < NC; i++) {
-      const t = i / (NC - 1), h = lerp(3.1, 2.0, t) * (type ? 0.85 : 1), yb = lerp(y0 + 0.1, H - 0.4 - h, t), rad = lerp(R * (type ? 0.52 : 0.80) * (lod === 2 ? 1.16 : 1), 0.3, Math.pow(t, 0.85)), rot = r() * TAU, sh = (type ? 0.5 : 0.62) * (0.85 + r() * 0.3) * lerp(0.8, 1.1, t);
+      const t = i / (NC - 1), h = lerp(3.1, 2.0, t) * (type ? 0.85 : 1), yb = lerp(y0 + 0.1, H - 0.4 - h, t), rad = lerp(R * (type ? 0.35 : 0.44) * (lod === 2 ? 1.16 : 1), 0.3, Math.pow(t, 0.85)), rot = r() * TAU, sh = (type ? 0.5 : 0.62) * (0.85 + r() * 0.3) * lerp(0.8, 1.1, t);
       const P = k => { const a = rot + k / NS * TAU, f = (k % 2 ? 0.66 : 1.08) * rad; return [Math.cos(a) * f, yb - (k % 2 ? 0 : 0.34), Math.sin(a) * f, Math.cos(a), 0.55, Math.sin(a), 0.75, 0.035, sh * 0.6]; };
       for (let k = 0; k < NS; k++) { const am = rot + (k + 0.5) / NS * TAU; V(...P(k)); V(...P(k + 1)); V(0, yb + h, 0, Math.cos(am), 0.9, Math.sin(am), 0.75, 0.035, sh); }
     }
     // Äste: goldener Winkel statt Quirlen (keine „Teller“), unten lang und hängend, zum Wipfel kurz und aufstrebend
-    const NB = Math.round([80, 48, 22][lod] * (type ? 0.75 : 1));
+    const NB = Math.round([112, 76, 34][lod] * (type ? 0.75 : 1));
     for (let i = 0; i < NB; i++) {
       const t = Math.pow(i / (NB - 1), 0.92), y = lerp(y0, H - 0.25, t) + (r() - 0.5) * 0.2;
-      const l = (R * Math.pow(1 - t, 0.82) * (0.72 + 0.28 * smooth(-0.02, 0.14, t)) + 0.32) * (0.8 + r() * 0.4), w = l * [0.29, 0.35, 0.46][lod] * (1 + t * 0.35);
+      const l = (R * Math.pow(1 - t, 0.82) * (0.72 + 0.28 * smooth(-0.02, 0.14, t)) + 0.32) * (0.8 + r() * 0.4), w = l * [0.35, 0.40, 0.48][lod] * (1 + t * 0.35);
       const a = i * 2.39996 + (r() - 0.5) * 0.7, ca = Math.cos(a), sa = Math.sin(a);
       const a1 = lerp(type ? 0.05 : -0.1, 0.75, t * t) + (r() - 0.5) * 0.16, a2 = lerp(type ? -0.3 : -0.46, -0.1, t) + (r() - 0.5) * 0.14;
       const sh = (0.78 + r() * 0.44) * lerp(0.7, 1.15, t), rows = [];
@@ -817,6 +834,11 @@ const GfxWorld = (() => {
           [ca * out - sa * ws, yy - dip, sa * out + ca * ws, ca * nr - sa * 0.35, ny, sa * nr + ca * 0.35, 1, lerp(V0, 0.985, s), c]]);
       }
       quad(rows[0][0], rows[0][1], rows[1][0], rows[1][1]); quad(rows[1][0], rows[1][1], rows[2][0], rows[2][1]);
+      // Zweite, steilere Zweigfläche: Volumen auch aus flachem Blickwinkel, kein geschlossener Kegel.
+      if (lod < 2 && i % 2 === 0) {
+        const crossed = rows.map(row => row.map(v => { const p = v.slice(), side = (v[0] * sa - v[2] * ca); p[0] -= sa * side * 0.65; p[2] += ca * side * 0.65; p[1] += side * 0.8; return p; }));
+        quad(crossed[0][0], crossed[0][1], crossed[1][0], crossed[1][1]); quad(crossed[1][0], crossed[1][1], crossed[2][0], crossed[2][1]);
+      }
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));

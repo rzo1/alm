@@ -1,0 +1,670 @@
+[
+  {
+    "name": "almhaus:0",
+    "triangles": 8496
+  },
+  {
+    "name": "almhaus:1",
+    "triangles": 37908
+  },
+  {
+    "name": "almhaus:2",
+    "triangles": 87216
+  },
+  {
+    "name": "kapelle:0",
+    "triangles": 1102
+  },
+  {
+    "name": "kapelle:1",
+    "triangles": 2366
+  },
+  {
+    "name": "heustadel:0",
+    "triangles": 1032
+  },
+  {
+    "name": "holzfaeller:0",
+    "triangles": 1808
+  },
+  {
+    "name": "holzfaeller:1",
+    "triangles": 2844
+  },
+  {
+    "name": "wohnhuette:0",
+    "triangles": 26992
+  },
+  {
+    "name": "wohnhuette:1",
+    "triangles": 32512
+  },
+  {
+    "name": "wohnhuette:2",
+    "triangles": 48384
+  },
+  {
+    "name": "weide:0",
+    "triangles": 1500
+  },
+  {
+    "name": "weide:1",
+    "triangles": 1848
+  },
+  {
+    "name": "stall:0",
+    "triangles": 1996
+  },
+  {
+    "name": "stall:1",
+    "triangles": 2664
+  },
+  {
+    "name": "stall:2",
+    "triangles": 3548
+  },
+  {
+    "name": "sennerei:0",
+    "triangles": 7026
+  },
+  {
+    "name": "sennerei:1",
+    "triangles": 12262
+  },
+  {
+    "name": "kaesekeller:0",
+    "triangles": 576
+  },
+  {
+    "name": "kaesekeller:1",
+    "triangles": 1040
+  },
+  {
+    "name": "sudhuette:0",
+    "triangles": 5704
+  },
+  {
+    "name": "sudhuette:1",
+    "triangles": 6756
+  },
+  {
+    "name": "raeucherkammer:0",
+    "triangles": 1608
+  },
+  {
+    "name": "brennerei:0",
+    "triangles": 3872
+  },
+  {
+    "name": "wirtshaus:0",
+    "triangles": 40624
+  },
+  {
+    "name": "wirtshaus:1",
+    "triangles": 56956
+  },
+  {
+    "name": "wirtshaus:2",
+    "triangles": 91728
+  },
+  {
+    "name": "wachturm:0",
+    "triangles": 668
+  },
+  {
+    "name": "wachturm:1",
+    "triangles": 1216
+  },
+  {
+    "name": "wachturm:2",
+    "triangles": 1088
+  },
+  {
+    "name": "wetterhahn:0",
+    "triangles": 700
+  },
+  {
+    "name": "feuerstelle:0",
+    "triangles": 1444
+  },
+  {
+    "name": "feuerstelle:1",
+    "triangles": 3348
+  },
+  {
+    "name": "waffenkammer:0",
+    "triangles": 2048
+  },
+  {
+    "name": "palisade:0",
+    "triangles": 222
+  },
+  {
+    "name": "palisade:1",
+    "triangles": 48
+  },
+  {
+    "name": "tor:0",
+    "triangles": 254
+  },
+  {
+    "name": "tor:1",
+    "triangles": 1120
+  },
+  {
+    "name": "fischer:0",
+    "triangles": 4256
+  },
+  {
+    "name": "fischer:1",
+    "triangles": 4800
+  },
+  {
+    "name": "jagdhuette:0",
+    "triangles": 5992
+  },
+  {
+    "name": "jagdhuette:1",
+    "triangles": 6428
+  },
+  {
+    "name": "bruecke:0",
+    "triangles": 1096
+  },
+  {
+    "name": "bruecke:1",
+    "triangles": 2000
+  },
+  {
+    "name": "almhuette:0",
+    "triangles": 12320
+  },
+  {
+    "name": "almhuette:1",
+    "triangles": 33740
+  },
+  {
+    "name": "lager_gaeste:0",
+    "triangles": 2404
+  },
+  {
+    "name": "huehnerstall:0",
+    "triangles": 1536
+  },
+  {
+    "name": "huehnerstall:1",
+    "triangles": 1828
+  },
+  {
+    "name": "kueche:0",
+    "triangles": 11652
+  },
+  {
+    "name": "kueche:1",
+    "triangles": 16352
+  },
+  {
+    "name": "heuschober:0",
+    "triangles": 1020
+  },
+  {
+    "name": "heuschober:1",
+    "triangles": 1344
+  },
+  {
+    "name": "saustall:0",
+    "triangles": 2296
+  },
+  {
+    "name": "tanzboden:0",
+    "triangles": 1024
+  },
+  {
+    "name": "lawinenverbau:0",
+    "triangles": 312
+  },
+  {
+    "name": "schaeferei:0",
+    "triangles": 2776
+  },
+  {
+    "name": "webstube:0",
+    "triangles": 7168
+  },
+  {
+    "name": "unterstand:0",
+    "triangles": 316
+  },
+  {
+    "name": "speicher:0",
+    "triangles": 2516
+  },
+  {
+    "name": "speicher:1",
+    "triangles": 2564
+  },
+  {
+    "name": "steinbruch:0",
+    "triangles": 2586
+  },
+  {
+    "name": "look:hirte",
+    "triangles": 26932
+  },
+  {
+    "name": "look:hirte/carry",
+    "triangles": 26932
+  },
+  {
+    "name": "look:haendler",
+    "triangles": 28624
+  },
+  {
+    "name": "look:haendler/carry",
+    "triangles": 28624
+  },
+  {
+    "name": "look:dieb",
+    "triangles": 26980
+  },
+  {
+    "name": "look:dieb/carry",
+    "triangles": 26980
+  },
+  {
+    "name": "look:soeldner",
+    "triangles": 26980
+  },
+  {
+    "name": "look:soeldner/carry",
+    "triangles": 26980
+  },
+  {
+    "name": "look:fischer",
+    "triangles": 26644
+  },
+  {
+    "name": "look:fischer/carry",
+    "triangles": 26644
+  },
+  {
+    "name": "look:jaeger",
+    "triangles": 26980
+  },
+  {
+    "name": "look:jaeger/carry",
+    "triangles": 26980
+  },
+  {
+    "name": "look:wanderer",
+    "triangles": 27320
+  },
+  {
+    "name": "look:wanderer/carry",
+    "triangles": 27320
+  },
+  {
+    "name": "look:koch",
+    "triangles": 26644
+  },
+  {
+    "name": "look:koch/carry",
+    "triangles": 26644
+  },
+  {
+    "name": "look:schlurfer",
+    "triangles": 27320
+  },
+  {
+    "name": "look:schlurfer/carry",
+    "triangles": 27320
+  },
+  {
+    "name": "look:laeufer",
+    "triangles": 27320
+  },
+  {
+    "name": "look:laeufer/carry",
+    "triangles": 27320
+  },
+  {
+    "name": "look:senner",
+    "triangles": 27820
+  },
+  {
+    "name": "look:senner/carry",
+    "triangles": 27820
+  },
+  {
+    "name": "look:sauhirt",
+    "triangles": 26980
+  },
+  {
+    "name": "look:sauhirt/carry",
+    "triangles": 26980
+  },
+  {
+    "name": "look:selcher",
+    "triangles": 27820
+  },
+  {
+    "name": "look:selcher/carry",
+    "triangles": 27820
+  },
+  {
+    "name": "look:musikant",
+    "triangles": 26980
+  },
+  {
+    "name": "look:musikant/carry",
+    "triangles": 26980
+  },
+  {
+    "name": "look:festgast",
+    "triangles": 27656
+  },
+  {
+    "name": "look:festgast/carry",
+    "triangles": 27656
+  },
+  {
+    "name": "look:fuehrer",
+    "triangles": 27820
+  },
+  {
+    "name": "look:fuehrer/carry",
+    "triangles": 27820
+  },
+  {
+    "name": "look:zoellner",
+    "triangles": 26980
+  },
+  {
+    "name": "look:zoellner/carry",
+    "triangles": 26980
+  },
+  {
+    "name": "look:soldat",
+    "triangles": 26980
+  },
+  {
+    "name": "look:soldat/carry",
+    "triangles": 26980
+  },
+  {
+    "name": "look:hehler",
+    "triangles": 28108
+  },
+  {
+    "name": "look:hehler/carry",
+    "triangles": 28108
+  },
+  {
+    "name": "look:talbursch",
+    "triangles": 26980
+  },
+  {
+    "name": "look:talbursch/carry",
+    "triangles": 26980
+  },
+  {
+    "name": "look:offizier",
+    "triangles": 28108
+  },
+  {
+    "name": "look:offizier/carry",
+    "triangles": 28108
+  },
+  {
+    "name": "look:marodeur",
+    "triangles": 27320
+  },
+  {
+    "name": "look:marodeur/carry",
+    "triangles": 27320
+  },
+  {
+    "name": "look:bettler",
+    "triangles": 27320
+  },
+  {
+    "name": "look:bettler/carry",
+    "triangles": 27320
+  },
+  {
+    "name": "look:fluechtling",
+    "triangles": 27320
+  },
+  {
+    "name": "look:fluechtling/carry",
+    "triangles": 27320
+  },
+  {
+    "name": "look:nachbar",
+    "triangles": 26980
+  },
+  {
+    "name": "look:nachbar/carry",
+    "triangles": 26980
+  },
+  {
+    "name": "shared-skin/survivor",
+    "triangles": 27320
+  },
+  {
+    "name": "Sepp · Altknecht",
+    "triangles": 28216
+  },
+  {
+    "name": "Sepp · Altknecht/walk",
+    "triangles": 28216
+  },
+  {
+    "name": "Sepp · Altknecht/carry",
+    "triangles": 28216
+  },
+  {
+    "name": "Sepp · Altknecht/milk",
+    "triangles": 28216
+  },
+  {
+    "name": "Sepp · Altknecht/chop",
+    "triangles": 28216
+  },
+  {
+    "name": "Sepp · Altknecht/walk/render",
+    "triangles": 28216
+  },
+  {
+    "name": "Sepp · Altknecht/chop/render",
+    "triangles": 28216
+  },
+  {
+    "name": "Sepp · Altknecht/milk/render",
+    "triangles": 28216
+  },
+  {
+    "name": "Vroni · Sennerin",
+    "triangles": 30056
+  },
+  {
+    "name": "Vroni · Sennerin/walk",
+    "triangles": 30056
+  },
+  {
+    "name": "Vroni · Sennerin/carry",
+    "triangles": 30056
+  },
+  {
+    "name": "Vroni · Sennerin/milk",
+    "triangles": 30056
+  },
+  {
+    "name": "Vroni · Sennerin/chop",
+    "triangles": 30056
+  },
+  {
+    "name": "Knecht",
+    "triangles": 27320
+  },
+  {
+    "name": "Knecht/walk",
+    "triangles": 27320
+  },
+  {
+    "name": "Knecht/carry",
+    "triangles": 27320
+  },
+  {
+    "name": "Knecht/milk",
+    "triangles": 27320
+  },
+  {
+    "name": "Knecht/chop",
+    "triangles": 27320
+  },
+  {
+    "name": "Wache",
+    "triangles": 26980
+  },
+  {
+    "name": "Wache/walk",
+    "triangles": 26980
+  },
+  {
+    "name": "Wache/carry",
+    "triangles": 26980
+  },
+  {
+    "name": "Wache/milk",
+    "triangles": 26980
+  },
+  {
+    "name": "Wache/chop",
+    "triangles": 26980
+  },
+  {
+    "name": "Braunfleckvieh",
+    "triangles": 20000
+  },
+  {
+    "name": "Braunfleckvieh/walk",
+    "triangles": 20000
+  },
+  {
+    "name": "Braunfleckvieh/run",
+    "triangles": 20000
+  },
+  {
+    "name": "Braunfleckvieh/graze",
+    "triangles": 20000
+  },
+  {
+    "name": "Braunfleckvieh/walk/render",
+    "triangles": 20000
+  },
+  {
+    "name": "Braunfleckvieh/graze/render",
+    "triangles": 20000
+  },
+  {
+    "name": "Saumesel",
+    "triangles": 18880
+  },
+  {
+    "name": "Saumesel/walk",
+    "triangles": 18880
+  },
+  {
+    "name": "Saumesel/run",
+    "triangles": 18880
+  },
+  {
+    "name": "Saumesel/graze",
+    "triangles": 18880
+  },
+  {
+    "name": "Bergschaf",
+    "triangles": 14996
+  },
+  {
+    "name": "Schaf · geschoren",
+    "triangles": 13884
+  },
+  {
+    "name": "Hausschwein",
+    "triangles": 15104
+  },
+  {
+    "name": "Hirtenhund",
+    "triangles": 17848
+  },
+  {
+    "name": "Hirtenhund/walk",
+    "triangles": 17848
+  },
+  {
+    "name": "Hirtenhund/run",
+    "triangles": 17848
+  },
+  {
+    "name": "Hirtenhund/graze",
+    "triangles": 17848
+  },
+  {
+    "name": "Wolf",
+    "triangles": 17848
+  },
+  {
+    "name": "Wolf/walk",
+    "triangles": 17848
+  },
+  {
+    "name": "Wolf/run",
+    "triangles": 17848
+  },
+  {
+    "name": "Wolf/graze",
+    "triangles": 17848
+  },
+  {
+    "name": "Wolf/run/render",
+    "triangles": 17848
+  },
+  {
+    "name": "Rehbock",
+    "triangles": 15596
+  },
+  {
+    "name": "Rehbock/walk",
+    "triangles": 15596
+  },
+  {
+    "name": "Rehbock/run",
+    "triangles": 15596
+  },
+  {
+    "name": "Rehbock/graze",
+    "triangles": 15596
+  },
+  {
+    "name": "Gams",
+    "triangles": 16020
+  },
+  {
+    "name": "Gams/walk",
+    "triangles": 16020
+  },
+  {
+    "name": "Gams/run",
+    "triangles": 16020
+  },
+  {
+    "name": "Gams/graze",
+    "triangles": 16020
+  },
+  {
+    "name": "Henne",
+    "triangles": 17000
+  }
+]

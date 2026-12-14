@@ -21,24 +21,8 @@ const ZombieView = (() => {
   Models.LOOKS.laeufer = r => ({ shirt: [0x6f6a5a, 0x7d6f62][Math.floor(r() * 2)], vest: 0, pants: 0x2f2c28, hair: 0x1d1a17, sock: 0x3d3a33 });
   Models.LOOKS.senner = () => ({ shirt: 0x8b8674, vest: 0x35402e, pants: 0x2e261c, hair: 0xbdbdb0, sock: 0x6b6558, hat: 0x26301f, beard: 0x9a9a8e });
   const PALE = { schlurfer: 0x9fb08f, laeufer: 0xa9ad98, senner: 0x869a80 };
-  // Hautfarbe der fertigen Figur umfärben (die Menschenfigur kennt nur einen Hautton)
-  function recolor(root, to) {
-    const lin = [new THREE.Color(0xe2b08c), new THREE.Color(0xd49a78)], raw = [[0xe2 / 255, 0xb0 / 255, 0x8c / 255], [0xd4 / 255, 0x9a / 255, 0x78 / 255]];
-    const tl = new THREE.Color(to), tr = [(to >> 16 & 255) / 255, (to >> 8 & 255) / 255, (to & 255) / 255];
-    const near = (c, i, r, g, b) => Math.abs(c.getX(i) - r) + Math.abs(c.getY(i) - g) + Math.abs(c.getZ(i) - b) < 0.04;
-    root.traverse(m => {
-      const c = m.isMesh && m.geometry && m.geometry.attributes.color; if (!c) return;
-      let hit = false;
-      for (let i = 0; i < c.count; i++) {
-        if (lin.some(q => near(c, i, q.r, q.g, q.b))) { c.setXYZ(i, tl.r, tl.g, tl.b); hit = true; }
-        else if (raw.some(q => near(c, i, q[0], q[1], q[2]))) { c.setXYZ(i, tr[0], tr[1], tr[2]); hit = true; }
-      }
-      if (hit) c.needsUpdate = true;
-    });
-  }
   function figure(u) {
-    const o = Models.human(KINDS_LOOK[u.kind] || 'schlurfer', u.id), big = u.kind === 'senner';
-    recolor(o.root, PALE[u.kind] || PALE.schlurfer);
+    const o = Models.human(KINDS_LOOK[u.kind] || 'schlurfer', u.id, PALE[u.kind] || PALE.schlurfer), big = u.kind === 'senner';
     // zerrissene Tracht: Risse, Flecken, ein Fetzen am Saum
     const r = mulberry32(u.id * 31 + 7);
     o.body.add(Models.partMesh(b => {
@@ -46,7 +30,7 @@ const ZombieView = (() => {
       b.box('plain', 0.1, 0.16, 0.02, (r() - 0.5) * 0.25, 0.66, 0.135, { c: 0x23201b, rz: 0.4 }); b.box('plain', 0.08, 0.12, 0.02, (r() - 0.5) * 0.3, 0.9, -0.135, { c: 0x2a1512 });
     }));
     // fahl glimmende Augen
-    for (const s of [-1, 1]) { const e = new THREE.Mesh(eyeGeo, big ? eyeMatRed : eyeMat); e.position.set(s * 0.06, 0.255, 0.158); o.head.add(e); }
+    for (const s of [-1, 1]) { const e = new THREE.Mesh(eyeGeo, big ? eyeMatRed : eyeMat); e.position.set(s * 0.052, 0.243, 0.106); e.scale.set(.46, .22, .22); o.head.add(e); }
     o.root.scale.multiplyScalar(big ? 1.3 : u.kind === 'laeufer' ? 0.95 : 1);
     o.rise0 = u.state === 'rise' ? Math.max(0.5, u.t) : 0; o.dying = -1; o.dust = 0; o.seen = frame; o.sc = o.root.scale.x;
     o.root.position.set(u.x, Terrain.h(u.x, u.z), u.z); o.root.rotation.y = u.hd;

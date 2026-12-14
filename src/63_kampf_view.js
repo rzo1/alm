@@ -36,37 +36,7 @@ const KampfView = (() => {
   Models.LOOKS.soeldner = r => ({ shirt: [0x7a2a22, 0x6a5a22, 0x2f4a6a][Math.floor(r() * 3)], vest: 0x5d6066, pants: 0x3a3226, hair: 0x2b2019, sock: 0x4a4038, hat: 0x565a60, beard: r() < 0.6 ? 0x3a2a1f : 0 });
 
   // Eigenes Wolfsmodell (gleicher Aufbau wie Models.quadruped, damit Models.animateQuad passt)
-  function wolf(seed) {
-    const coat = [0x6d6f73, 0x595b60, 0x7f7d78][seed % 3], belly = 0xb5b2a8, dark = 0x2e2e31;
-    const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
-    const LH = 0.5, BY = 0.72;
-    body.add(Models.partMesh(b => {
-      b.ball('plain', 0.27, 0, BY, -0.05, { sx: 0.8, sy: 0.85, sz: 2.3, c: coat, detail: 2 });
-      b.ball('plain', 0.27, 0, BY + 0.05, 0.36, { sx: 0.9, sy: 1.0, sz: 1.15, c: coat, detail: 1 });
-      b.ball('plain', 0.2, 0, BY - 0.1, 0.05, { sx: 0.85, sy: 0.6, sz: 2.4, c: belly, detail: 1 });
-      b.ball('plain', 0.17, 0, BY + 0.2, 0.3, { sx: 0.7, sy: 0.6, sz: 2.0, c: dark, detail: 1 });
-      b.ball('plain', 0.2, 0, BY + 0.12, 0.62, { sx: 0.85, sy: 0.95, sz: 1.0, c: coat, detail: 1 });
-    }));
-    const leg = (sx, z) => {
-      const g = Models.partMesh(b => { b.box('plain', 0.11, LH * 0.55, 0.14, 0, -LH * 0.55, 0, { c: coat }); b.box('plain', 0.08, LH * 0.4, 0.09, 0, -LH * 0.95, 0.01, { c: coat }); b.box('plain', 0.1, 0.06, 0.15, 0, -LH, 0.03, { c: dark }); });
-      g.position.set(sx * 0.15, LH, z); root.add(g); return g;
-    };
-    const legs = [leg(-1, 0.42), leg(1, 0.42), leg(-1, -0.5), leg(1, -0.5)];
-    const head = Models.partMesh(b => {
-      b.ball('plain', 0.17, 0, 0.05, 0.1, { sx: 1.0, sy: 0.95, sz: 1.15, c: coat, detail: 1 });
-      b.box('plain', 0.13, 0.1, 0.26, 0, -0.07, 0.2, { c: coat }); b.box('plain', 0.11, 0.05, 0.24, 0, -0.1, 0.2, { c: belly });
-      b.box('plain', 0.06, 0.05, 0.05, 0, -0.01, 0.44, { c: 0x141416 });
-      for (const s of [-1, 1]) {
-        b.add('plain', new THREE.ConeGeometry(0.06, 0.16, 4), { x: s * 0.1, y: 0.25, z: 0.04, rz: -s * 0.15, c: dark });
-        b.ball('fire', 0.022, s * 0.075, 0.09, 0.24, { detail: 0 });   // die Augen glühen im Dunkeln
-      }
-    });
-    head.position.set(0, BY + 0.2, 0.74); body.add(head);
-    const tail = Models.partMesh(b => { b.ball('plain', 0.09, 0, -0.26, -0.1, { sx: 0.9, sy: 3.0, sz: 0.9, rx: 0.35, c: coat, detail: 1 }); b.ball('plain', 0.06, 0, -0.5, -0.19, { c: dark, detail: 0 }); });
-    tail.position.set(0, BY + 0.08, -0.62); body.add(tail);
-    root.scale.setScalar(1.15);
-    return { root, body, legs, head, tail, t: seed % 10, quad: true };
-  }
+  const wolf = seed => Models.canine('wolf', seed);
 
   // Waffen als Requisiten an der rechten Hand (zeigen bei hängendem Arm nach vorn)
   function addProps(h) {

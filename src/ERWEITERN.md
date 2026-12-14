@@ -411,11 +411,29 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
   Eigene `MeshStandardMaterial` bekommen dasselbe mit `Tex.weather(material, schnee)`. Gemeinsame Shader-Uniforms liegen in `GfxCore.U`
   (`uTime`, `uWind`, `uSunDir`, `uSunCol`, `uAmbCol`, `uNight`, `uWet` = Nässe 0…1, `uSnowAmt` = Winter 0…1, `uSkyRefl` = Himmelsfarbe für Spiegelungen).
   Teure Effekte an die Grafikstufe hängen (`GfxCore.quality`, Felder in `QUALITY`; neu aufbauen bei `Bus.on('quality', q => …)`).
+- Detail-Baukasten: `soft(mat, w, h, d, x, y, z, opt)` für glatte Körper (y = Unterkante),
+  `loft(mat, ringe, x, y, z, opt)` für Querschnitte `[höhe, radiusX, radiusZ, versatzZ]`,
+  `limb(mat, von, bis, radiusUnten, radiusOben, opt)` und `curve(mat, punkte, radien, opt)` für Gliedmaßen und gebogene Details.
+  `colorAt(x,y,z)` kann Körperfarben weich über die Oberfläche verteilen.
+  `hoof` und `eye` bleiben bei `plain`, damit die Instanznetze von Schweinen, Schafen und Hühnern jeweils ein Material behalten.
+  `timber` zeigt Holzfasern ohne Bretterfugen, `cloth` Stoff ohne Winterschnee; `hide` ist ein optionales Fleckenmaterial.
+  `fur` und `wool` ergänzen feine Fellfasern und Wollkräusel mit kachelbaren PBR-Karten; Schafe bleiben Instanznetze.
+  Großflächige Materialalterung hängt an `GfxCore.U.uAssetDetail` und entfällt auf „Niedrig“.
+  `Models.canine('dog' | 'wolf', seed)` liefert dasselbe animierte Grundgerüst wie `quadruped`.
+  Organische Hautnetze entstehen in `33_organic.js` aus eigenen Volumendefinitionen in `35_actors.js`.
+  `Organic.sculpt(key, shapes, opt)` hält die Geometrie im Cache; der Schlüssel muss Form und Farbpalette eindeutig benennen.
+  Bei mehreren Farbvarianten `Organic.tint(palettenschlüssel, grundform, colorAt)` verwenden: Positionen, Normalen und Gewichte bleiben geteilt.
+  `Organic.bind` bindet diese Geometrie an ein eigenes Skelett je Figur. Die bisherigen Handles `body`, `head`, `legs`,
+  `armL`/`armR` bleiben verwendbar; bei Vierbeinern und Menschen liegen Knie unter `leg.userData.knee`.
+  Hände und Werkzeuge hängen weiter am Arm. Die Bindepose hält die Ärmel vom Rumpf getrennt, damit keine Hautbrücken entstehen.
+  `tools/probe-assets.mjs` prüft Geometrie, Bindepose, normalisierte Hautgewichte und verformte Eckpunkte und rendert Referenz- und Bewegungstafeln;
+  zusätzliche Test-Exporte existieren nur in seiner Browserantwort, nicht in der ausgelieferten HTML-Datei.
 - Figuren-Aussehen: `Models.LOOKS.name = rnd => ({ shirt, vest, pants, hair, sock, hat, beard, cape })`; Wechsel über `a.look = '…'; Bus.emit('agent:look', a)`.
 - Eigene Szenenobjekte: `Gfx.hooks.reset.push(S => …)` (alles neu aufbauen), `Gfx.hooks.update.push((S, dt, night) => …)`,
   `Gfx.hooks.pick.push((ray, test, sphereT, big) => test(sphereT(ray, x, y, z, radius) - 3, 'art', ref))`.
   **Entfernen immer mit `Gfx.drop(objekt)`** statt `scene.remove(…)`: Es nimmt das Objekt aus der Szene und gibt seine Geometrien frei (sonst bleiben die
   Puffer in der Grafikkarte liegen). Geometrien, die sich mehrere Objekte teilen (ein Vorrat, eine gemeinsame Form), vorher mit `Gfx.share(geo)` kennzeichnen.
+  `Gfx.drop` gibt außerdem die Knochentexturen der entfernten Skelette frei; gemeinsam genutzte Hautgeometrie bleibt erhalten.
   Zugriff: `Gfx.scene`, `Gfx.camera`, `Gfx.buildingObj(id)` (`.g` = Gruppe, `.y0`), `Gfx.agentObj(id)`, `Gfx.cowObj(id)`, Partikel `Gfx.emit/smoke/dust`.
   Lebens- und Zustandsbalken über Figuren nie selbst bauen: im eigenen `Gfx.hooks.update` je Bild `Gfx.bar(x, scheitelhöhe, z, anteil, Gfx.BAR.own | foe | cow | undead)`
   aufrufen – einheitliche Größe am Bildschirm, zur Kamera gedreht, hinter Bäumen nur als blasser Schatten.

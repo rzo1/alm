@@ -36,7 +36,7 @@ const GfxCore = (() => {
   let renderer, scene, camera, quality = QUALITY.high, qname = 'high';
   let W = 1, H = 1;
   const U = {            // gemeinsam genutzte Uniforms (Wind, Zeit, Sonne …)
-    uTime: { value: 0 }, uWind: { value: 0.6 },
+    uTime: { value: 0 }, uAssetDetail: { value: 1 }, uWind: { value: 0.6 },
     uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) },
     uAmbCol: { value: new THREE.Color(0.5, 0.6, 0.7) }, uNight: { value: 0 },
     uWet: { value: 0 },                                    // Nässe 0…1 (Regen, geglättet): Flächen werden dunkler und glänzender
@@ -303,7 +303,7 @@ const GfxCore = (() => {
     }
   }
   function setQuality(name) {
-    qname = QUALITY[name] ? name : 'high'; quality = QUALITY[qname];
+    qname = QUALITY[name] ? name : 'high'; quality = QUALITY[qname]; U.uAssetDetail.value = quality.det;
     sun.shadow.mapSize.set(quality.shadow, quality.shadow);
     if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
     // Shader-Varianten: auf „Niedrig“ so schlank wie zuvor (weniger Oktaven, keine Wolkenschatten)
@@ -443,9 +443,9 @@ const GfxCore = (() => {
       bloomTex = src.texture;
     }
     const fu = mFinal.uniforms;
-    fu.tColor.value = rtComp.texture; fu.tBloom.value = bloomTex; fu.uBloom.value = q.bloom ? 0.42 : 0; fu.tDepth.value = rtScene.depthTexture; fu.uProjInv.value.copy(pInv);
+    fu.tColor.value = rtComp.texture; fu.tBloom.value = bloomTex; fu.uBloom.value = q.bloom ? 0.30 : 0; fu.tDepth.value = rtScene.depthTexture; fu.uProjInv.value.copy(pInv);
     // Tiefenunschärfe nur dezent – starke Unschärfe lässt die Alm wie ein Spielzeugmodell wirken
-    fu.uTexel.value.set(1 / rtComp.width, 1 / rtComp.height); fu.uDof.value = q.dof ? dofAmount * 0.42 : 0; fu.uFocus.value = focusDist; fu.uFocusRange.value = Math.max(8, focusDist * 0.5);
+    fu.uTexel.value.set(1 / rtComp.width, 1 / rtComp.height); fu.uDof.value = q.dof ? dofAmount * 0.30 : 0; fu.uFocus.value = focusDist; fu.uFocusRange.value = Math.max(8, focusDist * 0.5);
     fu.uExposure.value = env.exposure; fu.uFlash.value = env.flash * 0.18; fu.uFade.value = fade;
     if (q.fxaa) {
       pass(mFinal, rtLDR);

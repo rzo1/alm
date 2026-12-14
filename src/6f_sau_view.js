@@ -117,21 +117,7 @@ const SauView = (() => {
   const scaleOf = kg => lerp(0.42, 1, Math.pow(clamp((kg - P.kgMin) / (P.kgMax - P.kgMin), 0, 1), 0.6));
   let pigMesh = null, pigGeo = null, pigCap = 0;
   const pigView = new Map(), dummy = new THREE.Object3D(), tmpCol = new THREE.Color(); dummy.rotation.order = 'YXZ';
-  function pigGeometry() {
-    const b = new Models.MB(), skin = 0xeeb6a8, dark = 0xd99a8c;
-    b.ball('plain', 0.36, 0, 0.5, -0.05, { sx: 0.92, sy: 0.9, sz: 1.75, c: skin, detail: 1 });                 // Rumpf
-    b.ball('plain', 0.26, 0, 0.5, 0.6, { sx: 0.95, sy: 0.95, sz: 1.1, c: skin, detail: 1 });                   // Kopf
-    b.cyl('plain', 0.1, 0.12, 0.16, 0, 0.36, 0.88, { rx: Math.PI / 2, y: 0.44, c: dark, seg: 8 });             // Rüssel
-    b.box('plain', 0.03, 0.03, 0.02, -0.04, 0.44, 0.965, { c: 0x6b3a34 }); b.box('plain', 0.03, 0.03, 0.02, 0.04, 0.44, 0.965, { c: 0x6b3a34 });
-    for (const s of [-1, 1]) {
-      b.box('plain', 0.14, 0.16, 0.05, s * 0.17, 0.66, 0.62, { c: dark, rz: -s * 0.5, rx: 0.5 });              // Schlappohren
-      b.box('plain', 0.03, 0.03, 0.02, s * 0.13, 0.58, 0.8, { c: 0x1a1210 });                                  // Augen
-      b.box('plain', 0.11, 0.28, 0.12, s * 0.19, 0, 0.36, { c: skin }); b.box('plain', 0.11, 0.28, 0.12, s * 0.19, 0, -0.42, { c: skin });   // Beine
-      b.box('plain', 0.11, 0.06, 0.12, s * 0.19, 0, 0.36, { c: 0x5a4238 }); b.box('plain', 0.11, 0.06, 0.12, s * 0.19, 0, -0.42, { c: 0x5a4238 });   // Klauen
-    }
-    b.box('plain', 0.04, 0.04, 0.16, 0, 0.62, -0.7, { c: dark, rx: -0.7 }); b.box('plain', 0.04, 0.1, 0.04, 0.03, 0.66, -0.78, { c: dark, rz: 0.5 });   // Ringelschwanz
-    return Gfx.share(b.build().children[0].geometry);
-  }
+  function pigGeometry() { return Actors.farm('pig'); }
   function makePigs(cap) {
     if (pigMesh) { Gfx.scene.remove(pigMesh); pigMesh.dispose(); }
     pigGeo = pigGeo || pigGeometry(); pigCap = cap;

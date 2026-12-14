@@ -9,23 +9,62 @@ const Models = (() => {
   function initMaterials() {
     // PBR: Farbkarte (mit Fugenschatten), Normalenkarte, Rauheit und Verdeckung aus derselben prozeduralen Höhe;
     // die Flächenfarbe kommt weiter aus den Eckenfarben (Parameter c im Baukasten). Bei Regen werden alle Flächen nass.
-    const std = (name, rough, ns, tint) => {
+    const std = (name, rough, ns, tint, snowy = true) => {
       const t = Tex.pbr(name), orm = Tex.tex(t.orm, false);
       const m = new THREE.MeshStandardMaterial({ map: Tex.tex(t.map), normalMap: Tex.tex(t.normal, false), normalScale: new THREE.Vector2(ns, ns),
         roughnessMap: orm, aoMap: orm, aoMapIntensity: 0.9, vertexColors: true, roughness: rough, color: tint });
-      return Tex.weather(m, true);
+      Tex.weather(m, snowy);
+      // Großflächige Alterung ist in Weltmetern verankert: bricht die Wiederholung der kleinen PBR-Kachel.
+      const weatherShader = m.onBeforeCompile;
+      m.onBeforeCompile = sh => {
+        weatherShader(sh); sh.uniforms.uAssetDetail = GfxCore.U.uAssetDetail;
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAssetPos;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAssetPos = (modelMatrix*vec4(position,1.)).xyz;');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAssetPos; uniform float uAssetDetail;\n' + GLSL_NOISE)
+          .replace('#include <color_fragment>', `#include <color_fragment>
+            if (uAssetDetail > 0.5) {
+              float age = vnoise(vAssetPos.xz*0.48 + vAssetPos.y*0.31);
+              float fleck = vnoise((vAssetPos.xz + vAssetPos.y)*9.);
+              diffuseColor.rgb *= 0.86 + age*0.24 + (fleck-0.5)*0.1;
+              ${name === 'shingle' ? 'float lichen = smoothstep(0.64,0.80,age)*smoothstep(0.58,0.76,fleck); diffuseColor.rgb = mix(diffuseColor.rgb,vec3(0.19,0.21,0.12),lichen*0.14);' : ''}
+              ${name === 'wood' || name === 'timber' ? 'float silver = smoothstep(0.55,0.8,age); float grey = dot(diffuseColor.rgb,vec3(0.3,0.6,0.1)); diffuseColor.rgb = mix(diffuseColor.rgb,vec3(grey*1.12,grey*1.08,grey),silver*0.4);' : ''}
+            }`);
+      };
+      m.customProgramCacheKey = () => 'alm-surface-v1-' + name;
+      return m;
+    };
+    const coatMaterial = (name, repeat, strength) => {
+      const p=Tex.pbr(name), map=Tex.tex(p.map), normalMap=Tex.tex(p.normal,false);
+      map.repeat.set(repeat,repeat);normalMap.repeat.copy(map.repeat);
+      return Tex.weather(new THREE.MeshStandardMaterial({map,normalMap,normalScale:new THREE.Vector2(strength,strength),vertexColors:true,roughness:.96}),false);
     };
     M = {
-      wood: std('wood', 1.0, 1.0, 0xeae4dc), stone: std('stone', 1.0, 1.15, 0xf2f0ea), roof: std('shingle', 1.0, 1.1, 0xe6e2dc), plaster: std('plaster', 1.0, 0.6, 0xffffff),
+      wood: std('wood', 1.0, 0.65, 0xf2ece2), timber: std('timber', 1.0, 0.7, 0xf2ece2), stone: std('stone', 1.0, 0.8, 0xf2f0ea), roof: std('shingle', 1.0, 0.9, 0xe6e2dc), plaster: std('plaster', 1.0, 0.6, 0xffffff),
       plain: Tex.weather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 })),
+      cloth: std('cloth', 1.0, 0.4, 0xffffff, false),
+      fur: coatMaterial('fur',12,.18), wool: coatMaterial('wool',4,.55),
+      hide: coatMaterial('fur',12,.14),
       rock: std('plaster', 1.0, 1.5, 0xf6f4f0),     // gewachsener Fels und Bruchstein ohne Mauerfugen: im Winter liegt Schnee auf Bänken und Blöcken
       ground: Tex.weather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), 2),   // bewachsener Boden am Gebäude (Erdhügel): im Winter verschneit
       metal: Tex.weather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.75 })),
-      window: new THREE.MeshStandardMaterial({ color: 0x1b222c, emissive: 0xffb04a, emissiveIntensity: 0, roughness: 0.2 }),
+      window: new THREE.MeshStandardMaterial({ color: 0x36474c, emissive: 0xffb04a, emissiveIntensity: 0, roughness: 0.16, metalness: 0.25 }),
       fire: new THREE.MeshStandardMaterial({ color: 0x2a0d00, emissive: 0xff6a1a, emissiveIntensity: 2.6 }),
       ghostOk: new THREE.MeshBasicMaterial({ color: 0x8cff8c, transparent: true, opacity: 0.5, depthWrite: false }),
       ghostBad: new THREE.MeshBasicMaterial({ color: 0xff5a4a, transparent: true, opacity: 0.5, depthWrite: false }),
     };
+    for (const t of [M.cloth.map, M.cloth.normalMap, M.cloth.roughnessMap]) t.repeat.set(4,4);
+    // Fellzeichnung liegt auf der Haut und folgt den animierten Körperteilen.
+    const hideWeather = M.hide.onBeforeCompile;
+    M.hide.onBeforeCompile = sh => {
+      hideWeather(sh);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vHide;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvHide = position;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHide;\n' + GLSL_NOISE)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          float coatNoise = vnoise(vHide.xz*3.4 + vec2(vHide.y*2.7, vHide.y*1.3) + vColor.r*4.);
+          float white = smoothstep(0.54, 0.59, coatNoise);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78,0.74,0.65), white);
+          diffuseColor.rgb *= 0.94 + vnoise(vHide.xz*120. + vHide.y*15.)*0.06;`);
+    };
+    M.hide.customProgramCacheKey = () => 'alm-hide-v1';
     return M;
   }
 
@@ -51,7 +90,8 @@ const Models = (() => {
         if (x < rec.lo[0]) rec.lo[0] = x; if (y < rec.lo[1]) rec.lo[1] = y; if (z < rec.lo[2]) rec.lo[2] = z; if (x > rec.hi[0]) rec.hi[0] = x; if (y > rec.hi[1]) rec.hi[1] = y; if (z > rec.hi[2]) rec.hi[2] = z;
         // Gebäude: zum Boden hin dunkler (Spritzwasser, Schmutz, weniger Himmelslicht), oben von der Sonne gebleicht
         const k = gr ? 0.74 + 0.30 * clamp((y + 0.3) / 3.2, 0, 1) : 1;
-        part.pos.push(x, y, z); part.nor.push(nx, ny, nz); part.col.push(c.r * k, c.g * k, c.b * k);
+        const tint = o.colorAt ? o.colorAt(x,y,z) : c;
+        part.pos.push(x, y, z); part.nor.push(nx, ny, nz); part.col.push(tint.r * k, tint.g * k, tint.b * k);
         if (o.keepUV) part.uv.push(u.getX(i), u.getY(i));
         else if (Math.abs(ny) > 0.75) part.uv.push(x * s, z * s);
         else if (Math.abs(nx) > Math.abs(nz)) part.uv.push(z * s, y * s);
@@ -60,15 +100,71 @@ const Models = (() => {
       return this;
     }
     // Quader: x/z = Mitte, y = Unterkante
-    box(mat, w, h, d, x, y, z, o = {}) { return this.add(mat, new THREE.BoxGeometry(w, h, d), Object.assign({ x, y: y + h / 2, z }, o)); }
-    cyl(mat, rt, rb, h, x, y, z, o = {}) { return this.add(mat, new THREE.CylinderGeometry(rt, rb, h, o.seg || 10), Object.assign({ x, y: y + h / 2, z }, o)); }
-    ball(mat, r, x, y, z, o = {}) { return this.add(mat, new THREE.IcosahedronGeometry(r, o.detail === undefined ? 1 : o.detail), Object.assign({ x, y, z }, o)); }
+    box(mat, w, h, d, x, y, z, o = {}) { if (mat === 'wood' && [w, h, d].filter(v => v < 0.32).length >= 2) mat = 'timber'; return this.add(mat, new THREE.BoxGeometry(w, h, d), Object.assign({ x, y: y + h / 2, z }, o)); }
+    cyl(mat, rt, rb, h, x, y, z, o = {}) { return this.add(mat === 'wood' ? 'timber' : mat, new THREE.CylinderGeometry(rt, rb, h, o.seg || 10), Object.assign({ x, y: y + h / 2, z }, o)); }
+    ball(mat, r, x, y, z, o = {}) { return this.add(mat, o.smooth ? new THREE.SphereGeometry(r, 12, 8) : new THREE.IcosahedronGeometry(r, o.detail === undefined ? 1 : o.detail), Object.assign({ x, y, z }, o)); }
+    // Glatte organische Formen für Figuren; y bleibt wie bei box die Unterkante.
+    soft(mat, w, h, d, x, y, z, o = {}) {
+      return this.add(mat, new THREE.SphereGeometry(1, 18, 12), Object.assign({ x, y: y + h / 2, z, sx: w / 2, sy: h / 2, sz: d / 2 }, o));
+    }
+    // Anatomische Volumen: elliptische Querschnitte mit verschobenem Schwerpunkt.
+    loft(mat, rings, x, y, z, o = {}) {
+      const n = o.seg || 12, pos = [], uv = [], idx = [];
+      // Zusätzliche Querschnitte glätten die Silhouette; kurze Bänder behalten gerade Kanten.
+      if(rings.length>3){const source=rings, out=[];
+        for(let j=0;j<source.length-1;j++)for(let k=0;k<3;k++){
+          const t=k/3,a=source[Math.max(0,j-1)],b=source[j],c=source[j+1],d=source[Math.min(source.length-1,j+2)],r=[lerp(b[0],c[0],t)];
+          for(let q=1;q<4;q++){const p0=a[q]||0,p1=b[q]||0,p2=c[q]||0,p3=d[q]||0,v=.5*((2*p1)+(-p0+p2)*t+(2*p0-5*p1+4*p2-p3)*t*t+(-p0+3*p1-3*p2+p3)*t*t*t);r[q]=q<3?Math.max(.001,v):v;}out.push(r);
+        }out.push(source[source.length-1]);rings=out;
+      }
+      rings.forEach((r, j) => { for (let k = 0; k <= n; k++) { const a = k / n * TAU;
+        pos.push(Math.cos(a) * r[1], r[0], Math.sin(a) * r[2] + (r[3] || 0)); uv.push(k / n, j / (rings.length - 1));
+        if (j && k < n) { const v = j * (n + 1) + k; idx.push(v, v + 1, v - n - 1, v + 1, v - n, v - n - 1); }
+      } });
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+      // Die UV-Naht teilt die Eckpunkte, aber nicht die Oberflächennormale.
+      const normals=g.attributes.normal;
+      for(let j=0;j<rings.length;j++){const a=j*(n+1),b=a+n,v=new THREE.Vector3(normals.getX(a)+normals.getX(b),normals.getY(a)+normals.getY(b),normals.getZ(a)+normals.getZ(b)).normalize();normals.setXYZ(a,v.x,v.y,v.z);normals.setXYZ(b,v.x,v.y,v.z);}
+      return this.add(mat, g, Object.assign({ x, y, z }, o));
+    }
+    limb(mat, from, to, r0, r1, o = {}) {
+      const a = new THREE.Vector3(...from), b = new THREE.Vector3(...to), d = b.clone().sub(a), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
+      const c = a.add(b).multiplyScalar(0.5);
+      return this.add(mat, new THREE.CylinderGeometry(r1, r0, d.length(), 10), Object.assign({ x: c.x, y: c.y, z: c.z, q }, o));
+    }
+    curve(mat, points, radii, o = {}) {
+      const path = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p))), steps = Math.max(8, points.length * 4), sides = 6;
+      const g = new THREE.TubeGeometry(path, steps, 1, sides, false), p = g.attributes.position;
+      for (let j = 0; j <= steps; j++) { const t = j / steps, c = path.getPointAt(t), f = t * (radii.length - 1), k = Math.min(radii.length - 2, Math.floor(f)), r = lerp(radii[k], radii[k + 1], f - k);
+        for (let i = 0; i <= sides; i++) { const v = j * (sides + 1) + i; p.setXYZ(v, c.x + (p.getX(v) - c.x) * r, c.y + (p.getY(v) - c.y) * r, c.z + (p.getZ(v) - c.z) * r); }
+      }
+      g.computeVertexNormals(); return this.add(mat, g, o);
+    }
+    hoof(x, y, z, w, h, d, color = 0x39362f) {
+      for (const side of [-1, 1]) this.soft('plain', w * 0.46, h, d, x + side * w * 0.255, y, z, { c: color });
+    }
+    eye(x, y, z, side, scale = 1, iris = 0x332b20) {
+      this.soft('plain', 0.018 * scale, 0.045 * scale, 0.065 * scale, x, y, z, { c: 0x29251f, ry: side * 0.25 });
+      this.soft('plain', 0.021 * scale, 0.028 * scale, 0.038 * scale, x + side * 0.008 * scale, y + 0.006 * scale, z + 0.008 * scale, { c: iris });
+      this.ball('plain', 0.006 * scale, x + side * 0.019 * scale, y + 0.026 * scale, z + 0.018 * scale, { c: 0xe7ddc5, smooth: true });
+    }
+    // Kleine Blüten mit einzelnen Blättern, gemeinsam im vorhandenen Material zusammengefasst.
+    blossoms(x, y, z, width, color, seed) {
+      const r = mulberry32(seed), count = Math.max(4, Math.round(width * 9));
+      for (let i = 0; i < count; i++) {
+        const px = x + (r() - 0.5) * width, pz = z + (r() - 0.5) * 0.22, py = y + r() * 0.12;
+        this.soft('plain', 0.16, 0.09, 0.22, px, py - 0.10, pz, { c: i % 2 ? 0x435738 : 0x657248, ry: r() * TAU });
+        const rr = 0.045 + r() * 0.025;
+        for (let k = 0; k < 5; k++) { const a = k / 5 * TAU; this.ball('plain', rr, px + Math.cos(a) * rr * 0.8, py, pz + Math.sin(a) * rr * 0.8, { sy: 0.42, c: i % 4 ? color : 0xd5a3a0, detail: 0 }); }
+        this.ball('plain', 0.024, px, py + 0.02, pz, { c: 0xd6b76b, sy: 0.5, detail: 0 });
+      }
+    }
     // Balken zwischen zwei Punkten
     beam(mat, a, b, t, o = {}) {
       const va = new THREE.Vector3(...a), vb = new THREE.Vector3(...b), d = vb.clone().sub(va), len = d.length();
       const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
       const mid = va.add(vb).multiplyScalar(0.5);
-      return this.add(mat, new THREE.BoxGeometry(t, len, o.t2 || t), Object.assign({ x: mid.x, y: mid.y, z: mid.z, q }, o));
+      return this.add(mat === 'wood' ? 'timber' : mat, new THREE.BoxGeometry(t, len, o.t2 || t), Object.assign({ x: mid.x, y: mid.y, z: mid.z, q }, o));
     }
     // Satteldach: First entlang z, Breite w (inkl. Überstand), Firsthöhe h über y
     roof(mat, w, d, h, y, o = {}) {
@@ -80,7 +176,19 @@ const Models = (() => {
           g.translate(sgn * (L / 2 - 0.06), 0, 0);
           this.add(mat, g, { y: h + th * 0.3, rz: -sgn * ang, c: o.c, keepUV: true });
         }
-        this.box('wood', 0.22, 0.2, d + 0.1, 0, h + 0.12, 0, { c: o.ridge || 0x4a3524 });
+        this.box('timber', 0.26, 0.2, d + 0.16, 0, h + 0.12, 0, { c: o.ridge || 0x675747 });
+        // Sichtbare Stirnbretter und Sparren geben dem Dach eine echte Silhouette.
+        for (const sign of [-1, 1]) {
+          for (const end of [-1, 1]) this.beam('timber', [0, h + 0.08, end * (d / 2 + 0.035)], [sign * w / 2, 0.04, end * (d / 2 + 0.035)], 0.14, { c: 0x79614b, t2: 0.16 });
+          this.box('timber', 0.13, 0.19, d + 0.12, sign * w / 2, -0.07, 0, { c: 0x574839 });
+          const nr = Math.max(2, Math.ceil(d / 1.25));
+          for (let i = 0; i <= nr; i++) { const z = -d / 2 + i * d / nr;
+            this.beam('timber', [sign * (w / 2 - 0.7), h * 1.4 / w - 0.16, z], [sign * (w / 2 + 0.06), -0.16, z], 0.12, { c: 0x685340 }); }
+          // Dünne Überlappungskanten, in ein Mesh gebacken; keine Einzelobjekte pro Schindel.
+          const rows = Math.max(2, Math.floor(L / 0.4));
+          for (let row = 1; row < rows; row++) { const t = row / rows, xx = sign * w / 2 * t, yy = h * (1 - t) + th * 0.3 + th / (2 * Math.cos(ang)) + 0.025;
+            this.box('roof', 0.055, 0.035, d, xx, yy, 0, { c: o.c || 0x6a5f55, rz: -sign * ang }); }
+        }
       });
       return this;
     }
@@ -98,8 +206,21 @@ const Models = (() => {
       const rw = w + ov * 2, rh = pitch * (rw / w), ry = y + h - (rh - pitch);
       this.gable(gmat || wall, w, pitch, y + h, d / 2 - 0.02, { c: o.gc || wc }); this.gable(gmat || wall, w, pitch, y + h, -d / 2 + 0.02, { c: o.gc || wc });
       this.roof('roof', rw, d + ov * 2, rh, ry, { c: rc });
-      // Pfetten unterm Dachüberstand
-      for (const sx of [-1, 1]) this.box('wood', 0.2, 0.22, d + ov * 2 - 0.2, sx * (w / 2 - 0.1), y + h - 0.12, 0, { c: 0x4a3524 });
+      // Zimmermannsarbeit: Eckständer, Fußschwelle, Giebelbinder und Holznägel.
+      for (const sx of [-1, 1]) {
+        this.box('timber', 0.24, 0.24, d + ov * 2 - 0.2, sx * (w / 2 - 0.1), y + h - 0.16, 0, { c: 0x584635 });
+        for (const sz of [-1, 1]) {
+          this.box('timber', 0.22, h, 0.22, sx * (w / 2 - 0.07), y, sz * (d / 2 - 0.07), { c: 0x66513d });
+          this.beam('timber', [sx * (w / 2 - 0.1), y + h - 0.65, sz * (d / 2 + 0.04)], [sx * (w / 2 - 0.65), y + h - 0.1, sz * (d / 2 + 0.04)], 0.12, { c: 0x796048 });
+        }
+      }
+      for (const sz of [-1, 1]) {
+        const z = sz * (d / 2 + 0.035);
+        this.box('timber', w, 0.16, 0.13, 0, y + 0.04, z, { c: 0x594634 });
+        this.box('timber', w, 0.16, 0.13, 0, y + h - 0.1, z, { c: 0x715b43 });
+        this.beam('timber', [-w / 2, y + h, z], [0, y + h + pitch - 0.06, z], 0.12, { c: 0x806a50 });
+        this.beam('timber', [w / 2, y + h, z], [0, y + h + pitch - 0.06, z], 0.12, { c: 0x806a50 });
+      }
       return { top: y + h, ridge: y + h + pitch, roofAt: x => ry + rh * (1 - Math.abs(x) / (rw / 2)) + 0.22 };
     }
     stones(n, w, d, roofAt, seed) {
@@ -112,11 +233,18 @@ const Models = (() => {
         this.box('plain', w + 0.18, h + 0.18, 0.1, 0, -0.09, 0.02, { c: o.frame || 0xe9e2cf });
         this.box('window', w, h, 0.06, 0, 0, 0.07);
         this.box('plain', 0.05, h, 0.03, 0, 0, 0.11, { c: o.frame || 0xe9e2cf }); this.box('plain', w, 0.05, 0.03, 0, h / 2 - 0.025, 0.11, { c: o.frame || 0xe9e2cf });
-        if (o.shutter) for (const s of [-1, 1]) this.box('plain', w / 2, h + 0.1, 0.06, s * (w * 0.75 + 0.1), -0.05, 0.05, { c: o.shutter });
+        this.box('stone', w + 0.32, 0.10, 0.27, 0, -0.13, 0.10, { c: 0xc3b9a2 });
+        this.box('timber', w + 0.25, 0.09, 0.16, 0, h + 0.07, 0.06, { c: o.frame || 0xd5cab1 });
+        if (o.shutter) for (const side of [-1, 1]) {
+          const sx = side * (w * 0.75 + 0.1), sw = w / 2;
+          this.box('timber', sw, h + 0.1, 0.07, sx, -0.05, 0.05, { c: o.shutter });
+          for (let k = 1; k < 5; k++) this.box('timber', sw - 0.04, 0.045, 0.045, sx, k * h / 5, 0.10, { c: o.shutter, rx: -0.2 });
+          for (const yy of [0.08, h - 0.1]) this.box('metal', sw * 0.7, 0.035, 0.025, sx - side * sw * 0.08, yy, 0.13, { c: 0x49483e });
+        }
         if (o.flowers) {
-          this.box('wood', w + 0.3, 0.2, 0.26, 0, -0.34, 0.2, { c: 0x4d3623 });
-          const r = mulberry32(Math.floor((x + 9) * 31 + z * 7 + y * 3));
-          for (let i = 0; i < 7; i++) this.ball('plain', 0.11 + r() * 0.05, (i / 6 - 0.5) * w * 1.1, -0.08 + r() * 0.08, 0.22 + r() * 0.08, { c: r() < 0.75 ? o.flowers : 0x3d7a2c, detail: 0 });
+          this.box('timber', w + 0.3, 0.2, 0.3, 0, -0.34, 0.2, { c: 0x68513b });
+          this.box('plain', w + 0.22, 0.025, 0.22, 0, -0.15, 0.2, { c: 0x302a1c });
+          this.blossoms(0, -0.06, 0.22, w + 0.12, o.flowers, Math.floor((x + 9) * 31 + z * 7 + y * 3));
         }
       });
     }
@@ -126,18 +254,32 @@ const Models = (() => {
         this.box('wood', w + 0.24, h + 0.14, 0.12, 0, 0, 0.02, { c: 0x3b2a1c });
         this.box('wood', w, h, 0.08, 0, 0, 0.08, { c: o.c || 0x5c3d24 });
         this.box('metal', 0.07, 0.07, 0.08, w * 0.32, h * 0.5, 0.13, { c: 0x2a2a2c });
+        for (let i = 1; i < 5; i++) this.box('timber', 0.015, h - 0.08, 0.015, -w / 2 + w * i / 5, 0.04, 0.13, { c: 0x3e3024 });
+        for (const yy of [0.25, h - 0.28]) {
+          this.box('metal', w * 0.75, 0.065, 0.035, -w * 0.06, yy, 0.15, { c: 0x41413a });
+          for (const xx of [-0.32, 0.22]) this.ball('metal', 0.027, w * xx, yy + 0.03, 0.18, { c: 0x8c8269, detail: 0 });
+        }
+        this.box('stone', w + 0.3, 0.09, 0.34, 0, -0.04, 0.1, { c: 0xa39a86 });
         if (o.cross) { this.beam('wood', [-w / 2, 0.1, 0.13], [w / 2, h - 0.1, 0.13], 0.1, { c: 0x3b2a1c, t2: 0.04 }); this.beam('wood', [w / 2, 0.1, 0.13], [-w / 2, h - 0.1, 0.13], 0.1, { c: 0x3b2a1c, t2: 0.04 }); }
       });
     }
     chimney(x, y, z, h, o = {}) {
-      this.box('stone', 0.62, h, 0.62, x, y, z, { c: 0xa49e94 }); this.box('stone', 0.8, 0.14, 0.8, x, y + h, z, { c: 0x7d776f });
+      this.box('stone', 0.62, h, 0.62, x, y, z, { c: 0xa49e94 }); this.box('stone', 0.8, 0.14, 0.8, x, y + h, z, { c: 0x918a7c }); this.box('plain', 0.43, 0.015, 0.43, x, y + h + 0.145, z, { c: 0x272621 });
       this.ud.smoke.push(this.point(x, y + h + 0.25, z).toArray().concat(o.rate || 1));
     }
     balcony(w, y, z, o = {}) {
       this.box('wood', w, 0.12, 1.0, 0, y, z + 0.45, { c: 0x5a3e28 });
       this.box('wood', w, 0.09, 0.09, 0, y + 0.85, z + 0.92, { c: 0x4a3323 });
       for (let i = 0; i <= Math.round(w / 0.32); i++) this.box('wood', 0.09, 0.8, 0.05, -w / 2 + i * (w / Math.round(w / 0.32)), y + 0.1, z + 0.92, { c: 0x6b4a2f });
-      if (o.flowers) { const r = mulberry32(7 + Math.floor(w * 10)); for (let i = 0; i < w * 4.5; i++) this.ball('plain', 0.14 + r() * 0.06, -w / 2 + 0.15 + r() * (w - 0.3), y + 0.95 + r() * 0.1, z + 1.02 + r() * 0.1, { c: r() < 0.72 ? o.flowers : (r() < 0.5 ? 0x3d7a2c : 0xf06a8a), detail: 0 }); }
+      if (o.flowers) {
+        const n = Math.max(1, Math.floor(w / 2.2)), pw = Math.min(1.7, w / n - 0.3);
+        for (let i = 0; i < n; i++) { const x = (i - (n - 1) / 2) * w / n;
+          this.box('timber', pw, 0.23, 0.28, x, y + 0.65, z + 1.0, { c: 0x68513b });
+          this.box('plain', pw - 0.08, 0.025, 0.2, x, y + 0.88, z + 1.0, { c: 0x302a1c });
+          this.blossoms(x, y + 0.98, z + 1.0, pw, o.flowers, 7 + i * 19);
+        }
+      }
+      for (const x of [-w * 0.36, w * 0.36]) this.beam('timber', [x, y - 0.42, z + 0.02], [x, y - 0.03, z + 0.85], 0.12, { c: 0x6b5440 });
     }
     woodpile(x, y, z, ry, n, len) {
       this.at(x, y, z, ry, () => {
@@ -147,7 +289,10 @@ const Models = (() => {
       });
     }
     barrel(x, y, z, s = 1) {
-      this.cyl('wood', 0.3 * s, 0.3 * s, 0.75 * s, x, y, z, { c: 0x7a5636, seg: 10 }); this.cyl('metal', 0.315 * s, 0.315 * s, 0.05, x, y + 0.14 * s, z, { c: 0x3a3a3c }); this.cyl('metal', 0.315 * s, 0.315 * s, 0.05, x, y + 0.58 * s, z, { c: 0x3a3a3c });
+      const profile = [[0, 0], [0.27, 0], [0.31, 0.1], [0.35, 0.38], [0.31, 0.67], [0.27, 0.75], [0, 0.75]].map(p => new THREE.Vector2(p[0] * s, p[1] * s));
+      this.add('timber', new THREE.LatheGeometry(profile, 14), { x, y, z, c: 0x96744d });
+      for (const yy of [0.12, 0.6]) this.cyl('metal', 0.325 * s, 0.325 * s, 0.045 * s, x, y + yy * s, z, { c: 0x555449, seg: 14 });
+      this.cyl('timber', 0.26 * s, 0.26 * s, 0.025 * s, x, y + 0.75 * s, z, { c: 0xab8960, seg: 14 });
     }
     milkcan(x, y, z) { this.cyl('metal', 0.16, 0.19, 0.5, x, y, z, { c: 0xb9bcc0 }); this.cyl('metal', 0.09, 0.16, 0.14, x, y + 0.5, z, { c: 0xb9bcc0 }); this.cyl('metal', 0.11, 0.11, 0.04, x, y + 0.64, z, { c: 0x9a9da2 }); }
     base(w, d, h) { this.box('stone', w, 2.6 + h, d, 0, -2.6, 0, { c: 0x9c978d }); }
@@ -1224,50 +1369,93 @@ const Models = (() => {
   // -------------------------------- Figuren --------------------------------
   const SKIN = 0xe2b08c;
   function partMesh(fn) { const b = new MB(); fn(b); const g = b.build(); return g; }
-  function human(look, seed = 0) {
+  function human(look, seed = 0, skinOverride) {
     const r = mulberry32(seed * 97 + 5), female = look === 'vroni';
     const L = {
-      vroni: { shirt: 0xf3eee3, vest: 0xa3242b, pants: 0x2f5d8a, hair: 0xd9ae45, sock: 0xf1ece0 },
+      vroni: { shirt: 0xf3eee3, vest: 0x8e3439, pants: 0x3e596c, hair: 0xb3945c, sock: 0xf1ece0 },
       sepp: { shirt: 0xeee8da, vest: 0x4f5b3b, pants: 0x4a3828, hair: 0xcfcfca, sock: 0xe6dfcf, hat: 0x38543b, beard: 0xd6d6d0 },
       knecht: { shirt: [0xe9e4d8, 0x90a9c6, 0xb8554a, 0xd9c79a][Math.floor(r() * 4)], vest: 0, pants: 0x5a4330, hair: [0x4a3222, 0x2b2019, 0x8a5a2e][Math.floor(r() * 3)], sock: 0xe6dfcf, hat: r() < 0.6 ? 0x3d3027 : 0 },
       hirte: { shirt: 0x545b4b, vest: 0, pants: 0x3d3329, hair: 0x4a3222, sock: 0x6b6558, hat: 0x2b2722, cape: 0x4f5747 },
       haendler: { shirt: 0x2f4d80, vest: 0x24365a, pants: 0x2a2a30, hair: 0x2b2019, sock: 0x2a2a30, hat: 0x1d1d22, beard: 0x3a2a1f },
     }[look] || (LOOKS[look] && LOOKS[look](r)) || {};
-    const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
-    const leg = sx => { const g = partMesh(b => {
-      b.box('plain', 0.17, 0.42, 0.19, 0, -0.42, 0, { c: L.pants }); b.box('plain', 0.14, 0.34, 0.15, 0, -0.76, 0, { c: L.sock }); b.box('plain', 0.17, 0.1, 0.27, 0, -0.84, 0.04, { c: 0x2a1d14 });
-    }); g.position.set(sx * 0.11, 0.84, 0); root.add(g); return g; };
-    const arm = sx => { const g = partMesh(b => {
-      b.box('plain', 0.12, 0.5, 0.13, 0, -0.5, 0, { c: L.shirt }); b.ball('plain', 0.07, 0, -0.56, 0, { c: SKIN, detail: 0 });
-    }); g.position.set(sx * 0.28, 1.32, 0); body.add(g); return g; };
+    const skin = skinOverride === undefined ? [0xd9ad8b, 0xc99a78, 0xe2b999, 0xc39170][seed % 4] : skinOverride;
+    const root = new THREE.Group(), body = new THREE.Bone(); root.add(body);
+    const leg = side => {
+      const g = new THREE.Bone(), knee = new THREE.Bone();
+      knee.add(partMesh(b => {
+        b.cyl('cloth', .065, .064, .035, 0, -.07, 0, {c:L.sock,seg:12});
+        b.soft('plain', .145, .125, .255, 0, -.45, .045, {c:0x44362a});
+        b.box('plain', .135, .024, .235, 0, -.44, .045, {c:0x25231d});
+        for (let k=0;k<4;k++) b.beam('plain',[-.032,-.34-k*.012,.065+k*.017],[.032,-.34-k*.012,.065+k*.017],.006,{c:0x9a8b70});
+      }));
+      knee.position.y=-.43;g.add(knee);g.userData.knee=knee;g.position.set(side*.105,.88,0);body.add(g);return g;
+    };
+    const arm = side => {
+      const g = new THREE.Bone();
+      g.add(partMesh(b => {
+        b.cyl('cloth',.052,.051,.035,0,-.515,.03,{c:L.shirt,seg:12});
+        b.soft('plain',.081,.095,.055,0,-.60,.033,{c:skin});
+        for(let k=0;k<4;k++)b.soft('plain',.018,.06-k*.004,.024,-.027+k*.018,-.63+k*.003,.041,{c:skin});
+        b.soft('plain',.026,.055,.029,side*.039,-.585,.049,{c:skin,rz:side*.25});
+      }));g.position.set(side*.225,1.37,0);g.rotation.z=side*.30;body.add(g);return g;
+    };
     const legL = leg(-1), legR = leg(1), armL = arm(-1), armR = arm(1);
     body.add(partMesh(b => {
-      b.box('plain', 0.44, 0.52, 0.25, 0, 0.82, 0, { c: L.shirt });
-      if (L.vest) { b.box('plain', 0.46, 0.4, 0.27, 0, 0.84, 0, { c: L.vest }); b.box('plain', 0.14, 0.4, 0.28, 0, 0.92, 0, { c: L.shirt }); }
-      else { for (const s of [-1, 1]) b.box('plain', 0.05, 0.5, 0.27, s * 0.12, 0.83, 0, { c: 0x3a2a1c }); }
-      b.box('plain', 0.46, 0.08, 0.27, 0, 0.8, 0, { c: 0x2a1d14 });
+      if (L.vest) {
+        // Fitted open waistcoat: the neckline and opening are actual edges.
+        const vp=[],vu=[],vi=[],rows=9,cols=32;
+        for(let j=0;j<=rows;j++)for(let k=0;k<=cols;k++){
+          const a=.06+k/cols*(TAU-.12),t=j/rows,top=1.35-.28*Math.pow(Math.max(0,Math.cos(a)),4),y=lerp(.85,top,t),rx=lerp(.202,.214,smooth(.87,1.23,y)),rz=lerp(.15,.165,smooth(.87,1.2,y));
+          vp.push(Math.sin(a)*rx,y,Math.cos(a)*rz-.008);vu.push(k/cols,t);
+          if(j&&k<cols){const v=j*(cols+1)+k;vi.push(v,v-cols-1,v+1,v+1,v-cols-1,v-cols);}
+        }
+        const vest=new THREE.BufferGeometry();vest.setAttribute('position',new THREE.Float32BufferAttribute(vp,3));vest.setAttribute('uv',new THREE.Float32BufferAttribute(vu,2));vest.setIndex(vi);vest.computeVertexNormals();b.add('cloth',vest,{c:L.vest});
+        for (const side of [-1,1]) {
+          b.beam('cloth', [side*.035,1.08,.169],[side*.13,1.32,.140],.023,{c:L.vest,t2:.028});
+          b.box('cloth', 0.095, 0.035, 0.018, side*.12, .94, .151, {c:L.vest});
+        }
+      } else for (const side of [-1,1]) b.curve('plain', [[side*.12,.85,.10],[side*.15,1.17,.13],[side*.17,1.34,.075]], [.022,.022], {c:0x5b4835});
+      b.loft('plain', [[0.78,0.19,0.12],[0.85,0.194,0.126]], 0, 0, 0, {c:0x49392a,seg:16});
+      b.box('metal', .065,.052,.022,0,.795,.13,{c:0xb49b66}); b.box('plain',.038,.029,.026,0,.807,.132,{c:0x49392a});
+      for (let k=0;k<4;k++) b.ball('metal',.012,.045,.95+k*.073,L.vest?.172:.148,{c:0xa99a77,smooth:true});
+      for (const side of [-1,1]) b.gable('cloth',.078,.085,1.40,.075,{x:side*.065,c:0xd9cfb8,rx:Math.PI,rz:side*.22});
       if (female) {
-        b.add('plain', new THREE.CylinderGeometry(0.2, 0.36, 0.62, 10), { y: 0.56, c: L.pants });
-        b.box('plain', 0.3, 0.55, 0.03, 0, 0.3, 0.3, { c: 0xf1ece0, rx: -0.2 });
-        b.box('plain', 0.3, 0.14, 0.27, 0, 1.2, 0, { c: L.shirt });
-      } else b.box('plain', 0.44, 0.22, 0.25, 0, 0.62, 0, { c: L.pants });
-      if (L.cape) b.add('plain', new THREE.CylinderGeometry(0.2, 0.42, 0.95, 9), { y: 0.95, c: L.cape });
-      if (look === 'haendler') { b.box('wood', 0.5, 0.8, 0.3, 0, 0.8, -0.3, { c: 0x8a6a45 }); b.box('plain', 0.46, 0.2, 0.3, 0, 1.6, -0.3, { c: 0xb8554a }); b.box('plain', 0.4, 0.25, 0.25, 0, 1.8, -0.3, { c: 0xd9c79a }); }
+        b.loft('cloth', [[.28,.34,.26],[.38,.33,.24],[.57,.28,.21],[.75,.20,.14],[.84,.18,.12]],0,0,0,{c:L.pants,seg:20});
+        for(let k=0;k<9;k++){const a=k/9*Math.PI; b.curve('plain',[[Math.cos(a)*.19,.76,Math.sin(a)*.145],[Math.cos(a)*.26,.52,Math.sin(a)*.21],[Math.cos(a)*.33,.30,Math.sin(a)*.26]],[.012,.018],{c:0x425c6b});}
+        // Die Schürze folgt der Rockoberfläche und schneidet weder Falten noch Saum.
+        const ap=[],au=[],ai=[],rows=[[.31,.19,.335,.255],[.48,.18,.30,.23],[.64,.15,.25,.185],[.79,.105,.19,.135]];
+        rows.forEach((r,j)=>{for(let k=0;k<=8;k++){const x=(k/8-.5)*r[1]*2;ap.push(x,r[0],Math.sqrt(Math.max(0,1-x*x/(r[2]*r[2])))*r[3]+.02);au.push(k/8,j/3);if(j&&k<8){const v=j*9+k;ai.push(v,v-9,v+1,v+1,v-9,v-8);}}});
+        const apron=new THREE.BufferGeometry();apron.setAttribute('position',new THREE.Float32BufferAttribute(ap,3));apron.setAttribute('uv',new THREE.Float32BufferAttribute(au,2));apron.setIndex(ai);apron.computeVertexNormals();b.add('cloth',apron,{c:0xe7ddc6});
+      } else b.loft('cloth', [[.65,.18,.11],[.73,.19,.12],[.82,.18,.115]],0,0,0,{c:L.pants});
+      if(L.cape) {
+        // Offener Mantel über Schultern und Rücken, die Vorderseite bleibt frei.
+        const geo=new THREE.CylinderGeometry(.21,.36,.91,18,4,true,Math.PI*.48,Math.PI*1.04);
+        b.add('cloth',geo,{y:.96,z:-.05,c:L.cape});
+        b.curve('cloth',[[-.18,1.3,-.03],[0,1.34,-.16],[.18,1.3,-.03]],[.045,.045],{c:L.cape});
+      }
+      if(look==='haendler'){b.box('wood',.44,.68,.27,0,.89,-.27,{c:0x806847});b.soft('plain',.46,.22,.30,0,1.56,-.27,{c:0x8e5145});b.soft('plain',.35,.2,.26,0,1.77,-.27,{c:0xc2b395});}
     }));
     const head = partMesh(b => {
-      b.cyl('plain', 0.06, 0.07, 0.08, 0, 0, 0, { c: SKIN, seg: 6 });
-      b.ball('plain', 0.165, 0, 0.21, 0, { c: SKIN, detail: 1 });
-      b.box('plain', 0.04, 0.05, 0.05, 0, 0.19, 0.16, { c: 0xd49a78 });
-      for (const s of [-1, 1]) b.box('plain', 0.03, 0.03, 0.02, s * 0.06, 0.25, 0.15, { c: 0x1d1612 });
-      b.ball('plain', 0.172, 0, 0.245, -0.03, { c: L.hair, detail: 1, sy: 0.9 });
-      if (female) { for (const s of [-1, 1]) { b.cyl('plain', 0.04, 0.03, 0.34, s * 0.15, -0.08, 0.02, { c: L.hair, seg: 6 }); b.ball('plain', 0.04, s * 0.15, -0.1, 0.02, { c: 0xa3242b, detail: 0 }); } b.ball('plain', 0.06, 0, 0.36, -0.08, { c: L.hair, detail: 0 }); }
-      if (L.beard) b.ball('plain', 0.12, 0, 0.12, 0.08, { c: L.beard, detail: 1, sy: 1.1, sz: 0.8 });
-      if (L.hat) {
-        const wide = look === 'hirte' ? 0.34 : 0.27;
-        b.cyl('plain', wide, wide, 0.03, 0, 0.33, 0, { c: L.hat, seg: 12 }); b.cyl('plain', 0.13, 0.17, look === 'haendler' ? 0.24 : 0.15, 0, 0.35, 0, { c: L.hat, seg: 10 });
-        if (look === 'sepp') { b.box('plain', 0.02, 0.2, 0.06, 0.14, 0.4, -0.02, { c: 0xe8e4d8, rz: -0.3 }); b.cyl('plain', 0.172, 0.172, 0.04, 0, 0.36, 0, { c: 0xb8862e, seg: 10 }); }
+      b.soft('plain',.052,.008,.012,0,.14,.096,{c:0x9d7060});
+      for(const side of [-1,1]) {
+        b.soft('plain',.045,.077,.04,side*.125,.17,-.005,{c:skin});b.soft('plain',.02,.04,.02,side*.143,.185,.002,{c:0xb7866e});
+        b.soft('plain',.030,.012,.009,side*.052,.237,.098,{c:0xafa08b});b.ball('plain',.006,side*.052,.243,.104,{c:0x453e30,smooth:true});
+        b.beam('plain',[side*.03,.264,.098],[side*.075,.265,.083],.008,{c:L.hair,t2:.018});
+        b.soft('plain',.034,.007,.010,side*.052,.252,.098,{c:skin});
       }
-    }); head.position.y = 1.34; body.add(head);
+      // Haarkappe mit freier Stirn statt einer Kugel vor dem Gesicht.
+      b.add('plain',new THREE.SphereGeometry(.121,24,14,0,TAU,0,Math.PI*.52),{y:.252,z:-.018,sy:1.04,c:L.hair});
+      b.soft('plain',.225,.17,.07,0,.17,-.103,{c:L.hair});
+      if(!L.hat)for(let k=-3;k<=3;k++){const x=k*.026;b.curve('plain',[[x,.305,.078-Math.abs(x)*.25],[x*.86,.368,.025],[x*.72,.359,-.06],[x*.77,.29,-.116]],[.002,.003,.001],{c:C(L.hair).clone().multiplyScalar(.68+Math.abs(k)*.06).getHex()});}
+      if(female){for(const side of [-1,1]){b.curve('plain',[[side*.11,.25,-.035],[side*.145,.10,-.01],[side*.14,-.07,.04]],[.032,.023,.014],{c:L.hair});b.ball('plain',.025,side*.14,-.06,.04,{c:0x8e3d39,smooth:true});}}
+      if(L.beard){b.loft('plain',[[.065,.025,.02,.08],[.10,.075,.037,.082],[.16,.098,.035,.082]],0,0,0,{c:L.beard});for(const side of [-1,1])b.soft('plain',.062,.025,.028,side*.028,.151,.12,{c:L.beard});}
+      if(L.hat){const wide=look==='hirte'?.29:.235;
+        b.add('cloth',new THREE.SphereGeometry(wide,20,6,0,TAU,0,Math.PI),{y:.34,sy:.085,sz:.87,c:L.hat});
+        b.loft('cloth',[[.345,.147,.13],[.38,.145,.125],[.49,.117,.108],[.51,.075,.075],[.512,.001,.001]],0,0,0,{c:L.hat,seg:18});
+        b.loft('plain',[[.365,.147,.132],[.395,.142,.126]],0,0,0,{c:0x594734,seg:18});
+        if(look==='sepp')b.soft('plain',.045,.23,.015,.13,.40,-.02,{c:0xc2c0a3,rz:-.35});
+      }
+    }); head.add(Actors.face(skin));head.scale.setScalar(.78);head.position.y=1.41;body.add(head);
     // Werkzeuge & Traglasten
     const props = {};
     const prop = (name, parent, fn, x, y, z) => { const g = partMesh(fn); g.position.set(x, y, z); g.visible = false; parent.add(g); props[name] = g; };
@@ -1280,13 +1468,14 @@ const Models = (() => {
     prop('korb', body, b => { b.cyl('plain', 0.2, 0.15, 0.2, 0, 0, 0, { c: 0xa9844e, seg: 9 }); b.ball('plain', 0.18, 0, 0.2, 0, { sy: 0.5, c: 0x2d1438, detail: 1 }); }, 0, 0.9, 0.38);
     prop('stamm', body, b => { b.cyl('wood', 0.12, 0.13, 1.7, 0, 0, 0, { rx: Math.PI / 2, y: 0, c: 0x6a4a30, seg: 7 }); }, 0.26, 1.5, 0);
     if (look === 'hirte') props.staff.visible = true;
+    Actors.humanSkin(root,body,armL,armR,legL,legR,L);
     root.scale.setScalar(1.22);
     return { root, body, legL, legR, armL, armR, head, props, look, t: r() * 10, lastCarry: null };
   }
   function animateHuman(h, anim, dt, carry, speed) {
     h.t += dt * (anim === 'walk' || anim === 'carry' ? speed : 1);
     const t = h.t, P = h.props;
-    let lL = 0, lR = 0, aL = 0, aR = 0, aLz = 0.06, aRz = -0.06, by = 0, lean = 0, hx = 0, hy = 0;
+    let lL = 0, lR = 0, aL = 0, aR = 0, aLz = -0.06, aRz = 0.06, by = 0, lean = 0, hx = 0, hy = 0;
     let tool = h.look === 'hirte' ? 'staff' : null;
     switch (anim) {
       case 'walk': case 'carry': { const s = Math.sin(t * 9.5); lL = s * 0.6; lR = -s * 0.6; aL = -s * 0.5; aR = s * 0.5; by = Math.abs(Math.cos(t * 9.5)) * 0.035; lean = 0.05;
@@ -1304,6 +1493,11 @@ const Models = (() => {
     }
     const k = Math.min(1, dt * 14);
     h.legL.rotation.x = lerp(h.legL.rotation.x, lL, k); h.legR.rotation.x = lerp(h.legR.rotation.x, lR, k);
+    const walking = anim === 'walk' || anim === 'carry', phase = Math.sin(t * 9.5);
+    for (const [leg, sign] of [[h.legL, 1], [h.legR, -1]]) if (leg.userData.knee) {
+      const bend = anim === 'milk' ? 1.3 : walking ? Math.max(0, -phase * sign) * 0.72 : 0.035;
+      leg.userData.knee.rotation.x = lerp(leg.userData.knee.rotation.x, bend, k);
+    }
     h.armL.rotation.x = lerp(h.armL.rotation.x, aL, k); h.armR.rotation.x = lerp(h.armR.rotation.x, aR, k);
     h.armL.rotation.z = lerp(h.armL.rotation.z, aLz, k); h.armR.rotation.z = lerp(h.armR.rotation.z, aRz, k);
     h.body.position.y = lerp(h.body.position.y, by, k); h.body.rotation.x = lerp(h.body.rotation.x, lean, k);
@@ -1313,46 +1507,8 @@ const Models = (() => {
   }
 
   // --------------------------------- Tiere ---------------------------------
-  function quadruped(kind, hue = 0) {
-    const cow = kind === 'cow';
-    const coat = cow ? [0x8a5230, 0xa3683a, 0x6a4028][hue % 3] : 0x75614d, white = 0xf1ebe0, dark = cow ? 0x3a2a20 : 0x3d3026;
-    const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
-    const LH = cow ? 0.72 : 0.85, BY = LH + (cow ? 0.42 : 0.36), BL = cow ? 0.95 : 0.85;
-    body.add(partMesh(b => {
-      b.ball('plain', 0.5, 0, BY, 0, { sx: cow ? 0.98 : 0.8, sy: cow ? 0.92 : 0.8, sz: BL * 2, c: coat, detail: 2 });
-      if (cow) {
-        const r = mulberry32(hue * 7 + 3);
-        b.ball('plain', 0.4, 0, BY - 0.18, 0.1, { sx: 1.0, sy: 0.75, sz: 1.9, c: white, detail: 1 });
-        for (let i = 0; i < 4; i++) { const sd = i % 2 ? 1 : -1; b.ball('plain', 0.2 + r() * 0.12, sd * (0.3 + r() * 0.08), BY + (r() - 0.35) * 0.3, (r() - 0.5) * 1.3, { sx: 0.75, sy: 1.1 + r() * 0.5, sz: 1.2 + r() * 0.6, c: white, detail: 1 }); }
-        b.ball('plain', 0.17, 0, LH + 0.02, -0.5, { c: 0xe8a9a0, detail: 1 });
-        b.ball('plain', 0.2, 0, BY + 0.38, 0.62, { sx: 0.9, sy: 0.6, sz: 1.2, c: coat, detail: 1 });
-      } else {
-        b.box('plain', 0.86, 0.08, 0.9, 0, BY + 0.36, -0.05, { c: 0x8c2f25 });
-        for (const s of [-1, 1]) { b.box('wood', 0.3, 0.5, 0.7, s * 0.52, BY - 0.1, -0.05, { c: 0x8a6a45 }); b.ball('plain', 0.24, s * 0.5, BY + 0.5, -0.1, { sy: 0.8, c: 0xcbb98f, detail: 1 }); }
-        b.cyl('plain', 0.14, 0.14, 0.9, 0, 0, 0, { rz: Math.PI / 2, y: BY + 0.62, z: 0.25, c: 0x5a6b8a, seg: 8 });
-        b.box('plain', 0.07, 0.3, 0.5, 0, BY + 0.3, 0.7, { c: dark });
-      }
-    }));
-    const leg = (sx, z, front) => { const g = partMesh(b => {
-      b.box('plain', 0.15, LH * 0.55, 0.17, 0, -LH * 0.55, 0, { c: coat }); b.box('plain', 0.12, LH * 0.38, 0.13, 0, -LH * 0.93, 0, { c: cow ? white : coat }); b.box('plain', 0.14, 0.08, 0.16, 0, -LH, 0, { c: dark });
-    }); g.position.set(sx * (cow ? 0.27 : 0.22), LH, z); root.add(g); return g; };
-    const legs = [leg(-1, BL * 0.72, 1), leg(1, BL * 0.72, 1), leg(-1, -BL * 0.72, 0), leg(1, -BL * 0.72, 0)];
-    const head = partMesh(b => {
-      b.ball('plain', 0.2, 0, 0.1, 0.25, { sx: 1.0, sy: 1.0, sz: 1.6, c: coat, detail: 1 });
-      b.ball('plain', 0.2, 0, 0.02, 0.55, { sx: 0.85, sy: 0.85, sz: 1.2, c: cow ? white : coat, detail: 1 });
-      b.ball('plain', 0.13, 0, -0.03, 0.78, { sx: 1.1, sy: 0.9, sz: 0.8, c: cow ? 0xe8b0a6 : dark, detail: 1 });
-      for (const s of [-1, 1]) {
-        b.box('plain', 0.03, 0.04, 0.03, s * 0.15, 0.12, 0.52, { c: 0x16110d });
-        if (cow) { b.add('plain', new THREE.ConeGeometry(0.04, 0.22, 6), { x: s * 0.2, y: 0.3, z: 0.28, rz: -s * 0.9, c: 0xe6dcc8 }); b.ball('plain', 0.08, s * 0.25, 0.14, 0.24, { sx: 1.3, sy: 0.5, c: coat, detail: 0 }); }
-        else b.box('plain', 0.07, 0.3, 0.05, s * 0.1, 0.25, 0.2, { c: coat, rz: -s * 0.2 });
-      }
-      if (cow) { b.box('plain', 0.3, 0.06, 0.08, 0, -0.16, 0.2, { c: 0x5a3e28 }); b.cyl('metal', 0.07, 0.11, 0.16, 0, -0.34, 0.2, { c: 0xc9a23a, seg: 8 }); }
-    }); head.position.set(0, BY + 0.3, BL * 0.82); body.add(head);
-    const tail = partMesh(b => { b.box('plain', 0.04, 0.6, 0.04, 0, -0.6, 0, { c: coat }); b.ball('plain', 0.06, 0, -0.64, 0, { c: dark, detail: 0, sy: 1.6 }); });
-    tail.position.set(0, BY + 0.3, -BL * 0.98); body.add(tail);
-    root.scale.setScalar(cow ? 1.12 : 1.1);
-    return { root, body, legs, head, tail, t: Math.random() * 10 };
-  }
+  function quadruped(kind, hue = 0) { return Actors.animal(kind, hue); }
+  function canine(kind, seed = 0) { return Actors.animal(kind, seed); }
   function animateQuad(q, anim, dt, speed) {
     q.t += dt * (anim === 'walk' || anim === 'run' ? speed : 1);
     const t = q.t, k = Math.min(1, dt * 8);
@@ -1364,6 +1520,10 @@ const Models = (() => {
     const s = Math.sin(t * f) * amp;
     q.legs[0].rotation.x = lerp(q.legs[0].rotation.x, s, k); q.legs[3].rotation.x = lerp(q.legs[3].rotation.x, s, k);
     q.legs[1].rotation.x = lerp(q.legs[1].rotation.x, -s, k); q.legs[2].rotation.x = lerp(q.legs[2].rotation.x, -s, k);
+    if (q.skinned) q.legs.forEach((leg, i) => {
+      const swing = Math.sin(t * f + (i === 0 || i === 3 ? 0 : Math.PI));
+      leg.userData.knee.rotation.x = lerp(leg.userData.knee.rotation.x, Math.max(0, -swing) * amp * .85 * (leg.userData.front ? 1 : -1), k);
+    });
     q.head.rotation.x = lerp(q.head.rotation.x, hx, k * 0.5); q.head.rotation.y = lerp(q.head.rotation.y, hy, k * 0.5);
     q.tail.rotation.z = Math.sin(t * 2.3) * 0.35; q.tail.rotation.x = 0.15 + Math.sin(t * 1.7) * 0.1;
     q.body.position.y = by;
@@ -1389,5 +1549,5 @@ const Models = (() => {
     g.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.material = M.ghostOk; o.renderOrder = 5; } });
     return g;
   }
-  return { initMaterials, building, human, animateHuman, quadruped, animateQuad, bush, cheeseWheel, ghost, MB, B, LV, ANNEX, ANNEX_SLOTS, annexes, scaffold, floaters, LOOKS, C, partMesh, get M() { return M; } };
+  return { initMaterials, building, human, animateHuman, quadruped, canine, animateQuad, bush, cheeseWheel, ghost, MB, B, LV, ANNEX, ANNEX_SLOTS, annexes, scaffold, floaters, LOOKS, C, partMesh, get M() { return M; } };
 })();

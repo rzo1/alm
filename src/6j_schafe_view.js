@@ -116,22 +116,12 @@
   const FLEECE = [0xf4efe2, 0xe9e1cf, 0xd8d0c0, 0x8a7a68].map(c => new THREE.Color(c)), BARE = [0xe6d6c8, 0xdccdbd, 0xd0c4b6, 0x9a8878].map(c => new THREE.Color(c));
   let wool = null, bare = null, cap = 0, geoW = null, geoB = null;
   const dummy = new THREE.Object3D(); dummy.rotation.order = 'YXZ';
-  function sheepGeo(shorn) {
-    const b = new Models.MB(), face = 0x3a3028;
-    if (shorn) b.ball('plain', 0.26, 0, 0.5, -0.02, { sx: 0.85, sy: 0.85, sz: 1.45, c: 0xffffff, detail: 1 });
-    else {
-      b.ball('plain', 0.36, 0, 0.55, -0.03, { sx: 0.92, sy: 0.88, sz: 1.3, c: 0xffffff, detail: 1 });
-      b.ball('plain', 0.2, 0, 0.72, 0.24, { c: 0xffffff, detail: 0 }); b.ball('plain', 0.17, 0, 0.6, -0.48, { c: 0xffffff, detail: 0 });
-    }
-    b.ball('plain', 0.13, 0, 0.7, 0.5, { sx: 0.85, sy: 0.9, sz: 1.35, c: face, detail: 0 });
-    for (const s of [-1, 1]) { b.box('plain', 0.12, 0.03, 0.06, s * 0.14, 0.74, 0.42, { c: face, rz: -s * 0.4 }); b.box('plain', 0.06, 0.3, 0.06, s * 0.13, 0, 0.26, { c: face }); b.box('plain', 0.06, 0.3, 0.06, s * 0.13, 0, -0.3, { c: face }); }
-    return b.build().children[0].geometry;
-  }
+  function sheepGeo(shorn) { return Actors.farm('sheep', shorn); }
   function makeFlock(n) {
     for (const m of [wool, bare]) if (m) { Gfx.scene.remove(m); m.dispose(); }
     if (!geoW) { geoW = sheepGeo(false); geoB = sheepGeo(true); Gfx.share(geoW); Gfx.share(geoB); } cap = n;
-    const mk = geo => { const m = new THREE.InstancedMesh(geo, Models.M.plain, n); m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; m.count = 0; for (let i = 0; i < n; i++) m.setColorAt(i, FLEECE[0]); Gfx.scene.add(m); return m; };
-    wool = mk(geoW); bare = mk(geoB);
+    const mk = (geo,mat) => { const m = new THREE.InstancedMesh(geo, mat, n); m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; m.count = 0; for (let i = 0; i < n; i++) m.setColorAt(i, FLEECE[0]); Gfx.scene.add(m); return m; };
+    wool = mk(geoW,Models.M.wool); bare = mk(geoB,Models.M.fur);
   }
   function updateSheep(S, dt) {
     const T = GfxCore.U.uTime.value, list = S.sheep;
@@ -152,23 +142,16 @@
   // ---------------------------------- Hund ---------------------------------
   const dogObj = new Map();
   function makeDog(d) {
-    const root = new THREE.Group(); root.rotation.order = 'YXZ';
-    const body = Models.partMesh(b => {
-      b.ball('plain', 0.2, 0, 0.5, 0, { sx: 0.85, sy: 0.85, sz: 1.9, c: 0x1d1a18, detail: 1 });
-      b.ball('plain', 0.17, 0, 0.47, 0.22, { sx: 0.9, sy: 0.9, sz: 1.0, c: 0xf1ebe0, detail: 0 });          // weiße Brust
-      b.ball('plain', 0.14, 0, 0.7, 0.42, { sx: 0.9, sy: 0.9, sz: 1.1, c: 0x1d1a18, detail: 0 });
-      b.box('plain', 0.1, 0.09, 0.2, 0, 0.62, 0.58, { c: 0xf1ebe0 }); b.box('plain', 0.05, 0.04, 0.04, 0, 0.7, 0.68, { c: 0x16110d });
-      for (const s of [-1, 1]) { b.box('plain', 0.06, 0.12, 0.04, s * 0.09, 0.8, 0.38, { c: 0x1d1a18, rz: s * 0.3 }); b.box('plain', 0.07, 0.34, 0.07, s * 0.1, 0, 0.26, { c: 0xf1ebe0 }); b.box('plain', 0.07, 0.34, 0.07, s * 0.1, 0, -0.26, { c: 0x1d1a18 }); }
-    });
-    const tail = Models.partMesh(b => { b.box('plain', 0.06, 0.06, 0.34, 0, 0, -0.17, { c: 0x1d1a18 }); b.box('plain', 0.07, 0.07, 0.1, 0, 0, -0.38, { c: 0xf1ebe0 }); });
-    tail.position.set(0, 0.56, -0.36); root.add(body); root.add(tail); root.scale.setScalar(1.25); Gfx.scene.add(root);
-    const o = { root, body, tail, ry: d.hd }; dogObj.set(d.id, o); return o;
+    const o = Models.canine('dog', d.id); o.ry = d.hd; Gfx.scene.add(o.root); dogObj.set(d.id, o); return o;
   }
+
   function updateDogs(S, dt) {
     const T = GfxCore.U.uTime.value;
     for (const d of S.dogs) {
       const o = dogObj.get(d.id) || makeDog(d), r = o.root.rotation;
       o.ry = angLerp(o.ry, d.hd, Math.min(1, dt * 10));
+      Models.animateQuad(o, d.anim === 'run' ? 'run' : d.anim === 'walk' ? 'walk' : 'idle', dt, 1);
+      if (d.anim === 'sit' || d.anim === 'lie') for (let i=0;i<4;i++) o.legs[i].rotation.x = lerp(o.legs[i].rotation.x, i < 2 ? (d.anim === 'lie' ? -1.15 : 0.1) : 1.2, Math.min(1,dt*8));
       let y = Terrain.h(d.x, d.z), pitch = 0, low = 0;
       if (d.anim === 'run') { y += Math.abs(Math.sin(T * 16 + d.id)) * 0.12; pitch = Math.sin(T * 16 + d.id) * 0.1; }
       else if (d.anim === 'walk') y += Math.abs(Math.sin(T * 9 + d.id)) * 0.03;
