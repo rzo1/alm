@@ -30,7 +30,7 @@
       b.box('wood', 0.2, 0.04, 0.04, -0.08, -0.55, 0.02, { c: 0x5a4330 });
       b.box('metal', 0.8, 0.02, 0.11, -0.38, -1.26, 0.06, { c: 0xb9bcc0, ry: -0.2 });
     });
-    sense.position.set(0, -0.56, 0); sense.visible = false; h.armR.add(sense);
+    sense.position.set(0, -0.56, 0); sense.visible = false; Models.hold(h,'R',sense);
     const heu = part(b => {
       b.ball('plain', 0.34, 0, 0, 0, { sx: 1.25, sy: 0.8, c: HAY, detail: 1 }); b.ball('plain', 0.24, 0.12, 0.2, -0.05, { c: HAY2, detail: 1 });
       b.box('plain', 0.9, 0.04, 0.5, 0, 0, 0, { c: 0x6b4c30 });

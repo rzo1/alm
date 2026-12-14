@@ -172,7 +172,7 @@
     const rope = Models.partMesh(b => { for (let i = 0; i < 3; i++) b.add('plain', new THREE.TorusGeometry(0.2 + i * 0.012, 0.022, 5, 12), { x: (i - 1) * 0.03, y: 0, z: 0, c: 0xd9c79a }); });
     rope.position.set(-0.1, 1.08, 0.02); rope.rotation.set(0.25, 0, 0.9); rope.scale.set(1, 1.35, 1); h.body.add(rope);
     const axe = Models.partMesh(b => { b.box('wood', 0.035, 0.035, 0.85, 0, -0.02, 0.2, { c: 0x7d6044 }); b.box('metal', 0.3, 0.035, 0.05, 0.03, -0.02, 0.62, { c: 0x9a9da2 }); b.box('metal', 0.03, 0.03, 0.1, 0, -0.02, -0.26, { c: 0x9a9da2 }); });
-    axe.position.set(0, -0.56, 0); h.armR.add(axe);
+    axe.position.set(0, -0.56, 0); Models.hold(h,'R',axe);
   }
 
   // Seilschaft: ein rotes Bergseil vom Bergführer zum ersten Gast und von Gast zu Gast (Stücke werden wiederverwendet). Es hängt leicht

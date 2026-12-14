@@ -9,9 +9,10 @@ Die zuvor untersuchten Download-Kandidaten wurden nicht in den Spiel-Build einge
 | Organische Oberflächen und Hautgewichte | Neu im Projekt implementiertes Oberflächennetz aus mathematischen Körpern; `src/33_organic.js`. Keine importierten Meshes oder externen Meshing-Tabellen. |
 | Kühe, Esel, Hunde, Wölfe, Rehe und Gämsen | Eigene anatomische Maße, Fellfarben, Skelettdefinitionen und Details in `src/35_actors.js`; Lauf-, Fress- und Fluchtbewegungen in `src/34_models.js` und `src/65_nahrung_view.js`. |
 | Schweine, Schafe und Hennen | Eigene Körperformen in `src/35_actors.js` und `src/69_hof_view.js`; Instanzdarstellung in den jeweiligen Tiermodulen. |
-| Menschen | Eigene Gesichtsflächen, Kleidung, Gelenke und Accessoires in `src/34_models.js` und `src/35_actors.js`. |
+| Menschen | Eigene Gesichtsflächen mit modellierten Lidern, Ohren, Haaren und Bärten, angepasste Kleidung und Stiefel in `src/35_characters.js`; Farbvarianten und Werkzeuge in `src/34_models.js`. Ellbogen, Handgelenke, Griffverformung und Rockgewichte entstehen im Projektcode. |
+| Haut-, Haar-, Leder- und Augentexturen | Mathematisch und per Canvas erzeugte Poren, Strähnen, Narbung und Iriszeichnung in `src/35_characters.js`; keine Fotografien, Scans oder heruntergeladenen Texturkarten. |
 | Gebäude, Bäume, Materialien | Prozedurale Geometrie und Texturerzeugung in den vorhandenen Projektmodulen, insbesondere `src/32_gfx_world.js` und `src/34_models.js`. |
-| Vergleichsbilder | Browser-Renderings der Projektmodelle durch `tools/probe-assets.mjs`; keine Konzeptbilder oder fotografischen Vorlagen. |
+| Vergleichsbilder | Browser-Renderings der Projektmodelle durch `tools/probe-assets.mjs` und `tools/probe-characters.mjs`; keine Konzeptbilder oder fotografischen Vorlagen. |
 
 Die Modell- und Texturdaten entstehen beim Ausführen des Projektcodes. `node build.mjs`
 bündelt diesen Code weiterhin in die eigenständige `index.html`; es gibt keinen

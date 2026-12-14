@@ -94,7 +94,7 @@
       b.cyl('plain', 0.08, 0.08, 0.42, 0, 0, 0, { rz: Math.PI / 2, y: 1.37, z: -0.22, c: 0x9a8a62, seg: 8 });
     }));
     let stick = null;
-    if (g.v % 3 !== 1) { stick = Models.partMesh(b => b.cyl('wood', 0.02, 0.026, 1.35, 0, -0.95, 0.07, { c: 0x6b4c30, seg: 6 })); stick.position.set(0, -0.56, 0); h.armR.add(stick); }
+    if (g.v % 3 !== 1) { stick = Models.partMesh(b => b.cyl('wood', 0.02, 0.026, 1.35, 0, -0.95, 0.07, { c: 0x6b4c30, seg: 6 })); stick.position.set(0, -0.56, 0); Models.hold(h,'R',stick); }
     const o = { h, y: null, stick };
     Gfx.scene.add(h.root); objs.set(g.id, o);
     return o;

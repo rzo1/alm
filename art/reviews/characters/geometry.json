@@ -1,0 +1,34 @@
+[
+  {
+    "look": "sepp",
+    "triangles": 55428
+  },
+  {
+    "look": "vroni",
+    "triangles": 68592
+  },
+  {
+    "look": "knecht",
+    "triangles": 46288
+  },
+  {
+    "look": "soeldner",
+    "triangles": 52648
+  },
+  {
+    "look": "hirte",
+    "triangles": 49016
+  },
+  {
+    "look": "haendler",
+    "triangles": 55116
+  },
+  {
+    "look": "wanderer",
+    "triangles": 47464
+  },
+  {
+    "look": "sauhirt",
+    "triangles": 52648
+  }
+]

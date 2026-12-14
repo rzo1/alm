@@ -32,6 +32,7 @@ const KadaverView = (() => {
   // Abgedunkelte Kopien der gemeinsamen Materialien (Stufe 1 = tot, 2 = verwest); je Ausgangsmaterial nur eine Kopie
   const darkCache = new Map();
   function darkMat(m, lvl) {
+    if (Array.isArray(m)) return m.map(material => darkMat(material, lvl));
     const key = m.uuid + ':' + lvl; let d = darkCache.get(key);
     if (!d) {
       d = m.clone();

@@ -30,7 +30,7 @@ const ZombieView = (() => {
       b.box('plain', 0.1, 0.16, 0.02, (r() - 0.5) * 0.25, 0.66, 0.135, { c: 0x23201b, rz: 0.4 }); b.box('plain', 0.08, 0.12, 0.02, (r() - 0.5) * 0.3, 0.9, -0.135, { c: 0x2a1512 });
     }));
     // fahl glimmende Augen
-    for (const s of [-1, 1]) { const e = new THREE.Mesh(eyeGeo, big ? eyeMatRed : eyeMat); e.position.set(s * 0.052, 0.243, 0.106); e.scale.set(.46, .22, .22); o.head.add(e); }
+    for (const p of o.head.userData.eyeAnchors) { const e = new THREE.Mesh(eyeGeo, big ? eyeMatRed : eyeMat); e.position.set(p[0], p[1], p[2] + .001); e.scale.set(.46, .22, .22); o.head.add(e); }
     o.root.scale.multiplyScalar(big ? 1.3 : u.kind === 'laeufer' ? 0.95 : 1);
     o.rise0 = u.state === 'rise' ? Math.max(0.5, u.t) : 0; o.dying = -1; o.dust = 0; o.seen = frame; o.sc = o.root.scale.x;
     o.root.position.set(u.x, Terrain.h(u.x, u.z), u.z); o.root.rotation.y = u.hd;

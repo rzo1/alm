@@ -420,14 +420,22 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
   `fur` und `wool` ergänzen feine Fellfasern und Wollkräusel mit kachelbaren PBR-Karten; Schafe bleiben Instanznetze.
   Großflächige Materialalterung hängt an `GfxCore.U.uAssetDetail` und entfällt auf „Niedrig“.
   `Models.canine('dog' | 'wolf', seed)` liefert dasselbe animierte Grundgerüst wie `quadruped`.
-  Organische Hautnetze entstehen in `33_organic.js` aus eigenen Volumendefinitionen in `35_actors.js`.
+  Organische Hautnetze entstehen in `33_organic.js` aus eigenen Volumendefinitionen in `35_actors.js` (Tiere)
+  und `35_characters.js` (Menschen). Das Figurenmodul erzeugt außerdem Gesichter, Haare, Kleidung und eigene Materialtexturen.
   `Organic.sculpt(key, shapes, opt)` hält die Geometrie im Cache; der Schlüssel muss Form und Farbpalette eindeutig benennen.
   Bei mehreren Farbvarianten `Organic.tint(palettenschlüssel, grundform, colorAt)` verwenden: Positionen, Normalen und Gewichte bleiben geteilt.
   `Organic.bind` bindet diese Geometrie an ein eigenes Skelett je Figur. Die bisherigen Handles `body`, `head`, `legs`,
   `armL`/`armR` bleiben verwendbar; bei Vierbeinern und Menschen liegen Knie unter `leg.userData.knee`.
-  Hände und Werkzeuge hängen weiter am Arm. Die Bindepose hält die Ärmel vom Rumpf getrennt, damit keine Hautbrücken entstehen.
+  Menschen haben Ellbogen unter `arm.userData.elbow` und Handgelenke als `h.handL`/`h.handR`.
+  `Models.hold(h, 'L' | 'R', objekt)` hängt Werkzeug ans Handgelenk und rechnet bisherige Schulterkoordinaten
+  einmalig um (`y += .515`, `z -= .028`). Direkt in Handkoordinaten definierte Objekte mit `h.handR.add(objekt)`
+  anhängen und für die Griffanimation `objekt.userData.held = true` setzen. Hände verformen sich über ein Griff-Morphziel;
+  Tragen und Holzhacken nutzen eine Zweigelenk-Lösung für die Arme, Röcke folgen den Beinen über Hautgewichte.
+  Die Bindepose hält die Ärmel vom Rumpf getrennt, damit keine Hautbrücken entstehen.
   `tools/probe-assets.mjs` prüft Geometrie, Bindepose, normalisierte Hautgewichte und verformte Eckpunkte und rendert Referenz- und Bewegungstafeln;
   zusätzliche Test-Exporte existieren nur in seiner Browserantwort, nicht in der ausgelieferten HTML-Datei.
+  `tools/probe-characters.mjs` rendert Porträts, ganze Figuren und Arbeitsposen, prüft Handgelenk-Anbindungen
+  und verformte Eckpunkte einschließlich der Hände. `tools/compare-characters.mjs` erzeugt einen direkten Vorher/Nachher-Vergleich.
 - Figuren-Aussehen: `Models.LOOKS.name = rnd => ({ shirt, vest, pants, hair, sock, hat, beard, cape })`; Wechsel über `a.look = '…'; Bus.emit('agent:look', a)`.
 - Eigene Szenenobjekte: `Gfx.hooks.reset.push(S => …)` (alles neu aufbauen), `Gfx.hooks.update.push((S, dt, night) => …)`,
   `Gfx.hooks.pick.push((ray, test, sphereT, big) => test(sphereT(ray, x, y, z, radius) - 3, 'art', ref))`.

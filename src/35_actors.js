@@ -181,47 +181,5 @@ const Actors = (() => {
     }
     const result=b.build().children[0].geometry;result.userData.shared=true;return result;
   }
-  function humanSkin(root, body, armL, armR, legL, legR, L) {
-    const shapes = [E([0, .83, 0], [.175, .125, .11]), E([0, 1.02, 0], [.166, .21, .113]), E([0, 1.23, -.008], [.183, .17, .119]), E([0, 1.335, -.012], [.17, .082, .095]), E([0, 1.39, -.005], [.062, .08, .061])];
-    for (const [i, side] of [-1, 1].entries()) {
-      const armId = i + 1, legId = i ? 5 : 3, x = side * .105;
-      shapes.push(E([side * .205, 1.34, 0], [.078, .09, .085], armId,0,side*.30));
-      shapes.push(E([side * .271, 1.222, .007], [.063, .17, .070], armId,0,side*.30), E([side * .315, 1.079, .015], [.06, .075, .065], armId,0,side*.30), E([side * .345, .983, .026], [.058, .125, .063], armId,0,side*.30));
-      shapes.push(E([x, .755, 0], [.091, .175, .094], legId), S([x, .70, 0], [x, .45, .012], .082, .062, legId));
-      shapes.push(E([x, .29, -.008], [.06, .18, .061], legId + 1), S([x, .45, .012], [x, .10, 0], .052, .043, legId + 1));
-    }
-    const form = Organic.sculpt('human-clothes-shape', shapes, {step:.023,blend:.032,uvY:.9});
-    const geo = Organic.tint('human-clothes-' + L.shirt + '-' + L.pants + '-' + L.sock, form, (x, y, z) => {
-      const c = Models.C(y > .86 || Math.abs(x) > .21 ? L.shirt : y > .48 ? L.pants : L.sock).clone();
-      // Small folds, shadows beneath rolled cuffs and variation at knees/elbows.
-      const folds = .96 + .035 * Math.sin(y * 65 + x * 14 + z * 18) * Math.sin(z * 31 + y * 7);
-      return c.multiplyScalar(folds);
-    });
-    return Organic.bind(geo, Models.M.cloth, root, [body, armL, armR, legL, legL.userData.knee, legR, legR.userData.knee]);
-  }
-  function face(skin) {
-    // Anatomical facial planes on one continuous surface, with recessed sockets,
-    // a narrow nasal bridge, cheeks, philtrum, lips and a defined jaw.
-    const rings=[[.0,.046,.048,-.008],[.06,.057,.058,-.008],[.085,.06,.058,.012],[.11,.075,.069,.012],[.15,.095,.086,.004],[.20,.113,.098,-.006],[.255,.115,.100,-.013],[.31,.109,.094,-.017],[.355,.075,.065,-.018],[.38,.001,.001,-.018]];
-    const pos=[],uv=[],col=[],idx=[],rows=52,sides=48;
-    const bump=(x,y,cx,cy,wx,wy)=>Math.exp(-(((x-cx)/wx)**2+((y-cy)/wy)**2));
-    for(let j=0;j<=rows;j++) {
-      const y=j/rows*.38;let k=0;while(k<rings.length-2&&y>rings[k+1][0])k++;
-      const t=(y-rings[k][0])/(rings[k+1][0]-rings[k][0]);
-      const shape=q=>{const a=rings[Math.max(0,k-1)][q],b=rings[k][q],c=rings[k+1][q],d=rings[Math.min(rings.length-1,k+2)][q];return .5*(2*b+(-a+c)*t+(2*a-5*b+4*c-d)*t*t+(-a+3*b-3*c+d)*t*t*t);};
-      const rx=Math.max(.001,shape(1)),rz=Math.max(.001,shape(2)),zc=shape(3);
-      for(let i=0;i<=sides;i++) {
-        const a=i/sides*TAU,x=Math.sin(a)*rx,front=Math.max(0,Math.cos(a));let z=Math.cos(a)*rz+zc;
-        let d=.030*bump(x,y,0,.219,.016,.045)+.037*bump(x,y,0,.181,.022,.018)+.010*bump(x,y,0,.107,.041,.018);
-        d+=.007*bump(x,y,0,.148,.029,.006)+.006*bump(x,y,0,.135,.029,.007)-.004*bump(x,y,0,.155,.007,.012);
-        for(const s of [-1,1])d+=.008*bump(x,y,s*.061,.198,.032,.024)+.008*bump(x,y,s*.05,.267,.029,.013)-.014*bump(x,y,s*.05,.244,.020,.013);
-        z+=d*front*front;pos.push(x,y,z);uv.push(i/sides,j/rows);
-        const c=Models.C(skin).clone().lerp(Models.C(0xaf7766),.10*bump(Math.abs(x),y,.065,.187,.035,.025)*front);col.push(c.r,c.g,c.b);
-        if(j&&i<sides){const v=j*(sides+1)+i;idx.push(v,v-sides-1,v+1,v+1,v-sides-1,v-sides);}
-      }
-    }
-    const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setAttribute('color',new THREE.Float32BufferAttribute(col,3));geo.setIndex(idx);geo.computeVertexNormals();
-    const mesh=new THREE.Mesh(geo,Models.M.plain);mesh.castShadow=mesh.receiveShadow=true;return mesh;
-  }
-  return { animal, farm, humanSkin, face };
+  return { animal, farm };
 })();

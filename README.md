@@ -5,13 +5,16 @@ Alle Modelle, Texturen, Animationen, Klänge und die Musik entstehen prozedural 
 Die Herkunft der Grafikdaten und ihre bearbeitbaren Quellen stehen in [ASSET_PROVENANCE.md](ASSET_PROVENANCE.md).
 
 Die Darstellung verbindet fein gekörnte Lärchen-, Kalkstein- und Schindelmaterialien mit modellierten Dachkanten,
-Zimmermannsarbeit und bepflanzten Balkonen. Figuren tragen geformte Kleidung mit Stoffstruktur und haben
-ausgearbeitete Gesichter und bewegliche Knie. Zusammenhängende Hautnetze mit gewichteten Gelenken verbinden
+Zimmermannsarbeit und bepflanzten Balkonen. Figuren tragen angepasste Westen, gefaltete Röcke und geschnürte Lederstiefel.
+Geformte Gesichter haben eingelassene Augen, modellierte Lider, Haarsträhnen und Bärte. Ellbogen, greifende Hände
+und bewegliche Knie folgen den Arbeitsposen. Zusammenhängende Hautnetze mit gewichteten Gelenken verbinden
 Hals, Schultern und Gliedmaßen. Vieh und Wild haben eigene Körperformen, Fellzeichnung,
 Wolle, Ohren, Hörner und gespaltene Hufe; Hund und Wolf nutzen ein gemeinsames animiertes Grundgerüst.
 Die Oberfläche ist in dunklem Grün und Messing gehalten. Alle Details bleiben Bestandteil der Offline-Datei.
 
 [Vorher/Nachher-Vergleich](art/reviews/original-assets/comparison.html) · [Figuren und Tiere](art/reviews/original-assets/reference-sheet.png) · [Bewegungsposen](art/reviews/original-assets/poses-sheet.png)
+
+[Neuer Charaktervergleich](art/reviews/characters/comparison.html) · [Porträts](art/reviews/characters/portrait-sheet.png) · [Arbeitsposen](art/reviews/characters/poses-sheet.png)
 
 **Spielen:** https://rzo1.github.io/alm/ (oder `index.html` lokal im Browser öffnen)
 
@@ -154,7 +157,7 @@ Der Quelltext liegt getrennt nach Zuständigkeit in `src/` und wird von `build.m
 | `10_data.js` | Waren, Gebäude, Wetter, Jahreszeiten, **Kampagnen und datengetriebene Missionen** |
 | `20_sim.js` | Spiellogik ohne Grafik/DOM (Zustand ist reines JSON → Speichern/Laden) |
 | `30_gfx_core.js` – `36_gfx.js` | Renderer, Himmel, Tag/Nacht, Post-Processing; prozedurale PBR-Texturen, Gelände, Bach, Gras, Wald (Jahreszeiten, Nässe, Schnee); Modelle, Szene |
-| `33_organic.js`, `35_actors.js` | Eigene organische Netze und Hautgewichte; Anatomie, Gesichtsflächen, Fellzeichnung und Skelette der Figuren und Tiere |
+| `33_organic.js`, `35_actors.js`, `35_characters.js` | Eigene organische Netze und Hautgewichte; Tieranatomie und Fellzeichnung; Gesichter, Kleidung, Hände und Skelette der Figuren |
 | `50_audio.js` | Web-Audio: Atmosphäre, Glocken, Jodler, Ländler |
 | `60_ui.js`, `style.css` | Oberfläche |
 | `5b_seiten.js` | Bausteine gegen volle Fenster: Reiter, Blättern („Seite 1 / 3“), Klappabschnitte, Seiten im Infofenster, einheitliche Scrollbalken – geprüft mit `node tools/probe-menues.mjs <ordner>` (Desktop, Notebook, Handy hoch, iPad, Handy quer) |

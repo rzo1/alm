@@ -45,6 +45,15 @@ await ev(() => {
 });
 await page.waitForTimeout(1500);
 check('vier Liegende', await ev(() => ALM.Sim.kadaver.list().length === 4));
+check('Figuren mit Stoff und Leder werden vollständig abgedunkelt', await ev(() => {
+  let groups = 0, ok = true;
+  ALM.Gfx.scene.traverse(n => {
+    if (!n.isMesh || !Array.isArray(n.userData.km)) return;
+    groups++;
+    ok = ok && Array.isArray(n.material) && n.material.length === n.userData.km.length && n.material.every((m, i) => m.isMaterial && m !== n.userData.km[i] && Math.abs(m.color.r - .34) < 1e-8);
+  });
+  return ok && groups === 2;
+}));
 check('die alte Kuh verwest', await ev(() => P.k.rot === true));
 await shot(scen + '-01-kadaver');
 

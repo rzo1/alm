@@ -111,7 +111,7 @@ const GaudiView = (() => {
   function addLeut(l) {
     const h = Models.human(l.k === 'musi' ? 'musikant' : 'festgast', l.v % 9973), o = { h, inst: null, mug: null, y: null };
     if (l.k === 'musi') { o.inst = instMesh(l.inst); if (o.inst) h.body.add(o.inst); }
-    if (l.k !== 'musi' || l.inst === 'gstanzl') { o.mug = mugMesh(); o.mug.visible = false; h.armR.add(o.mug); }
+    if (l.k !== 'musi' || l.inst === 'gstanzl') { o.mug = mugMesh(); o.mug.visible = false; Models.hold(h,'R',o.mug); }
     Gfx.scene.add(h.root); objs.set(l.id, o);
     return o;
   }

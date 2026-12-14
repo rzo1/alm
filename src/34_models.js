@@ -40,6 +40,7 @@ const Models = (() => {
     M = {
       wood: std('wood', 1.0, 0.65, 0xf2ece2), timber: std('timber', 1.0, 0.7, 0xf2ece2), stone: std('stone', 1.0, 0.8, 0xf2f0ea), roof: std('shingle', 1.0, 0.9, 0xe6e2dc), plaster: std('plaster', 1.0, 0.6, 0xffffff),
       plain: Tex.weather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 })),
+      skin: Characters.materials().skin, hair: Characters.materials().hair, leather: Characters.materials().leather, felt: Characters.materials().felt,
       cloth: std('cloth', 1.0, 0.4, 0xffffff, false),
       fur: coatMaterial('fur',12,.18), wool: coatMaterial('wool',4,.55),
       hide: coatMaterial('fur',12,.14),
@@ -1382,96 +1383,30 @@ const Models = (() => {
     const root = new THREE.Group(), body = new THREE.Bone(); root.add(body);
     const leg = side => {
       const g = new THREE.Bone(), knee = new THREE.Bone();
-      knee.add(partMesh(b => {
-        b.cyl('cloth', .065, .064, .035, 0, -.07, 0, {c:L.sock,seg:12});
-        b.soft('plain', .145, .125, .255, 0, -.45, .045, {c:0x44362a});
-        b.box('plain', .135, .024, .235, 0, -.44, .045, {c:0x25231d});
-        for (let k=0;k<4;k++) b.beam('plain',[-.032,-.34-k*.012,.065+k*.017],[.032,-.34-k*.012,.065+k*.017],.006,{c:0x9a8b70});
-      }));
+      knee.add(partMesh(b=>Characters.boot(b,L)));
       knee.position.y=-.43;g.add(knee);g.userData.knee=knee;g.position.set(side*.105,.88,0);body.add(g);return g;
     };
-    const arm = side => {
-      const g = new THREE.Bone();
-      g.add(partMesh(b => {
-        b.cyl('cloth',.052,.051,.035,0,-.515,.03,{c:L.shirt,seg:12});
-        b.soft('plain',.081,.095,.055,0,-.60,.033,{c:skin});
-        for(let k=0;k<4;k++)b.soft('plain',.018,.06-k*.004,.024,-.027+k*.018,-.63+k*.003,.041,{c:skin});
-        b.soft('plain',.026,.055,.029,side*.039,-.585,.049,{c:skin,rz:side*.25});
-      }));g.position.set(side*.225,1.37,0);g.rotation.z=side*.30;body.add(g);return g;
-    };
+    const arm=side=>Characters.arm(body,side,L,skin,female);
     const legL = leg(-1), legR = leg(1), armL = arm(-1), armR = arm(1);
-    body.add(partMesh(b => {
-      if (L.vest) {
-        // Fitted open waistcoat: the neckline and opening are actual edges.
-        const vp=[],vu=[],vi=[],rows=9,cols=32;
-        for(let j=0;j<=rows;j++)for(let k=0;k<=cols;k++){
-          const a=.06+k/cols*(TAU-.12),t=j/rows,top=1.35-.28*Math.pow(Math.max(0,Math.cos(a)),4),y=lerp(.85,top,t),rx=lerp(.202,.214,smooth(.87,1.23,y)),rz=lerp(.15,.165,smooth(.87,1.2,y));
-          vp.push(Math.sin(a)*rx,y,Math.cos(a)*rz-.008);vu.push(k/cols,t);
-          if(j&&k<cols){const v=j*(cols+1)+k;vi.push(v,v-cols-1,v+1,v+1,v-cols-1,v-cols);}
-        }
-        const vest=new THREE.BufferGeometry();vest.setAttribute('position',new THREE.Float32BufferAttribute(vp,3));vest.setAttribute('uv',new THREE.Float32BufferAttribute(vu,2));vest.setIndex(vi);vest.computeVertexNormals();b.add('cloth',vest,{c:L.vest});
-        for (const side of [-1,1]) {
-          b.beam('cloth', [side*.035,1.08,.169],[side*.13,1.32,.140],.023,{c:L.vest,t2:.028});
-          b.box('cloth', 0.095, 0.035, 0.018, side*.12, .94, .151, {c:L.vest});
-        }
-      } else for (const side of [-1,1]) b.curve('plain', [[side*.12,.85,.10],[side*.15,1.17,.13],[side*.17,1.34,.075]], [.022,.022], {c:0x5b4835});
-      b.loft('plain', [[0.78,0.19,0.12],[0.85,0.194,0.126]], 0, 0, 0, {c:0x49392a,seg:16});
-      b.box('metal', .065,.052,.022,0,.795,.13,{c:0xb49b66}); b.box('plain',.038,.029,.026,0,.807,.132,{c:0x49392a});
-      for (let k=0;k<4;k++) b.ball('metal',.012,.045,.95+k*.073,L.vest?.172:.148,{c:0xa99a77,smooth:true});
-      for (const side of [-1,1]) b.gable('cloth',.078,.085,1.40,.075,{x:side*.065,c:0xd9cfb8,rx:Math.PI,rz:side*.22});
-      if (female) {
-        b.loft('cloth', [[.28,.34,.26],[.38,.33,.24],[.57,.28,.21],[.75,.20,.14],[.84,.18,.12]],0,0,0,{c:L.pants,seg:20});
-        for(let k=0;k<9;k++){const a=k/9*Math.PI; b.curve('plain',[[Math.cos(a)*.19,.76,Math.sin(a)*.145],[Math.cos(a)*.26,.52,Math.sin(a)*.21],[Math.cos(a)*.33,.30,Math.sin(a)*.26]],[.012,.018],{c:0x425c6b});}
-        // Die Schürze folgt der Rockoberfläche und schneidet weder Falten noch Saum.
-        const ap=[],au=[],ai=[],rows=[[.31,.19,.335,.255],[.48,.18,.30,.23],[.64,.15,.25,.185],[.79,.105,.19,.135]];
-        rows.forEach((r,j)=>{for(let k=0;k<=8;k++){const x=(k/8-.5)*r[1]*2;ap.push(x,r[0],Math.sqrt(Math.max(0,1-x*x/(r[2]*r[2])))*r[3]+.02);au.push(k/8,j/3);if(j&&k<8){const v=j*9+k;ai.push(v,v-9,v+1,v+1,v-9,v-8);}}});
-        const apron=new THREE.BufferGeometry();apron.setAttribute('position',new THREE.Float32BufferAttribute(ap,3));apron.setAttribute('uv',new THREE.Float32BufferAttribute(au,2));apron.setIndex(ai);apron.computeVertexNormals();b.add('cloth',apron,{c:0xe7ddc6});
-      } else b.loft('cloth', [[.65,.18,.11],[.73,.19,.12],[.82,.18,.115]],0,0,0,{c:L.pants});
-      if(L.cape) {
-        // Offener Mantel über Schultern und Rücken, die Vorderseite bleibt frei.
-        const geo=new THREE.CylinderGeometry(.21,.36,.91,18,4,true,Math.PI*.48,Math.PI*1.04);
-        b.add('cloth',geo,{y:.96,z:-.05,c:L.cape});
-        b.curve('cloth',[[-.18,1.3,-.03],[0,1.34,-.16],[.18,1.3,-.03]],[.045,.045],{c:L.cape});
-      }
-      if(look==='haendler'){b.box('wood',.44,.68,.27,0,.89,-.27,{c:0x806847});b.soft('plain',.46,.22,.30,0,1.56,-.27,{c:0x8e5145});b.soft('plain',.35,.2,.26,0,1.77,-.27,{c:0xc2b395});}
-    }));
-    const head = partMesh(b => {
-      b.soft('plain',.052,.008,.012,0,.14,.096,{c:0x9d7060});
-      for(const side of [-1,1]) {
-        b.soft('plain',.045,.077,.04,side*.125,.17,-.005,{c:skin});b.soft('plain',.02,.04,.02,side*.143,.185,.002,{c:0xb7866e});
-        b.soft('plain',.030,.012,.009,side*.052,.237,.098,{c:0xafa08b});b.ball('plain',.006,side*.052,.243,.104,{c:0x453e30,smooth:true});
-        b.beam('plain',[side*.03,.264,.098],[side*.075,.265,.083],.008,{c:L.hair,t2:.018});
-        b.soft('plain',.034,.007,.010,side*.052,.252,.098,{c:skin});
-      }
-      // Haarkappe mit freier Stirn statt einer Kugel vor dem Gesicht.
-      b.add('plain',new THREE.SphereGeometry(.121,24,14,0,TAU,0,Math.PI*.52),{y:.252,z:-.018,sy:1.04,c:L.hair});
-      b.soft('plain',.225,.17,.07,0,.17,-.103,{c:L.hair});
-      if(!L.hat)for(let k=-3;k<=3;k++){const x=k*.026;b.curve('plain',[[x,.305,.078-Math.abs(x)*.25],[x*.86,.368,.025],[x*.72,.359,-.06],[x*.77,.29,-.116]],[.002,.003,.001],{c:C(L.hair).clone().multiplyScalar(.68+Math.abs(k)*.06).getHex()});}
-      if(female){for(const side of [-1,1]){b.curve('plain',[[side*.11,.25,-.035],[side*.145,.10,-.01],[side*.14,-.07,.04]],[.032,.023,.014],{c:L.hair});b.ball('plain',.025,side*.14,-.06,.04,{c:0x8e3d39,smooth:true});}}
-      if(L.beard){b.loft('plain',[[.065,.025,.02,.08],[.10,.075,.037,.082],[.16,.098,.035,.082]],0,0,0,{c:L.beard});for(const side of [-1,1])b.soft('plain',.062,.025,.028,side*.028,.151,.12,{c:L.beard});}
-      if(L.hat){const wide=look==='hirte'?.29:.235;
-        b.add('cloth',new THREE.SphereGeometry(wide,20,6,0,TAU,0,Math.PI),{y:.34,sy:.085,sz:.87,c:L.hat});
-        b.loft('cloth',[[.345,.147,.13],[.38,.145,.125],[.49,.117,.108],[.51,.075,.075],[.512,.001,.001]],0,0,0,{c:L.hat,seg:18});
-        b.loft('plain',[[.365,.147,.132],[.395,.142,.126]],0,0,0,{c:0x594734,seg:18});
-        if(look==='sepp')b.soft('plain',.045,.23,.015,.13,.40,-.02,{c:0xc2c0a3,rz:-.35});
-      }
-    }); head.add(Actors.face(skin));head.scale.setScalar(.78);head.position.y=1.41;body.add(head);
+    body.add(partMesh(b=>Characters.dress(b,L,female,look)));
+    const head=Characters.head(skin,L,female,seed,look);head.scale.setScalar(.78);head.position.y=1.41;body.add(head);
     // Werkzeuge & Traglasten
     const props = {};
-    const prop = (name, parent, fn, x, y, z) => { const g = partMesh(fn); g.position.set(x, y, z); g.visible = false; parent.add(g); props[name] = g; };
+    const prop = (name, parent, fn, x, y, z) => { const g = partMesh(fn); g.position.set(x, y, z); g.visible = false; if(parent.userData.hand){g.userData.held=true;g.position.y+=.515;g.position.z-=.028;parent.userData.hand.add(g);}else parent.add(g); props[name] = g; };
     prop('axe', armR, b => { b.box('wood', 0.04, 0.04, 0.75, 0, -0.02, 0.3, { c: 0x7d6044 }); b.box('metal', 0.04, 0.24, 0.14, 0, -0.14, 0.62, { c: 0x8a8d92 }); }, 0, -0.56, 0);
     prop('saw', armR, b => { b.box('metal', 0.02, 0.12, 0.8, 0, -0.06, 0.4, { c: 0x9a9da2 }); b.box('wood', 0.04, 0.16, 0.1, 0, -0.08, 0, { c: 0x5a4330 }); }, 0, -0.56, 0);
     prop('ladle', armR, b => { b.box('wood', 0.04, 0.9, 0.04, 0, -0.9, 0.05, { c: 0x7d6044 }); }, 0, -0.56, 0);
-    prop('staff', armR, b => { b.cyl('wood', 0.025, 0.03, 1.7, 0, -0.9, 0.06, { c: 0x6b4c30, seg: 6 }); }, 0, -0.56, 0);
+    prop('staff', armR, b => { b.cyl('wood', 0.016, 0.019, 1.7, 0, -0.9, 0.06, { c: 0x6b4c30, seg: 6 }); }, 0, -0.56, 0);
     prop('milch', body, b => { b.cyl('metal', 0.14, 0.16, 0.36, 0, 0, 0, { c: 0xb9bcc0 }); b.cyl('metal', 0.08, 0.14, 0.1, 0, 0.36, 0, { c: 0xb9bcc0 }); }, 0, 0.82, 0.36);
     prop('kaese', body, b => { b.cyl('plain', 0.24, 0.24, 0.13, 0, 0, 0, { c: 0xf0dc8a, seg: 12 }); }, 0, 0.98, 0.38);
     prop('korb', body, b => { b.cyl('plain', 0.2, 0.15, 0.2, 0, 0, 0, { c: 0xa9844e, seg: 9 }); b.ball('plain', 0.18, 0, 0.2, 0, { sy: 0.5, c: 0x2d1438, detail: 1 }); }, 0, 0.9, 0.38);
     prop('stamm', body, b => { b.cyl('wood', 0.12, 0.13, 1.7, 0, 0, 0, { rx: Math.PI / 2, y: 0, c: 0x6a4a30, seg: 7 }); }, 0.26, 1.5, 0);
     if (look === 'hirte') props.staff.visible = true;
-    Actors.humanSkin(root,body,armL,armR,legL,legR,L);
+    Characters.skin(root,body,armL,armR,legL,legR,L,female,look);
     root.scale.setScalar(1.22);
-    return { root, body, legL, legR, armL, armR, head, props, look, t: r() * 10, lastCarry: null };
+    return { root, body, legL, legR, armL, armR, handL:armL.userData.hand, handR:armR.userData.hand, head, props, look, t: r() * 10, lastCarry: null };
   }
+  function hold(h,side,item){return Characters.hold(h,side,item);}
   function animateHuman(h, anim, dt, carry, speed) {
     h.t += dt * (anim === 'walk' || anim === 'carry' ? speed : 1);
     const t = h.t, P = h.props;
@@ -1502,6 +1437,7 @@ const Models = (() => {
     h.armL.rotation.z = lerp(h.armL.rotation.z, aLz, k); h.armR.rotation.z = lerp(h.armR.rotation.z, aRz, k);
     h.body.position.y = lerp(h.body.position.y, by, k); h.body.rotation.x = lerp(h.body.rotation.x, lean, k);
     h.head.rotation.x = lerp(h.head.rotation.x, hx, k); h.head.rotation.y = lerp(h.head.rotation.y, hy, k);
+    Characters.animateArms(h,anim,carry,dt);
     for (const n of ['axe', 'saw', 'ladle', 'staff']) P[n].visible = tool === n;
     if (carry !== h.lastCarry) { h.lastCarry = carry; for (const n of ['milch', 'kaese', 'korb', 'stamm']) P[n].visible = carry === n; }
   }
@@ -1549,5 +1485,5 @@ const Models = (() => {
     g.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.material = M.ghostOk; o.renderOrder = 5; } });
     return g;
   }
-  return { initMaterials, building, human, animateHuman, quadruped, canine, animateQuad, bush, cheeseWheel, ghost, MB, B, LV, ANNEX, ANNEX_SLOTS, annexes, scaffold, floaters, LOOKS, C, partMesh, get M() { return M; } };
+  return { initMaterials, building, human, hold, animateHuman, quadruped, canine, animateQuad, bush, cheeseWheel, ghost, MB, B, LV, ANNEX, ANNEX_SLOTS, annexes, scaffold, floaters, LOOKS, C, partMesh, get M() { return M; } };
 })();

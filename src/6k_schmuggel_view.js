@@ -121,13 +121,13 @@ const SchmuggelView = (() => {
   Bus.on('building:remove', b => { if (b && b.type === 'kraxenkammer') dirty = true; });
   Bus.on('schmuggel:enable', () => { syncAlmanach(); if (Sim.S && Sim.S.mode !== 'menu' && UI.setBuildList) UI.setBuildList(Sim.S.unlocked); });
 
-  function rifle(h) { const g = Models.partMesh(b => { b.box('wood', 0.05, 0.09, 0.55, 0, -0.06, 0.12, { c: 0x4a2f1c }); b.box('wood', 0.045, 0.13, 0.24, 0, -0.11, -0.24, { c: 0x3a2416 }); b.cyl('metal', 0.018, 0.018, 0.8, 0, 0, 0, { rx: Math.PI / 2, y: 0.01, z: 0.64, c: 0x2f3134, seg: 6 }); }); g.position.set(0, -0.56, 0); h.armR.add(g); return g; }
+  function rifle(h) { const g = Models.partMesh(b => { b.box('wood', 0.05, 0.09, 0.55, 0, -0.06, 0.12, { c: 0x4a2f1c }); b.box('wood', 0.045, 0.13, 0.24, 0, -0.11, -0.24, { c: 0x3a2416 }); b.cyl('metal', 0.018, 0.018, 0.8, 0, 0, 0, { rx: Math.PI / 2, y: 0.01, z: 0.64, c: 0x2f3134, seg: 6 }); }); g.position.set(0, -0.56, 0); Models.hold(h,'R',g); return g; }
   function addZoll(z) {
     const h = Models.human('zoellner', z.v % 9973), o = { h, gun: rifle(h), lamp: null };
     if (!lampMat) lampMat = new THREE.MeshBasicMaterial({ color: 0xffd97a });
     const l = new THREE.Group(), box = Models.partMesh(b => { b.box('metal', 0.14, 0.05, 0.14, 0, 0, 0, { c: 0x2a2a2c }); b.box('metal', 0.14, 0.04, 0.14, 0, 0.2, 0, { c: 0x2a2a2c }); });
     const glow = new THREE.Mesh(Gfx.share ? Gfx.share(new THREE.BoxGeometry(0.15, 0.2, 0.15)) : new THREE.BoxGeometry(0.15, 0.2, 0.15), lampMat); glow.position.y = 0.12;
-    l.add(box, glow); l.position.set(0, -0.78, 0.06); h.armL.add(l); o.lamp = l;
+    l.add(box, glow); l.position.set(0, -0.78, 0.06); Models.hold(h,'L',l); o.lamp = l;
     Gfx.scene.add(h.root); zObj.set(z.id, o); return o;
   }
   function addHelper(m) { const h = Models.human('talbursch', m.v % 9973), k = kraxeMesh(); h.body.add(k); const o = { h, k }; Gfx.scene.add(h.root); hObj.set(m.id, o); return o; }

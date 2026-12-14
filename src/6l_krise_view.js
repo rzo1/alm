@@ -57,7 +57,7 @@ const KriseView = (() => {
       o.body.add(part(b => { b.cyl('plain', 0.24, 0.24, 0.3, 0, 0, 0, { rx: Math.PI / 2 - 0.35, y: 0.78, z: 0.34, c: 0xb8862e, seg: 12 }); b.cyl('plain', 0.245, 0.245, 0.04, 0, 0, 0, { rx: Math.PI / 2 - 0.35, y: 0.83, z: 0.48, c: 0xf1ece0, seg: 12 }); b.box('plain', 0.05, 0.5, 0.02, -0.12, 0.9, 0.14, { c: 0xf1ece0, rz: 0.5 }); }));
     } else if (f.art === 'soldat') {
       const g = part(b => { b.box('wood', 0.05, 0.09, 0.6, 0, -0.06, 0.12, { c: 0x4a2f1c }); b.cyl('metal', 0.018, 0.018, 0.85, 0, 0, 0, { rx: Math.PI / 2, y: 0.01, z: 0.66, c: 0x2a2c30, seg: 6 }); b.box('metal', 0.015, 0.03, 0.3, 0, 0.02, 1.2, { c: 0xc9ccd0 }); });
-      g.position.set(0, -0.56, 0); g.rotation.x = -1.35; o.armR.add(g);
+      g.position.set(0, -0.56, 0); g.rotation.x = -1.35; Models.hold(o,'R',g);
     } else if (f.art === 'offizier') {
       const g = part(b => { b.box('metal', 0.02, 0.05, 0.7, 0, 0, -0.3, { c: 0xb9bcc0 }); b.box('metal', 0.14, 0.04, 0.03, 0, 0, 0.05, { c: 0xd8b24a }); }); g.position.set(-0.26, 0.72, 0); g.rotation.x = 0.9; o.body.add(g);
       o.head.add(part(b => { b.box('plain', 0.03, 0.22, 0.03, 0.1, 0.48, 0, { c: 0xf1ece0, rz: -0.2 }); }));

@@ -41,7 +41,7 @@ const KampfView = (() => {
   // Waffen als Requisiten an der rechten Hand (zeigen bei hängendem Arm nach vorn)
   function addProps(h) {
     if (h.kp) return h.kp;
-    const mk = fn => { const g = Models.partMesh(fn); g.position.set(0, -0.56, 0); g.visible = false; h.armR.add(g); return g; };
+    const mk = fn => { const g = Models.partMesh(fn); g.position.set(0, -0.56, 0); g.visible = false; Models.hold(h,'R',g); return g; };
     h.kp = {
       knueppel: mk(b => { b.cyl('wood', 0.07, 0.035, 0.75, 0, 0, 0, { rx: Math.PI / 2, y: -0.02, z: 0.3, c: 0x5a4330, seg: 6 }); }),
       gabel: mk(b => {
@@ -519,7 +519,7 @@ const KampfView = (() => {
       for (const m of p.members) {
         const h = Gfx.agentObj(m.a); if (!h) continue;
         const on = m.on && night > 0.3 && h.root.visible;
-        if (on && !h.kLamp) { h.kLamp = Models.partMesh(b => { b.box('metal', 0.12, 0.04, 0.12, 0, 0.1, 0, { c: 0x2a2a2c }); b.box('metal', 0.12, 0.03, 0.12, 0, -0.1, 0, { c: 0x2a2a2c }); b.ball('fire', 0.075, 0, 0, 0, { detail: 0 }); b.box('metal', 0.02, 0.14, 0.02, 0, 0.12, 0, { c: 0x2a2a2c }); }); h.kLamp.position.set(0, -0.72, 0.05); h.armL.add(h.kLamp); }
+        if (on && !h.kLamp) { h.kLamp = Models.partMesh(b => { b.box('metal', 0.12, 0.04, 0.12, 0, 0.1, 0, { c: 0x2a2a2c }); b.box('metal', 0.12, 0.03, 0.12, 0, -0.1, 0, { c: 0x2a2a2c }); b.ball('fire', 0.075, 0, 0, 0, { detail: 0 }); b.box('metal', 0.02, 0.14, 0.02, 0, 0.12, 0, { c: 0x2a2a2c }); }); h.kLamp.position.set(0, -0.72, 0.05); Models.hold(h,'L',h.kLamp); }
         if (h.kLamp) { h.kLamp.visible = on; if (on) { h.armL.rotation.x = -0.75; h.armL.rotation.z = -0.1; } }
       }
     }
