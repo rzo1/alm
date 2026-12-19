@@ -1,6 +1,7 @@
 // Berggasthaus, Matratzenlager, Wanderer und Ruf der Alm.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { boot } from './harness.mjs';
 
 // Kleine Alm ohne eigene Erzeugung: Vroni und Sepp, Almhaus und Kapelle – so bleiben die Vorräte nachvollziehbar
@@ -381,6 +382,59 @@ test('Tageseinnahmen: heute und gestern werden getrennt geführt', () => {
   const today = G.income().today; assert.ok(today > 0);
   const day = g.S().day; assert.ok(g.run(1500, () => g.S().day > day) >= 0); g.run(1);
   assert.deepEqual(G.income(), { today: 0, yesterday: today, total: today });
+});
+
+// Zwei Gasthäuser mit Wirt, Gäste nur am ersten (Issue #13: beide Fenster zeigten dieselben, almweiten Zahlen)
+function zweiHaeuser() {
+  const g = hof({ mode: 'endless', clock: 14, knechte: 4, res: { kaese: 60, sirup: 60 },
+    buildings: HOF.buildings.concat([{ type: 'wohnhuette', x: 9, z: -19, rot: 0 }, { type: 'wohnhuette', x: -22, z: -22, rot: 0 }]) });
+  const A = g.put('wirtshaus', 14, 34), B = g.put('wirtshaus', -20, 30);
+  g.Sim.gaeste.enable(false);   // kein zufälliger Zustrom: nur die eine Gruppe
+  assert.ok(g.run(300, () => !!A.worker && !!B.worker) >= 0, 'beide Gasthäuser bekommen einen Wirt');
+  const per = { [A.id]: 0, [B.id]: 0 };
+  g.Bus.on('guest:paid', (q, n) => { per[q.inn] += n; });
+  g.Sim.gaeste.spawn(3, { goal: 'einkehr', arrived: true });
+  assert.ok(g.S().guests.every(q => q.inn === A.id), 'die Gruppe sitzt geschlossen im ersten Haus');
+  assert.ok(g.run(900, () => g.S().guests.filter(q => q.bed).length === 3) >= 0, 'alle drei nehmen am Abend ein Bett');
+  return { g, A, B, per };
+}
+
+test('Mehrere Gasthäuser: Betten und Einnahmen werden je Haus geführt, die Summe der Alm bleibt', () => {
+  const { g, A, B, per } = zweiHaeuser(), G = g.Sim.gaeste, S = g.S();
+  assert.ok(S.guests.every(q => q.bed === A.id), 'sie schlafen im ersten Haus');
+  assert.deepEqual([G.beds(A).used, G.beds(B).used, G.beds().used], [3, 0, 3]);
+  assert.equal(G.beds(A).cap, g.Sim.prop(A, 'beds')); assert.equal(G.beds().cap, G.beds(A).cap + G.beds(B).cap);
+  assert.ok(per[A.id] > 0);
+  assert.equal(G.income(A).today, per[A.id]); assert.equal(G.income(B).today, 0);
+  assert.equal(G.income().today, per[A.id] + per[B.id], 'die Kasse der Alm ist die Summe der Häuser');
+  assert.equal(G.income().today, S.res.taler);
+  // Speichern/Laden behält die Kasse je Haus, der Tageswechsel schiebt sie nach „gestern“
+  const today = G.income(A).today, h = boot(); h.Sim.load(g.Sim.serialize());
+  const A2 = h.Sim.getB(A.id), B2 = h.Sim.getB(B.id), day = h.S().day;
+  assert.equal(h.Sim.gaeste.income(A2).today, today);
+  assert.ok(h.run(1500, () => h.S().day > day) >= 0); h.run(1);
+  assert.equal(h.Sim.gaeste.income(A2).yesterday, today); assert.equal(h.Sim.gaeste.income(B2).yesterday, 0);
+  assert.equal(h.Sim.gaeste.income().yesterday, today);
+  // Alter Spielstand ohne Kasse am Haus: lädt, zeigt je Haus 0 und rechnet ab dann mit
+  const old = JSON.parse(g.Sim.serialize()); for (const b of old.buildings) delete b.kasse;
+  const k = boot(); k.Sim.load(JSON.stringify(old));
+  assert.deepEqual(k.Sim.gaeste.income(k.Sim.getB(A.id)), { today: 0, yesterday: 0 });
+  assert.equal(k.Sim.gaeste.income().today, today);
+});
+
+test('Mehrere Gasthäuser: das Infofenster zeigt die Zahlen des eigenen Hauses', () => {
+  const { g, A, B } = zweiHaeuser(), S = g.S(), G = g.Sim.gaeste;
+  // die echte Fensterfunktion aus der Oberfläche, Grafik und Ton als Attrappe
+  const UI = { ext: { info: {}, act: {}, sel: {} }, bar: v => `[${Math.round(v)}]`, ic: () => '', seite: () => '', floater() {} };
+  const P = new Proxy(function () {}, { get: (t, k) => k === 'push' ? () => {} : P, apply: () => P });
+  new Function('Sim', 'Bus', 'BUILDINGS', 'BALANCE', 'RES', 'SEASONS', 'UI', 'Models', 'Gfx', 'Sound', 'THREE', 'esc', readFileSync(new URL('../../src/68_gaeste_view.js', import.meta.url), 'utf8'))(
+    g.Sim, g.Bus, g.BUILDINGS, g.BALANCE, g.RES, g.SEASONS, UI, { B: {}, LOOKS: {} }, P, P, P, x => x);
+  const text = b => UI.ext.info.wirtshaus(b, S).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const a = text(A), b = text(B), cap = g.Sim.prop(A, 'beds'), sum = G.income().today;
+  assert.match(a, new RegExp(`Betten belegt 3 / ${cap} auf der ganzen Alm 3 / ${2 * cap} `));
+  assert.match(b, new RegExp(`Betten belegt 0 / ${cap} auf der ganzen Alm 3 / ${2 * cap} `));
+  assert.match(a, new RegExp(`Heute eingenommen ${sum} gestern 0 Zustrom`), 'alles kam im ersten Haus herein – keine Summenzeile nötig');
+  assert.match(b, new RegExp(`Heute eingenommen 0 gestern 0 auf der ganzen Alm ${sum} · gestern 0 `));
 });
 
 test('Titelbild: ein paar Wanderer beleben die Alm, ohne etwas zu verändern', () => {
