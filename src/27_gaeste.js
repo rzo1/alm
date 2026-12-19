@@ -30,7 +30,8 @@
 //   spawn(n, opt)         Gruppe aus n Wanderern erzeugen → Feld der Gäste. opt: { goal: 'einkehr'|'gipfel'|'durch',
 //                         arrived: true (sitzen sofort im Gasthaus), cosmetic: true (ohne jede Wirkung),
 //                         stur: true (Gipfelgeher, der gleich nach dem Essen losgeht, auch wenn der Tag für die Tour nicht mehr reicht) }
-//   beds(b?)              { cap, used, free } der Alm; mit Haus dessen eigene, dazu zu (vergibt gerade keine Betten: cap 0)
+//   beds(b?)              { cap, used, free, rest } der Alm (rest = davon belegt in Häusern, die gerade keine Betten vergeben: used − rest
+//                         liegen in den cap Betten der offenen Häuser); mit Haus dessen eigene { cap, used, free, zu } (zu: vergibt keine, cap 0)
 //   income(b?)            { today, yesterday, total } in Talern; mit Haus nur dessen eigene Kasse { today, yesterday }
 //   sonstiges()           { today, yesterday }: der Teil von income(), der an keinem Haus hängt (Feste, abgerissene Häuser)
 //   kassiere(n, b?)       n Taler in die Kasse der Alm buchen – in die des Gasthauses b, ohne Haus unter „Sonstiges“ (die Taler selbst
@@ -176,13 +177,15 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
   }
   // Ohne Haus: alle Betten der Alm zusammen; mit Haus: nur dessen eigene (fürs Infofenster). Ein Haus, das gerade keine Betten
   // vergibt (Gasthaus ohne Wirt, Lager ohne offenes Gasthaus), zählt wie in der Summe mit 0 Betten und meldet zu: true –
-  // used kann dann trotzdem > 0 sein: schon gebuchte Betten bleiben belegt
+  // used kann dann trotzdem > 0 sein: schon gebuchte Betten bleiben belegt. Für die Alm heißt das: used zählt alle gebuchten Betten,
+  // rest davon die in geschlossenen Häusern – sie belegen keines der cap Betten (sonst stünde „8 / 4“ da), frei sind die der offenen Häuser
   function beds(b) {
-    const S = st(), offen = bedHouses(); let cap = 0;
-    if (!b) for (const h of offen) cap += Sim.prop(h, 'beds'); else if (offen.includes(b)) cap = Sim.prop(b, 'beds') || 0;
-    const used = S.guests.filter(g => b ? g.bed === b.id : g.bed).length, r = { cap, used, free: Math.max(0, cap - used) };
-    if (b) r.zu = !offen.includes(b);
-    return r;
+    const S = st(), offen = bedHouses(), belegt = h => S.guests.filter(g => g.bed === h.id).length;
+    if (b) { const zu = !offen.includes(b), cap = zu ? 0 : Sim.prop(b, 'beds') || 0, used = belegt(b); return { cap, used, free: Math.max(0, cap - used), zu }; }
+    let cap = 0, free = 0, da = 0;
+    for (const h of offen) { const c = Sim.prop(h, 'beds'), u = belegt(h); cap += c; da += u; free += Math.max(0, c - u); }
+    const used = S.guests.filter(g => g.bed).length;
+    return { cap, used, free, rest: used - da };
   }
   // Wer hat noch ein Bett frei? own = das Gasthaus des Gastes: Dort schläft er am liebsten, dann im Matratzenlager unter dessen Dach,
   // dann in den übrigen Lagern und erst zuletzt in einem anderen Gasthaus (samt dessen Einbau) – sonst jeweils in Baureihenfolge.
@@ -622,7 +625,10 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
         if (g.stay > 1 && Sim.getB(g.bed) && pickInn()) {
           g.stay--; g.asleep = false; g.meals = 0; g.evening = false; Bus.emit('guest:morning', g);
           if (g.mood < 25) { leave(g, 'Hat genug von dieser Sommerfrische – reist vorzeitig ab'); break; }
-          pay(g, Math.round(G.bedPrice * (g.rich || 1)), 'bett'); toInn(g, pickInn()); g.status = 'Geht zum Frühstück';
+          // Frühstück im Haus mit dem Bett (Matratzenlager: das Gasthaus, unter dessen Dach es liegt, sonst das bisherige) – nur wenn dort
+          // kein Wirt mehr ist, im leersten anderen
+          const bett = Sim.getB(g.bed), haus = isInn(bett) ? bett : (bett.host && Sim.getB(bett.host)) || b0(g);
+          pay(g, Math.round(G.bedPrice * (g.rich || 1)), 'bett'); toInn(g, open(haus) ? haus : pickInn()); g.status = 'Geht zum Frühstück';
         } else leave(g, 'Steigt nach der Nacht auf der Alm ins Tal ab');
         break;
     }

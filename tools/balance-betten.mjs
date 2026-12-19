@@ -4,6 +4,8 @@
 //   – kein Haus hat mehr Betten vergeben, als es hat
 //   – Summe der Hauskassen + „Feste und Sonstiges“ = Kasse der Alm (heute und gestern)
 //   – abgewiesen („kein Bett frei“) wird nur, wenn auf der ganzen Alm kein Bett mehr frei ist
+//   – die Alm zeigt nie mehr belegte Betten als vorhanden (Betten in geschlossenen Häusern stehen unter rest), frei = Betten der offenen Häuser
+//   – Mehrnachtgäste frühstücken im Haus mit ihrem Bett, solange es dort einen Wirt gibt
 // Am Ende stehen die Zahlen fürs Balancing (vergebene Betten, Abgewiesene, Nächte, Einnahmen, Ruf) – zum Vergleich zweier Stände:
 //
 //   node tools/balance-betten.mjs [--seed=1] [--tage=12] [--karte=gross] [--land=alm|bergalm] [--andrang=0] [--src=<anderes src-Verzeichnis>] [--json]
@@ -50,7 +52,7 @@ const INNS = [A.id, B.id, C.id], NAME = { [A.id]: 'A', [B.id]: 'B+', [C.id]: 'C+
 if (Sim.schmuggel) { Sim.schmuggel.enable(true, { quiet: true }); Sim.schmuggel.setHouse('kaffee', true); }
 
 // ------------------------------- Protokoll ---------------------------------
-const Z = { betten: 0, eigen: 0, lagerEigen: 0, fremd: 0, lagerFrei: 0, abgewiesen: 0, abgewiesenTrotzBett: 0, max: {}, verstoss: [] };
+const Z = { betten: 0, eigen: 0, lagerEigen: 0, fremd: 0, lagerFrei: 0, abgewiesen: 0, abgewiesenTrotzBett: 0, folgenaechte: 0, fruehstueckFremd: 0, max: {}, verstoss: [] };
 const G = Sim.gaeste, NEU = typeof G.sonstiges === 'function', bedOf = g => S.buildings.find(b => b.id === g.bed);
 const fail = (k, msg) => { if (Z.verstoss.length < 20 && !Z.verstoss.some(v => v.startsWith(k))) Z.verstoss.push(`${k}: Tag ${S.day} ${S.clock.toFixed(1)} Uhr – ${msg}`); };
 Bus.on('guest:paid', (g, n, what) => {
@@ -59,8 +61,17 @@ Bus.on('guest:paid', (g, n, what) => {
   if (b.id === g.inn) Z.eigen++; else if (b.host && b.host === g.inn) Z.lagerEigen++; else if (b.type === 'wirtshaus' || b.host) Z.fremd++; else Z.lagerFrei++;
 });
 Bus.on('guest:nobed', () => { Z.abgewiesen++; if (G.beds().free > 0) { Z.abgewiesenTrotzBett++; fail('abgewiesen', `abgewiesen, obwohl ${G.beds().free} Betten frei sind`); } });
+// Mehrnachtgäste: Nach jedem Morgen wird geprüft, ob sie im Haus mit ihrem Bett frühstücken (solange es dort einen Wirt gibt)
+const frueh = []; Bus.on('guest:morning', g => frueh.push(g));
 let rest = 0;   // Kasse der Alm minus Hauskassen (und Sonstiges): auf dem alten Stand der unerklärte Rest, auf dem neuen muss er 0 sein
 function check() {
+  for (const g of frueh.splice(0)) {
+    const b = bedOf(g); if (!b) continue; Z.folgenaechte++;
+    const haus = b.type === 'wirtshaus' ? b : b.host ? S.buildings.find(q => q.id === b.host) : null;
+    if (haus && G.open(haus) && g.inn !== haus.id) { Z.fruehstueckFremd++; fail('fruehstueck', `${g.name} hat sein Bett in ${NAME[haus.id] || haus.id}, frühstückt aber in ${NAME[g.inn] || g.inn}`); }
+  }
+  const alm = G.beds();
+  if (NEU && alm.rest !== undefined && (alm.used - alm.rest > alm.cap || alm.free !== alm.cap - (alm.used - alm.rest))) fail('alm', `Alm zeigt ${alm.used - alm.rest} / ${alm.cap} (frei ${alm.free}, in geschlossenen Häusern ${alm.rest})`);
   for (const b of S.buildings) {
     if (!BUILDINGS[b.type].beds) continue;
     const used = S.guests.filter(g => g.bed === b.id).length, cap = Sim.prop(b, 'beds'), k = NAME[b.id] || b.type;
@@ -92,7 +103,7 @@ while (S.day < d0 + DAYS) {
 }
 const inn = id => S.buildings.find(b => b.id === id), out = {
   stand: NEU ? 'neu' : 'alt', andrang: ANDRANG, karte: `${Terrain.map.size}/${Terrain.map.land}`, seed: SEED, tage: S.day - d0, gebaeude: S.buildings.length, haeuser: INNS.filter(id => inn(id)).length, leute: S.agents.length,
-  angekommen: Sim.stat('guests.arrived'), betten: Z.betten, abgewiesen: Z.abgewiesen, abgewiesenTrotzBett: Z.abgewiesenTrotzBett, naechte: Sim.stat('guests.nights'),
+  angekommen: Sim.stat('guests.arrived'), betten: Z.betten, abgewiesen: Z.abgewiesen, abgewiesenTrotzBett: Z.abgewiesenTrotzBett, folgenaechte: Z.folgenaechte, fruehstueckImFremdenHaus: Z.fruehstueckFremd, naechte: Sim.stat('guests.nights'),
   eigenesHaus: Z.eigen, lagerImEigenenHaus: Z.lagerEigen, freiesLager: Z.lagerFrei, fremdesHaus: Z.fremd,
   einnahmenGaeste: Sim.stat('earned.gaeste'), einnahmenFeste: Sim.stat('earned.fest'), kasseAlm: S.inn.total, ruf: +S.inn.rep.toFixed(1), groessteBelegung: Z.max, unerklaerterRest: rest, geladen, verstoesse: Z.verstoss,
 };

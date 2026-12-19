@@ -57,6 +57,7 @@ const fenster = async (name, id) => {
   if (t.ueber) fail(`Fenster ${name} läuft in der Breite über`);
   if (t.umbruch.length) fail(`Fenster ${name}: Wert rutscht unter die Beschriftung: ${t.umbruch.join(' · ')}`);
   if (/\d+ \/ 0\b/.test(t.text.replace(/\d+ \/ 100/g, ''))) fail(`Fenster ${name} zeigt „N / 0“`);
+  for (const m of t.text.matchAll(/(\d+) \/ (\d+)/g)) if (+m[1] > +m[2]) fail(`Fenster ${name} zeigt mehr belegt als vorhanden: „${m[0]}“`);
   await page.screenshot({ path: `${out}/gasthaus-${name}.png` });
   const box = await (await page.$('#info')).boundingBox(); if (box) await page.screenshot({ path: `${out}/gasthaus-${name}-fenster.png`, clip: { x: Math.max(0, box.x - 4), y: Math.max(0, box.y - 4), width: box.width + 8, height: Math.min(box.height + 8, 810 - Math.max(0, box.y - 4)) } });
 };
@@ -67,7 +68,8 @@ await ev(() => ALM.Game.setSpeed(0));
 await fenster('1-A-offen', H.A); await fenster('2-B-ausbau-lager', H.B); await fenster('3-lager-unterm-dach', H.L); await fenster('4-C-berghotel', H.C); await fenster('5-lager-frei', H.frei);
 // C verliert den Wirt (Stelle auf 0): geschlossen, die Betten bleiben belegt
 await ev(H => { ALM.Sim.setStaff(H.C, 0); }, H); await fenster('6-C-ohne-wirt', H.C); await fenster('7-A-neben-geschlossenem', H.A);
-console.log('C zu:', JSON.stringify(await zahlen()));
+const z2 = await zahlen(); console.log('C zu:', JSON.stringify(z2));
+if (!z2.alm.rest || z2.alm.used - z2.alm.rest > z2.alm.cap) fail(`C zu: Alm ${z2.alm.used - z2.alm.rest} / ${z2.alm.cap}, in geschlossenen Häusern ${z2.alm.rest}`);
 // alle Häuser ohne Wirt: kein „N / 0“ in der Alm-Zeile
 await ev(H => { ALM.Sim.setStaff(H.A, 0); ALM.Sim.setStaff(H.B, 0); }, H); await fenster('8-A-alle-zu', H.A); await fenster('9-B-alle-zu', H.B); await fenster('10-lager-alle-zu', H.L);
 console.log('alle zu:', JSON.stringify(await zahlen()));
