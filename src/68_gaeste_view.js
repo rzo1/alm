@@ -150,11 +150,13 @@
   const repText = v => v < 15 ? 'verrufen' : v < 35 ? 'kaum bekannt' : v < 55 ? 'man kennt sie' : v < 75 ? 'beliebt' : v < 92 ? 'weitum gerühmt' : 'berühmt';
   UI.ext.info.wirtshaus = (b, S) => {
     if (!S.inn) return '';
-    const G = Sim.gaeste, bd = G.beds(), inc = G.income(), here = G.guestsAt(b.id).length, coming = S.guests.filter(g => g.inn === b.id && g.state === 'walk').length, away = S.guests.filter(g => g.state === 'away').length;
+    // Gäste, Betten und Einnahmen dieses einen Hauses; die Summe der Alm steht klein darunter, sobald sie davon abweicht
+    // (ein Haus ohne Wirt zählt hier wie dort mit 0 Betten und sagt statt einer Zahl, dass es geschlossen ist)
+    const G = Sim.gaeste, bd = G.beds(b), all = G.beds(), inc = G.income(b), sum = G.income(), here = G.guestsAt(b.id).length, coming = S.guests.filter(g => g.inn === b.id && g.state === 'walk').length, away = S.guests.filter(g => g.inn === b.id && g.state === 'away').length;
     return `<div class="row"><span>Gäste am Haus</span><b>${here}${coming ? ` <small>+ ${coming} unterwegs</small>` : ''}${away ? ` <small>· ${away} am Berg</small>` : ''}</b></div>
-      <div class="row"><span>Betten belegt</span><b>${bd.used} / ${bd.cap}</b></div>
+      ${bd.zu ? `<div class="row"><span>Betten</span><b>${bd.used ? `noch ${bd.used} belegt · ` : ''}geschlossen</b></div><div class="row sm"><span>${Sim.usable(b) ? 'Kein Wirt im Haus – ohne ihn werden keine Betten vergeben' : 'Das Haus ist nicht nutzbar'}</span></div>` : `<div class="row"><span>Betten belegt</span><b>${bd.used} / ${bd.cap}</b></div>`}${all.cap !== bd.cap || all.used !== bd.used ? `<div class="row sm"><span>auf der ganzen Alm</span><b>${all.used} / ${all.cap}</b></div>` : ''}
       <div class="row"><span>Ruf der Alm</span>${UI.bar(S.inn.rep, S.inn.rep < 25 ? 'low' : '')}</div><div class="row sm"><span>${repText(S.inn.rep)}</span><b>${S.inn.rep.toFixed(0)} / 100</b></div>
-      <div class="row"><span>${UI.ic('taler')} Heute eingenommen</span><b>${inc.today}</b></div><div class="row sm"><span>gestern</span><b>${inc.yesterday}</b></div>
+      <div class="row"><span>${UI.ic('taler')} Heute eingenommen</span><b>${inc.today}</b></div><div class="row sm"><span>gestern</span><b>${inc.yesterday}</b></div>${sum.today !== inc.today || sum.yesterday !== inc.yesterday ? `<div class="row sm" title="Alle Gasthäuser zusammen, dazu Feste und was sonst an Gästen verdient wird"><span>auf der ganzen Alm</span><b>${sum.today} · gestern ${sum.yesterday}</b></div>` : ''}
       <div class="row"><span>Zustrom</span></div><div class="status">${inflowText(S)}</div>
       ${UI.seite('karte', `<div class="row big"><span>Ausschank</span><small>Vorrat · Preis</small></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px">${G.menu().map(m => `<div class="seg"><button style="flex:1;padding:5px 6px;white-space:nowrap${m.on ? '' : ';opacity:.6'}" class="${m.on ? 'on' : ''}" data-act="ausschank_${m.res}" title="${short(m.res)}: ${m.on ? 'wird ausgeschenkt – zum Sperren klicken' : 'gesperrt – zum Freigeben klicken'}">${m.on ? '✔' : '✕'} ${UI.ic(m.res)} ${m.stock} · ${m.price} T</button></div>`).join('')}</div>
@@ -164,7 +166,7 @@
   UI.ext.info.lager_gaeste = (b, S) => {
     if (!S.inn) return '';
     const n = S.guests.filter(g => g.bed === b.id).length, ok = S.buildings.some(q => Sim.gaeste.open(q));
-    return `<div class="row"><span>Schlafplätze belegt</span><b>${n} / ${BUILDINGS.lager_gaeste.beds}</b></div>${ok ? '' : '<div class="status bad">Ohne Berggasthaus mit Wirt bleibt das Lager leer.</div>'}<div class="hint">Bergsteiger und späte Gäste zahlen ${BALANCE.gaeste.bedPrice} Taler für die Nacht.</div>`;
+    return `<div class="row"><span>Schlafplätze belegt</span><b>${n} / ${Sim.prop(b, 'beds')}</b></div>${ok ? '' : '<div class="status bad">Ohne Berggasthaus mit Wirt bleibt das Lager leer.</div>'}<div class="hint">Bergsteiger und späte Gäste zahlen ${BALANCE.gaeste.bedPrice} Taler für die Nacht.</div>`;
   };
   for (const k of Sim.gaeste.MENU) UI.ext.act['ausschank_' + k] = () => Sim.gaeste.setServe(k, !Sim.gaeste.serves(k));
   UI.ext.sel.guest = (sel, S) => {
