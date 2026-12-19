@@ -329,7 +329,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 <script>
 (function(){
 'use strict';
-const VERSION = "2026-12-19 · b1c327f";
+const VERSION = "2026-12-19 · 010b372";
 
 /* ===================== 00_core.js ===================== */
 // ---------------------------------------------------------------------------
@@ -6900,6 +6900,7 @@ __MOD = '27_gaeste';
 //             g.wt (wartet im Gehen noch so viele Sekunden, z. B. am Sammelpunkt g.wx/g.wz auf den Bergführer), g.wn (danach Weg neu suchen)
 //           S.inn = { on, rep, t, today, last, total, day, serve: { ware: false = gesperrt }, warned }
 //             on: null = Zustrom nur im Endlosspiel, true/false = von der Mission geschaltet
+//           b.kasse = { today, last } am Gasthaus: dessen eigener Anteil an S.inn.today/last (fehlt, solange dort nichts einging)
 //
 // API  Sim.gaeste:
 //   list()                Wanderer (Feld S.guests)
@@ -6907,7 +6908,7 @@ __MOD = '27_gaeste';
 //   spawn(n, opt)         Gruppe aus n Wanderern erzeugen → Feld der Gäste. opt: { goal: 'einkehr'|'gipfel'|'durch',
 //                         arrived: true (sitzen sofort im Gasthaus), cosmetic: true (ohne jede Wirkung),
 //                         stur: true (Gipfelgeher, der gleich nach dem Essen losgeht, auch wenn der Tag für die Tour nicht mehr reicht) }
-//   beds()                { cap, used, free }
+//   beds(b?)              { cap, used, free } der Alm; mit Haus dessen eigene, dazu zu (vergibt gerade keine Betten: cap 0)
 //   income()              { today, yesterday, total } in Talern
 //   enable(on)            zufälligen Zustrom schalten (true/false; null = Vorgabe: nur im Endlosspiel);  enabled()
 //   rate()                erwartete Wandergruppen je Tag unter den jetzigen Bedingungen (0 = es kommt niemand)
@@ -7048,11 +7049,15 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     const S = st(), any = S.buildings.some(b => b !== except && open(b));
     return any ? S.buildings.filter(b => b !== except && BUILDINGS[b.type].beds && Sim.usable(b) && (!isInn(b) || open(b))) : [];
   }
-  function beds() {
-    const S = st(); let cap = 0;
-    for (const b of bedHouses()) cap += Sim.prop(b, 'beds');
-    const used = S.guests.filter(g => g.bed).length;
-    return { cap, used, free: Math.max(0, cap - used) };
+  // Ohne Haus: alle Betten der Alm zusammen; mit Haus: nur dessen eigene (fürs Infofenster). Ein Haus, das gerade keine Betten
+  // vergibt (Gasthaus ohne Wirt, Lager ohne offenes Gasthaus), zählt wie in der Summe mit 0 Betten und meldet zu: true –
+  // used kann dann trotzdem > 0 sein: schon gebuchte Betten bleiben belegt
+  function beds(b) {
+    const S = st(), offen = bedHouses(); let cap = 0;
+    if (!b) for (const h of offen) cap += Sim.prop(h, 'beds'); else if (offen.includes(b)) cap = Sim.prop(b, 'beds') || 0;
+    const used = S.guests.filter(g => b ? g.bed === b.id : g.bed).length, r = { cap, used, free: Math.max(0, cap - used) };
+    if (b) r.zu = !offen.includes(b);
+    return r;
   }
   function freeBed(except) {
     const S = st();
@@ -7199,9 +7204,12 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     if (i >= 0) S.guests.splice(i, 1);
     Bus.emit('guest:left', g);
   }
+  // Neben der Kasse der Alm (S.inn) führt jedes Gasthaus seine eigene (b.kasse): Speis und Trank ans Haus, in dem der Gast sitzt,
+  // das Bettgeld ans Haus mit dem Bett – aus dem Matratzenlager ans Gasthaus des Gastes
   function pay(g, n, what) {
-    const S = st();
+    const S = st(), bed = what === 'bett' ? Sim.getB(g.bed) : null, b = isInn(bed) ? bed : Sim.getB(g.inn);
     S.res.taler += n; S.inn.today += n; S.inn.total += n; g.paid += n;
+    if (isInn(b)) { if (!b.kasse) b.kasse = { today: 0, last: 0 }; b.kasse.today += n; }
     Sim.addStat('earned.gaeste', n);
     Bus.emit('guest:paid', g, n, what);
   }
@@ -7573,7 +7581,10 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
   let troubleT = 0, trouble = false;
   Sim.hooks.update.push((dt, S) => {
     const I = S.inn; if (!I) return;
-    if (I.day !== S.day) { I.day = S.day; I.last = I.today; I.today = 0; I.warned = {}; }
+    if (I.day !== S.day) {
+      I.day = S.day; I.last = I.today; I.today = 0; I.warned = {};
+      for (const b of S.buildings) if (b.kasse) { b.kasse.last = b.kasse.today; b.kasse.today = 0; }
+    }
     if (S.mode === 'menu') ambience(dt, S); else if (active(S)) inflow(dt, S);
     if (!S.guests.length) return;
     // Brand, Überfall oder Seuche auf der Alm verderben den Gästen den Tag (Module ereignisse/kampf können fehlen)
@@ -7609,7 +7620,8 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     reputation: () => st().inn.rep,
     setReputation(v) { st().inn.rep = clamp(v, 0, 100); Bus.emit('guest:rep', st().inn.rep); },
     spawn, beds,
-    income: () => ({ today: st().inn.today, yesterday: st().inn.last, total: st().inn.total }),
+    // ohne Haus die ganze Alm (samt Festen und Schmuggel), mit Haus nur dessen eigene Kasse (alte Spielstände: noch keine)
+    income: b => b ? { today: b.kasse ? b.kasse.today : 0, yesterday: b.kasse ? b.kasse.last : 0 } : { today: st().inn.today, yesterday: st().inn.last, total: st().inn.total },
     enable(on) { st().inn.on = on === null || on === undefined ? null : !!on; },
     enabled: () => active(st()),
     rate: () => factor() * (G.to - G.from) / 24 * BALANCE.dayLength / G.interval,
@@ -24073,11 +24085,13 @@ __MOD = '68_gaeste_view';
   const repText = v => v < 15 ? 'verrufen' : v < 35 ? 'kaum bekannt' : v < 55 ? 'man kennt sie' : v < 75 ? 'beliebt' : v < 92 ? 'weitum gerühmt' : 'berühmt';
   UI.ext.info.wirtshaus = (b, S) => {
     if (!S.inn) return '';
-    const G = Sim.gaeste, bd = G.beds(), inc = G.income(), here = G.guestsAt(b.id).length, coming = S.guests.filter(g => g.inn === b.id && g.state === 'walk').length, away = S.guests.filter(g => g.state === 'away').length;
+    // Gäste, Betten und Einnahmen dieses einen Hauses; die Summe der Alm steht klein darunter, sobald sie davon abweicht
+    // (ein Haus ohne Wirt zählt hier wie dort mit 0 Betten und sagt statt einer Zahl, dass es geschlossen ist)
+    const G = Sim.gaeste, bd = G.beds(b), all = G.beds(), inc = G.income(b), sum = G.income(), here = G.guestsAt(b.id).length, coming = S.guests.filter(g => g.inn === b.id && g.state === 'walk').length, away = S.guests.filter(g => g.inn === b.id && g.state === 'away').length;
     return `<div class="row"><span>Gäste am Haus</span><b>${here}${coming ? ` <small>+ ${coming} unterwegs</small>` : ''}${away ? ` <small>· ${away} am Berg</small>` : ''}</b></div>
-      <div class="row"><span>Betten belegt</span><b>${bd.used} / ${bd.cap}</b></div>
+      ${bd.zu ? `<div class="row"><span>Betten</span><b>${bd.used ? `noch ${bd.used} belegt · ` : ''}geschlossen</b></div><div class="row sm"><span>${Sim.usable(b) ? 'Kein Wirt im Haus – ohne ihn werden keine Betten vergeben' : 'Das Haus ist nicht nutzbar'}</span></div>` : `<div class="row"><span>Betten belegt</span><b>${bd.used} / ${bd.cap}</b></div>`}${all.cap !== bd.cap || all.used !== bd.used ? `<div class="row sm"><span>auf der ganzen Alm</span><b>${all.used} / ${all.cap}</b></div>` : ''}
       <div class="row"><span>Ruf der Alm</span>${UI.bar(S.inn.rep, S.inn.rep < 25 ? 'low' : '')}</div><div class="row sm"><span>${repText(S.inn.rep)}</span><b>${S.inn.rep.toFixed(0)} / 100</b></div>
-      <div class="row"><span>${UI.ic('taler')} Heute eingenommen</span><b>${inc.today}</b></div><div class="row sm"><span>gestern</span><b>${inc.yesterday}</b></div>
+      <div class="row"><span>${UI.ic('taler')} Heute eingenommen</span><b>${inc.today}</b></div><div class="row sm"><span>gestern</span><b>${inc.yesterday}</b></div>${sum.today !== inc.today || sum.yesterday !== inc.yesterday ? `<div class="row sm" title="Alle Gasthäuser zusammen, dazu Feste und was sonst an Gästen verdient wird"><span>auf der ganzen Alm</span><b>${sum.today} · gestern ${sum.yesterday}</b></div>` : ''}
       <div class="row"><span>Zustrom</span></div><div class="status">${inflowText(S)}</div>
       ${UI.seite('karte', `<div class="row big"><span>Ausschank</span><small>Vorrat · Preis</small></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px">${G.menu().map(m => `<div class="seg"><button style="flex:1;padding:5px 6px;white-space:nowrap${m.on ? '' : ';opacity:.6'}" class="${m.on ? 'on' : ''}" data-act="ausschank_${m.res}" title="${short(m.res)}: ${m.on ? 'wird ausgeschenkt – zum Sperren klicken' : 'gesperrt – zum Freigeben klicken'}">${m.on ? '✔' : '✕'} ${UI.ic(m.res)} ${m.stock} · ${m.price} T</button></div>`).join('')}</div>
@@ -24087,7 +24101,7 @@ __MOD = '68_gaeste_view';
   UI.ext.info.lager_gaeste = (b, S) => {
     if (!S.inn) return '';
     const n = S.guests.filter(g => g.bed === b.id).length, ok = S.buildings.some(q => Sim.gaeste.open(q));
-    return `<div class="row"><span>Schlafplätze belegt</span><b>${n} / ${BUILDINGS.lager_gaeste.beds}</b></div>${ok ? '' : '<div class="status bad">Ohne Berggasthaus mit Wirt bleibt das Lager leer.</div>'}<div class="hint">Bergsteiger und späte Gäste zahlen ${BALANCE.gaeste.bedPrice} Taler für die Nacht.</div>`;
+    return `<div class="row"><span>Schlafplätze belegt</span><b>${n} / ${Sim.prop(b, 'beds')}</b></div>${ok ? '' : '<div class="status bad">Ohne Berggasthaus mit Wirt bleibt das Lager leer.</div>'}<div class="hint">Bergsteiger und späte Gäste zahlen ${BALANCE.gaeste.bedPrice} Taler für die Nacht.</div>`;
   };
   for (const k of Sim.gaeste.MENU) UI.ext.act['ausschank_' + k] = () => Sim.gaeste.setServe(k, !Sim.gaeste.serves(k));
   UI.ext.sel.guest = (sel, S) => {
