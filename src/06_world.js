@@ -125,7 +125,7 @@ const World = (() => {
       const type = high > 0.5 ? (kind < 0.45 ? 2 : 3) : kind < 0.3 ? 1 : 0;
       trees.push({ x, z, s: type === 3 ? 0.8 + sc * 0.5 : 0.75 + sc * 0.65, type, rot: rot * TAU, play: Terrain.inPlay(x, z) });
     }
-    [[-19, 24], [17, -24], [-30, -9], [25, 9], [-14, -26], [3, 33], [-46, 14], [40, -30]].forEach(p => trees.push({ x: p[0], z: p[1], s: 1.1 + rnd() * 0.4, type: 1, rot: rnd() * TAU, play: true }));
+    [[-19, 24], [17, -24], [-30, -9], [25, 9], [-14, -26], [3, 33], [-46, 14], [31, -33]].forEach(p => trees.push({ x: p[0], z: p[1], s: 1.1 + rnd() * 0.4, type: 1, rot: rnd() * TAU, play: true }));
     playTreeCount = trees.length;
     for (let i = 0; i < 5200; i++) {
       const a = rnd() * TAU, r = H * 0.7 + Math.pow(rnd(), 0.8) * 520, x = Math.cos(a) * r, z = Math.sin(a) * r * 1.25 + 60;
@@ -209,7 +209,7 @@ const World = (() => {
       trees.push({ x, z, s: 0.75 + rnd() * 0.65, type: rnd() < 0.3 ? 1 : 0, rot: rnd() * TAU, play: Terrain.inPlay(x, z) });
     }
     // ein paar frei stehende Lärchen auf der Almwiese
-    [[-19, 24], [17, -24], [-30, -9], [25, 9], [-14, -26], [3, 33], [-46, 14], [40, -30]].forEach(p =>
+    [[-19, 24], [17, -24], [-30, -9], [25, 9], [-14, -26], [3, 33], [-46, 14], [31, -33]].forEach(p =>
       trees.push({ x: p[0], z: p[1], s: 1.1 + rnd() * 0.4, type: 1, rot: rnd() * TAU, play: true }));
     playTreeCount = trees.length;
     // Bergwald außerhalb (nur Kulisse)

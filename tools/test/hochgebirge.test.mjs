@@ -11,8 +11,8 @@ const alm = (extra) => Object.assign({ mode: 'endless', seasons: true }, JSON.pa
 const hgAlm = extra => alm(Object.assign({ map: HG }, extra));
 // Fingerabdruck der Alm-Karten „mittel“ und „groß“ (aufgenommen vor Einführung der Landschaftsarten; „klein“ steht in karte.test.mjs)
 const ALM_FP = {
-  mittel: { heights: 'b5553b4b3e98121e', raw: 'dbff98d8f2c80abe', trees: '86fea6f299a56a26', nTrees: 8963, rocks: '393cc2460be628bb', bushes: '692b6c3fbd35460a' },
-  gross: { heights: 'b41f394bbabf6543', raw: '4aa63412af5e761e', trees: 'e9e746d128ee6c1b', nTrees: 12816, rocks: '313c7b456f219d8d', bushes: 'ed01044a02c02e68' },
+  mittel: { heights: 'b5553b4b3e98121e', raw: 'dbff98d8f2c80abe', trees: 'a5f6ee6d837e2748', nTrees: 8963, rocks: '393cc2460be628bb', bushes: '692b6c3fbd35460a' },
+  gross: { heights: 'b41f394bbabf6543', raw: '4aa63412af5e761e', trees: '494d0dc613fa87de', nTrees: 12816, rocks: '313c7b456f219d8d', bushes: 'ed01044a02c02e68' },
 };
 const part = f => ({ heights: f.heights, raw: f.raw, trees: f.trees, nTrees: f.nTrees, rocks: f.rocks, bushes: f.bushes });
 function walkable(g, p, ax, az) {
