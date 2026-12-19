@@ -244,6 +244,9 @@ if (!mobile) {
   check('Tor gesetzt', await ev(() => ALM.Sim.S.buildings.filter(b => b.type === 'tor').length) >= 1);
   check('Wandstücke fertig und im Wegegitter', await ev(() => ALM.Sim.S.buildings.filter(b => b.type === 'palisade').every(b => b.prog >= 1) && ALM.Sim.X.wallCount() > 8));
   await ev(() => { ALM.UI.select(null); ALM.Gfx.Cam.set({ x: -4, z: 44, dist: 30, az: 0.5 }, true); }); await page.waitForTimeout(900); await shot('desktop-22-palisade');
+  // Die Stämme müssen ganz gezeichnet sein, nicht nur die Spitzen (Issue #14): die gemeinsame Geometrie reicht vom Boden bis zur Spitze
+  const stamm = await ev(() => { let r = null; ALM.Gfx.scene.traverse(o => { if (o.isInstancedMesh && o.name === 'palisade') { o.geometry.computeBoundingBox(); const bb = o.geometry.boundingBox; r = { n: o.count, sichtbar: o.visible, unten: +bb.min.y.toFixed(2), oben: +bb.max.y.toFixed(2) }; } }); return r; });
+  check('Palisadenstämme sind vom Boden bis zur Spitze gezeichnet', !!stamm && stamm.n > 0 && stamm.sichtbar && stamm.unten <= 0 && stamm.oben > 2.5, JSON.stringify(stamm));
   await ev(() => ALM.UI.select({ kind: 'building', ref: ALM.Sim.S.buildings.find(b => b.type === 'palisade') })); await page.waitForTimeout(300); await shot('desktop-23-palisade-info');
   // Ring ohne Tor vermeiden: Das Infofenster der Palisade bietet „Hier ein Tor einsetzen“ – ein Klick baut das Wandstück zum Tor um
   check('Infofenster der Palisade bietet „Hier ein Tor einsetzen“', await ev(() => { const k = document.querySelector('#info [data-act="kTor"]'); return !!k && /Tor einsetzen/.test(k.textContent) && !k.disabled; }));
