@@ -477,6 +477,75 @@ test('Gasthaus ohne Wirt: das Fenster nennt es geschlossen und widerspricht der 
   assert.match(text(B), new RegExp(`Betten geschlossen Kein Wirt im Haus – ohne ihn werden keine Betten vergeben auf der ganzen Alm 2 / ${cap + lcap} `));
 });
 
+test('Gasthaus ohne Wirt: sind alle Häuser zu, steht in der Alm-Zeile kein „3 / 0“', () => {
+  const { g, A, B } = zweiHaeuser(), G = g.Sim.gaeste, text = fenster(g);
+  A.worker = null; B.worker = null;   // beide Wirte fort: die drei Gäste in A behalten ihr Bett
+  assert.deepEqual(G.beds(), { cap: 0, used: 3, free: 0 }); assert.deepEqual(G.beds(B), { cap: 0, used: 0, free: 0, zu: true });
+  assert.match(text(B), /Betten geschlossen Kein Wirt im Haus – ohne ihn werden keine Betten vergeben Alm: kein Haus offen noch 3 belegt Ruf der Alm/);
+  assert.match(text(A), /Betten noch 3 belegt · geschlossen Kein Wirt im Haus – ohne ihn werden keine Betten vergeben Ruf der Alm/, 'im Haus mit den Gästen sagt es schon die eigene Zeile');
+  for (const b of [A, B]) assert.doesNotMatch(text(b), /\d+ \/ 0\b/);
+});
+
+test('Bettenvergabe: Gäste schlafen im eigenen Gasthaus, erst wenn es voll ist woanders – vergeben wird gleich viel', () => {
+  const g = hof({ mode: 'endless', clock: 14, knechte: 4, res: { kaese: 90, sirup: 90 },
+    buildings: HOF.buildings.concat([{ type: 'wohnhuette', x: 9, z: -19, rot: 0 }, { type: 'wohnhuette', x: -22, z: -22, rot: 0 }]) });
+  const G = g.Sim.gaeste, S = g.S(), A = g.put('wirtshaus', 14, 34), B = g.put('wirtshaus', -20, 30), cap = g.Sim.prop(A, 'beds');
+  G.enable(false);
+  const LB = g.Sim.addAnnex(B.id, 'lager_gaeste'); assert.ok(LB, 'Matratzenlager unterm Dach des zweiten Hauses');
+  assert.ok(g.run(300, () => G.open(A) && G.open(B) && LB.prog >= 1) >= 0, 'beide Häuser haben einen Wirt, das Lager ist fertig');
+  const lcap = g.Sim.prop(LB, 'beds'), nobed = count(g, 'guest:nobed'), used = () => [A, B, LB].map(b => G.beds(b).used);
+  assert.deepEqual([A, B, LB].map(b => G.beds(b).cap), [cap, cap, lcap]);
+  S.clock = 16; S.frozenClock = true;   // später Nachmittag: Wer gegessen hat, nimmt ein Bett – und die Nacht bricht nicht herein
+  // n Gäste an ein bestimmtes Haus setzen (das andere ist für den Augenblick der Ankunft nicht nutzbar) und warten, bis jeder sein Bett hat oder absteigt
+  const an = (haus, n) => {
+    const o = haus === A ? B : A; o.prog = 0.5; const gs = G.spawn(n, { arrived: true, goal: 'einkehr' }); o.prog = 1;
+    assert.ok(gs.every(q => q.inn === haus.id));
+    assert.ok(g.run(400, () => gs.every(q => q.bed || q.then === 'exitS')) >= 0, 'alle haben gebucht oder steigen ab');
+    return gs;
+  };
+  an(A, 2); const b6 = an(B, 6);
+  assert.deepEqual(used(), [2, cap, 6 - cap], 'jeder im eigenen Haus, die Überzähligen im Lager unter demselben Dach – nicht im ersten Haus der Baureihenfolge');
+  assert.ok(b6.every(q => q.bed === B.id || q.bed === LB.id));
+  an(A, 3);
+  assert.deepEqual(used(), [cap, cap, 6 - cap + 5 - cap], 'ist das eigene Haus voll, geht es ins nächste freie Bett der Alm');
+  an(A, 4);
+  assert.deepEqual(used(), [cap, cap, lcap]); assert.deepEqual(G.beds(), { cap: 2 * cap + lcap, used: 2 * cap + lcap, free: 0 });
+  assert.equal(nobed.n, 15 - (2 * cap + lcap), 'kein Bett bleibt leer, solange jemand eines sucht: abgewiesen wird erst, wenn die Alm voll ist');
+  // Bettgeld: das Lager unterm Dach von B bucht in die Kasse von B; Häuser zusammen = Alm
+  assert.equal(G.income(A).today + G.income(B).today, G.income().today); assert.equal(G.income().today, S.res.taler);
+  assert.ok(G.income(B).today - G.income(A).today >= lcap * g.BALANCE.gaeste.bedPrice - 6 * 40, 'das Bettgeld des Lagers liegt bei B');
+});
+
+test('Feste: Eintritt steht als „davon Feste u. a.“ unter der Alm-Zeile – Häuser + Sonstiges = Alm, auch nach Laden und Abriss', () => {
+  const { g, A, B } = zweiHaeuser(), G = g.Sim.gaeste, S = g.S(), text = fenster(g);
+  const haus = G.income(A).today, summe = h => h.S().buildings.reduce((n, b) => n + h.Sim.gaeste.income(b).today, 0) + h.Sim.gaeste.sonstiges().today;
+  assert.deepEqual(G.sonstiges(), { today: 0, yesterday: 0 }); assert.doesNotMatch(text(A) + text(B), /Feste u\. a\./);
+  g.put('tanzboden', -10, 14);
+  assert.ok(g.Sim.gaudi.start('tanz', { gaeste: 5 }), 'ein Tanzabend mit fünf Talgästen');
+  const fest = g.Sim.stat('earned.fest'); assert.ok(fest > 0, 'sie zahlen Eintritt');
+  assert.deepEqual([G.income(A).today, G.income(B).today, G.income().today], [haus, 0, haus + fest], 'der Eintritt geht an kein Haus');
+  assert.deepEqual(G.sonstiges(), { today: fest, yesterday: 0 }); assert.equal(summe(g), G.income().today);
+  assert.match(text(A), new RegExp(`Heute eingenommen ${haus} gestern 0 auf der ganzen Alm ${haus + fest} · gestern 0 davon Feste u. a. ${fest} · gestern 0 Zustrom`));
+  assert.match(text(B), new RegExp(`Heute eingenommen 0 gestern 0 auf der ganzen Alm ${haus + fest} · gestern 0 davon Feste u. a. ${fest} · gestern 0 Zustrom`));
+  // Speichern/Laden und Tageswechsel
+  const save = g.Sim.serialize(), h = boot(); h.Sim.load(save);
+  assert.deepEqual(h.Sim.gaeste.sonstiges(), { today: fest, yesterday: 0 }); assert.equal(summe(h), haus + fest);
+  // alte Spielstände: ohne „Sonstiges“ (Stand #16) und ganz ohne Hauskassen – der Rest der Alm-Kasse steht dann unter Sonstiges
+  const o16 = JSON.parse(save); delete o16.inn.sonst;
+  const k = boot(); k.Sim.load(JSON.stringify(o16));
+  assert.deepEqual(k.Sim.gaeste.sonstiges(), { today: fest, yesterday: 0 }); assert.equal(summe(k), haus + fest);
+  const alt = JSON.parse(save); delete alt.inn.sonst; for (const b of alt.buildings) delete b.kasse;
+  const m = boot(); m.Sim.load(JSON.stringify(alt));
+  assert.deepEqual(m.Sim.gaeste.sonstiges(), { today: haus + fest, yesterday: 0 }); assert.equal(summe(m), haus + fest);
+  const day = k.S().day; assert.ok(k.run(1500, () => k.S().day > day) >= 0); k.run(1);
+  const KG = k.Sim.gaeste, gestern = KG.sonstiges().yesterday;   // der Tanzabend lief weiter: zum Eintritt kam die Zeche
+  assert.ok(gestern >= fest); assert.equal(KG.sonstiges().today, 0); assert.equal(KG.income().yesterday, KG.income(k.Sim.getB(A.id)).yesterday + KG.income(k.Sim.getB(B.id)).yesterday + gestern);
+  assert.match(fenster(k)(k.Sim.getB(B.id)), new RegExp(`auf der ganzen Alm 0 · gestern ${KG.income().yesterday} davon Feste u. a. 0 · gestern ${gestern} Zustrom`));
+  // Abriss: die Kasse des Hauses bleibt in der Summe der Alm und steht fortan unter Sonstiges
+  g.Sim.demolish(A.id);
+  assert.equal(G.income().today, haus + fest); assert.deepEqual(G.sonstiges(), { today: haus + fest, yesterday: 0 }); assert.equal(summe(g), haus + fest);
+});
+
 test('Titelbild: ein paar Wanderer beleben die Alm, ohne etwas zu verändern', () => {
   const g = boot();
   g.Sim.newGame(g.MISSIONS.menu);

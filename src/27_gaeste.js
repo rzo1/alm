@@ -18,9 +18,11 @@
 //             goal:  'einkehr' | 'gipfel' (will zum Hausberg und übernachtet) | 'durch' (Durchwanderer, bringt nichts ein)
 //             g.asleep / g.inside (Schutz vor dem Gewitter) = nicht sichtbar; g.cos = nur Belebung (Titelbild)
 //             g.wt (wartet im Gehen noch so viele Sekunden, z. B. am Sammelpunkt g.wx/g.wz auf den Bergführer), g.wn (danach Weg neu suchen)
-//           S.inn = { on, rep, t, today, last, total, day, serve: { ware: false = gesperrt }, warned }
+//           S.inn = { on, rep, t, today, last, total, day, serve: { ware: false = gesperrt }, warned, sonst: { today, last } }
 //             on: null = Zustrom nur im Endlosspiel, true/false = von der Mission geschaltet
 //           b.kasse = { today, last } am Gasthaus: dessen eigener Anteil an S.inn.today/last (fehlt, solange dort nichts einging)
+//           S.inn.sonst = was in S.inn.today/last an keinem Haus hängt (Feste, die Kasse abgerissener Häuser) – es gilt stets:
+//             Summe der b.kasse + S.inn.sonst = S.inn (heute wie gestern)
 //
 // API  Sim.gaeste:
 //   list()                Wanderer (Feld S.guests)
@@ -29,7 +31,10 @@
 //                         arrived: true (sitzen sofort im Gasthaus), cosmetic: true (ohne jede Wirkung),
 //                         stur: true (Gipfelgeher, der gleich nach dem Essen losgeht, auch wenn der Tag für die Tour nicht mehr reicht) }
 //   beds(b?)              { cap, used, free } der Alm; mit Haus dessen eigene, dazu zu (vergibt gerade keine Betten: cap 0)
-//   income()              { today, yesterday, total } in Talern
+//   income(b?)            { today, yesterday, total } in Talern; mit Haus nur dessen eigene Kasse { today, yesterday }
+//   sonstiges()           { today, yesterday }: der Teil von income(), der an keinem Haus hängt (Feste, abgerissene Häuser)
+//   kassiere(n, b?)       n Taler in die Kasse der Alm buchen – in die des Gasthauses b, ohne Haus unter „Sonstiges“ (die Taler selbst
+//                         schreibt der Aufrufer gut: 2f_gaudi.js für Eintritt und Zeche, 2i_schmuggel.js für Kaffee und Tabak am Tisch)
 //   enable(on)            zufälligen Zustrom schalten (true/false; null = Vorgabe: nur im Endlosspiel);  enabled()
 //   rate()                erwartete Wandergruppen je Tag unter den jetzigen Bedingungen (0 = es kommt niemand)
 //   menu()                [{ res, price, on, stock, dish }] – was ausgeschenkt werden kann;  price(res)
@@ -179,9 +184,13 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     if (b) r.zu = !offen.includes(b);
     return r;
   }
-  function freeBed(except) {
-    const S = st();
-    return bedHouses(except).find(b => S.guests.filter(g => g.bed === b.id).length < Sim.prop(b, 'beds')) || null;
+  // Wer hat noch ein Bett frei? own = das Gasthaus des Gastes: Dort schläft er am liebsten, dann im Matratzenlager unter dessen Dach,
+  // dann in den übrigen Lagern und erst zuletzt in einem anderen Gasthaus (samt dessen Einbau) – sonst jeweils in Baureihenfolge.
+  // Ob er überhaupt ein Bett bekommt, ändert die Reihenfolge nicht.
+  function freeBed(except, own) {
+    const S = st(), id = own ? own.id : 0;
+    const rank = b => !id ? 0 : b.id === id ? 0 : b.host === id ? 1 : isInn(b) || isInn(Sim.getB(b.host)) ? 3 : 2;
+    return bedHouses(except).filter(b => S.guests.filter(g => g.bed === b.id).length < Sim.prop(b, 'beds')).sort((p, q) => rank(p) - rank(q))[0] || null;
   }
 
   // -------------------------------- Wege -----------------------------------
@@ -324,17 +333,21 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     if (i >= 0) S.guests.splice(i, 1);
     Bus.emit('guest:left', g);
   }
-  // Neben der Kasse der Alm (S.inn) führt jedes Gasthaus seine eigene (b.kasse): Speis und Trank ans Haus, in dem der Gast sitzt,
-  // das Bettgeld ans Haus mit dem Bett – aus dem Matratzenlager ans Gasthaus des Gastes
+  // Neben der Kasse der Alm (S.inn) führt jedes Gasthaus seine eigene (b.kasse); was an keinem Haus hängt, steht unter S.inn.sonst
+  function kassiere(n, b) {
+    const I = st().inn; I.today += n; I.total += n;
+    (isInn(b) ? b.kasse || (b.kasse = { today: 0, last: 0 }) : I.sonst).today += n;
+  }
+  // Speis und Trank ans Haus, in dem der Gast sitzt, das Bettgeld ans Haus mit dem Bett (ein eingebautes Matratzenlager gehört zum Gasthaus,
+  // unter dessen Dach es liegt) – aus einem anderen Matratzenlager ans Gasthaus des Gastes
   function pay(g, n, what) {
-    const S = st(), bed = what === 'bett' ? Sim.getB(g.bed) : null, b = isInn(bed) ? bed : Sim.getB(g.inn);
-    S.res.taler += n; S.inn.today += n; S.inn.total += n; g.paid += n;
-    if (isInn(b)) { if (!b.kasse) b.kasse = { today: 0, last: 0 }; b.kasse.today += n; }
+    const S = st(), bed = what === 'bett' ? Sim.getB(g.bed) : null, h = bed && bed.host ? Sim.getB(bed.host) : bed;
+    S.res.taler += n; g.paid += n; kassiere(n, isInn(h) ? h : Sim.getB(g.inn));
     Sim.addStat('earned.gaeste', n);
     Bus.emit('guest:paid', g, n, what);
   }
   function book(g, except) {
-    const b = freeBed(except);
+    const b = freeBed(except, b0(g));
     if (!b) {
       mood(g, G.mood.noBed); Bus.emit('guest:nobed', g);
       warnOnce('bed', 'Im Berggasthaus ist kein Bett mehr frei – Wanderer steigen enttäuscht wieder ab. Ein Matratzenlager schafft Platz.');
@@ -690,19 +703,25 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
 
   // ------------------------------- Hooks -----------------------------------
   const freshInn = (mission) => ({ on: mission && mission.gaeste !== undefined ? !!mission.gaeste : null, rep: mission && mission.start && mission.start.ruf !== undefined ? mission.start.ruf : G.repStart,
-    t: G.interval * 0.4, today: 0, last: 0, total: 0, day: 1, serve: { bergkaese: false }, warned: {} });
+    t: G.interval * 0.4, today: 0, last: 0, total: 0, day: 1, serve: { bergkaese: false }, warned: {}, sonst: { today: 0, last: 0 } });
   Sim.hooks.newGame.push((S, mission) => { S.guests = []; S.inn = freshInn(mission); troubleT = 0; trouble = false; });
   Sim.hooks.migrate.push(S => {
     if (!Array.isArray(S.guests)) S.guests = [];
     if (!S.inn) { S.inn = freshInn(null); S.inn.day = S.day; }
     if (!S.inn.serve) S.inn.serve = { bergkaese: false };
     if (!S.inn.warned) S.inn.warned = {};
+    // alter Spielstand: Was die Kasse der Alm mehr zeigt als die Häuser zusammen, kam von Festen oder aus der Zeit vor den Hauskassen
+    if (!S.inn.sonst) {
+      const rest = (k, q) => Math.max(0, (S.inn[k] || 0) - S.buildings.reduce((n, b) => n + (b.kasse ? b.kasse[q] || 0 : 0), 0));
+      S.inn.sonst = { today: rest('today', 'today'), last: rest('last', 'last') };
+    }
   });
   let troubleT = 0, trouble = false;
   Sim.hooks.update.push((dt, S) => {
     const I = S.inn; if (!I) return;
     if (I.day !== S.day) {
       I.day = S.day; I.last = I.today; I.today = 0; I.warned = {};
+      I.sonst.last = I.sonst.today; I.sonst.today = 0;
       for (const b of S.buildings) if (b.kasse) { b.kasse.last = b.kasse.today; b.kasse.today = 0; }
     }
     if (S.mode === 'menu') ambience(dt, S); else if (active(S)) inflow(dt, S);
@@ -717,6 +736,7 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
   Sim.hooks.demolish.push(b => {
     if (!isInn(b) && b.type !== 'lager_gaeste') return;
     const S = st(), d = Sim.doorOf(b);
+    if (b.kasse) { S.inn.sonst.today += b.kasse.today; S.inn.sonst.last += b.kasse.last; }   // die Kasse des Hauses bleibt in der Summe der Alm
     for (const g of S.guests.slice()) {
       const hadBed = g.bed === b.id, here = g.inn === b.id;
       if (!hadBed && !here) continue;
@@ -726,12 +746,12 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
       if (g.inside || g.asleep) { g.x = d[0]; g.z = d[1]; g.inside = false; }
       const other = here ? pickInn(b) : null;
       if (g.state === 'sleep') {
-        const nb = freeBed(b);
+        const nb = freeBed(b, b0(g));
         if (nb) { g.bed = nb.id; const nd = Sim.doorOf(nb); g.x = nd[0]; g.z = nd[1]; continue; }   // zieht mitten in der Nacht um
         mood(g, G.mood.noBed); leave(g, 'Steht ohne Bett da – steigt in der Nacht ab');
       } else if (here && other && open(other)) toInn(g, other);
       else if (here) { mood(g, G.mood.closed); leave(g, 'Das Gasthaus ist weg – steigt wieder ab'); }
-      else if (hadBed) { const nb = freeBed(b); if (nb) g.bed = nb.id; else { mood(g, G.mood.noBed); if (g.state !== 'walk') leave(g, 'Steht ohne Bett da – steigt wieder ab'); } }
+      else if (hadBed) { const nb = freeBed(b, b0(g)); if (nb) g.bed = nb.id; else { mood(g, G.mood.noBed); if (g.state !== 'walk') leave(g, 'Steht ohne Bett da – steigt wieder ab'); } }
     }
   });
 
@@ -739,7 +759,8 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     list: () => st().guests,
     reputation: () => st().inn.rep,
     setReputation(v) { st().inn.rep = clamp(v, 0, 100); Bus.emit('guest:rep', st().inn.rep); },
-    spawn, beds,
+    spawn, beds, kassiere,
+    sonstiges: () => ({ today: st().inn.sonst.today, yesterday: st().inn.sonst.last }),
     // ohne Haus die ganze Alm (samt Festen und Schmuggel), mit Haus nur dessen eigene Kasse (alte Spielstände: noch keine)
     income: b => b ? { today: b.kasse ? b.kasse.today : 0, yesterday: b.kasse ? b.kasse.last : 0 } : { today: st().inn.today, yesterday: st().inn.last, total: st().inn.total },
     enable(on) { st().inn.on = on === null || on === undefined ? null : !!on; },
