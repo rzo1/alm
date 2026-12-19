@@ -151,9 +151,10 @@
   UI.ext.info.wirtshaus = (b, S) => {
     if (!S.inn) return '';
     // Gäste, Betten und Einnahmen dieses einen Hauses; die Summe der Alm steht klein darunter, sobald sie davon abweicht
+    // (ein Haus ohne Wirt zählt hier wie dort mit 0 Betten und sagt statt einer Zahl, dass es geschlossen ist)
     const G = Sim.gaeste, bd = G.beds(b), all = G.beds(), inc = G.income(b), sum = G.income(), here = G.guestsAt(b.id).length, coming = S.guests.filter(g => g.inn === b.id && g.state === 'walk').length, away = S.guests.filter(g => g.inn === b.id && g.state === 'away').length;
     return `<div class="row"><span>Gäste am Haus</span><b>${here}${coming ? ` <small>+ ${coming} unterwegs</small>` : ''}${away ? ` <small>· ${away} am Berg</small>` : ''}</b></div>
-      <div class="row"><span>Betten belegt</span><b>${bd.used} / ${bd.cap}</b></div>${all.cap !== bd.cap || all.used !== bd.used ? `<div class="row sm"><span>auf der ganzen Alm</span><b>${all.used} / ${all.cap}</b></div>` : ''}
+      ${bd.zu ? `<div class="row"><span>Betten</span><b>${bd.used ? `noch ${bd.used} belegt · ` : ''}geschlossen</b></div><div class="row sm"><span>${Sim.usable(b) ? 'Kein Wirt im Haus – ohne ihn werden keine Betten vergeben' : 'Das Haus ist nicht nutzbar'}</span></div>` : `<div class="row"><span>Betten belegt</span><b>${bd.used} / ${bd.cap}</b></div>`}${all.cap !== bd.cap || all.used !== bd.used ? `<div class="row sm"><span>auf der ganzen Alm</span><b>${all.used} / ${all.cap}</b></div>` : ''}
       <div class="row"><span>Ruf der Alm</span>${UI.bar(S.inn.rep, S.inn.rep < 25 ? 'low' : '')}</div><div class="row sm"><span>${repText(S.inn.rep)}</span><b>${S.inn.rep.toFixed(0)} / 100</b></div>
       <div class="row"><span>${UI.ic('taler')} Heute eingenommen</span><b>${inc.today}</b></div><div class="row sm"><span>gestern</span><b>${inc.yesterday}</b></div>${sum.today !== inc.today || sum.yesterday !== inc.yesterday ? `<div class="row sm" title="Alle Gasthäuser zusammen, dazu Feste und was sonst an Gästen verdient wird"><span>auf der ganzen Alm</span><b>${sum.today} · gestern ${sum.yesterday}</b></div>` : ''}
       <div class="row"><span>Zustrom</span></div><div class="status">${inflowText(S)}</div>

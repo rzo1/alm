@@ -28,7 +28,7 @@
 //   spawn(n, opt)         Gruppe aus n Wanderern erzeugen → Feld der Gäste. opt: { goal: 'einkehr'|'gipfel'|'durch',
 //                         arrived: true (sitzen sofort im Gasthaus), cosmetic: true (ohne jede Wirkung),
 //                         stur: true (Gipfelgeher, der gleich nach dem Essen losgeht, auch wenn der Tag für die Tour nicht mehr reicht) }
-//   beds()                { cap, used, free }
+//   beds(b?)              { cap, used, free } der Alm; mit Haus dessen eigene, dazu zu (vergibt gerade keine Betten: cap 0)
 //   income()              { today, yesterday, total } in Talern
 //   enable(on)            zufälligen Zustrom schalten (true/false; null = Vorgabe: nur im Endlosspiel);  enabled()
 //   rate()                erwartete Wandergruppen je Tag unter den jetzigen Bedingungen (0 = es kommt niemand)
@@ -169,12 +169,15 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     const S = st(), any = S.buildings.some(b => b !== except && open(b));
     return any ? S.buildings.filter(b => b !== except && BUILDINGS[b.type].beds && Sim.usable(b) && (!isInn(b) || open(b))) : [];
   }
-  // Ohne Haus: alle Betten der Alm zusammen; mit Haus: nur dessen eigene (fürs Infofenster)
+  // Ohne Haus: alle Betten der Alm zusammen; mit Haus: nur dessen eigene (fürs Infofenster). Ein Haus, das gerade keine Betten
+  // vergibt (Gasthaus ohne Wirt, Lager ohne offenes Gasthaus), zählt wie in der Summe mit 0 Betten und meldet zu: true –
+  // used kann dann trotzdem > 0 sein: schon gebuchte Betten bleiben belegt
   function beds(b) {
-    const S = st(); let cap = 0;
-    if (b) cap = Sim.prop(b, 'beds') || 0; else for (const h of bedHouses()) cap += Sim.prop(h, 'beds');
-    const used = S.guests.filter(g => b ? g.bed === b.id : g.bed).length;
-    return { cap, used, free: Math.max(0, cap - used) };
+    const S = st(), offen = bedHouses(); let cap = 0;
+    if (!b) for (const h of offen) cap += Sim.prop(h, 'beds'); else if (offen.includes(b)) cap = Sim.prop(b, 'beds') || 0;
+    const used = S.guests.filter(g => b ? g.bed === b.id : g.bed).length, r = { cap, used, free: Math.max(0, cap - used) };
+    if (b) r.zu = !offen.includes(b);
+    return r;
   }
   function freeBed(except) {
     const S = st();
