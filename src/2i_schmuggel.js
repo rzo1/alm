@@ -986,7 +986,7 @@ Sim.schmuggel = (() => {
     if (!opts.length || rnd() > C.gast.anteil) return;
     const k = pick(opts), p = C.gast.preis[k];
     S.res[k] -= 1; S.res.taler += p; stat('verkauft.' + k, 1); stat('gewinn', p); stat('gast', 1); Sim.addStat('earned.gaeste', p);
-    if (S.inn) { S.inn.today += p; S.inn.total += p; }
+    if (S.inn) Sim.gaeste.kassiere(p, Sim.getB(g.inn));   // über die Budel des Hauses, in dem der Gast sitzt
     if (Sim.gaeste && Sim.gaeste.setReputation) Sim.gaeste.setReputation(Sim.gaeste.reputation() + C.gast.ruf);
     addV(C.v.gast, 'gast');
     if (s.zollgast > S.t) { s.zollgast = 0; addV(C.v.zollgast, 'zollgast'); toast(`Der stille Gast am Ecktisch hat genau zugesehen, wie der ${wname(k)} über die Budel ging – ein Finanzer in Zivil!`, 'warn'); }

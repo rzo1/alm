@@ -251,6 +251,11 @@ test('Hehler: Verkauf, Markt sättigt sich und erholt sich; Gasthaus schenkt unt
   assert.ok(S.res.kaffee < 20 && S.res.kaffee > 0, 'Kaffee nach 40 Gästen: ' + S.res.kaffee);
   assert.ok(S.res.taler - t1 >= (20 - S.res.kaffee) * C.gast.preis.kaffee, 'jede Tasse ist bezahlt (andere Module dürfen am selben Ereignis zusätzlich verdienen)'); assert.ok(M.suspicion() > v1, 'Verdacht ' + v1 + ' → ' + M.suspicion());
   M.setHouse('kaffee', false); const k = S.res.kaffee; for (let i = 0; i < 20; i++) g.Bus.emit('guest:paid', { x: 0, z: 0 }, 5, 'bewirtung'); assert.equal(S.res.kaffee, k, 'abgestellt wird nichts ausgeschenkt');
+  // Kasse: Was am Tisch eines Gasthauses über die Budel geht, steht bei diesem Haus – ohne Haus unter „Sonstiges“; zusammen die Kasse der Alm
+  M.setHouse('kaffee', true); S.res.kaffee = 40;
+  const GA = g.Sim.gaeste, inn = g.put('wirtshaus', 14, 34), i0 = GA.income().today; assert.equal(GA.sonstiges().today, i0); assert.ok(i0 > 0);
+  for (let i = 0; i < 19; i++) g.Bus.emit('guest:paid', { x: 0, z: 0, inn: inn.id }, 5, 'bewirtung');
+  assert.ok(GA.income(inn).today > 0, 'Kaffee am Tisch zählt zum Haus'); assert.equal(GA.sonstiges().today, i0); assert.equal(GA.income(inn).today + i0, GA.income().today);
   M.setHouse('kaffee', true); M.trigger('zollgast');
   if (M.status().zollgast) { const v2 = M.suspicion(); for (let i = 0; i < 20; i++) g.Bus.emit('guest:paid', { x: 0, z: 0 }, 5, 'bewirtung'); assert.ok(M.suspicion() > v2 + 4, 'ein Zöllner als Gast sieht hin'); }
   g.restoreRandom();

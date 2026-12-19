@@ -312,7 +312,7 @@ NAMES.musikant = ['Bartl', 'Kilian', 'Wolferl', 'Sepperl', 'Lois', 'Hartl', 'Naz
     n = Math.round(n); if (n <= 0) return;
     S.res.taler += n; l.paid += n; Sim.addStat('earned.fest', n);
     const f = S.gaudi.fest; if (f) f.kasse = (f.kasse || 0) + n;
-    if (hasGaeste()) { S.inn.today += n; S.inn.total += n; }
+    if (hasGaeste()) Sim.gaeste.kassiere(n);   // gehört keinem Haus: steht im Gasthaus unter „davon Feste u. a.“
     Bus.emit('gaudi:paid', l, n);
   }
   function stepLeut(dt, S, g) {
