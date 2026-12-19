@@ -329,7 +329,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 <script>
 (function(){
 'use strict';
-const VERSION = "2026-12-19 · 010b372";
+const VERSION = "2026-12-19 · 6097cc2";
 
 /* ===================== 00_core.js ===================== */
 // ---------------------------------------------------------------------------
@@ -22601,7 +22601,7 @@ const KampfView = (() => {
   // -------------------------------- Palisade -------------------------------
   // Vorschaubild, Baugeist und Rückfall: eine gerade Reihe Stämme. In der Szene zeichnet rebuildWalls() alle Wandstücke gemeinsam
   // (ein InstancedMesh, Stämme je nach Nachbarn gesetzt – so schließen Ecken und Linien lückenlos, und viele Stücke kosten kaum Leistung).
-  const LOG = (b, x, z, h, c) => { b.cyl('wood', 0.17, 0.21, h, x, -0.3, z, { seg: 6, c }); b.add('wood', new THREE.ConeGeometry(0.17, 0.42, 6), { x, y: h - 0.3 + 0.21, z, c }); };
+  const LOG = (b, x, z, h, c) => { b.cyl('wood', 0.17, 0.21, h, x, -0.3, z, { seg: 6, c }); b.add('timber', new THREE.ConeGeometry(0.17, 0.42, 6), { x, y: h - 0.3 + 0.21, z, c }); };   // Spitze im selben Material wie der Stamm (cyl legt 'wood' nach 'timber'): logMesh braucht genau ein Mesh
   Models.B.palisade = b => { [-0.8, -0.4, 0, 0.4, 0.8].forEach((x, i) => LOG(b, x, 0, 2.7 + (i % 2) * 0.18, i % 2 ? 0x8a6a48 : 0x7a5a3c)); b.box('wood', 2, 0.14, 0.1, 0, 1.5, 0.2, { c: 0x5a4330 }); };
   // Schadensstufe von Wandstück und Tor (Holz wie Stein): 0 heil · 1 angeschlagen · 2 Bresche · 3 Ruine
   const stage = hp => hp >= 0.8 ? 0 : hp >= 0.55 ? 1 : hp >= 0.3 ? 2 : 3;
@@ -22671,8 +22671,9 @@ const KampfView = (() => {
   let logs = null, logCap = 0, wallsDirty = true, wallsBusy = false, wallT = 0, linePrev = null;
   const dummy = new THREE.Object3D(), tint = new THREE.Color();
   function logMesh(cap) {
-    const g = Models.partMesh(b => LOG(b, 0, 0, 2.85, 0xffffff)); let m = null; g.traverse(o => { if (o.isMesh) m = o; });
-    const im = new THREE.InstancedMesh(m.geometry, m.material, cap);
+    const g = Models.partMesh(b => LOG(b, 0, 0, 2.85, 0xffffff)), ms = []; g.traverse(o => { if (o.isMesh) ms.push(o); });
+    if (ms.length !== 1) console.error('Palisade: Stamm hat ' + ms.length + ' Meshes statt einem – gezeichnet wird nur eines');   // mehrere Materialien im Stamm ließen sonst still Teile verschwinden
+    const m = ms[ms.length - 1], im = new THREE.InstancedMesh(m.geometry, m.material, cap); im.name = 'palisade';
     im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false; im.count = 0; Gfx.scene.add(im);
     return im;
   }
@@ -32232,8 +32233,9 @@ __MOD = '6t_stein_view';
   const BAT = { arm: ARMS.map(mk), core: CORES.map(mk), rub: mk(rubble) }, ALL = BAT.arm.concat(BAT.core, [BAT.rub]);
   let dirty = true, busy = false, tick = 0, ready = false;
   function inst(fn, n) {
-    const g = Models.partMesh(fn); let m = null; g.traverse(o => { if (o.isMesh) m = o; });
-    const im = new THREE.InstancedMesh(m.geometry, m.material, n);
+    const g = Models.partMesh(fn), ms = []; g.traverse(o => { if (o.isMesh) ms.push(o); });
+    if (ms.length !== 1) console.error('Steinmauer: Bauteil hat ' + ms.length + ' Meshes statt einem – gezeichnet wird nur eines');   // mehrere Materialien im Bauteil ließen sonst still Teile verschwinden
+    const m = ms[ms.length - 1], im = new THREE.InstancedMesh(m.geometry, m.material, n);
     im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false; im.count = 0; Gfx.scene.add(im);
     return im;
   }
