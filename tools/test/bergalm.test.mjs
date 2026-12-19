@@ -31,8 +31,8 @@ function wegzeit(g, a, b) {
 // Messfenster reicht dort über die Spielfläche hinaus). Wegegitter, Bäume, Sträucher sind dieselben; dass die Spielfläche selbst bitgleich
 // blieb, hält der Test „Spielfläche unverändert“ weiter unten mit eigenen Prüfsummen fest.
 const FP = {
-  'alm/mittel': { heights: 'b5553b4b3e98121e', raw: 'dbff98d8f2c80abe', trees: '86fea6f299a56a26', nTrees: 8963, rocks: '393cc2460be628bb', bushes: '692b6c3fbd35460a' },
-  'alm/gross': { heights: 'b41f394bbabf6543', raw: '4aa63412af5e761e', trees: 'e9e746d128ee6c1b', nTrees: 12816, rocks: '313c7b456f219d8d', bushes: 'ed01044a02c02e68' },
+  'alm/mittel': { heights: 'b5553b4b3e98121e', raw: 'dbff98d8f2c80abe', trees: 'a5f6ee6d837e2748', nTrees: 8963, rocks: '393cc2460be628bb', bushes: '692b6c3fbd35460a' },
+  'alm/gross': { heights: 'b41f394bbabf6543', raw: '4aa63412af5e761e', trees: '494d0dc613fa87de', nTrees: 12816, rocks: '313c7b456f219d8d', bushes: 'ed01044a02c02e68' },
   'hochgebirge/mittel': { heights: 'ccefcacccffcdbfb', raw: '7ad77fa1a6c328a8', nav: 'ff3e073bc9b49dfa', trees: '1061cdb0a857a206', nTrees: 1324, rocks: 'aec238110d2730f7', bushes: '0436107bd712711c' },
   'hochgebirge/gross': { heights: '6c4c110b57d70f49', raw: 'f9dd9774df483106', nav: '210fd2575abb97d5', trees: '849da96911d6ded5', nTrees: 1434, rocks: '969eac477e8c4bbe', bushes: 'd216475270267b04' },
 };

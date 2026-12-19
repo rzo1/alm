@@ -7,7 +7,7 @@ import { fingerprint } from './karte-fp.mjs';
 // Fingerabdruck der ursprünglichen Karte (aufgenommen vor dem Umbau auf wählbare Größen: node tools/test/karte-fp.mjs)
 const KLEIN = {
   heights: '58b68fab0a48cd7f', raw: 'f12fe074d856aea7', nav: '8c72cfd2d87a646c', water: '281869b184511a54',
-  trees: '135469b6dd457acd', nTrees: 6074, playTrees: 3486, rocks: 'e6bdd27918a64f07', nRocks: 949,
+  trees: 'cf109eae3f0ea0f4', nTrees: 6074, playTrees: 3486, rocks: 'e6bdd27918a64f07', nRocks: 949,
   bushes: '3562702f3078aac8', nBushes: 9, misc: 'b549b0007028caed', path: 'dee838d8f7cadb5b',
 };
 const LEER = { clock: 8, weather: 'clear' };
@@ -292,4 +292,12 @@ test('Anderer Seed ergibt eine andere, wiederholbare Landschaft; Terrain.sizeOf 
   assert.equal(T.configure({ size: 'mittel', seed: 9 }), true); assert.deepEqual(fingerprint(g), a);
   assert.notEqual(a.heights, b.heights); assert.notEqual(a.trees, b.trees); assert.equal(built, 3);
   assert.equal(Object.keys(T.SIZES).join(), 'klein,mittel,gross'); for (const k in T.SIZES) assert.ok(T.SIZES[k].name && T.SIZES[k].hint);
+});
+
+test('Kein Baum steht im Wasser – auf keiner Karte, auch nicht die von Hand gesetzten Lärchen', () => {
+  for (const [land, size] of [['alm', 'klein'], ['alm', 'mittel'], ['alm', 'gross'], ['hochgebirge', 'mittel'], ['hochgebirge', 'gross'], ['bergalm', 'gross']]) {
+    const g = boot(Object.assign({ map: { size, land } }, LEER)), T = g.Terrain;
+    const nass = g.World.trees.filter(t => T.isWater(t.x, t.z)).map(t => `[${t.x.toFixed(0)},${t.z.toFixed(0)}]`);
+    assert.deepEqual(nass, [], `${land}/${size}: Bäume im Wasser`);
+  }
 });

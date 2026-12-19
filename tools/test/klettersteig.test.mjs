@@ -285,7 +285,7 @@ test('Bergzeug ist eine Ware: beim Händler zu kaufen, im Vorrat geführt', () =
 const SPIEL = {
   'hochgebirge/mittel': { spielflaeche: 'c84f5a6900824288', gitter: 'a1a480d8b22f171e', spielbaeume: 'bf49ce8219372764', felsenInnen: '8bc72b5c8a921a04', pass: '7132911a439818e4' },
   'hochgebirge/gross': { spielflaeche: '8cb9e31105c2e7b3', gitter: '91aac3133e0a595e', spielbaeume: 'be45eb754463a315', felsenInnen: '5349e5d1904342de', pass: 'd2dcb4ce5db0ef14' },
-  'bergalm/gross': { spielflaeche: '67206615703accd8', gitter: 'e9551fc553395cfa', spielbaeume: '4eb1660c0f1e03fb', felsenInnen: '24e30de760eff32f', pass: 'deb3c3aa6018c806' },
+  'bergalm/gross': { spielflaeche: '67206615703accd8', gitter: 'e9551fc553395cfa', spielbaeume: '5dc743a884f8170a', felsenInnen: '24e30de760eff32f', pass: 'deb3c3aa6018c806' },
 };
 // Prüfsummen auf sechs Nachkommastellen gerundet (karte-fp.mjs): unabhängig von der Node-Version (Issue 12)
 for (const key in SPIEL) test(`Spielfläche unverändert (${key}): Gelände, Wegegitter, Bäume, Felsen, Joch, Passsteig, Gletscher und See wie vor dem Umbau`, () => {
