@@ -256,8 +256,9 @@
   const BAT = { arm: ARMS.map(mk), core: CORES.map(mk), rub: mk(rubble) }, ALL = BAT.arm.concat(BAT.core, [BAT.rub]);
   let dirty = true, busy = false, tick = 0, ready = false;
   function inst(fn, n) {
-    const g = Models.partMesh(fn); let m = null; g.traverse(o => { if (o.isMesh) m = o; });
-    const im = new THREE.InstancedMesh(m.geometry, m.material, n);
+    const g = Models.partMesh(fn), ms = []; g.traverse(o => { if (o.isMesh) ms.push(o); });
+    if (ms.length !== 1) console.error('Steinmauer: Bauteil hat ' + ms.length + ' Meshes statt einem – gezeichnet wird nur eines');   // mehrere Materialien im Bauteil ließen sonst still Teile verschwinden
+    const m = ms[ms.length - 1], im = new THREE.InstancedMesh(m.geometry, m.material, n);
     im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false; im.count = 0; Gfx.scene.add(im);
     return im;
   }
