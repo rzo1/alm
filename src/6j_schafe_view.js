@@ -11,8 +11,7 @@
   // Hürde: zwei Pfosten mit drei Latten und einer Schräge (Flechtzaun-Feld)
   const hurdle = (b, hAt, x0, z0, x1, z1) => {
     const y0 = hAt(x0, z0), y1 = hAt(x1, z1);
-    b.cyl('wood', 0.07, 0.08, 1.35, x0, y0 - 0.3, z0, { c: 0x6b5138, seg: 6 });
-    for (const hh of [0.22, 0.5, 0.78]) b.beam('wood', [x0, y0 + hh, z0], [x1, y1 + hh, z1], 0.06, { c: hh > 0.6 ? 0x8a6c4c : 0x7a5f43, t2: 0.035 });
+    b.fence([[x0, z0], [x1, z1], null], (x, z) => x === x0 && z === z0 ? y0 : y1, { h: 1.35, rails: [0.22, 0.5, 0.78], r0: 0.07, r1: 0.08, t: 0.06, t2: 0.035, c: 0x7a5f43, cu: 0x8a6c4c, cp: 0x6b5138, einzel: 1 });
     b.beam('wood', [x0, y0 + 0.2, z0], [x1, y1 + 0.8, z1], 0.05, { c: 0x6f5540, t2: 0.03 });
   };
   Models.B.schaeferei = (b, hAt) => {
@@ -101,13 +100,13 @@
     // offenes Schutzdach: Bruchsteinmauer im Rücken, Pultdach auf zwei Stützen, Bank
     b.box('stone', 4.4, 3.2, 0.5, 0, -1.4, -1.4, { c: 0x8f8a80 });
     for (const x of [-2.0, 2.0]) b.box('stone', 0.5, 2.6, 1.3, x, -1.4, -0.75, { c: 0x99948a });
-    for (const x of [-1.9, 1.9]) b.box('wood', 0.16, 3.6, 0.16, x, -1.3, 1.3, { c: 0x5a4330 });
-    b.box('wood', 4.2, 0.14, 0.16, 0, 2.2, 1.3, { c: 0x4a3524 });
+    for (const x of [-1.9, 1.9]) b.box('wood', 0.16, 3.1, 0.16, x, -1.3, 1.3, { c: 0x5a4330 });
+    b.box('wood', 4.2, 0.14, 0.16, 0, 1.72, 1.3, { c: 0x4a3524 });
     b.add('roof', new THREE.BoxGeometry(4.9, 0.14, 3.6), { y: 2.2, z: 0, rx: 0.17, c: 0x5d544b });
     for (const [x, z] of [[-1.4, -0.6], [0.3, 0.4], [1.5, -0.9], [-0.4, -1.1]]) b.ball('stone', 0.24, x, 2.36 - z * 0.17, z, { sy: 0.55, c: 0x9a958c, detail: 0 });
     b.box('wood', 3.0, 0.08, 0.4, 0, hAt(0, -0.9) + 0.45, -0.9, { c: 0x7d6044 }); for (const x of [-1.3, 1.3]) b.box('wood', 0.08, 0.45, 0.36, x, hAt(x, -0.9), -0.9, { c: 0x5a4330 });
     b.ball('plain', 0.5, 1.1, hAt(1.1, 0.3) + 0.05, 0.3, { sy: 0.35, c: 0xcdb056, detail: 1 });
-    b.cyl('wood', 0.04, 0.04, 2.4, -2.3, hAt(-2.3, 1.5) - 0.3, 1.5, { c: 0x6b4c30, seg: 6 }); b.box('plain', 0.5, 0.3, 0.02, -2.02, hAt(-2.3, 1.5) + 1.75, 1.5, { c: 0xc0392b });   // Wegzeichen
+    b.cyl('wood', 0.04, 0.04, 2.4, -2.62, hAt(-2.3, 1.5) - 0.3, 1.5, { c: 0x6b4c30, seg: 6 }); b.box('plain', 0.5, 0.3, 0.02, -2.34, hAt(-2.3, 1.5) + 1.75, 1.5, { c: 0xc0392b });   // Wegzeichen
   };
   Models.LOOKS.fuehrer = () => ({ shirt: 0xa8402f, vest: 0x3d3329, pants: 0x4a4038, hair: 0x2b2019, sock: 0xa8402f, hat: 0x3f4a35, beard: 0x3a2a1f });
 

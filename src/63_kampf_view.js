@@ -597,7 +597,7 @@ const KampfView = (() => {
       if (o.g.userData.torSg !== undefined && o.g.userData.torSg !== sg) Gfx.remodel(b.id);   // das Modell zeigt noch eine andere Schadensstufe
       if (!t || t.lvl !== lvl || t.sg !== sg) {
         if (t) { Gfx.drop(t.L); Gfx.drop(t.R); }
-        const mk = sx => { const g = Models.partMesh(q => GATE.leaf[lvl](q, -sx)); g.position.set(sx * GATE.hinge[lvl], 0, 0); o.g.add(g); return g; };
+        const mk = sx => { const g = Bau.part(q => GATE.leaf[lvl](q, -sx)); g.position.set(sx * GATE.hinge[lvl], 0, 0); o.g.add(g); return g; };
         t = o.tor = { lvl, sg, L: mk(-1), R: mk(1), a: t ? t.a : shut ? 0 : 1 };
         t.R.rotation.z = sg ? 0.05 * sg : 0; t.R.position.y = sg ? -0.05 * sg : 0;   // angeschlagen: der rechte Flügel hängt in der Angel
       }
@@ -607,10 +607,11 @@ const KampfView = (() => {
       const ga = t.a * (GATE.openLv[lvl] || GATE.open); t.L.rotation.y = ga; t.R.rotation.y = -ga; o.g.userData.torOffen = t.a;
     }
   }
+  Bus.on('bau:stufe', () => { if (logs) { Gfx.scene.remove(logs); logs.dispose(); logs = null; } wallsDirty = true; });   // Grafikstufe gewechselt: Stämme neu
   let logs = null, logCap = 0, wallsDirty = true, wallsBusy = false, wallT = 0, linePrev = null;
   const dummy = new THREE.Object3D(), tint = new THREE.Color();
   function logMesh(cap) {
-    const g = Models.partMesh(b => LOG(b, 0, 0, 2.85, 0xffffff)), ms = []; g.traverse(o => { if (o.isMesh) ms.push(o); });
+    const g = Bau.part(b => LOG(b, 0, 0, 2.85, 0xffffff)), ms = []; g.traverse(o => { if (o.isMesh) ms.push(o); });
     if (ms.length !== 1) console.error('Palisade: Stamm hat ' + ms.length + ' Meshes statt einem – gezeichnet wird nur eines');   // mehrere Materialien im Stamm ließen sonst still Teile verschwinden
     const m = ms[ms.length - 1], im = new THREE.InstancedMesh(m.geometry, m.material, cap); im.name = 'palisade';
     im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false; im.count = 0; Gfx.scene.add(im);

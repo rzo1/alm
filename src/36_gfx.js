@@ -244,7 +244,7 @@ const Gfx = (() => {
   // (Weide, Dorfplatz, Brücke …), entstehen Stück für Stück – beides, ohne dass am Hang etwas in der Luft hängt.
   function grow(o, k) {
     const g = o.g;
-    if (o.reveal) { g.scale.y = 1; for (const c of g.children) if (c.userData.mdl && c.geometry) { const n = c.geometry.attributes.position.count; c.geometry.setDrawRange(0, k >= 1 ? Infinity : Math.floor(n * k / 3) * 3); } }
+    if (o.reveal) { g.scale.y = 1; for (const c of g.children) if (c.userData.mdl && c.geometry) { if (c.userData.lod) { Bau.reveal(c, k); continue; } const n = c.geometry.attributes.position.count; c.geometry.setDrawRange(0, k >= 1 ? Infinity : Math.floor(n * k / 3) * 3); } }
     else { g.scale.y = Math.max(0.03, k); for (const c of o.fix) c.scale.y = 1 / g.scale.y; }
   }
   function addBuilding(b) {
@@ -288,7 +288,7 @@ const Gfx = (() => {
   function updateEntities(S, dt, night) {
     if (tintBushes && S.season !== bushSeason && SEASONS[S.season]) tintBushes(S.season);
     for (const o of bObj.values()) {
-      const b = o.b;
+      const b = o.b; Bau.lod(o.g, camera);
       if (b.prog < 1) {
         grow(o, 0.03 + 0.97 * smooth(0, 1, b.prog));
         if (Math.random() < dt * 9) { const r = Sim.rectOf(b.type, b.x, b.z, b.rot); dust(lerp(r.x0, r.x1, Math.random()), o.y0 + 0.2, lerp(r.z0, r.z1, Math.random()), 1, 0.5); }
