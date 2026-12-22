@@ -410,6 +410,9 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
   die Flächenfarbe kommt wie bisher aus `c`. Alle Baukasten-Materialien werden bei Regen nass, die vier genannten tragen im Winter Schnee.
   Eigene `MeshStandardMaterial` bekommen dasselbe mit `Tex.weather(material, schnee)`. Gemeinsame Shader-Uniforms liegen in `GfxCore.U`
   (`uTime`, `uWind`, `uSunDir`, `uSunCol`, `uAmbCol`, `uNight`, `uWet` = Nässe 0…1, `uSnowAmt` = Winter 0…1, `uSkyRefl` = Himmelsfarbe für Spiegelungen).
+  Ab „Hoch“ hat die Szene eine Umgebungskarte (`scene.environment`, aus dem eigenen Himmel): Sie liefert nur Glanz, das Himmelslicht auf matten Flächen
+  kommt aus dem Halbkugellicht. Netze mit `Models.M.window`/`Models.M.fire` leuchten dort von selbst auf ihre Umgebung (Fenster- und Feuerschein im
+  Auflösungs-Shader, die nächsten 24) – dafür sind keine Punktlichter nötig. Himmelsfarben, Lichtstärke und Belichtung je Sonnenhöhe: Tabelle `SKY` in `30_gfx_core.js`.
   Teure Effekte an die Grafikstufe hängen (`GfxCore.quality`, Felder in `QUALITY`; neu aufbauen bei `Bus.on('quality', q => …)`).
 - Detail-Baukasten: `soft(mat, w, h, d, x, y, z, opt)` für glatte Körper (y = Unterkante),
   `loft(mat, ringe, x, y, z, opt)` für Querschnitte `[höhe, radiusX, radiusZ, versatzZ]`,

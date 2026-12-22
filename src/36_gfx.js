@@ -86,7 +86,7 @@ const Gfx = (() => {
           vA = aAlpha*mix(1., smoothstep(2.5, 12., d), smoothstep(0.9, 2.2, aSize))*(lim/ps); gl_PointSize = lim; gl_Position = projectionMatrix*mv; }`,
       fragmentShader: `varying float vA; varying vec3 vC; uniform vec3 uSunCol, uAmbCol;
         void main(){ float d = length(gl_PointCoord-0.5); float a = smoothstep(0.5, 0.12, d)*vA; if (a < 0.004) discard;
-          gl_FragColor = vec4(vC*(uAmbCol*0.75 + uSunCol*0.2), a); }`,
+          gl_FragColor = vec4(vC*(uAmbCol*0.20 + uSunCol*0.16), a); }`,
     });
     pMesh = new THREE.Points(g, m); pMesh.frustumCulled = false; pMesh.renderOrder = 4; scene.add(pMesh);
   }
@@ -343,7 +343,7 @@ const Gfx = (() => {
     // Holunderdolden sind Einzelteile: aus großer Entfernung (nur wenige Bildpunkte) werden sie nicht gezeichnet – auf großen Karten sonst Hunderte Zeichenaufrufe
     const cp = camera.position;
     S.bushes.forEach((b, i) => { const o = bushObj[i]; if (!o) return; const p = o.g.position, n = (p.x - cp.x) ** 2 + (p.y - cp.y) ** 2 + (p.z - cp.z) ** 2 > 200 * 200 ? 0 : b.n; if (o.n !== n) { o.n = n; o.umbels.forEach((u, k) => u.visible = k < n * (o.per || 3)); } });
-    Models.M.window.emissiveIntensity = lerp(Models.M.window.emissiveIntensity, night > 0.15 || S.weather.dark > 0.5 ? 2.6 : 0, Math.min(1, dt * 1.5));
+    Models.M.window.emissiveIntensity = lerp(Models.M.window.emissiveIntensity, night > 0.15 || S.weather.dark > 0.5 ? 1.9 : 0, Math.min(1, dt * 1.5));
     Models.M.fire.emissiveIntensity = 2.2 + Math.sin(GfxCore.U.uTime.value * 11) * 0.5 + Math.sin(GfxCore.U.uTime.value * 17.3) * 0.3;
   }
   function updateFx(dt) {

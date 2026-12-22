@@ -96,5 +96,8 @@
 "vom Waldhäusl",
 "wood hidden",
 "wood panel hidden",
-"wood panel m-"
+"wood panel m-",
+"float getShadow(",
+"if ( shadowRadius > 0.0 ) shadow = almSoftShadow( shadowMap, 1.0 / shadowMapSize, shadowRadius, shadowCoord.xyz ); else {",
+"vec3 getIBLIrradiance( const in vec3 normal ) {"
 ]
