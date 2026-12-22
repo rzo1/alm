@@ -45,110 +45,235 @@ const Tex = (() => {
     }
     return c;
   }
-  const stone = () => pbr('stone').map, shingle = () => pbr('shingle').map, plaster = () => pbr('plaster').map;
-
-  // --- PBR-Texturen: je Bildpunkt Höhe h, Helligkeit c, Tönung t (−1 kühl/grau … +1 warm) und Rauheit r;
-  //     daraus entstehen Farbkarte (mit eingebackener Verdeckung in den Fugen), Normalenkarte und Verdeckung/Rauheit (R/G).
-  function bake(S, fn, nk, aoK) {
-    const N = S * S, hh = new Float32Array(N), cc = new Float32Array(N), tt = new Float32Array(N), rr = new Float32Array(N), o = { h: 0, c: 1, t: 0, r: 0.9 };
-    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { o.h = 0.5; o.c = 1; o.t = 0; o.r = 0.9; fn(x, y, o); const i = y * S + x; hh[i] = o.h; cc[i] = o.c; tt[i] = o.t; rr[i] = o.r; }
-    const map = mk(S), normal = mk(S), orm = mk(S), gm = map.getContext('2d'), gn = normal.getContext('2d'), go = orm.getContext('2d');
-    const im = gm.createImageData(S, S), inn = gn.createImageData(S, S), io = go.createImageData(S, S), M = S - 1;
-    const Hh = (x, y) => hh[(y & M) * S + (x & M)];
-    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-      const i = y * S + x, p = i * 4;
-      const dx = (Hh(x + 1, y) - Hh(x - 1, y)) * nk, dy = (Hh(x, y + 1) - Hh(x, y - 1)) * nk, l = 1 / Math.hypot(dx, dy, 1);
-      inn.data[p] = (-dx * l * 0.5 + 0.5) * 255; inn.data[p + 1] = (dy * l * 0.5 + 0.5) * 255; inn.data[p + 2] = (l * 0.5 + 0.5) * 255; inn.data[p + 3] = 255;
-      const av = (Hh(x - 3, y) + Hh(x + 3, y) + Hh(x, y - 3) + Hh(x, y + 3) + Hh(x - 2, y - 2) + Hh(x + 2, y + 2) + Hh(x - 2, y + 2) + Hh(x + 2, y - 2)) / 8;
-      const ao = clamp(1 - (av - hh[i]) * aoK, 0.3, 1), c = cc[i] * (0.5 + 0.5 * ao) * 255, t = tt[i];
-      im.data[p] = clamp(c * (1 + 0.07 * t), 0, 255); im.data[p + 1] = clamp(c, 0, 255); im.data[p + 2] = clamp(c * (1 - 0.11 * t), 0, 255); im.data[p + 3] = 255;
-      io.data[p] = ao * 255; io.data[p + 1] = clamp(rr[i], 0, 1) * 255; io.data[p + 2] = 0; io.data[p + 3] = 255;
-    }
-    gm.putImageData(im, 0, 0); gn.putImageData(inn, 0, 0); go.putImageData(io, 0, 0);
-    return { map, normal, orm };
-  }
-  // Reihen mit zufällig breiten Stücken (Steine, Schindeln), die sich über die Kachelbreite exakt schließen
-  function courses(S, rows, wMin, wMax, r) {
-    const out = [];
-    for (let k = 0; k < rows; k++) {
-      const xs = [0]; while (xs[xs.length - 1] < S - wMax) xs.push(xs[xs.length - 1] + wMin + r() * (wMax - wMin)); xs.push(S);
-      out.push({ xs, shift: Math.floor(r() * S), v: xs.map(() => r()), w: xs.map(() => r()) });
-    }
-    return out;
-  }
-  const piece = (row, xo) => { let k = 0; while (row.xs[k + 1] <= xo) k++; return k; };
-  function timber(planks) {
-    const S = 512, r = mulberry32(5), grain = tileNoise(S, 4, 53, 4, 128), cloud = tileNoise(S, 4, 54, 4), warp = tileNoise(S, 8, 55, 3, 32);
-    const rows = Array.from({ length: 10 }, () => ({ tone: 0.78 + r() * 0.14, knot: r() * S, ky: 0.25 + r() * 0.5, phase: r() * 6 })), RH = S / rows.length;
-    return bake(S, (x, y, o) => {
-      const i = y * S + x, R = rows[Math.min(9, Math.floor(y / RH))], ly = (y % RH) / RH;
-      const edge = planks ? smooth(0.004, 0.045, Math.min(ly, 1 - ly)) : 1;
-      let dx = Math.abs(x - R.knot); dx = Math.min(dx, S - dx);
-      const knot = Math.exp(-Math.pow(dx / 20, 2) - Math.pow((ly - R.ky) / 0.15, 2));
-      const fiber = Math.sin(y * 1.1 + warp[i] * 6 + knot * 9 + R.phase) * 0.5 + 0.5;
-      o.h = 0.52 * edge + (grain[i] - 0.5) * 0.09 + fiber * 0.018 - knot * 0.06;
-      o.c = (planks ? R.tone : 0.86) * (0.92 + grain[i] * 0.14) * (0.95 + fiber * 0.05) * (0.78 + edge * 0.22) * (1 - knot * 0.18);
-      o.t = 0.2 - cloud[i] * 0.7; o.r = 0.83 + grain[i] * 0.14;
-    }, 2.3, 1.4);
-  }
-  const BAKERS = {
-    // Gealterte Lärche: feine Fasern statt dicker, kontrastreicher Jahresring-Bänder.
-    wood() { return timber(true); },
-    timber() { return timber(false); },
-    // Kalkstein: schmale, helle Mörtelfugen und gebrochene Kanten, keine schwarzen Umrisse.
-    stone() {
-      const S = 512, r = mulberry32(8), nA = tileNoise(S, 4, 61, 4), nB = tileNoise(S, 24, 62, 4), nC = tileNoise(S, 96, 63, 2), RH = S / 8, rows = courses(S, 8, 48, 112, r);
-      return bake(S, (x, y, o) => {
-        const i = y * S + x, R = rows[Math.min(7, Math.floor(y / RH))], xo = (x + R.shift) % S, k = piece(R, xo);
-        const ex = Math.min(xo - R.xs[k], R.xs[k + 1] - xo), ey = Math.min(y % RH, RH - y % RH);
-        const edge = Math.min(ex, ey) + (nB[i] - 0.5) * 5, face = smooth(1.0, 5.5, edge), chip = smooth(0.58, 0.78, nB[i]);
-        o.h = lerp(0.36, 0.65 + R.w[k] * 0.09 + (nB[i] - 0.5) * 0.14 - chip * 0.05, face) + (nC[i] - 0.5) * 0.07;
-        o.c = lerp(0.60, 0.70 + R.v[k] * 0.22 + (nA[i] - 0.5) * 0.12 + (nC[i] - 0.5) * 0.1, face);
-        o.t = (R.w[k] - 0.4) * 0.7; o.r = 0.88 + nC[i] * 0.1;
-      }, 2.4, 1.25);
-    },
-    // Gespaltene Schindeln: feinere Deckung, schmale Überlappungen, ausgebleichte Spitzen.
-    shingle() {
-      const S = 512, r = mulberry32(3), nA = tileNoise(S, 4, 71, 4), nB = tileNoise(S, 24, 72, 3), fib = tileNoise(S, 128, 73, 2, 4), rows = courses(S, 12, 24, 50, r), RH = S / 12;
-      return bake(S, (x, y, o) => {
-        const i = y * S + x, R = rows[Math.min(11, Math.floor(y / RH))], xo = (x + R.shift) % S, k = piece(R, xo), ly = (y % RH) / RH;
-        const ex = Math.min(xo - R.xs[k], R.xs[k + 1] - xo), gap = smooth(0.4, 1.8, ex), f = fib[i], lip = smooth(0.01, 0.13, ly);
-        const split = R.w[k] > 0.7 && Math.abs(ex - 7 - R.v[k] * 8) < 0.65 && ly > 0.65 ? 1 : 0;
-        o.h = (0.32 + ly * 0.23 + R.v[k] * 0.05) * gap - split * 0.08 + (f - 0.5) * 0.035;
-        o.c = (0.68 + R.v[k] * 0.23) * (0.92 + f * 0.12) * (0.79 + lip * 0.21) * (0.73 + gap * 0.27) * (1 - split * 0.15);
-        o.t = (R.w[k] - 0.6) * 0.7 + (nA[i] - 0.5) * 0.8; o.r = 0.87 + nB[i] * 0.1;
-      }, 2.8, 1.5);
-    },
-    cloth() {
-      const S=256, n=tileNoise(S,16,92,3);
-      return bake(S,(x,y,o)=>{const a=Math.sin(x*Math.PI/2),b=Math.sin(y*Math.PI/2),weave=((x>>1)+(y>>1))%2;
-        o.h=.5+(weave?a:b)*.065;o.c=.94+(n[y*S+x]-.5)*.07;o.r=.96;
-      },1.2,.5);
-    },
-    fur() {
-      const S=256, fibers=tileNoise(S,64,117,2,8), tufts=tileNoise(S,12,118,3);
-      return bake(S,(x,y,o)=>{const i=y*S+x, f=fibers[i], t=tufts[i];
-        o.h=.5+(f-.5)*.24+(t-.5)*.08;o.c=.88+f*.14+(t-.5)*.1;o.r=.96;
-      },2.1,.7);
-    },
-    wool() {
-      const S=256, curls=tileNoise(S,40,119,3), clumps=tileNoise(S,10,120,3);
-      return bake(S,(x,y,o)=>{const i=y*S+x, c=curls[i], t=clumps[i];
-        o.h=.5+(c-.5)*.5+(t-.5)*.18;o.c=.87+c*.16+(t-.5)*.09;o.r=1;
-      },2.8,1.1);
-    },
-    // Kalkputz: wolkig, feine Körnung, Regenstreifen
-    plaster() {
-      const S = 256, nA = tileNoise(S, 4, 81, 4), nB = tileNoise(S, 24, 82, 3), nC = tileNoise(S, 64, 83, 2), str = tileNoise(S, 48, 84, 3, 3);
-      return bake(S, (x, y, o) => {
-        const i = y * S + x;
-        o.h = 0.5 + (nB[i] - 0.5) * 0.5 + (nC[i] - 0.5) * 0.35; o.c = 0.9 + (nA[i] - 0.5) * 0.14 - smooth(0.58, 0.8, str[i]) * 0.1 + (nC[i] - 0.5) * 0.06;
-        o.t = (nA[i] - 0.4) * 1.2; o.r = 0.9 + (nB[i] - 0.5) * 0.14;
-      }, 1.6, 1.2);
-    },
+  // --- PBR-Texturen aus der Grafikkarte: je Oberfläche beschreibt eine GLSL-Funktion surf() Farbe, Höhe und Rauheit einer Kachel.
+  //     Daraus entstehen ZWEI gepackte Karten:  map = Farbe (sRGB, Fugenverdeckung eingebacken) + Höhe im Alphakanal,
+  //     normal = Normale x/y (R, G) + Rauheit (B) + Verdeckung (A). Die Normale-z rechnet der Shader (siehe std() in 34_models.js).
+  //     Gerechnet wird erst mit der gewählten Grafikstufe (bakeAll) – darum kosten auch 2048er-Kacheln beim Start fast nichts.
+  const SURF_LIB = `
+    precision highp float; precision highp int;
+    varying vec2 vUv; uniform float uMode; uniform sampler2D tR;
+    // Zufall aus einer 256er-Tabelle statt gerechneter Streuwerte: hält das Übersetzen der Shader kurz
+    vec3 h3(ivec2 c, int s){ return texelFetch(tR, (c + ivec2(s*37 + (c.y>>8)*19, s*91 + (c.x>>8)*57)) & 255, 0).rgb; }
+    ivec2 wr(ivec2 c, ivec2 n){ return ((c%n)+n)%n; }
+    // kachelbares Gradientenrauschen, n = Zellen je Kachel; Ergebnis etwa −1 … 1
+    float gn(vec2 p, ivec2 n, int s){ vec2 q = p*vec2(n), i = floor(q), f = q-i; ivec2 c = ivec2(i); vec2 u = f*f*f*(f*(f*6.-15.)+10.);
+      #define GG(o) dot(h3(wr(c+ivec2(o), n), s).xy*2.-1., f-vec2(o))
+      return 1.7*mix(mix(GG(vec2(0,0)), GG(vec2(1,0)), u.x), mix(GG(vec2(0,1)), GG(vec2(1,1)), u.x), u.y); }
+    float fb(vec2 p, ivec2 n, int s, int o){ float a = 0.55, r = 0.; for (int i = 0; i < o; i++) { r += a*gn(p, n, s+i); n *= 2; a *= 0.5; } return r; }
+    float S(float a, float b, float x){ return smoothstep(a, b, x); }
+    // Zellen mit kantiger Metrik (Steine, Splitter): x = Fugenabstand, yz = Lage im Stein, w = Zelle; id = Zellnummer
+    vec4 cells(vec2 p, ivec2 n, int s, float jit, float pw, out ivec2 id){
+      vec2 q = p*vec2(n), i = floor(q); float a = 9., b = 9., c3 = 9.; vec2 loc = vec2(0.); id = ivec2(0);
+      for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
+        ivec2 c = ivec2(i)+ivec2(x, y), w = wr(c, n); vec3 r = h3(w, s), r2 = h3(w, s+7);
+        vec2 d = q-vec2(c)-0.5-(r.xy-0.5)*jit - vec2(float(w.y&1)*0.5, 0.); float t = (r2.y-0.5)*0.35; d = mat2(cos(t), sin(t), -sin(t), cos(t))*d;
+        vec2 e = abs(d)*mix(vec2(1.0, 1.0), vec2(0.78, 1.18), r2.x); float l = pow(pow(e.x, pw)+pow(e.y, pw), 1./pw) - (r.z-0.5)*0.22;
+        if (l < a) { c3 = b; b = a; a = l; loc = d; id = w; } else if (l < b) { c3 = b; b = l; } else if (l < c3) c3 = l;
+      }
+      float e1 = b-a, e2 = c3-a; return vec4(min(e1, mix(e1, e2, 0.35)), loc, a); }
+  `;
+  const WOOD_SRC = `
+    float bandY(int k){ return float(k) + (h3(ivec2(0, wr(ivec2(0, k), ivec2(1, ROWS)).y), 3).x-0.5)*0.5; }
+    void surf(vec2 p, out vec3 c, out float h, out float r){
+      float y = p.y*float(ROWS) + gn(p, ivec2(6, ROWS), 5)*0.035, edge = 1., ly, u = p.x; int k = int(floor(y)); 
+      if (y < bandY(k)) k--; else if (y >= bandY(k+1)) k++;
+      float lo = bandY(k), hi = bandY(k+1); ly = (y-lo)/(hi-lo); int row = wr(ivec2(0, k), ivec2(1, ROWS)).y; vec3 R = h3(ivec2(1, row), 7), R2 = h3(ivec2(2, row), 8);
+      int bd = 0; float nail = 0.;
+      #ifdef WOODPL
+        // zwei Stöße je Bohlenreihe und Kachel, daneben je zwei Nägel
+        float t = fract(u - R.x), sp = 0.40 + R.y*0.2, jd = min(min(t, 1.-t), abs(t-sp)); bd = t < sp ? 1 : 0;
+        edge = min(S(0.0, 0.055, min(ly, 1.-ly)*(hi-lo)), S(0.0003, 0.0011, jd));
+        nail = S(0.0014, 0.0008, length(vec2(jd-0.007, min(abs(ly-0.25), abs(ly-0.75))*(hi-lo)/float(ROWS))));
+        vec3 B = h3(ivec2(3+bd, row), 9); R = fract(R+B); R2 = fract(R2+B.zxy);
+      #endif
+      // Äste lenken die Jahrringe um
+      float g = (ly-0.5)*(0.75+R.y*0.9) + (R.z-0.5)*1.3, kn = 0., kr = 0.;
+      for (int i = 0; i < 3; i++) { vec3 K = h3(ivec2(20+i+bd*5, row), 10); float kx = fract(u-K.x+0.5)-0.5, ky = ly-0.15-K.y*0.7, rs = 0.0022+0.0055*K.z*K.z;
+        vec2 e = vec2(kx/rs, ky*(hi-lo)/float(ROWS)/(rs*0.75)); float l = length(e+gn(p, ivec2(150), 13)*0.22), on = step(0.30, K.z);
+        g += on*sign(ky)*0.16*(0.4+K.z)*exp(-e.x*e.x*0.045-e.y*e.y*0.10); float q = on*S(1.15, 0.75, l); if (q > kn) { kn = q; kr = l; } }
+      float fib = fb(p, ivec2(16, 420), 31, 3), fin = gn(p, ivec2(40, 900), 35), cloud = fb(p, ivec2(5, 7), 41, 4);
+      float wob = fb(p, ivec2(5, ROWS*2), 21, 4), v = g + wob*0.16; float ring = fract(v*(9.+R.x*9.) + fib*0.10); ring = S(0., 0.72, ring)*S(1., 0.86, ring);
+      // Trockenrisse folgen der Faser
+      float ca = gn(vec2(p.x, p.y+wob*0.002), ivec2(7, 130), 51), crack = S(0.030, 0.006, abs(ca))*S(0.12, 0.42, gn(p, ivec2(9, 44), 55)+R2.x*0.25-0.1);
+      crack = max(crack, kn*S(0.10, 0.02, abs(fract((kr+v*0.4)*1.7)-0.5))*0.6);
+      h = 0.62 + (R.x-0.5)*0.20 - ring*0.045 + fib*0.075 + fin*0.035 + gn(p, ivec2(26, ROWS), 61)*0.06 + kn*0.07 - crack*0.35; h = mix(0.05, h, edge); h -= nail*0.12;
+      vec3 honey = mix(vec3(0.90,0.80,0.68), vec3(0.80,0.67,0.54), R.z), grau = mix(vec3(0.80,0.785,0.76), vec3(0.69,0.68,0.67), R2.y);
+      c = mix(honey, grau, clamp(0.30 + cloud*0.55 + (R2.z-0.5)*0.7, 0., 1.)); c *= 0.92 + 0.28*R2.x;
+      c *= mix(vec3(1.05), vec3(0.76,0.69,0.62), ring*0.55); c *= 1. + fib*0.26 + fin*0.10;
+      c = mix(c, vec3(0.42,0.29,0.19)*(0.85+0.35*S(0.3, 0.9, fract(kr*2.6))), kn*0.72); c *= 1.-crack*0.55; c *= mix(0.30, 1., edge);
+      c = mix(c, vec3(0.27,0.25,0.24), nail*0.85);
+      #ifdef WOODPL
+        c *= 1. + 0.10*S(0.75, 0.97, ly)*edge - 0.14*S(0.22, 0.0, ly); // oben ausgeblichene, unten dunkle Kante
+      #endif
+      r = 0.80 + fib*0.12 + ring*0.05 + crack*0.1; 
+    }`;
+  // S = Kachelgröße je Stufe [niedrig, mittel, hoch, ultra], m = Kantenlänge der Kachel in Metern, d = Reliefhöhe in Metern (0…1 in h),
+  // rep = Wiederholung gegenüber den Baukasten-UV (0,39 je Meter); ao = Stärke der Fugenverdeckung
+  const SURFACES = {
+    // Lesesteinmauer: lagig gesetzte, unregelmäßige Bruchsteine, Zwickel in den Lücken, zurückliegender Kalkmörtel
+    stone: { S: [512, 1024, 2048, 2048], m: 5.13, d: 0.075, rep: 0.5, ao: 1.5, src: `
+      void surf(vec2 p, out vec3 c, out float h, out float r){
+        float w1 = fb(p, ivec2(9), 11, 3), w2 = fb(p, ivec2(9), 21, 3), grain = fb(p, ivec2(150), 31, 3), mid = fb(p, ivec2(34), 41, 4);
+        vec2 q = p + vec2(w1, w2)*0.012 + vec2(gn(p, ivec2(60), 51), gn(p, ivec2(60), 52))*0.0016;
+        ivec2 id, i2; vec4 A = cells(q, ivec2(13, 22), 3, 0.72, 3.2, id); vec3 k = h3(id, 61), k2 = h3(id, 62);
+        float gap = 0.055 + 0.05*S(-0.3, 0.5, w1) + mid*0.02, body = S(gap, gap+0.15+0.10*k.y, A.x);
+        vec4 Z = cells(q+0.013, ivec2(52, 80), 5, 0.8, 2.6, i2); vec3 z = h3(i2, 63);
+        float zw = S(0.09, 0.3, Z.x)*S(0.0, 0.03, gap+0.045-A.x)*step(0.42, z.x)*S(-0.1, 0.25, w2+0.15);
+        // Bruchflächen: je Stein leicht verkippt, mit Spaltkanten und ausgeschlagenen Ecken
+        float ledge = abs(fract(dot(A.yz, normalize(k.xy-0.5+0.01))*2.2 + mid*0.55 + k.z)-0.5), chip = S(0.25, 0.7, fb(p, ivec2(26), 71, 3)*1.6);
+        float face = 0.60 + 0.24*k.z + dot(A.yz, k2.xy-0.5)*0.42 + mid*0.16 + (ledge-0.25)*0.12 - chip*0.10 + grain*0.045;
+        float mort = 0.20 + mid*0.07 + grain*0.07 + S(0.5, 0.0, abs(w2))*0.02;
+        h = mix(mort, face, body); h = max(h, mix(mort, 0.42+z.y*0.12+grain*0.05, zw));
+        // Farben: grauer Kalk, warmer Dolomit, vereinzelt Rost und dunkler Schiefer
+        vec3 lime = mix(vec3(0.70,0.705,0.70), vec3(0.79,0.765,0.71), k.x);
+        lime = mix(lime, vec3(0.74,0.65,0.53), S(0.80, 0.95, k2.z)*0.75); lime = mix(lime, vec3(0.50,0.53,0.56), S(0.80, 0.9, k2.y)*0.8);
+        lime *= 0.95 + 0.25*k.y; lime *= 1. + mid*0.26 + grain*0.16; lime = mix(lime, vec3(0.90,0.885,0.84), S(0.16, 0.05, abs(gn(q*1.0+k2.xy*0., ivec2(11, 17), 81)+mid*0.35))*S(0.55, 0.8, k2.x)*0.30);
+        lime = mix(lime, vec3(0.72,0.56,0.38), S(0.12, 0.55, fb(p, ivec2(17), 83, 3))*0.28*k.z);
+        float lich = S(0.30, 0.42, fb(p, ivec2(40), 91, 3)+w2*0.35); lime = mix(lime, vec3(0.86,0.86,0.80), lich*0.45*body);
+        vec3 mo = vec3(0.76,0.725,0.66)*(0.88 + mid*0.22 + grain*0.30);
+        c = mix(mo, lime, S(0.15, 0.7, body)); c = mix(c, mix(vec3(0.60,0.60,0.60), vec3(0.74,0.69,0.61), z.z)*(0.95+grain*0.2), zw);
+        c *= 1. - 0.30*S(0.09, 0.0, abs(A.x-gap-0.015))*(1.-zw);
+        r = mix(0.98, 0.80+0.10*k.x+grain*0.08, body);
+      }` },
+    // Bretterwand/Blockbalken: ungleich breite, gestoßene Lärchenbohlen, Fladermaserung um Äste, Trockenrisse
+    wood: { S: [512, 1024, 2048, 2048], m: 5.13, d: 0.03, rep: 0.5, ao: 1.3, src: `
+      #define ROWS 22
+      #define WOODPL
+` + WOOD_SRC },
+    // Balken und schmale Teile: dieselbe Faser ohne Bretterfugen
+    timber: { S: [512, 512, 1024, 2048], m: 5.13, d: 0.022, rep: 0.5, ao: 1.1, src: `
+      #define ROWS 16
+` + WOOD_SRC },
+    // Handgespaltene Lärchenschindeln: v läuft zur Traufe; unterschiedlich lange, schräge, gerissene Brettchen
+    shingle: { S: [512, 1024, 2048, 2048], m: 5.13, d: 0.055, rep: 0.5, ao: 1.7, src: `
+      #define RN 26
+      #define CN 38
+      float edgeAt(int r, int k){ return float(k) + (h3(wr(ivec2(k, r), ivec2(CN, RN)), 3).x-0.5)*0.72; }
+      // liefert Schindel der Reihe r an Stelle x: xy = Abstand zu den Seiten, z = Unterkante, id
+      vec3 shin(float x, int r, float ly, out ivec2 id){
+        float q = x*float(CN) + h3(ivec2(0, wr(ivec2(0, r), ivec2(1, RN)).y), 5).x*0.9 + (ly-0.5)*0.0; int k = int(floor(q));
+        if (q < edgeAt(r, k)) k--; else if (q >= edgeAt(r, k+1)) k++;
+        id = wr(ivec2(k, r), ivec2(CN, RN)); vec3 h = h3(id, 9); float a = q-edgeAt(r, k), b = edgeAt(r, k+1)-q;
+        float sl = (h.x-0.5)*0.16*(ly-0.4); return vec3(a+sl, b-sl*0.7, 0.93 + 0.30*h.y*h.y*h.y + (h.x-0.5)*0.09*(a-b) + (h.z>0.86?-0.13:0.)); }
+      void surf(vec2 p, out vec3 c, out float h, out float r){
+        float wx = gn(p, ivec2(18, 9), 11)*0.0009, y = p.y*float(RN), fr = fract(y); int row = int(floor(y)); ivec2 id;
+        float fib = fb(p, ivec2(420, 14), 21, 3), fin = gn(p, ivec2(900, 60), 25), cloud = fb(p, ivec2(7), 31, 4), rag = gn(p, ivec2(330, 3), 41)*0.05 + gn(p, ivec2(120, 5), 42)*0.035;
+        // obere Reihe überdeckt die untere, solange ihre Unterkante noch nicht erreicht ist
+        vec3 s = shin(p.x+wx, row-1, fr+1., id); float ly = fr+1.;
+        float over = s.z + rag - ly; if (over < 0.) { s = shin(p.x+wx, row, fr, id); ly = fr; over = s.z + rag - ly;
+          if (over < 0.) { s = shin(p.x+wx, row+1, fr-1., id); ly = max(fr-1., -0.1); over = 1.; } }
+        vec3 k = h3(id, 51), k2 = h3(id, 52); float e = min(s.x, s.y), gap = S(0.012, 0.07+0.03*k.x, e);
+        float x0 = s.x/(s.x+s.y), crack = k.y > 0.55 ? S(0.022, 0.004, abs(x0-0.25-k.z*0.5+fib*0.03+gn(p, ivec2(60, 40), 61)*0.03))*S(0.45-0.3*k2.x, 0.75, ly) : 0.;
+        float cup = (x0-0.5)*(k.x-0.5)*0.22 + (x0-0.5)*(x0-0.5)*(k2.x-0.4)*0.5;
+        h = 0.18 + 0.52*clamp(ly, 0., 1.25) + k.z*0.12 + cup + fib*0.075 + fin*0.02; h = mix(0.12, h, gap); h -= crack*0.22;
+        float sha = S(-0.02, 0.24+0.1*k2.z, ly);
+        vec3 grey = mix(vec3(0.70,0.695,0.68), vec3(0.80,0.775,0.735), k.x), warm = mix(vec3(0.76,0.63,0.49), vec3(0.62,0.50,0.40), k2.x);
+        c = mix(grey, warm, clamp(S(0.45, 1.0, k.z)*0.8 + (1.-S(0.05, 0.5, ly))*0.45 + cloud*0.25, 0., 1.));
+        c *= 0.88 + 0.32*k2.y; c *= 1. + fib*0.42 + fin*0.12; c *= mix(0.42, 1., gap)*mix(0.50, 1., sha)*(1.-crack*0.6);
+        c = mix(c, c*vec3(0.62,0.60,0.60), S(0.05, 0.5, cloud+k.x*0.3-0.1)*0.45);
+        c *= 1. + 0.20*S(0.10, 0.0, over)*gap; r = 0.86 + fib*0.12 + k.x*0.06;
+      }` },
+    // Kalkputz: aufgezogene, verriebene Fläche mit Korn, Kellenschlag, Haarrissen und Ausbesserungen
+    plaster: { S: [512, 512, 1024, 1024], m: 5.13, d: 0.02, rep: 0.5, ao: 0.9, src: `
+      void surf(vec2 p, out vec3 c, out float h, out float r){
+        float tro = fb(p+vec2(fb(p, ivec2(5), 3, 2))*0.03, ivec2(16, 22), 11, 4), grain = fb(p, ivec2(170), 21, 2), cl = fb(p, ivec2(4), 31, 5);
+        float pit = S(0.62, 0.85, gn(p, ivec2(150), 41)*1.2), cr = S(0.012, 0.002, abs(fb(p, ivec2(5), 51, 5)))*S(0.05, 0.35, fb(p, ivec2(4), 61, 2));
+        h = 0.55 + tro*0.42 + grain*0.20 - pit*0.18 - cr*0.35;
+        float patch_ = S(0.22, 0.27, fb(p, ivec2(4), 71, 3)); h += patch_*0.06;
+        c = mix(vec3(0.905,0.895,0.875), vec3(0.95,0.945,0.93), S(-0.3, 0.3, cl+tro*0.3)); c = mix(c, vec3(0.86,0.83,0.77), S(0.05, 0.5, fb(p, ivec2(6), 81, 4))*0.5);
+        c *= 1. + grain*0.07 + tro*0.05 - pit*0.05 - cr*0.22 + patch_*0.025; r = 0.93 - tro*0.06;
+      }` },
+    // Gewachsener Fels: Bankung, Klüfte und Abbruchkanten
+    rock: { S: [512, 512, 1024, 1024], m: 5.13, d: 0.16, rep: 0.5, ao: 1.3, src: `
+      void surf(vec2 p, out vec3 c, out float h, out float r){
+        vec2 w = vec2(fb(p, ivec2(4), 3, 4), fb(p, ivec2(4), 5, 4)); ivec2 id, i2;
+        vec4 A = cells(p+w*0.05, ivec2(6, 11), 13, 0.9, 2.2, id), B = cells(p+w*0.035, ivec2(19, 31), 17, 0.9, 1.8, i2); vec3 k = h3(id, 21), k2 = h3(i2, 22);
+        float g = fb(p, ivec2(60), 31, 5), cl = fb(p, ivec2(7), 41, 5);
+        h = 0.5 + (k.z-0.5)*0.34 + dot(A.yz, k.xy-0.5)*0.55 + (k2.z-0.5)*0.12 + dot(B.yz, k2.xy-0.5)*0.28 + g*0.16 + cl*0.12;
+        float cr = S(0.05, 0.0, A.x)*S(-0.25, 0.3, cl+0.1), c2 = S(0.05, 0.0, B.x)*S(0.05, 0.4, w.x+0.15); h -= cr*0.22 + c2*0.10;
+        c = mix(vec3(0.80,0.80,0.79), vec3(0.93,0.905,0.86), S(-0.4, 0.4, cl)+(k.x-0.5)*0.3); c *= 0.92 + 0.13*k2.y + g*0.26;
+        c = mix(c, vec3(0.80,0.67,0.50), S(0.15, 0.55, fb(p+w*0.02, ivec2(9, 5), 51, 4))*0.45); c = mix(c, vec3(0.50,0.52,0.52), S(0.2, 0.6, fb(p, ivec2(16, 5), 61, 4))*0.45);
+        c *= 1. - cr*0.40 - c2*0.25; r = 0.88 + g*0.12;
+      }` },
+    // Handgewebtes Leinen/Loden: Kette und Schuss mit ungleich dicken Fäden
+    cloth: { S: [256, 256, 512, 512], m: 0.64, d: 0.0016, rep: 4, ao: 0.5, src: `
+      void surf(vec2 p, out vec3 c, out float h, out float r){
+        vec2 q = p*64. + vec2(gn(p, ivec2(9), 3), gn(p, ivec2(9), 4))*0.35, i = floor(q), f = q-i-0.5; ivec2 ic = wr(ivec2(i), ivec2(64)); bool warp = ((ic.x+ic.y)&1) == 0;
+        float th = warp ? h3(ivec2(ic.x, 0), 11).x : h3(ivec2(0, ic.y), 12).x, a = warp ? f.x : f.y, b = warp ? f.y : f.x;
+        float fz = fb(p, ivec2(80), 21, 2), wide = 0.40 + 0.10*th, d = clamp(1.-a*a/(wide*wide), 0., 1.);
+        h = 0.25 + 0.6*sqrt(d)*(1.-b*b*1.3) + fz*0.10; float slub = fb(p, ivec2(6), 31, 3);
+        c = vec3(0.935 + (th-0.5)*0.09 + slub*0.06 + fz*0.05)*(0.86 + 0.14*S(0.2, 0.7, h)); r = 0.95;
+      }` },
+    // Kurzhaar: überlappende Strähnen in Strichrichtung
+    fur: { S: [256, 256, 512, 512], m: 0.21, d: 0.0032, rep: 12, ao: 0.6, src: `
+      void surf(vec2 p, out vec3 c, out float h, out float r){
+        float w = gn(p, ivec2(5, 4), 3)*0.03 + gn(p, ivec2(11, 7), 4)*0.012; vec2 q = vec2(p.x+w, p.y);
+        float a = gn(q, ivec2(90, 9), 11), b = gn(q, ivec2(170, 16), 12), d = gn(q, ivec2(44, 7), 13), t = fb(p, ivec2(8), 21, 3);
+        h = 0.5 + a*0.22 + b*0.16 + d*0.2 + t*0.1; c = vec3(0.93 + a*0.07 + b*0.07 + d*0.06 + t*0.07); r = 0.93 - d*0.1;
+      }` },
+    // Wolle: weiche, unregelmäßige Büschel mit feiner Kräuselung, ohne harte Umrisse
+    wool: { S: [256, 256, 512, 512], m: 0.64, d: 0.022, rep: 4, ao: 0.6, src: `
+      void surf(vec2 p, out vec3 c, out float h, out float r){
+        vec2 q = p + vec2(fb(p, ivec2(12), 3, 2), fb(p, ivec2(12), 4, 2))*0.035;
+        float a = 1.-abs(gn(q, ivec2(20), 7))*1.5, b = 1.-abs(gn(q+a*0.004, ivec2(44), 9))*1.5, f = gn(p+vec2(b, a)*0.006, ivec2(100), 11), t = fb(p, ivec2(6), 31, 3);
+        float puff = a*0.5 + b*0.35; h = 0.30 + puff*0.42 + f*0.09 + t*0.10;
+        c = mix(vec3(0.88,0.855,0.81), vec3(0.985,0.975,0.955), S(0.0, 0.7, puff))*(0.98 + f*0.035 + t*0.06); r = 0.98;
+      }` },
+    // Metall: h = Beulen und Hammerschläge, Farbe = Schliff/Flecken, Rauheit trägt Politur gegen Patina
+    metal: { S: [256, 256, 512, 512], m: 0.86, d: 0.0018, rep: 3, ao: 0.3, src: `
+      void surf(vec2 p, out vec3 c, out float h, out float r){
+        ivec2 id; vec4 A = cells(p, ivec2(26), 3, 0.95, 2.0, id); float dent = A.w, pat = fb(p, ivec2(5), 11, 5), sc = S(0.75, 1.1, gn(p, ivec2(9, 230), 21)*1.5)+S(0.75, 1.1, gn(p+p.yx*vec2(1., 0.), ivec2(160, 7), 22)*1.5);
+        float g = fb(p, ivec2(90), 31, 3); h = 0.45 + dent*dent*0.8 + pat*0.10 + g*0.05 - sc*0.10;
+        float ox = S(-0.35, 0.65, pat + g*0.2); c = vec3(0.96 - ox*0.20 + g*0.07 + sc*0.04); r = clamp(0.40 + ox*0.40 + g*0.12 - sc*0.08, 0., 1.);
+      }` },
   };
-  const pbrCache = {};
-  const pbr = name => pbrCache[name] || (pbrCache[name] = BAKERS[name]());
+  const PASS_VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
+  // Auswertung: aus Höhe/Farbe/Rauheit die zwei gepackten Karten (uMode 0 = Farbe + Höhe, 1 = Normale + Rauheit + Verdeckung)
+  const PACK_FS = `precision highp float; varying vec2 vUv; uniform sampler2D tA, tB; uniform float uMode, uSize, uSlope, uAO, uM;
+    float H(vec2 o){ return texture2D(tA, vUv+o).a; }
+    void main(){ vec4 A = texture2D(tA, vUv); float t = 1./uSize, occ = 0.;
+      for (int i = 0; i < 12; i++) { float a = float(i)*2.399963, l = (0.006 + 0.035*fract(float(i)*0.618))/uM; occ += clamp(H(vec2(cos(a), sin(a))*max(l, t*1.5)) - A.a, -0.05, 0.6); }
+      float ao = clamp(1. - occ/12.*uAO*2.2, 0.25, 1.);
+      if (uMode < 0.5) { vec3 c = clamp(A.rgb*(0.45+0.55*ao), 0., 1.); gl_FragColor = vec4(mix(c/12.92, pow((c+0.055)/1.055, vec3(2.4)), step(0.04045, c)), clamp(A.a, 0., 1.)); return; }
+      vec2 d = vec2(H(vec2(t, 0.))-H(vec2(-t, 0.)), H(vec2(0., t))-H(vec2(0., -t)))*uSlope;
+      vec3 n = normalize(vec3(-d, 1.)); gl_FragColor = vec4(n.xy*0.5+0.5, clamp(texture2D(tB, vUv).r, 0., 1.), ao); }`;
+  const pbrCache = {}, LEVEL = ['low', 'medium', 'high', 'ultra'], ANISO = [4, 4, 8, 16];
+  let baked = -1;
+  // Karten einer Oberfläche: { map, normal, rep, m, d }; bis zum ersten bakeAll() noch leer. Für fremde Shader: Packung siehe oben.
+  function pbr(name) {
+    if (pbrCache[name]) return pbrCache[name];
+    const D = SURFACES[name], rt = srgb => { const r = new THREE.WebGLRenderTarget(4, 4, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter,
+      generateMipmaps: true, depthBuffer: false, colorSpace: srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace }); r.texture.repeat.set(D.rep, D.rep); return r; };
+    const a = rt(true), b = rt(false), P = pbrCache[name] = { map: a.texture, normal: b.texture, rep: D.rep, m: D.m, d: D.d, a, b, size: 0 };
+    if (baked >= 0) bakeAll(LEVEL[baked]);
+    return P;
+  }
+  // Alle benutzten Oberflächen in der Auflösung der Grafikstufe rechnen; beim Herunterschalten bleiben die größeren Karten stehen.
+  function bakeAll(level, force) {
+    const L = Math.max(0, LEVEL.indexOf(level)), R = GfxCore.renderer; baked = L; if (!R) return;
+    const todo = Object.keys(pbrCache).filter(n => { const P = pbrCache[n]; P.map.anisotropy = P.normal.anisotropy = Math.min(ANISO[L], R.capabilities.getMaxAnisotropy()); return force || P.size < SURFACES[n].S[L]; });
+    if (!todo.length) return;
+    const full = R.extensions.has('EXT_color_buffer_float'), quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)), sc = new THREE.Scene(), cam = new THREE.Camera(), old = R.getRenderTarget(), tone = R.toneMapping;
+    quad.frustumCulled = false; sc.add(quad); R.toneMapping = THREE.NoToneMapping;
+    const draw = (m, rt) => { quad.material = m; R.setRenderTarget(rt); R.render(sc, cam); };
+    const pack = new THREE.ShaderMaterial({ vertexShader: PASS_VS, fragmentShader: PACK_FS, depthTest: false, depthWrite: false, uniforms: { tA: { value: null }, tB: { value: null }, uMode: { value: 0 }, uSize: { value: 1 }, uSlope: { value: 1 }, uAO: { value: 1 }, uM: { value: 1 } } });
+    const work = {}, rr = mulberry32(4711), rnd = new THREE.DataTexture(Uint8Array.from({ length: 262144 }, () => rr() * 256), 256, 256); rnd.needsUpdate = true;
+    // Erst alle Programme anstoßen (der Treiber übersetzt sie nebeneinander), dann zeichnen
+    const jobs = todo.map(n => {
+      const D = SURFACES[n], P = pbrCache[n], size = P.size = Math.max(P.size, Math.min(D.S[L], R.capabilities.maxTextureSize));
+      const tmp = work[size] || (work[size] = [full ? THREE.FloatType : THREE.HalfFloatType, THREE.UnsignedByteType].map(type => new THREE.WebGLRenderTarget(size, size, { type, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, depthBuffer: false })));
+      const m = new THREE.ShaderMaterial({ vertexShader: PASS_VS, depthTest: false, depthWrite: false, uniforms: { uMode: { value: 0 }, tR: { value: rnd } },
+        fragmentShader: SURF_LIB + D.src + '\nvoid main(){ vec3 c; float h, r; surf(vUv, c, h, r); gl_FragColor = uMode < 0.5 ? vec4(c, h) : vec4(r); }' });
+      quad.material = m; R.setRenderTarget(tmp[0]); R.compile(sc, cam); return { D, P, size, tmp, m };
+    });
+    for (const { D, P, size, tmp, m } of jobs) {
+      draw(m, tmp[0]); m.uniforms.uMode.value = 1; draw(m, tmp[1]); m.dispose();
+      const u = pack.uniforms; u.tA.value = tmp[0].texture; u.tB.value = tmp[1].texture; u.uSize.value = size; u.uSlope.value = D.d * size / D.m * 0.5; u.uAO.value = D.ao; u.uM.value = D.m;
+      P.a.setSize(size, size); P.b.setSize(size, size); u.uMode.value = 0; draw(pack, P.a); u.uMode.value = 1; draw(pack, P.b);
+    }
+    for (const k in work) work[k].forEach(t => t.dispose()); pack.dispose(); rnd.dispose(); quad.geometry.dispose();
+    R.setRenderTarget(old); R.toneMapping = tone;
+  }
 
   // Nadelzweig von oben (mit Durchsicht) + Rindenstreifen am unteren Rand – eine Textur für den ganzen Nadelbaum
   function branch() {
@@ -207,7 +332,7 @@ const Tex = (() => {
     m.customProgramCacheKey = () => 'alm-wx' + (+snowy || 0);
     return m;
   }
-  return { mk, tex, tileNoise, noiseTex, wood, stone, shingle, plaster, pbr, branch, weather };
+  return { mk, tex, tileNoise, noiseTex, wood, pbr, bakeAll, branch, weather };
 })();
 
 // Grundfarbe der Almwiese – gemeinsam für Boden und Halme, damit beides zu einer Fläche verschmilzt

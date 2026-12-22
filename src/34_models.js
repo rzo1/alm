@@ -7,36 +7,115 @@ const Models = (() => {
   const C = hex => colCache[hex] || (colCache[hex] = new THREE.Color(hex));
 
   function initMaterials() {
-    // PBR: Farbkarte (mit Fugenschatten), Normalenkarte, Rauheit und Verdeckung aus derselben prozeduralen Höhe;
+    // PBR aus zwei gepackten Karten (Tex.pbr): map = Farbe + Höhe (Alpha), normalMap = Normale x/y + Rauheit (B) + Verdeckung (A);
     // die Flächenfarbe kommt weiter aus den Eckenfarben (Parameter c im Baukasten). Bei Regen werden alle Flächen nass.
-    const std = (name, rough, ns, tint, snowy = true) => {
-      const t = Tex.pbr(name), orm = Tex.tex(t.orm, false);
-      const m = new THREE.MeshStandardMaterial({ map: Tex.tex(t.map), normalMap: Tex.tex(t.normal, false), normalScale: new THREE.Vector2(ns, ns),
-        roughnessMap: orm, aoMap: orm, aoMapIntensity: 0.9, vertexColors: true, roughness: rough, color: tint });
-      Tex.weather(m, snowy);
-      // Großflächige Alterung ist in Weltmetern verankert: bricht die Wiederholung der kleinen PBR-Kachel.
-      const weatherShader = m.onBeforeCompile;
+    // Shadervarianten je Grafikstufe: ALM_DET 0 = nur Karten, 1 = großflächige Alterung, 2 = Moos, Flechten, Wasserläufe, Spiegelung; ALM_POM = Parallaxe (nur Ultra).
+    const tuned = [];
+    const variant = m => { const d = GfxCore.quality.det, pom = GfxCore.qname === 'ultra' && m.userData.pom; m.defines.ALM_DET = d; if (pom) m.defines.ALM_POM = ''; else delete m.defines.ALM_POM; m.needsUpdate = true; };
+    const pbrMaterial = (name, o) => {
+      const t = Tex.pbr(name), world = o.world !== false, m = Tex.weather(new THREE.MeshStandardMaterial({ map: t.map, normalMap: t.normal, normalScale: new THREE.Vector2(o.ns, o.ns), vertexColors: true, roughness: o.rough || 1, metalness: o.metal || 0, color: o.tint || 0xffffff }), o.snowy);
+      const weatherShader = m.onBeforeCompile; m.userData.pom = !!o.pom;
       m.onBeforeCompile = sh => {
-        weatherShader(sh); sh.uniforms.uAssetDetail = GfxCore.U.uAssetDetail;
-        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAssetPos;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAssetPos = (modelMatrix*vec4(position,1.)).xyz;');
-        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAssetPos; uniform float uAssetDetail;\n' + GLSL_NOISE)
-          .replace('#include <color_fragment>', `#include <color_fragment>
-            if (uAssetDetail > 0.5) {
-              float age = vnoise(vAssetPos.xz*0.48 + vAssetPos.y*0.31);
-              float fleck = vnoise((vAssetPos.xz + vAssetPos.y)*9.);
-              diffuseColor.rgb *= 0.86 + age*0.24 + (fleck-0.5)*0.1;
-              ${name === 'shingle' ? 'float lichen = smoothstep(0.64,0.80,age)*smoothstep(0.58,0.76,fleck); diffuseColor.rgb = mix(diffuseColor.rgb,vec3(0.19,0.21,0.12),lichen*0.14);' : ''}
-              ${name === 'wood' || name === 'timber' ? 'float silver = smoothstep(0.55,0.8,age); float grey = dot(diffuseColor.rgb,vec3(0.3,0.6,0.1)); diffuseColor.rgb = mix(diffuseColor.rgb,vec3(grey*1.12,grey*1.08,grey),silver*0.4);' : ''}
-            }`);
+        weatherShader(sh);
+        // Verankerung in Weltmetern: bricht die Wiederholung der Kachel und lässt Moos und Wasserläufe über Bauteile hinweg laufen.
+        if (world) sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAssetPos, vAssetN;').replace('#include <project_vertex>', `#include <project_vertex>
+          { vec4 ap = vec4(position, 1.); vec3 an = normal;
+            #ifdef USE_INSTANCING
+              ap = instanceMatrix*ap; an = mat3(instanceMatrix)*an;
+            #endif
+            vAssetPos = (modelMatrix*ap).xyz; vAssetN = mat3(modelMatrix)*an; }`);
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + (world ? 'varying vec3 vAssetPos, vAssetN;\n' : '') + GLSL_NOISE + 'float almRough;\n')
+          .replace('#include <map_fragment>', `vec2 sUv = vMapUv;
+            #ifdef ALM_POM
+              vec2 gx = dFdx(vMapUv), gy = dFdy(vMapUv); vec3 pN = normalize(vNormal), pV = normalize(vViewPosition); mat3 pT = getTangentFrame(-vViewPosition, pN, vMapUv);
+              float pf = ${(t.d / t.m * (o.pom || 0)).toFixed(5)}*(1. - smoothstep(16., 30., vViewPosition.z));
+              if (pf > 0.0003) { // Relief abtasten: Steine und Schindeln verdecken einander bei flachem Blick
+                vec2 st = -vec2(dot(pV, pT[0]), dot(pV, pT[1]))/max(dot(pV, pN), 0.42)*pf/12.; float lay = 0., dh = 0., ph = 1.-textureGrad(map, sUv, gx, gy).a;
+                for (int i = 0; i < 12; i++) { if (lay >= ph) break; dh = ph-lay; sUv += st; lay += 1./12.; ph = 1.-textureGrad(map, sUv, gx, gy).a; }
+                float af = lay-ph; sUv -= st*clamp(af/max(af+dh, 1e-4), 0., 1.); }
+              vec4 sT = textureGrad(map, sUv, gx, gy), sN = textureGrad(normalMap, sUv, gx, gy);
+            #else
+              vec4 sT = texture2D(map, sUv), sN = texture2D(normalMap, sUv);
+            #endif
+            almRough = sN.b; diffuseColor.rgb *= sT.rgb;`)
+          .replace('#include <color_fragment>', '#include <color_fragment>\n' + (o.color || ''))
+          .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness*almRough;')
+          .replace('#include <normal_fragment_maps>', 'vec3 mapN = vec3(sN.rg*2.-1., 0.); mapN.z = sqrt(max(1.-dot(mapN.xy, mapN.xy), 0.04)); mapN.xy *= normalScale; normal = normalize(tbn*mapN);')
+          .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= mix(1., sN.a, 0.9); reflectedLight.directDiffuse *= mix(1., sN.a, 0.25);')
+          .replace('#include <opaque_fragment>', (o.light || '') + '\n#include <opaque_fragment>');
       };
-      m.customProgramCacheKey = () => 'alm-surface-v1-' + name;
-      return m;
+      m.customProgramCacheKey = () => 'alm-surface-v2-' + name + (o.key || ''); tuned.push(m); return m;
     };
-    const coatMaterial = (name, repeat, strength) => {
-      const p=Tex.pbr(name), map=Tex.tex(p.map), normalMap=Tex.tex(p.normal,false);
-      map.repeat.set(repeat,repeat);normalMap.repeat.copy(map.repeat);
-      return Tex.weather(new THREE.MeshStandardMaterial({map,normalMap,normalScale:new THREE.Vector2(strength,strength),vertexColors:true,roughness:.96}),false);
-    };
+    // Himmel, Horizont und dunkler Boden als gerechnete Umgebung – Metall und Glas spiegeln ohne Umgebungskarte. Erwartet Rau (0…1) und Farbe.
+    const ENV = (f0, k) => `{ vec3 eV = normalize(vViewPosition), eR = (vec4(reflect(-eV, normal), 0.)*viewMatrix).xyz; float eB = 0.10 + roughnessFactor*0.75, eF = pow(1.-saturate(dot(normal, eV)), 5.);
+        vec3 eS = mix(vec3(0.13,0.15,0.09), mix(vec3(1.35,1.3,1.22), vec3(0.72,0.86,1.08), smoothstep(0.05, 0.75, eR.y)), smoothstep(-eB, eB, eR.y - 0.06));
+        vec3 eC = ${f0}; outgoingLight += uSkyRefl*eS*(eC + (max(vec3(1.-roughnessFactor), eC)-eC)*eF)*${k}; }`;
+    const AGE = `
+      #if ALM_DET > 0
+        float age = vnoise(vAssetPos.xz*0.48 + vAssetPos.y*0.31), fleck = vnoise((vAssetPos.xz + vAssetPos.y)*9.); vec3 aN = normalize(vAssetN);
+        float lum = dot(diffuseColor.rgb, vec3(0.3,0.6,0.1)); diffuseColor.rgb *= 0.84 + age*0.30 + (fleck-0.5)*0.12;
+      #endif
+      #if ALM_DET > 1
+        float wallK = 1.-abs(aN.y), shade = clamp(0.5 - aN.z*0.5, 0., 1.), along = dot(vAssetPos.xz, vec2(-aN.z, aN.x)), broad = vnoise(vAssetPos.xz*0.13 + vAssetPos.y*0.21 + 7.);
+        float run = vnoise(vec2(along*3.1, vAssetPos.y*0.33))*0.65 + vnoise(vec2(along*9.7+5., vAssetPos.y*0.7))*0.35;
+      #endif`;
+    const WOOD_AGE = AGE + `
+      #if ALM_DET > 0
+        // Wetterseite silbergrau, Sonnenseite honig- bis schwarzbraun verbrannt
+        float silver = smoothstep(0.50, 0.85, age);
+        #if ALM_DET > 1
+          silver = clamp(smoothstep(0.42, 0.85, age*0.6 + broad*0.4)*0.6 + shade*wallK*0.30 + max(aN.y, 0.)*0.35, 0., 0.85);
+          float burnt = smoothstep(0.35, 0.8, broad)*(1.-shade)*wallK; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(lum), 0.15)*mix(vec3(1.10,1.08,1.05), vec3(0.98,0.80,0.64), burnt*0.75);
+          diffuseColor.rgb *= 1. - 0.30*smoothstep(0.55, 0.85, run)*wallK;
+        #endif
+        diffuseColor.rgb = mix(diffuseColor.rgb, lum*vec3(1.22,1.17,1.10), silver*0.55);
+      #endif`;
+    const STONE_AGE = AGE + `
+      #if ALM_DET > 1
+        // Moos sitzt in Fugen und auf Simsen, vor allem im Schatten; dunkle Feuchte läuft darunter aus
+        float damp = clamp(shade*0.55 + max(aN.y, 0.)*0.35 + broad*0.75 - 0.35, 0., 1.), joint = smoothstep(0.58, 0.30, sT.a);
+        diffuseColor.rgb *= mix(vec3(1.09,1.05,0.99), vec3(0.80,0.82,0.82), smoothstep(0.35, 0.8, broad*0.6 + run*0.4*wallK));
+        float mo = smoothstep(0.34, 0.62, damp*(0.45 + 0.55*fleck) + joint*0.42 - 0.22 + age*0.12)*max(joint, smoothstep(0.62, 0.95, damp)*0.7);
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.040,0.050,0.018), vec3(0.100,0.108,0.036), fleck), mo*0.72);
+      #endif`;
+    const ROOF_AGE = AGE + `
+      #if ALM_DET > 1
+        float clump = vnoise(vAssetPos.xz*2.7 + vAssetPos.y*1.3), fine = vnoise(vAssetPos.xz*31.);
+        diffuseColor.rgb = mix(diffuseColor.rgb, lum*vec3(1.30,1.27,1.22), smoothstep(0.45, 0.85, broad)*0.5);                      // ausgeblichene Bahnen
+        diffuseColor.rgb *= 1. - 0.22*smoothstep(0.55, 0.85, run);
+        float lich = smoothstep(0.60, 0.74, fleck*0.55 + clump*0.45)*smoothstep(0.45, 0.70, fine); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.25,0.27,0.20), lich*0.42);
+        // Moospolster: beginnen in den Fugen unter den Schindelkanten, dicht nur in feuchten Schattenzonen
+        float mk = clump*0.42 + age*0.42 + broad*0.30 + shade*0.22 + (0.5-sT.a)*0.42 + (fine-0.5)*0.20, mo = smoothstep(0.76, 0.96, mk);
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.030,0.036,0.014), vec3(0.095,0.098,0.034), clamp(fine*0.6 + fleck*0.3 + (mk-0.8), 0., 1.)), mo*0.85);
+      #elif ALM_DET > 0
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10,0.115,0.05), smoothstep(0.64, 0.80, age)*smoothstep(0.58, 0.76, fleck)*0.35);
+      #endif`;
+    const PLASTER_AGE = AGE + `
+      #if ALM_DET > 1
+        float dirt = smoothstep(0.42, 0.80, run)*wallK; diffuseColor.rgb *= mix(vec3(1.), vec3(0.74,0.72,0.66), dirt*0.55);
+        diffuseColor.rgb *= mix(vec3(1.03,1.01,0.98), vec3(0.88,0.87,0.84), smoothstep(0.45, 0.85, broad)); diffuseColor.rgb = mix(diffuseColor.rgb, lum*vec3(0.80,0.86,0.66), smoothstep(0.55, 0.9, shade*0.6+age*0.45)*0.22);
+      #endif`;
+    const ROCK_AGE = AGE + `
+      #if ALM_DET > 1
+        float clump = vnoise(vAssetPos.xz*2.1 + vAssetPos.y*1.7); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.33,0.33,0.24), smoothstep(0.62, 0.78, fleck*0.5+clump*0.5)*0.35);
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.045,0.062,0.018), vec3(0.12,0.14,0.04), fleck), smoothstep(0.62, 0.80, clump*0.4 + max(aN.y, 0.)*0.30 + shade*0.15 + (0.6-sT.a)*0.4)*0.75);
+      #endif`;
+    // Flaum: Streiflicht in Fell, Wolle und Tuch
+    const FUZZ = k => `
+      #if ALM_DET > 1
+        { float fz = 1.-saturate(dot(normal, normalize(vViewPosition))); outgoingLight += diffuseColor.rgb*(uSkyRefl*0.55 + reflectedLight.directDiffuse*0.6)*fz*fz*fz*${k}; }
+      #endif`;
+    // Metall: Eisen mit Rostanflug, Zinn und Blech mit Schlieren, Kupfer/Messing (an der Farbe erkannt) blank mit Anlauffarben
+    const METAL = `
+      float cu = smoothstep(1.7, 2.6, vColor.r/max(vColor.b, 0.004))*smoothstep(0.12, 0.25, vColor.r), iron = 1.-smoothstep(0.03, 0.10, vColor.g);
+      #if ALM_DET > 1
+        float pat = smoothstep(0.42, 0.78, almRough); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb*vec3(1.55,1.30,1.15), cu*(1.-pat));
+        vec3 tarn = 0.55 + 0.45*cos(6.283*(vec3(0.0,0.24,0.48) + almRough*2.1)); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb*(0.55 + tarn*0.9), cu*smoothstep(0.42, 0.75, almRough)*0.40);
+        diffuseColor.rgb += iron*mix(vec3(0.022,0.023,0.026), vec3(0.075,0.034,0.014), pat*0.8);
+        almRough = mix(almRough, almRough*0.62, cu);
+      #else
+        almRough = 0.45; diffuseColor.rgb += iron*0.018;
+      #endif`;
     // Laub: beidseitig gleich beleuchtet, etwas Lichtdurchschein, bewegt sich leicht im Wind
     const leafMaterial = () => {
       const m = Tex.weather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, side: THREE.DoubleSide }), true), wx = m.onBeforeCompile;
@@ -54,36 +133,58 @@ const Models = (() => {
       };
       m.customProgramCacheKey = () => 'alm-leaf'; return m;
     };
+    // Fensterglas: leicht welliges altes Glas, spiegelt Himmel und Horizont; nachts leuchtet es ungleichmäßig warm
+    const glassMaterial = () => {
+      const m = new THREE.MeshStandardMaterial({ color: 0x2b383c, emissive: 0xffb04a, emissiveIntensity: 0, roughness: 0.12, metalness: 0.1 });
+      m.onBeforeCompile = sh => {
+        sh.uniforms.uSkyRefl = GfxCore.U.uSkyRefl;
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAssetPos;').replace('#include <project_vertex>', '#include <project_vertex>\nvAssetPos = (modelMatrix*vec4(position,1.)).xyz;');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAssetPos; uniform vec3 uSkyRefl;\n' + GLSL_NOISE)
+          .replace('#include <normal_fragment_maps>', `
+            #if ALM_DET > 1
+              { vec2 gq = vec2(vAssetPos.x + vAssetPos.z, vAssetPos.y)*3.7; normal = normalize(normal + (vec3(vnoise(gq), vnoise(gq+19.), 0.5)-0.5)*0.10); }
+            #endif`)
+          .replace('#include <emissivemap_fragment>', `
+            #if ALM_DET > 0
+              totalEmissiveRadiance *= 0.55 + 0.75*vnoise(vec2(vAssetPos.x + vAssetPos.z, vAssetPos.y)*1.9);
+            #endif`)
+          .replace('#include <opaque_fragment>', ENV('vec3(0.07)', '0.9*(0.55 + 0.7*vnoise(vec2(eR.x*2.3 + eR.z*3.1, eR.y*5.)))') + '\n#include <opaque_fragment>');
+      };
+      m.customProgramCacheKey = () => 'alm-glass'; tuned.push(m); return m;
+    };
     M = {
-      wood: std('wood', 1.0, 0.65, 0xf2ece2), timber: std('timber', 1.0, 0.7, 0xf2ece2), stone: std('stone', 1.0, 0.8, 0xf2f0ea), roof: std('shingle', 1.0, 0.9, 0xe6e2dc), plaster: std('plaster', 1.0, 0.6, 0xffffff),
+      wood: pbrMaterial('wood', { ns: 1.0, snowy: true, color: WOOD_AGE, pom: 0.8 }), timber: pbrMaterial('timber', { ns: 0.8, snowy: true, color: WOOD_AGE }),
+      stone: pbrMaterial('stone', { ns: 1.0, snowy: true, color: STONE_AGE, pom: 1 }), roof: pbrMaterial('shingle', { ns: 1.1, snowy: true, color: ROOF_AGE, pom: 0.9 }),
+      plaster: pbrMaterial('plaster', { ns: 1.0, snowy: true, color: PLASTER_AGE }),
       plain: Tex.weather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 })),
       skin: Characters.materials().skin, hair: Characters.materials().hair, leather: Characters.materials().leather, felt: Characters.materials().felt,
-      cloth: std('cloth', 1.0, 0.4, 0xffffff, false),
-      fur: coatMaterial('fur',12,.18), wool: coatMaterial('wool',4,.55),
-      hide: coatMaterial('fur',12,.14),
-      rock: std('plaster', 1.0, 1.5, 0xf6f4f0),     // gewachsener Fels und Bruchstein ohne Mauerfugen: im Winter liegt Schnee auf Bänken und Blöcken
+      cloth: pbrMaterial('cloth', { ns: 0.6, world: false, light: FUZZ('0.5') }),
+      fur: pbrMaterial('fur', { ns: 0.35, world: false, light: FUZZ('0.8') }), wool: pbrMaterial('wool', { ns: 0.6, world: false, light: FUZZ('0.9') }),
+      hide: pbrMaterial('fur', { ns: 0.30, world: false, light: FUZZ('0.6'), key: '-hide' }),
+      rock: pbrMaterial('rock', { ns: 1.2, tint: 0xf6f4f0, snowy: true, color: ROCK_AGE }),     // gewachsener Fels und Bruchstein ohne Mauerfugen: im Winter liegt Schnee auf Bänken und Blöcken
       ground: Tex.weather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), 2),   // bewachsener Boden am Gebäude (Erdhügel): im Winter verschneit
       leaf: leafMaterial(),
-      metal: Tex.weather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.75 })),
-      window: new THREE.MeshStandardMaterial({ color: 0x36474c, emissive: 0xffb04a, emissiveIntensity: 0, roughness: 0.16, metalness: 0.25 }),
+      metal: pbrMaterial('metal', { ns: 0.6, world: false, metal: 0.85, color: METAL, light: ENV('material.specularColor', '0.72') }),
+      window: glassMaterial(),
       fire: new THREE.MeshStandardMaterial({ color: 0x2a0d00, emissive: 0xff6a1a, emissiveIntensity: 2.6 }),
       ghostOk: new THREE.MeshBasicMaterial({ color: 0x8cff8c, transparent: true, opacity: 0.5, depthWrite: false }),
       ghostBad: new THREE.MeshBasicMaterial({ color: 0xff5a4a, transparent: true, opacity: 0.5, depthWrite: false }),
     };
-    for (const t of [M.cloth.map, M.cloth.normalMap, M.cloth.roughnessMap]) t.repeat.set(4,4);
     // Fellzeichnung liegt auf der Haut und folgt den animierten Körperteilen.
     const hideWeather = M.hide.onBeforeCompile;
     M.hide.onBeforeCompile = sh => {
       hideWeather(sh);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vHide;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvHide = position;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHide;\n' + GLSL_NOISE)
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHide;')
         .replace('#include <color_fragment>', `#include <color_fragment>
           float coatNoise = vnoise(vHide.xz*3.4 + vec2(vHide.y*2.7, vHide.y*1.3) + vColor.r*4.);
           float white = smoothstep(0.54, 0.59, coatNoise);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78,0.74,0.65), white);
           diffuseColor.rgb *= 0.94 + vnoise(vHide.xz*120. + vHide.y*15.)*0.06;`);
     };
-    M.hide.customProgramCacheKey = () => 'alm-hide-v1';
+    // Karten und Shadervarianten folgen der Grafikstufe; nach einem verlorenen Grafikkontext werden die Karten neu gerechnet.
+    Bus.on('quality', () => { tuned.forEach(variant); Tex.bakeAll(GfxCore.qname); });
+    GfxCore.renderer.domElement.addEventListener('webglcontextrestored', () => Tex.bakeAll(GfxCore.qname, true));
     return M;
   }
 
@@ -804,7 +905,7 @@ const Models = (() => {
       const y = TY + ph;
       b.box('wood', 10.9, 0.16, 0.16, 0, y, 4.35, { c: DARK }); for (const s of [-1, 1]) b.box('wood', 0.16, 0.16, 2.6, s * 5.3, y, 3.12, { c: DARK });
       const r = mulberry32(31);
-      for (let i = 0; i < 9; i++) { const x = -5.2 + i * 1.3; b.beam('wood', [x, y + 0.5, -0.55], [x, y + 0.14, 4.6], 0.1, { c: MID, t2: 0.14 }); for (let k = 0; k < 3; k++) b.ball('plain', 0.2 + r() * 0.12, x + (r() - 0.5) * 0.3, y + 0.34 - k * 0.08 + r() * 0.1, 0.6 + k * 1.5 + r() * 0.7, { sy: 0.55, c: r() < 0.8 ? 0x3d6a2c : 0x6a2a4a, detail: 0 }); }
+      for (let i = 0; i < 12; i++) { const x = -5.2 + i * 1.3; b.beam('wood', [x, y + 0.5, -0.55], [x, y + 0.14, 4.6], 0.1, { c: MID, t2: 0.14 }); for (let k = 0; k < 3; k++) b.ball('plain', 0.2 + r() * 0.12, x + (r() - 0.5) * 0.3, y + 0.34 - k * 0.08 + r() * 0.1, 0.6 + k * 1.5 + r() * 0.7, { sy: 0.55, c: r() < 0.8 ? 0x3d6a2c : 0x6a2a4a, detail: 0 }); }
     }
     // Tische mit Bänken (Lage wie die Sitzplätze der Logik: 27_gaeste.js TABLES)
     const T = hotel ? [-3.9, -1.3, 1.3, 3.9] : [-3.5, 0, 3.5], k = hotel ? 0.8 : 1;

@@ -406,7 +406,8 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
   Seiten- und Rückwand benutzt); hat eine Ausbaustufe andere Wände, eigene Plätze unter `ANNEX_SLOTS['wirtstyp:stufe']` (gilt auch für höhere Stufen).
   `platz.host` nennt dem Anbauteil den Wirtstyp. Unbekannte Einbautypen bekommen ein Zunftschild, Einbauten im Bau ein Gerüst.
 - Materialien: zusätzlich `ground` für bewachsenen Boden am Gebäude (Erdhügel; im Winter verschneit, `plain` bleibt schneefrei).
-- Materialien: `wood`, `stone`, `roof`, `plaster` sind PBR-Materialien (Farb-, Normalen-, Rauheits-/Verdeckungskarte aus `Tex.pbr(name)`);
+- Materialien: `wood`, `stone`, `roof`, `plaster` sind PBR-Materialien aus zwei gepackten Karten
+  (`Tex.pbr(name)`: `map` = Farbe + Höhe im Alphakanal, `normal` = Normale x/y + Rauheit + Verdeckung; Muster als GLSL in `SURFACES`, Auflösung je Grafikstufe);
   die Flächenfarbe kommt wie bisher aus `c`. Alle Baukasten-Materialien werden bei Regen nass, die vier genannten tragen im Winter Schnee.
   Eigene `MeshStandardMaterial` bekommen dasselbe mit `Tex.weather(material, schnee)`. Gemeinsame Shader-Uniforms liegen in `GfxCore.U`
   (`uTime`, `uWind`, `uSunDir`, `uSunCol`, `uAmbCol`, `uNight`, `uWet` = Nässe 0…1, `uSnowAmt` = Winter 0…1, `uSkyRefl` = Himmelsfarbe für Spiegelungen).
