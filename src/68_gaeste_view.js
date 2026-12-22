@@ -145,9 +145,9 @@
     if (SEASONS[S.season].trader === false) return 'Winter – der Saumpfad ist verschneit';
     if (S.weather.type === 'storm') return 'Gewitter – niemand steigt auf';
     if (r <= 0) return Sim.isNight() || S.clock >= BALANCE.gaeste.to ? 'heute bricht niemand mehr auf' : 'am Vormittag kommen die ersten';
-    return (r < 2 ? 'spärlich' : r < 4.5 ? 'mäßig' : r < 6.5 ? 'rege' : 'in Scharen') + ` (etwa ${Math.max(1, Math.round(r))} ${Math.round(r) > 1 ? 'Gruppen' : 'Gruppe'} am Tag)`;
+    return (r < 2 ? 'spärlich' : r < 4.5 ? 'mäßig' : r < 6.5 ? /*t*/'rege' : 'in Scharen') + ` (etwa ${Math.max(1, Math.round(r))} ${Math.round(r) > 1 ? 'Gruppen' : 'Gruppe'} am Tag)`;
   }
-  const repText = v => v < 15 ? 'verrufen' : v < 35 ? 'kaum bekannt' : v < 55 ? 'man kennt sie' : v < 75 ? 'beliebt' : v < 92 ? 'weitum gerühmt' : 'berühmt';
+  const repText = v => v < 15 ? /*t*/'verrufen' : v < 35 ? 'kaum bekannt' : v < 55 ? 'man kennt sie' : v < 75 ? /*t*/'beliebt' : v < 92 ? 'weitum gerühmt' : 'berühmt';
   UI.ext.info.wirtshaus = (b, S) => {
     if (!S.inn) return '';
     // Gäste, Betten und Einnahmen dieses einen Hauses; die Summe der Alm steht klein darunter, sobald sie davon abweicht

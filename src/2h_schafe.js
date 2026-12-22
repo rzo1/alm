@@ -941,7 +941,7 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
     if (!S.frozenClock && back > Sim.nightFrom()) out.warn.push('Der Trieb kommt erst nach Einbruch der Nacht zurück.');
     return Object.assign(out, { ok: true, n, len: Math.round(len), dauer: Math.round(dauer), stunden: Math.round(dauer / BALANCE.dayLength * 24 * 10) / 10, crew: all.map(a => a.name), crewIds: T1.crew,
       hund: dOk ? dOk.name : '', hundId: T1.dog, fuehrer: gOk ? gOk.name : '', fuehrerId: T1.guide, preis: zweck === 'verkauf' ? preis : 0, erloes: zweck === 'verkauf' ? n * preis : 0,
-      risiko: risk < 0.15 ? 'gering' : risk < 0.45 ? 'mittel' : 'hoch', route, list });
+      risiko: risk < 0.15 ? /*t*/'gering' : risk < 0.45 ? /*t*/'mittel' : /*t*/'hoch', route, list });
   }
   function start(opt = {}) {
     const S = st(), Y = S.schafe, p = plan(opt); if (!p.ok) return null;

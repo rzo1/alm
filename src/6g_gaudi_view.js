@@ -298,7 +298,7 @@ const GaudiView = (() => {
   const uhr = h => `${Math.floor(h)}${h % 1 ? ':' + String(Math.round(h % 1 * 60)).padStart(2, '0') : ''} Uhr`;
   const tag = (S, day) => day === S.day ? 'heute' : day === S.day + 1 ? 'morgen' : `in ${day - S.day} Tagen`;
   const NOTE = { rauschend: 'rauschend', gelungen: 'gelungen', maessig: 'mäßig', blamabel: 'blamabel', verregnet: 'verregnet', abgebrochen: 'abgebrochen' };
-  const musikText = p => p <= 0 ? 'keine Musik' : p < 15 ? 'dünn' : p < 24 ? 'ordentlich' : 'satt';
+  const musikText = p => p <= 0 ? 'keine Musik' : p < 15 ? 'dünn' : p < 24 ? /*t*/'ordentlich' : /*t*/'satt';
   const instList = l => l.length ? l.map(k => GB.instr[k]).join(', ') : 'niemand';
   function moralRows(S) {
     const m = G.moral();

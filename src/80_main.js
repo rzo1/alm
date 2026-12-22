@@ -335,6 +335,7 @@ const Game = (() => {
     Bus.on('ui:speed', setSpeed);
     Bus.on('ui:pause', () => { if (state === 'game') UI.openPause(); });
     Bus.on('ui:pausemenu', p => { if (p === 'fullscreen') toggleFullscreen(); else if (p === 'save') save(true); else if (p === 'export') exportSave(); else if (p === 'import') pickSave(); else if (p === 'settings') openSettings(() => UI.openPause()); else if (p === 'menu') { save(); startMenu(); } });
+    Bus.on('ui:lang', l => { save(); I18n.set(l); });   // Sprache steht beim Laden fest: sichern, dann Seite neu laden
     Bus.on('ui:build', startPlacing);
     Bus.on('ui:place', a => { if (!placing) return; if (a === 'rot') { placing.rot = (placing.rot + 1) % 4; updateGhost(); } else if (a === 'ok') { if (!placing.touched) UI.toast('Tippe zuerst auf die Stelle, an der gebaut werden soll.'); else confirmPlacing(false); } else cancelPlacing(); });
     Bus.on('ui:victory', afterVictory);

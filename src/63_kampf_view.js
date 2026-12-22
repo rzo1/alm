@@ -391,7 +391,7 @@ const KampfView = (() => {
   }
   Bus.on('kampf:alarm', on => { if (!ready || !Sim.S || Sim.S.mode === 'menu') return; if (on) { Sound.play('alarm'); Sound.play('bell', 0.9, 520); } else Sound.play('bell', 0.6, 330); });
   Bus.on('kampf:towerAlarm', () => { if (ready && Sim.S && Sim.S.mode !== 'menu') { Sound.play('alarm', 0.8); uiT = 0; } });
-  const ROS = { wehr: 'aufgeboten', turm: 'auf dem Turm', verwundet: 'verwundet', krank: 'krank', versteckt: 'versteckt sich', schlaeft: 'schläft', arbeitet: 'arbeitet', beschaeftigt: 'beschäftigt', frei: 'ohne Arbeit' };
+  const ROS = { wehr: /*t*/'aufgeboten', turm: 'auf dem Turm', verwundet: /*t*/'verwundet', krank: /*t*/'krank', versteckt: 'versteckt sich', schlaeft: 'schläft', arbeitet: /*t*/'arbeitet', beschaeftigt: 'beschäftigt', frei: 'ohne Arbeit' };
   // Liste aller Wehrfähigen mit Zustand und Knopf je Person (full = als Dialog mit Alarmknopf)
   function rosterHTML(S, full) {
     const list = kf.roster(), on = kf.alarmed(), pats = full ? kf.patrol.list() : [];
@@ -423,7 +423,7 @@ const KampfView = (() => {
 
   // -------------------------------- Streifen --------------------------------
   const SHIFT = { immer: 'Immer', tag: 'Bei Tag', nacht: 'Bei Nacht' };
-  const PRE = [['alm', 'Um die Alm'], ['wald', 'Am Waldrand'], ['weide', 'Zur Weide'], ['palisade', 'An der Palisade']];
+  const PRE = [['alm', 'Um die Alm', 'Alm'], ['wald', 'Am Waldrand', 'Waldrand'], ['weide', 'Zur Weide', 'Weide'], ['palisade', 'An der Palisade', 'Palisade']];   // dritter Wert: kurz für Touch
   const patInfo = p => `${p.loop ? 'Rundgang' : 'hin und zurück'}, ${p.pts.length} Wegpunkte`;
   const onOff = (id, what, on, label, title) => `<div class="seg" title="${title}"><button class="${on ? 'on' : ''}" data-k="p:${id}:${what}:${on ? 0 : 1}">${label}</button></div>`;
   function patrolAct(id, what, val) {
@@ -450,7 +450,7 @@ const KampfView = (() => {
       <button class="btn wide" data-act="kPLeave">Aus der Streife nehmen</button>`;
     else if (pats.length > 1) h += `<div class="row sm"><span>Streifen</span><b>${pats.map(q => esc(q.name)).join(', ')}</b></div>`;
     h += `<button class="btn ${p ? '' : 'gold'} wide" data-act="kPatrol">Streife festlegen${IS_TOUCH ? '' : ' (P)'}</button>
-      <div class="seg" style="margin:2px 0 4px;flex-wrap:wrap">${PRE.filter(q => q[0] !== 'palisade' || walls).map(q => `<button style="flex:1 1 ${IS_TOUCH ? 22 : 45}%;padding:6px 4px" data-act="kPre_${q[0]}">${IS_TOUCH ? q[1].replace(/^(Um die|Am|Zur|An der) /, '') : q[1]}</button>`).join('')}</div>`;
+      <div class="seg" style="margin:2px 0 4px;flex-wrap:wrap">${PRE.filter(q => q[0] !== 'palisade' || walls).map(q => `<button style="flex:1 1 ${IS_TOUCH ? 22 : 45}%;padding:6px 4px" data-act="kPre_${q[0]}">${IS_TOUCH ? q[2] : q[1]}</button>`).join('')}</div>`;
     return h;
   }
   const selPatrol = sel => { const ps = [...new Set(sel.ref.ids.map(id => kf.patrol.of(id)).filter(Boolean))]; return ps.length === 1 ? ps[0] : null; };

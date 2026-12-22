@@ -236,6 +236,7 @@ NAMES.musikant = ['Bartl', 'Kilian', 'Wolferl', 'Sepperl', 'Lois', 'Hartl', 'Naz
   const danger = S => (Sim.kampf && (Sim.kampf.threat() || Sim.kampf.pending())) || (Sim.zombie && Sim.zombie.enabled() && Sim.zombie.list().length) ? 'Gefahr auf der Alm – jetzt denkt niemand ans Feiern.'
     : S.buildings.some(b => b.fire > 0) ? 'Es brennt – erst löschen, dann feiern.'
     : (Sim.events && Sim.events.is && Sim.events.is('plague')) || S.agents.filter(a => a.sick > 0).length >= 2 ? 'Das Fieber geht um – ein Fest verbietet sich.' : '';
+  const dangerArt = S => (Sim.kampf && (Sim.kampf.threat() || Sim.kampf.pending())) || (Sim.zombie && Sim.zombie.enabled() && Sim.zombie.list().length) ? 'ueberfall' : S.buildings.some(b => b.fire > 0) ? 'brand' : 'seuche';   // gleiche Rangfolge wie danger()
   const sameSeason = (S, g) => g.grossS === S.season && g.grossDay !== undefined && S.day - g.grossDay < (S.seasons ? SEASONS[S.season].days : 6);
   const dayOf = (S, opt) => opt && opt.day !== undefined ? opt.day : S.day + clamp((opt && opt.in) | 0, 0, G.planMax);
   function block(art, opt) {
@@ -781,7 +782,7 @@ NAMES.musikant = ['Bartl', 'Kilian', 'Wolferl', 'Sepperl', 'Lois', 'Hartl', 'Naz
       } else if (cur.phase === 'fest') {
         const d = danger(S), w = S.weather.type;
         if (d && cur.h < G.verschH && verschieben(S, cur, d)) { /* in der ersten Stunde: verschoben statt abgebrochen */ }
-        else if (d) { end(S, 'abgebrochen', /brennt/.test(d) ? 'brand' : /Fieber/.test(d) ? 'seuche' : 'ueberfall'); if (!def.intern) toast(`Das Fest ist jäh zu Ende: ${d}`, 'warn'); }
+        else if (d) { end(S, 'abgebrochen', dangerArt(S)); if (!def.intern) toast(`Das Fest ist jäh zu Ende: ${d}`, 'warn'); }
         else if (w === 'storm' && outdoor(cur)) end(S, 'verregnet', 'gewitter');
         else if (cur.h >= cur.dauer) end(S, '', '');
         else {

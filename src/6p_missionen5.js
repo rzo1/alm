@@ -463,7 +463,7 @@ PORTRAITS.hauptmann = 'Hauptmann von Rechberg'; PORTRAITS.notburga = 'Witwe Notb
     { id: 'a', type: 'fn', test: S => fordN(S) >= n || ['sucht', 'quartier', 'geht'].includes(fordStand(S)), text, mark: zugMark('trupp'), hl: '[data-kr="forderung"]' },
     { id: 'z', type: 'fn', test: S => fordN(S) >= n && !K.forderung() && feindfrei(S) && !Sim.kampf.wehr().some(a => !a.gast && !(a.duty && a.duty.pat)),
       text: text2 || 'Warte, bis der Trupp abgezogen ist (nach einem Gefecht: Leute zurück an die Arbeit schicken)', mark: S => (S.foes[0] ? { x: S.foes[0].x, z: S.foes[0].z, h: 4 } : zugMark('trupp')(S)), after: 'a' }];
-  const fordWort = { geliefert: 'gegeben', nichts: 'versteckt', gefunden: 'erwischt', widerstand: 'gewehrt', gepfaendet: 'gepfändet', ende: 'beherbergt' };
+  const fordWort = { geliefert: /*t*/'gegeben', nichts: /*t*/'versteckt', gefunden: /*t*/'erwischt', widerstand: /*t*/'gewehrt', gepfaendet: /*t*/'gepfändet', ende: /*t*/'beherbergt' };
   const ESSEN3 = 170;
   MISSIONS.soldaten = {
     id: 'soldaten', campaign: 'krise', title: 'Soldaten im Tal', season: 'sommer', diff: 'normal', krise: { obrigkeit: true }, tradeGoals: {}, nacht: true,

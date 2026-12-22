@@ -218,3 +218,20 @@ je Szene die Welt (Mission oder Endlosspiel), der Aufbau über `window.ALM`, die
 Gipfel, Joch und Steig kommen aus `Terrain.summit`, `Terrain.pass` und `Terrain.routes`; nach Änderungen an der Landschaft einfach neu
 aufnehmen. Schalter: `--only=a,b` (nur diese Szenen), `--stills=<ordner>` (Standbilder statt Film), `--no-audio`, `--mbit=12`
 (Obergrenze der Datenrate), `--keep` bzw. `--tmp=<ordner>` (Zwischendateien behalten). Der fertige Film gehört nicht ins Repository.
+
+## Übersetzung
+
+Das Spiel gibt es auf Deutsch, Englisch, Französisch, Italienisch und Schweizerdeutsch. Die Sprache folgt dem Browser (`de-CH` → Schweizerdeutsch, unbekannte Sprachen → Englisch), lässt sich unter „Einstellungen“ umstellen und mit `?lang=en` erzwingen.
+
+Der Quelltext bleibt deutsch. `build.mjs` findet die Texte im Syntaxbaum (`tools/i18n-lib.mjs`), ersetzt sie durch `__t(nummer, werte …)` und packt die Kataloge `src/i18n/<sprache>.json` (deutscher Text → Übersetzung) samt Laufzeit `src/i18n/i18n.js` mit in die `index.html`. Fehlt eine Übersetzung, erscheint Englisch bzw. Deutsch.
+
+```sh
+node tools/i18n.mjs            # Stand je Sprache: fehlende, veraltete, falsche Einträge
+node tools/i18n.mjs offen fr   # was auf Französisch noch fehlt
+node tools/probe-i18n.mjs      # Prüfsprache im Browser: zeigt Texte, die am Katalog vorbeigehen
+```
+
+- **Neuer Text:** einfach deutsch in den Quelltext schreiben, danach `offen` je Sprache abarbeiten. Begriffe und Ton stehen in `src/i18n/GLOSSAR.md`.
+- **Kleingeschriebenes Einzelwort** (`'gering'`) außerhalb einer Schablone sieht aus wie eine Kennung: mit `/*t*/'gering'` als Text markieren.
+- **Eigennamen**, die nie übersetzt werden, stehen in `src/i18n/ignore.json`.
+- **Neue Sprache:** Katalog anlegen und in `LANGS` in `src/i18n/i18n.js` eintragen.

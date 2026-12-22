@@ -296,3 +296,4 @@ h1,h2,h3,#dlg-name,.title-sub{font-family:"Palatino Linotype",Palatino,Georgia,s
 @media (prefers-reduced-motion:reduce){.btn,.ibtn,.rbtn,.bbtn,.bb-tab,.rt-tab{transition:none}.bbtn:hover{transform:none}}
 @media (max-width:900px){#topbar{gap:4px}.res{min-width:0;padding:1px 4px;gap:3px}.res b{font-size:12.5px;letter-spacing:0}#clock{gap:5px;padding:2px 6px}#clock b{font-size:14px}}
 #kampf-status{min-height:28px}
+#modal-box select{font:inherit;color:var(--cream);background:linear-gradient(#5a4028,#3a2616);border:2px solid var(--iron);border-radius:7px;padding:7px 10px;min-height:40px}

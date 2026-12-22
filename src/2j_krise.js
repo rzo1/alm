@@ -474,7 +474,7 @@ if (BALANCE.kampf) {
   }
 
   // -------------------------------- Obrigkeit --------------------------------
-  const HALTUNG = [[60, 'gewogen'], [25, 'wohlwollend'], [-10, 'gleichgültig'], [-40, 'misstrauisch'], [-101, 'feindselig']];
+  const HALTUNG = [[60, /*t*/'gewogen'], [25, /*t*/'wohlwollend'], [-10, /*t*/'gleichgültig'], [-40, /*t*/'misstrauisch'], [-101, /*t*/'feindselig']];
   const haltung = rel => HALTUNG.find(h => rel >= h[0])[1];
   function obrigkeit(delta, grund) {
     const S = Sim.S, Y = S.krise;
@@ -677,7 +677,7 @@ if (BALANCE.kampf) {
   }
 
   // --------------------------------- Nachbarn --------------------------------
-  const NHALT = [[60, 'verbunden'], [30, 'freundlich'], [5, 'gutnachbarlich'], [-15, 'kühl'], [-101, 'verfeindet']];
+  const NHALT = [[60, /*t*/'verbunden'], [30, /*t*/'freundlich'], [5, /*t*/'gutnachbarlich'], [-15, /*t*/'kühl'], [-101, /*t*/'verfeindet']];
   const buende = Y => Object.keys(Y.nb).filter(id => Y.nb[id].bund && !Y.nb[id].tot);
   const wert = k => k === 'taler' ? 1 : BALANCE.buy[k] || BALANCE.prices[k] || 2;
   function initNb(Y, ids) {
@@ -687,7 +687,7 @@ if (BALANCE.kampf) {
   function nachbar(id) {
     const S = Sim.S, Y = S.krise, n = Y.nb[id], D = NB[id]; if (!n || !D) return null;
     const m = S.agents.find(a => a.duty && a.duty.k === 'bote' && a.duty.nb === id);
-    return { id, name: D.name, wer: D.wer, art: D.art, rel: n.rel, haltung: n.tot ? 'verlassen' : NHALT.find(h => n.rel >= h[0])[1], not: n.not, notText: n.tot ? 'Der Hof ist aufgegeben' : n.not >= 0.8 ? 'am Ende' : n.not >= 0.5 ? 'in Not' : n.not >= 0.3 ? 'knapp' : 'versorgt',
+    return { id, name: D.name, wer: D.wer, art: D.art, rel: n.rel, haltung: n.tot ? /*t*/'verlassen' : NHALT.find(h => n.rel >= h[0])[1], not: n.not, notText: n.tot ? 'Der Hof ist aufgegeben' : n.not >= 0.8 ? 'am Ende' : n.not >= 0.5 ? 'in Not' : n.not >= 0.3 ? /*t*/'knapp' : /*t*/'versorgt',
       bund: n.bund, tot: n.tot, bitte: n.bitte, bietet: D.bietet.filter(k => RES[k]), braucht: D.braucht.filter(k => RES[k]), schuld: n.schuld, guthaben: n.guthaben, bundAb: D.bund, bote: m ? m.name : null };
   }
   const nachbarn = () => Object.keys(Sim.S.krise.nb).map(nachbar).filter(Boolean);

@@ -142,7 +142,8 @@ BUILD_ORDER.push('kammer');
     return out.concat(lv.notes || []);
   }
   // Stichpunkte vor dem Einbau: was der Betrieb als Einbau in diesem Haus kann und kostet (host = Wirtsgebäude oder nichts)
-  function annexNotes(type, host) {
+  // nur: allein die Vorteile, ohne Kosten und Bauregeln (Infofenster eines fertigen Einbaus)
+  function annexNotes(type, host, nur) {
     const d = BUILDINGS[type], out = []; if (!d) return out;
     const full = host && (host.lvl || 0) >= (BUILDINGS[host.type].levels || []).length;
     if (d.annex && !full) for (const key in d.annex) {
@@ -154,14 +155,14 @@ BUILD_ORDER.push('kammer');
     if (d.housing) {   // Kammer: Wohnlichkeit und Eigenheiten hängen am Wirtsgebäude
       const w = host ? BUILDINGS[host.type] : {};
       out.push(`${d.housing} Betten, Wohnlichkeit ${d.comfort + (w.roomComfort || 0)}`, 'wer hier arbeitet, zieht ein – kein Arbeitsweg');
-      if (w.roomHeat !== undefined && w.roomHeat < 1) out.push(`das Vieh wärmt mit: ${pct(w.roomHeat)} Brennholz`.replace('das Vieh', host.type === 'stall' ? 'das Vieh' : 'der Kessel'));
+      if (w.roomHeat !== undefined && w.roomHeat < 1) out.push(host.type === 'stall' ? `das Vieh wärmt mit: ${pct(w.roomHeat)} Brennholz` : `der Kessel wärmt mit: ${pct(w.roomHeat)} Brennholz`);
       if (w.roomWarn) out.push(`nachts ${w.roomWarn} s frühere Warnung vor Wolf und Dieb`);
     }
     const c = Sim.annexCost(type), dearer = Object.keys(c).some(k => c[k] > d.cost[k]);
-    if (dearer) out.push('kostet als Einbau etwas mehr');
+    if (dearer && !nur) out.push('kostet als Einbau etwas mehr');
     const an = host ? Sim.prop(host, 'annexNoise') : 0, k = d.noise === undefined ? 1 : d.noise;
     if (an && k) out.push(`−${+(an * k).toFixed(1)} Wohnlichkeit`);
-    out.push(d.small ? 'braucht keinen eigenen Bauplatz' : 'zählt nicht als Gebäude der Alm');
+    if (!nur) out.push(d.small ? 'braucht keinen eigenen Bauplatz' : 'zählt nicht als Gebäude der Alm');
     if (d.levels) out.push('kein eigener Ausbau');
     return out;
   }

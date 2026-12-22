@@ -63,6 +63,9 @@ Sim.kadaver = (() => {
   let plainT = 0;   // bis dahin wird ein verscharrter Feind ohne Beute nicht noch einmal gemeldet
   const label = c => c.kind === 'mensch' ? `Leichnam von ${c.name}` : c.kind === 'kuh' || c.kind === 'sau' ? `Kadaver von ${c.name}` : c.kind === 'wolf' ? 'Wolfskadaver' : `Toter ${FOE[c.sub] || 'Fremder'}`;
   const der = c => c.kind === 'mensch' ? `Der Leichnam von ${c.name}` : c.kind === 'kuh' || c.kind === 'sau' ? `Der Kadaver von ${c.name}` : c.kind === 'wolf' ? 'Ein Wolfskadaver' : `Ein toter ${FOE[c.sub] || 'Fremder'}`;
+  // dasselbe mitten im Satz: Nominativ und Akkusativ (ganze Wendungen statt Textersetzung – die Übersetzung braucht vollständige Texte)
+  const derIm = c => c.kind === 'mensch' ? `der Leichnam von ${c.name}` : c.kind === 'kuh' || c.kind === 'sau' ? `der Kadaver von ${c.name}` : c.kind === 'wolf' ? 'ein Wolfskadaver' : `ein toter ${FOE[c.sub] || 'Fremder'}`;
+  const den = c => c.kind === 'mensch' ? `den Leichnam von ${c.name}` : c.kind === 'kuh' || c.kind === 'sau' ? `den Kadaver von ${c.name}` : c.kind === 'wolf' ? 'einen Wolfskadaver' : `einen toten ${FOE[c.sub] || 'Fremder'}`;
   // Wo liegt er? (für Meldungen)
   function where(c) {
     let best = null, bd = 16;
@@ -330,7 +333,7 @@ Sim.kadaver = (() => {
     const r = risk().wolf;
     if (!(r > 0) || !Sim.kampf || Sim.kampf.threat() || Sim.kampf.pending() || Math.random() >= r) return;
     const c = S.corpses.find(q => q.rot);
-    toast(`Der Aasgeruch lockt Wölfe an: ${der(c).replace(/^Der |^Ein /, m => m.toLowerCase())} liegt noch immer ${where(c)}!`, 'warn');
+    toast(`Der Aasgeruch lockt Wölfe an: ${derIm(c)} liegt noch immer ${where(c)}!`, 'warn');
     Sim.addStat('kadaver.woelfe', 1);
     // Das Rudel taucht beim Kadaver auf (Sim.kampf.spawn nimmt einen Ort, aber kein Ziel „Aas“ – danach jagt es wie jedes Rudel)
     const p = lureSpot(c);
@@ -389,7 +392,7 @@ Sim.kadaver = (() => {
   return {
     list, graves: () => (Sim.S && Sim.S.graves) || [], get, add, bury, clear: bury,
     remove(id) { const c = get(id); if (!c) return null; settle(c, 'entfernt', null); return c; },
-    prioritize, label, block, malus, risk, active,
+    prioritize, label, den, block, malus, risk, active,
     allow(on) { Sim.S.kadaver.folgen = !!on; },
   };
 })();

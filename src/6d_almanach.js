@@ -88,7 +88,7 @@ const Almanach = (() => {
       return `<h3>Das Jahr</h3>
       ${zitat('Im Summa denkt koana an Winta. Drum hod da Winta scho so manchn dawischt.', 'Sepp')}
       <p>Im Endlosspiel und in manchen Missionen zieht das Jahr durchs Land. Ein Jahr hat ${SEASON_ORDER.reduce((n, k) => n + SEASONS[k].days, 0)} Tage:</p>
-      ${tabelle(['Jahreszeit', 'Tage', 'Tagwerk', 'Arbeit', 'Milch', 'Händler'], SEASON_ORDER.map(k => { const s = SEASONS[k]; return [s.name, s.days, `${uhr(s.nightTo === undefined ? B.nightTo : s.nightTo)} – ${uhr(s.nightFrom === undefined ? B.nightFrom : s.nightFrom)}`, pct(s.work), pct(s.milk), s.trader ? 'kommt' : 'bleibt aus']; }))}
+      ${tabelle(['Jahreszeit', 'Tage', 'Tagwerk', 'Arbeit', 'Milch', 'Händler'], SEASON_ORDER.map(k => { const s = SEASONS[k]; return [s.name, s.days, `${uhr(s.nightTo === undefined ? B.nightTo : s.nightTo)} – ${uhr(s.nightFrom === undefined ? B.nightFrom : s.nightFrom)}`, pct(s.work), pct(s.milk), s.trader ? /*t*/'kommt' : 'bleibt aus']; }))}
       <h4>Winter und Brennholz</h4>
       <p>Im Winter ist der Saumpfad verschneit: kein Händler, wenig Milch, nichts wächst nach. Jedes bewohnte Haus braucht alle ${sek(B.heatInterval)} ${num(SEASONS.winter.heat)} ${SEASONS.winter.heat === 1 ? 'Brett' : 'Bretter'} Brennholz – fehlt es, frieren die Leute, die Unterkunft gilt weniger und die Arbeit geht langsamer. Leg vor dem ersten Schnee Bretter und Essen zurück.</p>
       ${J ? `<h4>Heu und Winterfütterung</h4>
@@ -122,7 +122,7 @@ const Almanach = (() => {
       <p>Manche Wanderer wollen auf den Gipfel und übernachten. Sie gehen den Anstieg wirklich – du siehst sie hinaufsteigen, oben rasten und wieder herunterkommen. Ist der Weg zu weit für den Rest des Tages, bleiben sie über Nacht und brechen in aller Früh auf; bei Gewitter, Wettersturz und vor der Nacht kehren sie um. Das Gasthaus hat ${W.beds} Betten${L && built('lager_gaeste') ? `, ein <b>${L.name}</b> (${kosten(L.cost)}) bringt ${L.beds} weitere` : ''}; eine Nacht kostet ${G.bedPrice} Taler.</p>
       <h4>Ruf</h4>
       <p>Der Ruf der Alm beginnt bei ${G.repStart} von 100. Satte Gäste mit Auswahl und Bett heben ihn; wer nichts bekommt, zu lange wartet (${sek(G.patience)}) oder kein Bett findet, erzählt es im Tal herum. Vom Ruf hängt ab, wie viele kommen.</p>
-      ${tabelle(['Jahreszeit', 'Zustrom'], SEASON_ORDER.map(k => [SEASONS[k].name, G.season[k] ? pct(G.season[k]) : 'niemand']))}
+      ${tabelle(['Jahreszeit', 'Zustrom'], SEASON_ORDER.map(k => [SEASONS[k].name, G.season[k] ? pct(G.season[k]) : /*t*/'niemand']))}
       <p>Bei Regen kommen wenige (${pct(G.weather.rain)}), bei Gewitter niemand. Kapelle, brennende Feuerstelle und ein Gipfelsieg bessern die Laune der Gäste; Brände, Wölfe und Überfälle verderben sie.</p>`; } },
 
     { id: 'nahrung', title: 'Nahrung', html: () => { const N = B.nahrung, H = B.hof, rec = Sim.hof && Sim.hof.RECIPES;
@@ -177,7 +177,7 @@ const Almanach = (() => {
         ['Angreifen', 'Rechtsklick auf einen Feind', 'Feind antippen'],
         ['Stellung halten', 'Taste <b>H</b> oder Knopf im Infofenster', 'Knopf im Infofenster']])}
       <h4>Feinde</h4>
-      ${tabelle(['Feind', 'Leben', 'Schaden', 'Vorwarnung'], Object.keys(F).map(k => [F[k].name, F[k].hp, F[k].dmg, K.warn[k] ? sek(K.warn[k]) : 'keine']))}
+      ${tabelle(['Feind', 'Leben', 'Schaden', 'Vorwarnung'], Object.keys(F).map(k => [F[k].name, F[k].hp, F[k].dmg, K.warn[k] ? sek(K.warn[k]) : /*t*/'keine']))}
       ${liste([
         `<b>Wölfe</b> reißen Kühe auf der Weide. Feuer hält sie fern: Im Umkreis von ${K.fireRadius} Metern um eine brennende Feuerstelle trauen sie sich nicht heran. Verliert das Rudel die Hälfte, flieht es. Erlegte Wölfe geben ein ${ware('fell')}.`,
         `<b>Viehdiebe</b> treiben eine Kuh weg oder bestehlen das Almhaus. Sie fliehen, sobald ein Wehrmann näher als ${K.scare} Meter kommt – stell sie, bevor sie entkommen, dann bleibt die Beute da.`,

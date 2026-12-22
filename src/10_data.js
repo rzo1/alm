@@ -234,7 +234,7 @@ MISSIONS.tutorial = {
       // Sind die Bretter gerade verbaut, legt Sepp nach – sonst bliebe es bis zur nächsten Nacht dunkel
       timers: [{ id: 'holz', when: S => Sim.isNight() && S.res.bretter < 2, do: [{ do: 'give', res: { bretter: 3 } }, { do: 'toast', text: 'Sepp legt ein paar Scheite nach.' }] }],
       goals: [
-        { id: 'f', type: 'fn', test: S => { const lit = !!Sim.komfort && Sim.komfort.fireLit(), n = lit ? S.agents.filter(a => a.duty && a.duty.k === 'feuer' && /am Feuer$/.test(a.status)).length : 0; return [lit && (n >= 1 || S.clock >= 22 || S.clock < 5), lit ? `${n} am Feuer` : '']; },
+        { id: 'f', type: 'fn', test: S => { const lit = !!Sim.komfort && Sim.komfort.fireLit(), n = lit ? S.agents.filter(a => a.duty && a.duty.k === 'feuer' && ['Sitzt am Feuer', 'Steht am Feuer'].includes(a.status)).length : 0; return [lit && (n >= 1 || S.clock >= 22 || S.clock < 5), lit ? `${n} am Feuer` : '']; },
           text: 'Warte auf den Feierabend: Um 21 Uhr brennt das Feuer, und die Leute setzen sich dazu', mark: 'building:feuerstelle' },
       ],
       outro: [{ who: 'sepp', text: 'So g\'hört si des: tagsüber fleißig, auf d\'Nacht g\'miatlich. A Nacht am Feuer kost\' drei Brettl – wennst sparn muaßt, schaltst as am Dorfplatz aus.' }],

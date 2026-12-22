@@ -300,7 +300,7 @@ const SauView = (() => {
   // ------------------------------- Infofenster -----------------------------
   const ic = UI.ic, bar = UI.bar, num = v => Oberflaeche.num(v), kgT = kg => `${Math.round(kg)} kg`;
   const tags = p => [p.sow ? 'Muttersau' : '', p.sick > 0 ? '<span class="bad">Rotlauf</span>' : '', p.h > P.thinAt ? '<span class="bad">hungert</span>' : '', p.mark ? 'wird geschlachtet' : '', !p.sow && Sim.sau.ripe(p) && !p.mark ? 'schlachtreif' : ''].filter(Boolean).join(' · ');
-  const stage = p => p.kg < 45 ? 'Ferkel' : p.kg < P.kgRipe ? 'Läufer' : p.sow ? 'Muttersau' : 'Mastsau';
+  const stage = p => p.kg < 45 ? 'Ferkel' : p.kg < P.kgRipe ? /*t:Jungschwein*/'Läufer' : p.sow ? 'Muttersau' : 'Mastsau';
   const feedText = f => !f.pigs ? '' : f.days === Infinity ? 'die Waldmast deckt den Bedarf' : f.days >= 2 ? `reicht für etwa ${num(f.days)} Tage` : f.days >= 0.4 ? `reicht für knapp ${f.days >= 1 ? num(f.days) + ' Tage' : 'einen Tag'}` : 'reicht nicht einmal einen halben Tag';
   UI.ext.info.saustall = (b, S) => {
     const pigs = Sim.sau.pigsOf(b.id), block = Sim.sau.pigBlock(b.id), au = Sim.sau.auto(b.id), f = Sim.sau.feed(), my = f.stalls.find(q => q.id === b.id) || { perDay: 0, mast: false };
@@ -388,7 +388,7 @@ const SauView = (() => {
       Bei vollem Trog legt es am Tag ${P.growPerDay} kg zu und ist nach etwa ${days(Math.round(grow * 10) / 10)} schlachtreif (${P.kgRipe} kg). Ausgewachsen wiegt eine Sau ${P.kgMax} kg.</p>
       <p>Tagsüber wühlen und suhlen sich die Schweine im Auslauf; ab ${F.uhr(P.dusk)}, bei Regen und im Winter gehen sie in den Koben. Ein ungemisteter Koben bremst die Mast um bis zu ${F.pct(P.mistSlow)}.</p>
       <h4>Futter</h4>
-      ${F.tabelle(['Futter', 'woher', 'bringt'], [
+      ${F.tabelle(['Futter', /*t*/'woher', /*t*/'bringt'], [
         [w('molke'), 'bei jedem Laib Käse in der Sennerei', `${P.molkePerCheese} je Laib (höchstens ${P.molkeCap} je Saustall werden aufgehoben)`],
         ['Küchenabfälle', 'Almküche', `${num(P.scraps)} je gekochtem Gericht`],
         ['Verdorbenes', 'alles, was im Vorrat verdirbt', `${num(P.spoiled)} je Stück`],
@@ -405,7 +405,7 @@ const SauView = (() => {
       Solange etwas hängt, glimmt alle ${F.sek(P.fuelTime)} ein ${ic('bretter')} Brett weg. Ohne Holz ruht die Kammer.</p>
       <p><b>Rauch überm Dach:</b> Weht der Wind stark (ab Stärke ${num(P.spark.wind)}, also bei Gewitter), können Funken aus dem Rauchabzug das Dach anstecken. Es gibt eine Vorwarnung von ${F.sek(P.spark.warn)}: Wer dann die Glut abdeckt (Schalter am Gebäude), wendet den Brand ab. Mit dem Schalter „bei starkem Wind abdecken" passiert nie etwas – dafür ruht das Räuchern bei Sturm.</p>
       <h4>Was es einbringt</h4>
-      ${F.tabelle(['Ware', 'Nährwert', 'Händler', 'hält'], ['fleisch', 'schmalz', 'speck', 'knoedel', 'braten'].map(k => [w(k), food[k] || '–', pr[k] ? pr[k] + ' T' : '–', R[k].perish ? Oberflaeche.tage(R[k].perish) : 'unbegrenzt']))}
+      ${F.tabelle(['Ware', 'Nährwert', 'Händler', /*t*/'hält'], ['fleisch', 'schmalz', 'speck', 'knoedel', 'braten'].map(k => [w(k), food[k] || '–', pr[k] ? pr[k] + ' T' : '–', R[k].perish ? Oberflaeche.tage(R[k].perish) : /*t*/'unbegrenzt']))}
       <p>Zum Vergleich: ${w('bergkaese')} bringt ${pr.bergkaese} T. Im Berggasthaus steht der Speck als <b>Brettljause</b> auf der Karte${G ? ` (${G.prices.speck} T)` : ''}. Die Almküche kocht daraus ${rec.map(r => `${w(r.id)} (${Object.keys(r.in).map(k => `${r.in[k]} ${R[k].name}`).join(', ')}${r.n > 1 ? ` → ${r.n} Portionen` : ''})`).join(' und ')}.</p>
       <h4>Gefahren</h4>
       ${F.liste([

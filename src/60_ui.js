@@ -375,7 +375,7 @@ const UI = (() => {
       const weiden = Sim.builtOf('weide').map(w => ({ w, d: Math.hypot(w.x - b.x, w.z - b.z) })).sort((p, q) => p.d - q.d), mine = Sim.pastureOfStall(b);
       if (weiden.length) {
         const shared = S.buildings.filter(q => q.type === 'stall' && q !== b && mine && Sim.pastureOfStall(q) === mine).length;
-        h += `<div class="row"><span>Weide</span><b>${mine ? Math.round(Math.hypot(mine.x - b.x, mine.z - b.z)) + ' m entfernt' : '–'}${b.weideFix ? '' : ' · automatisch'}</b></div>`;
+        h += `<div class="row"><span>Weide</span><b>${mine ? Math.round(Math.hypot(mine.x - b.x, mine.z - b.z)) + /*t*/' m entfernt' : '–'}${b.weideFix ? '' : /*t*/' · automatisch'}</b></div>`;
         if (shared) h += `<div class="status">Teilt sich die Weide mit ${shared === 1 ? 'einem anderen Stall' : shared + ' anderen Ställen'} – eine weitere Weide entzerrt die Herden.</div>`;
         if (weiden.length > 1) h += `<div class="row"><span>Weide wählen</span><div class="seg wrap"><button class="${b.weideFix ? '' : 'on'}" data-act="weide:0">Auto</button>${weiden.map((o, i) => `<button class="${b.weideFix && mine === o.w ? 'on' : ''}" data-act="weide:${o.w.id}" title="${Math.round(o.d)} m entfernt">${i + 1}</button>`).join('')}</div></div><div class="hint">Die Weiden sind nach Entfernung nummeriert (1 = nächste).</div>`;
       }
@@ -402,7 +402,7 @@ const UI = (() => {
       const an = Sim.prop(b, 'annexNoise'); if (an && opts.length) h += `<div class="hint">Ein Betrieb im Wohnhaus spart den Bauplatz, stört aber die Bewohner (Lärm, Rauch): je Einbau bis zu ${an} Punkte weniger Wohnlichkeit.</div>`;
       h = h0 + pg('einbauten', h);
     }
-    if (b.host && host) { const n = Sim.ausbau.annexNotes(b.type, host).filter(t => !/kostet|zählt|braucht/.test(t)); if (n.length) h += `<div class="hint">Als Einbau: ${n.join(' · ')}. Der Einbau teilt das Schicksal des Hauses.</div>`; }
+    if (b.host && host) { const n = Sim.ausbau.annexNotes(b.type, host, true); if (n.length) h += `<div class="hint">Als Einbau: ${n.join(' · ')}. Der Einbau teilt das Schicksal des Hauses.</div>`; }
     if (!d.fixed || b.host) { const dem = `<button class="btn danger wide" data-act="demolish">${demolishArm > 0 ? 'Wirklich abreißen?' : 'Abreißen (halbe Kosten zurück)'}</button>`; h += nl && !b.up ? pg('ausbau', dem) : dem; }
     return h;
   }
@@ -595,6 +595,7 @@ const UI = (() => {
   }
   function openSettings(set, onChange, back) {
     const html = () => `<button class="close">✕</button><h2>Einstellungen</h2>
+      <div class="row"><span>Sprache</span><select data-lang>${[['auto', 'Automatisch']].concat(Object.entries(I18n.LANGS)).map(([k, n]) => `<option value="${k}" ${I18n.choice === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       <div class="row"><span>Grafikstufe</span><div class="seg">${Object.keys(QUALITY).map(q => `<button class="${set.quality === q ? 'on' : ''}" data-q="${q}">${QUALITY[q].name}</button>`).join('')}</div></div>
       ${[['master', 'Gesamtlautstärke'], ['music', 'Musik'], ['sfx', 'Geräusche & Atmosphäre']].map(([k, n]) => `<div class="row"><span>${n}</span><input type="range" min="0" max="100" value="${Math.round(set[k] * 100)}" data-v="${k}"></div>`).join('')}
       <div class="hint">Niedrig: ohne Nachbearbeitung, wenig Gras · Ultra: volle Auflösung, Umgebungsverdeckung, Tiefenunschärfe, dichtes Gras.</div>
@@ -603,6 +604,7 @@ const UI = (() => {
     openModal('settings', html());
     const box = $('#modal-box');
     box.onclick = e => { const q = e.target.closest('[data-q]'), t = e.target.closest('[data-t]'); if (t) { click(); const [k, v] = t.dataset.t.split(':'); set[k] = v === '1'; onChange(k); box.innerHTML = html(); } else if (q) { click(); set.quality = q.dataset.q; onChange('quality'); box.innerHTML = html(); } else if (e.target.closest('.close,[data-x]')) { click(); closeModal(); if (back) back(); } };
+    box.onchange = e => { if (e.target.dataset.lang !== undefined) { Bus.emit('ui:lang', e.target.value); } };
     box.oninput = e => { const k = e.target.dataset.v; if (k) { set[k] = e.target.value / 100; onChange(k); } };
   }
   function openPause(endless) {

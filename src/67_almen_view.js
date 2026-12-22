@@ -88,7 +88,7 @@
     }
     const second = Sim.almen.list().length > 1, hint = Sim.almen.foundHint();
     h += `<div class="hint">Gebaut wird nur im Umkreis von ${a.radius} m um ${a.home ? 'das Almhaus' : 'die Almhütte'}. Brücken und andere Kleinbauten zählen nicht mit.${
-      second ? '' : hint ? (/Brücke/.test(hint) ? ' Für eine zweite Alm: eine Brücke über den Bach schlagen und drüben eine Almhütte bauen.' : '') : ' Am anderen Ufer ist Platz für eine zweite Alm – baue dort eine Almhütte.'}</div>`;
+      second ? '' : hint ? (hint === 'Erst eine Brücke über den Bach bauen' ? ' Für eine zweite Alm: eine Brücke über den Bach schlagen und drüben eine Almhütte bauen.' : '') : ' Am anderen Ufer ist Platz für eine zweite Alm – baue dort eine Almhütte.'}</div>`;
     return h;
   };
   UI.ext.info.almhaus = almInfo;

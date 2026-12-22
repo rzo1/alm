@@ -1417,7 +1417,7 @@ Sim.kampf.patrol = (() => {
         else if (def.shy && dd < P.thiefScare && f.state !== 'drive' && !f.loot && Math.random() < P.thiefQuit * dt) pack.flee = true;
       }
       const find = (key, what, thing, text) => { if (told.has(key)) return; told.add(key); Sim.addStat('kampf.funde', 1); Bus.emit('kampf:found', a, what, thing, p); toast(`Streife „${p.name}“: ${text}`, what === 'brand' ? 'warn' : undefined); };
-      if (Sim.kadaver) for (const c of Sim.kadaver.list()) if (!c.carried && dist2(c.x, c.z, a.x, a.z) < P.find) find('k' + c.id, 'kadaver', c, `${a.name} hat ${Sim.kadaver.label(c).replace(/^Toter /, 'einen toten ').replace(/^(Leichnam|Kadaver)/, m0 => 'den ' + m0).replace(/^Wolfskadaver/, 'einen Wolfskadaver')} gefunden (${where(c.x, c.z)}).`);
+      if (Sim.kadaver) for (const c of Sim.kadaver.list()) if (!c.carried && dist2(c.x, c.z, a.x, a.z) < P.find) find('k' + c.id, 'kadaver', c, `${a.name} hat ${Sim.kadaver.den(c)} gefunden (${where(c.x, c.z)}).`);
       for (const c of S.cows) if (!c.stall && c.state !== 'gone' && c.next !== 'gone' && dist2(c.x, c.z, a.x, a.z) < P.find) find('c' + c.id, 'vieh', c, `${a.name} hat die herrenlose ${c.name} gefunden (${where(c.x, c.z)}).`);
       for (const b of S.buildings) if (b.fire > 0 && dist2(b.x, b.z, a.x, a.z) < P.findFire) find('f' + b.id + ':' + S.day, 'brand', b, `${a.name} meldet Feuer – „${Sim.prop(b, 'name')}“ brennt!`);
     }
