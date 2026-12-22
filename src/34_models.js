@@ -37,6 +37,23 @@ const Models = (() => {
       map.repeat.set(repeat,repeat);normalMap.repeat.copy(map.repeat);
       return Tex.weather(new THREE.MeshStandardMaterial({map,normalMap,normalScale:new THREE.Vector2(strength,strength),vertexColors:true,roughness:.96}),false);
     };
+    // Laub: beidseitig gleich beleuchtet, etwas Lichtdurchschein, bewegt sich leicht im Wind
+    const leafMaterial = () => {
+      const m = Tex.weather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, side: THREE.DoubleSide }), true), wx = m.onBeforeCompile;
+      m.onBeforeCompile = sh => {
+        wx(sh); sh.uniforms.uTime = GfxCore.U.uTime; sh.uniforms.uWind = GfxCore.U.uWind;
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime, uWind;')
+          .replace('#include <begin_vertex>', `#include <begin_vertex>
+            { vec3 wp = (modelMatrix*vec4(position,1.)).xyz; float am = 0.022*uWind*clamp(position.y*0.5, 0., 1.);
+              transformed += am*vec3(sin(uTime*1.9+wp.x*2.3+wp.y*1.7), 0.6*sin(uTime*2.7+wp.z*2.9), cos(uTime*1.6+wp.z*2.1+wp.y)); }`);
+        sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;')
+          .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+            #if NUM_DIR_LIGHTS > 0
+            { float bl = pow(max(dot(normalize(vViewPosition), -directionalLights[0].direction), 0.), 3.); reflectedLight.directDiffuse *= 1. + bl*0.8; }
+            #endif`);
+      };
+      m.customProgramCacheKey = () => 'alm-leaf'; return m;
+    };
     M = {
       wood: std('wood', 1.0, 0.65, 0xf2ece2), timber: std('timber', 1.0, 0.7, 0xf2ece2), stone: std('stone', 1.0, 0.8, 0xf2f0ea), roof: std('shingle', 1.0, 0.9, 0xe6e2dc), plaster: std('plaster', 1.0, 0.6, 0xffffff),
       plain: Tex.weather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 })),
@@ -46,6 +63,7 @@ const Models = (() => {
       hide: coatMaterial('fur',12,.14),
       rock: std('plaster', 1.0, 1.5, 0xf6f4f0),     // gewachsener Fels und Bruchstein ohne Mauerfugen: im Winter liegt Schnee auf Bänken und Blöcken
       ground: Tex.weather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), 2),   // bewachsener Boden am Gebäude (Erdhügel): im Winter verschneit
+      leaf: leafMaterial(),
       metal: Tex.weather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.75 })),
       window: new THREE.MeshStandardMaterial({ color: 0x36474c, emissive: 0xffb04a, emissiveIntensity: 0, roughness: 0.16, metalness: 0.25 }),
       fire: new THREE.MeshStandardMaterial({ color: 0x2a0d00, emissive: 0xff6a1a, emissiveIntensity: 2.6 }),
@@ -1466,16 +1484,69 @@ const Models = (() => {
   }
 
   // ------------------------------ Kleinteile -------------------------------
+  // Holunderstrauch: bogige Äste aus einem Wurzelstock, Fiederblätter (fünf gefaltete Blättchen) über einer buckligen Krone,
+  // darunter ein dunkler Kern gegen Durchblicke. Je Laubpunkt merkt sich userData.tone den Farbton (Herbstfärbung in 36_gfx.js).
   function bush(seed) {
-    const r = mulberry32(seed * 31 + 7), b = new MB(), umbels = [];
-    for (let i = 0; i < 4; i++) b.beam('wood', [0, 0, 0], [(r() - 0.5) * 1.6, 1.6 + r() * 0.8, (r() - 0.5) * 1.6], 0.09, { c: 0x5a4a38 });
-    for (let i = 0; i < 9; i++) { const a = r() * TAU, d = r() * 1.15; b.ball('plain', 0.75 + r() * 0.45, Math.cos(a) * d, 1.5 + r() * 1.1, Math.sin(a) * d, { c: [0x35602c, 0x2c5226, 0x437534][i % 3], detail: 1, sy: 0.8 }); }
+    const r = mulberry32(seed * 31 + 7), b = new MB(), umbels = [], V = (x, y, z) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0);
+    const lob = [0, 1, 2].map(() => r() * TAU), CY = 1.55;
+    // Kronenrand in Richtung (Winkel a, Höhe v = -1 … 1): unregelmäßig gebuckelt, unten schmaler
+    const rim = (a, v) => {
+      const k = 1 + 0.13 * Math.sin(a * 2 + lob[0]) + 0.10 * Math.sin(a * 3 + lob[1] + v * 2) + 0.07 * Math.sin(a * 5 + lob[2] - v * 3), h = Math.sqrt(Math.max(0, 1 - v * v));
+      const w = (v < 0 ? 1.62 - 0.35 * v * v : 1.62) * k * h;
+      return V(Math.cos(a) * w, CY + v * (v < 0 ? 1.12 : 1.5 * (0.9 + 0.1 * k)), Math.sin(a) * w);
+    };
+    // Äste: je Trieb ein Bogen, der sich verjüngt, mit Seitenzweigen
+    const limb = (p, q, ra, rb) => { const d = q.clone().sub(p), l = d.length(), m = p.clone().add(q).multiplyScalar(0.5);
+      b.add('timber', new THREE.CylinderGeometry(rb, ra, l * 1.04, 5, 1), { x: m.x, y: m.y, z: m.z, q: new THREE.Quaternion().setFromUnitVectors(UP, d.normalize()), c: 0x6b5b48 }); };
+    const N = 7;
+    for (let i = 0; i < N; i++) {
+      const a = i / N * TAU + r() * 0.6, tip = rim(a, 0.15 + r() * 0.75).multiplyScalar(0.92), p0 = V(Math.cos(a) * 0.16, -0.15, Math.sin(a) * 0.16), bend = V(tip.x * 0.32, tip.y * 0.72, tip.z * 0.32);
+      const at = t => p0.clone().multiplyScalar((1 - t) * (1 - t)).add(bend.clone().multiplyScalar(2 * t * (1 - t))).add(tip.clone().multiplyScalar(t * t)), ra = 0.075 + r() * 0.03;
+      for (let k = 0; k < 4; k++) limb(at(k / 4), at((k + 1) / 4), ra * (1 - k * 0.21), ra * (1 - (k + 1) * 0.21));
+      for (let k = 0; k < 5; k++) { const t = 0.4 + k * 0.13, o = at(t), e = rim(a + (r() - 0.5) * 1.7, r() * 1.1 - 0.2).multiplyScalar(0.9); e.lerp(o, 0.25); limb(o, e, ra * 0.38, 0.012); }
+    }
     const g = b.build();
+    // Laub
+    const pos = [], nor = [], col = [], uv = [], tone = [], greens = [0x44672a, 0x395924, 0x55762f, 0x304e20].map(C);
+    const vert = (p, n, c, k, t) => { pos.push(p.x, p.y, p.z); nor.push(n.x, n.y, n.z); col.push(c.r * k, c.g * k, c.b * k); uv.push(0, 0); tone.push(t); };
+    const core = new THREE.IcosahedronGeometry(1, 2).toNonIndexed(), cp = core.attributes.position;
+    for (let i = 0; i < cp.count; i++) { const d = V(cp.getX(i), cp.getY(i), cp.getZ(i)), q = rim(Math.atan2(d.z, d.x), clamp(d.y, -0.999, 0.999)); q.y = CY + (q.y - CY) * 0.62; q.x *= 0.6; q.z *= 0.6; vert(q, d, greens[3], 0.3, 3); }
+    core.dispose();
+    const leaflet = (o, dir, up, len, wid, n, c, k, t) => {
+      // spitz-eiförmig: je Hälfte (zur Mittelrippe gefaltet) breiteste Stelle bei einem Drittel, dann lang zugespitzt
+      const side = V(0, 0, 0).crossVectors(dir, up).normalize(), pt = (f, w, h) => o.clone().addScaledVector(dir, len * f).addScaledVector(side, w).addScaledVector(up, len * h), tip = pt(1, 0, -0.2);
+      for (const sg of [1, -1]) {
+        const e1 = pt(0.3, sg * wid, 0.09), e2 = pt(0.66, sg * wid * 0.72, 0.03), nn = n.clone().addScaledVector(side, -sg * 0.3).normalize();
+        const tri = (p, kp, q, kq, w, kw) => { vert(p, nn, c, k * kp, t); if (sg > 0) { vert(q, nn, c, k * kq, t); vert(w, nn, c, k * kw, t); } else { vert(w, nn, c, k * kw, t); vert(q, nn, c, k * kq, t); } };
+        tri(o, 0.72, e1, 1.02, e2, 1.08); tri(o, 0.72, e2, 1.08, tip, 1.16);
+      }
+    };
+    const NL = 470;
+    for (let i = 0; i < NL; i++) {
+      const v = 1 - 1.72 * Math.pow((i + 0.5) / NL, 1.12), a = i * 2.39996 + r() * 0.5, deep = i % 3 ? r() * 0.12 : 0.16 + r() * 0.16, base = rim(a, v), out = base.clone().sub(V(0, CY, 0)).normalize();
+      base.sub(V(0, CY, 0)).multiplyScalar(0.98 - deep).add(V(0, CY, 0));
+      // Blattstiel zeigt nach außen und hängt etwas über
+      const dir = out.clone().add(V((r() - 0.5) * 1.3, 0.25 - r() * 1.0 - 0.3 * Math.max(0, v), (r() - 0.5) * 1.3)).normalize(), side = V(0, 0, 0).crossVectors(dir, UP).normalize(), up = V(0, 0, 0).crossVectors(side, dir).normalize();
+      const n = up.clone().multiplyScalar(0.55).add(out).normalize(), t = Math.floor(r() * 4), c = greens[t], sz = 0.85 + r() * 0.4;
+      const k = (0.62 + 0.42 * clamp((base.y - 0.5) / 2.4, 0, 1)) * (1 - deep * 1.7) * (0.88 + r() * 0.26);
+      for (const [f, sg, l] of [[0.10, 1, 0.24], [0.10, -1, 0.24], [0.25, 1, 0.26], [0.25, -1, 0.26], [0.34, 0, 0.31]]) {
+        const o = base.clone().addScaledVector(dir, f * sz), d = dir.clone().addScaledVector(side, sg * 1.15).normalize();
+        leaflet(o, d, up, l * sz, 0.078 * sz, n, c, k, t);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    for (const [n, d, k] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['color', col, 3]]) geo.setAttribute(n, new THREE.Float32BufferAttribute(d, k));
+    const leaf = new THREE.Mesh(geo, M.leaf); leaf.castShadow = leaf.receiveShadow = true; leaf.userData.tone = Uint8Array.from(tone); g.add(leaf);
+    // Reife Dolden: rote Doldenstiele, daran flache Teller aus einzelnen Beeren; sie hängen am Kronenrand
     for (let i = 0; i < BALANCE.bushMax * 3; i++) {
-      const a = r() * TAU, d = 0.9 + r() * 0.6, u = partMesh(m => {
-        m.ball('plain', 0.26, 0, 0, 0, { sy: 0.42, c: 0x24102e, detail: 1 }); for (let k = 0; k < 5; k++) m.ball('plain', 0.07, (r() - 0.5) * 0.36, 0.06, (r() - 0.5) * 0.36, { c: 0x3a1a4a, detail: 0 });
+      const a = i * 2.39996 + lob[0] + r() * 0.5, v = -0.3 + 0.95 * ((i * 5) % 12) / 11, R = rim(a, v), out = V(R.x, 0, R.z).normalize();
+      const u = partMesh(m => {
+        const hub = [0, 0.02, 0]; m.beam('plain', [0, 0.05, -0.3], hub, 0.018, { c: 0x5a2c30 });
+        for (let k = 0; k < 5; k++) { const w = k / 5 * TAU + r() * 0.5; m.beam('plain', hub, [Math.cos(w) * 0.17, -0.07, Math.sin(w) * 0.17], 0.012, { c: 0x6e2a36 }); }
+        for (let k = 0; k < 24; k++) { const w = k * 2.39996, d = 0.25 * Math.sqrt((k + 0.4) / 24); m.ball('plain', 0.042 + r() * 0.014, Math.cos(w) * d, -0.03 - d * d * 1.3 + (r() - 0.5) * 0.05, Math.sin(w) * d, { c: [0x1c0f28, 0x2a1438, 0x150b1e][k % 3], detail: 0 }); }
       });
-      u.position.set(Math.cos(a) * d, 1.5 + r() * 1.3, Math.sin(a) * d); g.add(u); umbels.push(u);
+      u.position.copy(R).addScaledVector(out, 0.24); u.rotation.set(0.75, Math.atan2(out.x, out.z), 0, 'YXZ'); u.scale.setScalar(1.05 + r() * 0.3);
+      g.add(u); umbels.push(u);
     }
     return { g, umbels };
   }
