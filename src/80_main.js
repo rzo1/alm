@@ -6,7 +6,8 @@ const Game = (() => {
   const LS = { backup: 'almsim.save.backup', save: 'almsim.save.v1', settings: 'almsim.settings.v1', progress: 'almsim.progress.v1' };
   const canvas = document.getElementById('view'), Cam = Gfx.Cam;
   let state = 'boot', speed = 1, lastSpeed = 1, placing = null, saveT = 30, clockTween = null, audioStarted = false;
-  let settings = { quality: 'high', master: 0.8, music: 0.6, sfx: 0.8, auto: true }, progress = { tutorialDone: false, done: {} };
+  // Handy und Tablet starten auf „Mittel“ (Bildzeit und Texturspeicher); eine gespeicherte Wahl geht vor
+  let settings = { quality: IS_TOUCH && matchMedia('(pointer: coarse)').matches ? 'medium' : 'high', master: 0.8, music: 0.6, sfx: 0.8, auto: true }, progress = { tutorialDone: false, done: {} };
   // Absicherung: simBad = Sim.update hat geworfen (kein automatisches Speichern mehr über den guten Stand), simErr = Würfe in Folge, simHalt = angehalten
   let simBad = false, simErr = 0, simHalt = false, guardTold = 0;
   const ALL = new URLSearchParams(location.search).has('alle') || new URLSearchParams(location.search).has('dev');   // ?alle schaltet zum Testen alle vorhandenen Missionen frei

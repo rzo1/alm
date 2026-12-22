@@ -314,7 +314,7 @@ float pathMask(vec2 p, float r){ float x = p.x - pathX(p.y); return r*(1. - 0.72
 const GfxWorld = (() => {
   const U = GfxCore.U;
   let scene, noiseT, heightT, maskC, maskG, maskT, maskBase, maskDirty = false, maskTimer = 0;
-  let terrainMat, grass, flowers, water, treeMeshes = [], treeIndex = [], rockMeshes = [], nearTrees = [], nearSet = new Set(), treeScale = [], decoMeshes = [], decoItems = [], blocked = [], terrainInner, terrainOuter, terrainRing;
+  let terrainMat, grass, flowers, water, treeMeshes = [], treeIndex = [], rockMeshes = [], nearTrees = [], nearSet = new Set(), treeScale = [], decoMeshes = [], decoItems = [], blocked = [], terrainInner, terrainOuter, terrainRing, drawnH = (x, z) => Terrain.h(x, z);
   const WU = { uNoiseTex: { value: null }, uHeightTex: { value: null }, uMaskTex: { value: null }, uCenter: { value: new THREE.Vector2() }, uGW: { value: 150 }, uGSt: { value: 0 }, uGFar: { value: 0 }, uGWide: { value: 1 }, uGFade: { value: 0 },
     uSnow: { value: 205 },                                                                 // Ziel-Schneegrenze (setzt die Fassade je Jahreszeit)
     uSnowS: { value: 205 }, uSeasonT: { value: new THREE.Color(1, 1, 1) }, uFlower: { value: 1 }, uLarch: { value: new THREE.Vector4(1, 1, 1, 0) },  // weich nachgeführt: Schneegrenze, Wiesentönung, Blütenanteil
@@ -501,6 +501,10 @@ const GfxWorld = (() => {
             bool xz = n.z*n.z > n.x*n.x; vec2 q = xz ? wp.xy : wp.zy, qx = xz ? wdx.xy : wdx.zy, qy = xz ? wdy.xy : wdy.zy;
             tf = mix(tf, det(uDTurf, q, qx, qy, 0.27), ste); if (gvl) gv = mix(gv, det(uDGrav, q, qx, qy, 0.31), ste); tf2 = mix(tf2, det(uDTurf, q, qx, qy, 0.071), ste);
           }
+          float nahK = smoothstep(0.024, 0.010, sqrt(length(wdx.xz)*length(wdy.xz)))*(1.-ste);
+          if (nahK > 0.) {   // dicht vor der Kamera: feinere Lage aus kurzen Halmen, sonst verschwimmt die Narbe
+            mat2 nr = mat2(0.36,0.93,-0.93,0.36); vec4 tn = det(uDTurf, nr*wp.xz, nr*wdx.xz, nr*wdy.xz, 1.13); vec2 ns = slp(tn);
+            tf.a = clamp(mix(tf.a, 0.5 + (tf.a-0.5)*0.55 + (tn.a-0.5)*1.15, nahK), 0., 1.); tf.rg = clamp(mix(tf.rg, 0.5 + (tf.rg-0.5)*0.45 + (ns*nr)*0.55, nahK), 0., 1.); }
           n5 = clamp((tf.a-0.5)*1.9 + 0.5, 0., 1.); n6 = clamp((tf2.a-0.5)*2.2 + 0.5, 0., 1.);
           #elif defined(T_DETAIL)
           { float f = smoothstep(0.55, 0.10, foot); n5 = mix(0.5, n5, f); n3 = mix(0.5, n3, 0.35 + 0.65*f); }                     // Körnung unter Bildpunktgröße ausblenden statt flimmern
@@ -613,6 +617,9 @@ const GfxWorld = (() => {
             tG.xz = mix(tG.xz, slp(gd)*mix(0.12, 0.6, peb) + slp(tf)*0.35 + slp(tf2)*0.3, dm); tG.x += dm*rut*(abs(rx)-0.95)*sign(rx)*2.2;
             #else
             dirt = mix(dirt, vec3(0.21,0.20,0.18), peb);
+            #endif
+            #ifdef T_HI
+            if (nahK > 0. && m.r > 0.01) { vec4 gn = det(uDGrav, wp.zx, wdx.zx, wdy.zx, 2.3); dirt *= mix(1., 0.50 + 1.0*gn.a, nahK*(1.-peb*0.6)); tG.xz += slp(gn).yx*0.45*nahK*dm; }   // Sand und feiner Splitt
             #endif
             col = mix(col, dirt, dm); tRough = mix(tRough, 0.94, dm);
             #ifdef T_HI
@@ -798,6 +805,14 @@ const GfxWorld = (() => {
     const idx = g2.index.array, keep = [];
     for (let i = 0; i < idx.length; i += 3) if (!(inside[idx[i]] && inside[idx[i + 1]] && inside[idx[i + 2]])) keep.push(idx[i], idx[i + 1], idx[i + 2]);
     g2.setIndex(keep); g2.computeVertexNormals();
+    // Höhe der gezeichneten Fläche: Das Netz der Ferne ist gröber als das Gelände – Felsen und Bäume dort müssen auf dem Netz stehen, sonst schweben sie
+    const V2 = SEG + 1, at2 = (i, j) => p2.getY(j * V2 + i);
+    drawnH = (x, z) => {
+      if (Math.max(Math.abs(x), Math.abs(z)) <= HO + (RING ? 0 : 0.01)) return Terrain.h(x, z);
+      const gx = clamp((x + EXT) / EXT_CELL, 0, SEG - 0.001), gz = clamp((z + EXT) / EXT_CELL, 0, SEG - 0.001), i = Math.floor(gx), j = Math.floor(gz), u = gx - i, v = gz - j, b = at2(i, j + 1), d = at2(i + 1, j);
+      if (u + v < 1) { const a = at2(i, j); return a + u * (d - a) + v * (b - a); }
+      const c = at2(i + 1, j + 1); return c + (1 - u) * (b - c) + (1 - v) * (d - c);
+    };
     const outer = terrainOuter = new THREE.Mesh(g2, terrainMat); outer.receiveShadow = true; outer.renderOrder = 1; scene.add(outer);
 
     // Höhentextur für Gras
@@ -1256,7 +1271,7 @@ const GfxWorld = (() => {
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s = new THREE.Vector3(), p = new THREE.Vector3(); rockMat = rockMaterial(false);
     for (let v = 0; v < 3; v++) {
       const list = World.rocks.filter((r, i) => i % 3 === v), lods = [1, 2, 4].map(d => Natur.rock(d, v)), mesh = new THREE.InstancedMesh(lods[1], rockMat, list.length);
-      list.forEach((r, i) => { m4.compose(p.set(r.x, Terrain.h(r.x, r.z) - r.s * (0.15 + 0.5 * smooth(0.45, 1.1, Terrain.slope(r.x, r.z))), r.z), q.setFromEuler(e.set(r.tilt, r.rot, r.tilt * 0.5)), s.set(r.s, r.s * 0.8, r.s * 1.2)); mesh.setMatrixAt(i, m4); });
+      list.forEach((r, i) => { m4.compose(p.set(r.x, drawnH(r.x, r.z) - r.s * (0.15 + 0.5 * smooth(0.45, 1.1, Terrain.slope(r.x, r.z))), r.z), q.setFromEuler(e.set(r.tilt, r.rot, r.tilt * 0.5)), s.set(r.s, r.s * 0.8, r.s * 1.2)); mesh.setMatrixAt(i, m4); });
       mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.userData.lods = lods; rockMeshes.push(mesh); scene.add(mesh);
     }
   }
@@ -1328,7 +1343,7 @@ const GfxWorld = (() => {
   // Lage eines Baums: aus seiner Nummer abgeleitete, rein darstellende Streuung von Höhe, Breite und Neigung
   function treeMatrix(i, k, out) {
     const t = World.trees[i], a = i * 0.61803 % 1, b = i * 0.37139 % 1, w = t.s * (0.92 + b * 0.18) * k;
-    return out.compose(_p.set(t.x, Terrain.h(t.x, t.z) - 0.15, t.z), _q.setFromEuler(_e.set((a - 0.5) * 0.05, t.rot, (b - 0.5) * 0.05)), _s.set(w, t.s * (0.86 + a * 0.32) * k, w));
+    return out.compose(_p.set(t.x, drawnH(t.x, t.z) - 0.15, t.z), _q.setFromEuler(_e.set((a - 0.5) * 0.05, t.rot, (b - 0.5) * 0.05)), _s.set(w, t.s * (0.86 + a * 0.32) * k, w));
   }
   function putTree(i) {
     const ti = treeIndex[i]; if (!ti) return;
