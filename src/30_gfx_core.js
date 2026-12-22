@@ -514,8 +514,8 @@ const GfxCore = (() => {
     // Shader-Varianten: auf „Niedrig“ so schlank wie zuvor (weniger Oktaven, keine Wolkenschatten)
     skyMat.defines = quality.det ? { CL_OCT: 5, SKY_HI: quality.det } : { CL_OCT: 5, CL_FAST: 1 }; skyMat.needsUpdate = true;
     mResolve.defines = quality.det ? { CL_OCT: 3, CLOUD_SH: 1 } : {}; mResolve.needsUpdate = true;
-    if (quality.ao) { mResolve.defines.HQ = 1; mResolve.defines.NL = quality.det > 1 && quality.px >= 2 ? NL_MAX : 14; }
-    mAO.defines = quality.px >= 2 ? { AO_N: 14, SH_N: 12 } : { AO_N: 9, SH_N: 6 }; mAO.needsUpdate = true;
+    if (quality.ao) { mResolve.defines.HQ = 1; mResolve.defines.NL = quality.det > 1 && quality.px >= 2 ? NL_MAX : 10; }
+    mAO.defines = quality.px >= 2 ? { AO_N: 14, SH_N: 12 } : { AO_N: 8, SH_N: 5 }; mAO.needsUpdate = true;
     mFXAA.defines = quality.ao ? { SHARP: 1 } : {}; mFXAA.needsUpdate = true;
     resize(W, H);
     Bus.emit('quality', quality);

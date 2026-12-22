@@ -1569,7 +1569,7 @@ const Models = (() => {
     // Laub
     const pos = [], nor = [], col = [], uv = [], tone = [], greens = [0x44672a, 0x395924, 0x55762f, 0x304e20].map(C);
     const vert = (p, n, c, k, t) => { pos.push(p.x, p.y, p.z); nor.push(n.x, n.y, n.z); col.push(c.r * k, c.g * k, c.b * k); uv.push(0, 0); tone.push(t); };
-    const core = new THREE.IcosahedronGeometry(1, 2).toNonIndexed(), cp = core.attributes.position;
+    const core = new THREE.IcosahedronGeometry(1, 2), cp = core.attributes.position;
     for (let i = 0; i < cp.count; i++) { const d = V(cp.getX(i), cp.getY(i), cp.getZ(i)), q = rim(Math.atan2(d.z, d.x), clamp(d.y, -0.999, 0.999)); q.y = CY + (q.y - CY) * 0.62; q.x *= 0.6; q.z *= 0.6; vert(q, d, greens[3], 0.3, 3); }
     core.dispose();
     const leaflet = (o, dir, up, len, wid, n, c, k, t) => {

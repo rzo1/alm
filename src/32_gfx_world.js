@@ -1022,7 +1022,7 @@ const GfxWorld = (() => {
     return attrGeo(pos, null, col, uv);
   }
   // Nahbereich ab „Hoch“: feine Halme und Rispen rund um den Blickpunkt, ausgestaltete Bäume nahe der Kamera, Unterwuchs (Reichweite in m)
-  const NEAR = { high: { grass: 17000, W: 36, stalks: 1500, blades: 6, trees: 36, R: 36, deco: 36 }, ultra: { grass: 52000, W: 46, stalks: 3000, blades: 7, trees: 64, R: 50, deco: 46 } };
+  const NEAR = { high: { grass: 14000, W: 33, stalks: 1500, blades: 6, trees: 36, R: 36, deco: 36 }, ultra: { grass: 52000, W: 46, stalks: 3000, blades: 7, trees: 64, R: 50, deco: 46 } };
   let grassMat, flowerMat, flowerG, nearMat, stalkMat, stalkG, nearGrass = null; const tuftG = {}, fineG = {};
   function buildGrass(q) {
     if (grass) { scene.remove(grass); grass.geometry.dispose(); scene.remove(flowers); flowers.geometry.dispose(); }
@@ -1063,7 +1063,7 @@ const GfxWorld = (() => {
     const trunkH = type ? 8.4 : 3.2;
     pushGeo(arr, new THREE.CylinderGeometry(type ? 0.07 : 0.14, type ? 0.24 : 0.3, trunkH, 6), m.makeTranslation(0, trunkH / 2, 0), () => bark);
     const layers = type ? 6 : 7, y0 = type ? 2.3 : 1.2, top = type ? 9.2 : 9.0;
-    const cLow = new THREE.Color().setRGB(...(type ? [0.040, 0.078, 0.020] : [0.010, 0.030, 0.013])), cHigh = new THREE.Color().setRGB(...(type ? [0.135, 0.215, 0.058] : [0.042, 0.090, 0.034]));
+    const cLow = new THREE.Color().setRGB(...(type ? [0.034, 0.060, 0.018] : [0.010, 0.022, 0.012])), cHigh = new THREE.Color().setRGB(...(type ? [0.105, 0.158, 0.050] : [0.033, 0.056, 0.027]));
     for (let i = 0; i < layers; i++) {
       const t = i / (layers - 1), y = lerp(y0, top - 1.6, t), rad = lerp(type ? 1.55 : 2.25, 0.5, Math.pow(t, 0.85)) * (0.9 + r() * 0.2), h = lerp(2.6, 1.7, t) * (type ? 0.8 : 1);
       const NS = 10, cone = new THREE.ConeGeometry(rad, h, NS, 1, true);
