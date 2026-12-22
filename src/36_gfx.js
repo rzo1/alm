@@ -257,7 +257,7 @@ const Gfx = (() => {
     scene.add(g); bObj.set(b.id, o); GfxWorld.stampBuilding(b);
   }
   function addAgent(a) { const h = Models.human(a.look, a.id); h.root.position.set(a.x, Terrain.h(a.x, a.z), a.z); h.tr = 0; scene.add(h.root); aObj.set(a.id, h); }
-  function addCow(c) { const q = Models.quadruped('cow', c.hue); scene.add(q.root); cObj.set(c.id, q); }
+  function addCow(c) { const q = Models.quadruped('cow', (c.hue || 0) % 3 + 3 * c.id); scene.add(q.root); cObj.set(c.id, q); }
   function clearAll() {
     for (const o of bObj.values()) drop(o.g); bObj.clear();
     for (const o of aObj.values()) drop(o.root); aObj.clear();

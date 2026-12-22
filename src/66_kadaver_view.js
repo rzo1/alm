@@ -48,7 +48,7 @@ const KadaverView = (() => {
   }
   function addCorpse(c, delay) {
     let o, off, lift;
-    if (c.kind === 'kuh') { o = Models.quadruped('cow', c.hue || 0); off = 1.05; lift = 0.38; }
+    if (c.kind === 'kuh') { o = Models.quadruped('cow', (c.hue || 0) % 3 + 3 * (c.seed || 0)); off = 1.05; lift = 0.38; }
     else if (c.kind === 'sau') { o = SauView.pig(c.hue || 0); o.root.scale.setScalar(SauView.scaleOf(c.kg || 60)); off = 0.5; lift = 0.3; }   // 6f_sau_view.js (zur Laufzeit vorhanden)
     else if (c.kind === 'wolf') { o = typeof KampfView !== 'undefined' && KampfView.wolf ? KampfView.wolf(c.seed || 0) : Models.quadruped('cow', 0); if (!o.quad) o.root.scale.setScalar(0.6); off = 0.8; lift = 0.24; }
     else { const look = Models.LOOKS[c.look] ? c.look : c.kind === 'feind' ? 'knecht' : 'knecht'; o = Models.human(look, c.seed || 0); off = 1.05; lift = 0.2; o.armL.rotation.z = -0.5; o.armR.rotation.x = -0.4; o.legL.rotation.x = 0.25; o.legR.rotation.x = -0.2; if (o.props.staff) o.props.staff.visible = false; }

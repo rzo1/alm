@@ -106,46 +106,42 @@ const SauView = (() => {
 
   // -------------------------------- Schweine --------------------------------
   // Ein InstancedMesh für alle Schweine: eine Geometrie (Schnauze nach +z), ein Material, ein Zeichenaufruf. Die Größe kommt aus dem Gewicht.
-  const PIG_COL = [0xffffff, 0xf3d9c4, 0xd9b9a6].map(c => new THREE.Color(c)), MUD = new THREE.Color(0x8a6a50), ILL = new THREE.Color(0xb8c2a8);
+  const PIG_COL = [0xffffff, 0xf4e4d6, 0xddcabd].map(c => new THREE.Color(c)), MUD = new THREE.Color(0x8a6a50), ILL = new THREE.Color(0xb8c2a8);
   const scaleOf = kg => lerp(0.42, 1, Math.pow(clamp((kg - P.kgMin) / (P.kgMax - P.kgMin), 0, 1), 0.6));
   let pigMesh = null, pigGeo = null, pigCap = 0;
   const pigView = new Map(), dummy = new THREE.Object3D(), tmpCol = new THREE.Color(); dummy.rotation.order = 'YXZ';
   function pigGeometry() { return Actors.farm('pig'); }
   function makePigs(cap) {
-    if (pigMesh) { Gfx.scene.remove(pigMesh); pigMesh.dispose(); }
+    if (pigMesh) pigMesh.dispose();
     pigGeo = pigGeo || pigGeometry(); pigCap = cap;
-    pigMesh = new THREE.InstancedMesh(pigGeo, Models.M.plain, cap);
-    pigMesh.castShadow = true; pigMesh.receiveShadow = true; pigMesh.frustumCulled = false; pigMesh.count = 0;
-    for (let i = 0; i < cap; i++) pigMesh.setColorAt(i, PIG_COL[0]);
-    Gfx.scene.add(pigMesh);
+    pigMesh = new Organic.Herde(pigGeo.geos, pigGeo.shell, cap, { size: 0.8 }).addTo(Gfx.scene);
   }
   function updatePigs(S, dt) {
     const T = GfxCore.U.uTime.value, k = Math.min(1, dt * 7);
     if (S.pigs.length > pigCap) makePigs(Math.max(24, S.pigs.length * 2));
-    let n = 0;
+    pigMesh.begin();
     for (const p of S.pigs) {
       if (p.st === 'in') continue;
-      let v = pigView.get(p.id); if (!v) { v = { ry: p.hd, ph: (p.id * 0.37) % 1, roll: 0, mud: 0, tr: 0, sc: scaleOf(p.kg) }; pigView.set(p.id, v); }
+      let v = pigView.get(p.id); if (!v) { v = { ry: p.hd, takt: 0, aus: 0, kopf: 0, ph: (p.id * 0.37) % 1, roll: 0, mud: 0, tr: 0, sc: scaleOf(p.kg) }; pigView.set(p.id, v); }
       v.ry = angLerp(v.ry, p.hd, k); v.sc = lerp(v.sc, scaleOf(p.kg), Math.min(1, dt * 2));
       v.mud = clamp(v.mud + (p.wal ? dt * 0.25 : -dt * 0.012), 0, 1);
-      let pitch = 0, y = Terrain.h(p.x, p.z), roll = 0;
+      let pitch = 0, y = Terrain.h(p.x, p.z), roll = 0, kopf = Math.sin(T * 0.6 + p.id) * 0.06;
       if (p.mv) {
-        const s = T * (p.st === 'home' ? 13 : 8) + p.id; y += Math.abs(Math.sin(s)) * 0.03 * v.sc; pitch = Math.sin(s * 2) * 0.04;
+        v.takt += dt * (p.st === 'home' ? 2.2 : 1.35); y += Math.abs(Math.sin(v.takt * TAU)) * 0.014 * v.sc; pitch = Math.sin(v.takt * TAU * 2) * 0.02; kopf = 0.06 + Math.sin(v.takt * TAU * 2) * 0.04;
         v.tr -= dt; if (v.tr <= 0) { v.tr = 0.9; GfxWorld.trample(p.x, p.z); }
       } else if (p.wal) {
         roll = 1.25 + Math.sin(T * 2.2 + p.id) * 0.25; y -= 0.05;   // wälzt sich im Schlamm
         if (Math.random() < dt * 1.2) Gfx.emit(p.x + (Math.random() - 0.5) * 0.6, y + 0.25, p.z + (Math.random() - 0.5) * 0.6, { life: 0.5 + Math.random() * 0.3, vx: (Math.random() - 0.5) * 1.5, vy: 0.8 + Math.random(), vz: (Math.random() - 0.5) * 1.5, s0: 0.1, s1: 0.06, a: 0.9, r: 0.3, g: 0.22, b: 0.15, grav: 1.2 });
-      } else { const q = (T * 0.3 + v.ph) % 1; if (q < 0.55) pitch = 0.22 + Math.abs(Math.sin(q / 0.55 * Math.PI * 4)) * 0.12; }   // wühlt mit dem Rüssel im Boden
-      v.roll = lerp(v.roll, roll, Math.min(1, dt * 3));
+      } else { const q = (T * 0.3 + v.ph) % 1; if (q < 0.55) kopf = 0.62 + Math.abs(Math.sin(q / 0.55 * Math.PI * 4)) * 0.16; }   // wühlt mit dem Rüssel im Boden
+      v.roll = lerp(v.roll, roll, Math.min(1, dt * 3)); v.kopf = lerp(v.kopf, kopf, Math.min(1, dt * 5)); v.aus = lerp(v.aus, p.mv ? (p.st === 'home' ? 0.62 : 0.42) : 0, Math.min(1, dt * 7));
       dummy.position.set(p.x, y + Math.sin(Math.min(1.4, Math.abs(v.roll))) * 0.3 * v.sc, p.z); dummy.rotation.set(pitch, v.ry, v.roll); dummy.scale.setScalar(v.sc * 1.12); dummy.updateMatrix();
-      pigMesh.setMatrixAt(n, dummy.matrix);
       tmpCol.copy(PIG_COL[p.hue % 3]); if (v.mud > 0) tmpCol.lerp(MUD, v.mud * 0.6); if (p.sick > 0) tmpCol.lerp(ILL, 0.55);
-      pigMesh.setColorAt(n, tmpCol); n++;
+      pigMesh.put(dummy.matrix, tmpCol, v.takt, v.aus, v.kopf, p.mv ? 0 : Math.sin(T * 0.37 + p.id * 1.7) * 0.35);
     }
-    if (pigMesh.count || n) { pigMesh.count = n; pigMesh.instanceMatrix.needsUpdate = true; pigMesh.instanceColor.needsUpdate = true; }
+    pigMesh.end();
   }
   // einzelnes Schwein (Kadaver, Vorschau)
-  const pig = hue => { const root = new THREE.Group(), m = new THREE.Mesh(pigGeo || (pigGeo = pigGeometry()), Models.M.plain); m.castShadow = true; root.add(m); return { root, hue }; };
+  const pig = hue => { const root = new THREE.Group(), m = new THREE.Mesh((pigGeo || (pigGeo = pigGeometry())).geos[0], Organic.material()); m.castShadow = true; root.add(m); return { root, hue }; };
 
   // ------------------------------ Speckseiten --------------------------------
   // Je Hakenplatz (ud.speck des Modells bzw. des Anbauteils) eine Speckseite; die Farbe wandert von frischem Rosa zu rauchigem Goldbraun.
@@ -196,11 +192,11 @@ const SauView = (() => {
     }
   }
 
-  Gfx.hooks.reset.push(S => { if (!pigMesh) makePigs(24); pigView.clear(); pigMesh.count = 0; hamSets.clear(); });
+  Gfx.hooks.reset.push(S => { if (!pigMesh) makePigs(24); pigView.clear(); pigMesh.clear(); hamSets.clear(); });
   let hamT = 0;
   Gfx.hooks.update.push((S, dt) => {
     if (!pigMesh || !S.pigs) return;
-    if (S.pigs.length || pigMesh.count) updatePigs(S, dt);
+    updatePigs(S, dt);
     hamT -= dt; if (hamT <= 0) { hamT = 0.5; updateHams(S); }
     updateSparks(S, dt);
   });

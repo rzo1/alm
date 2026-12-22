@@ -8,7 +8,7 @@ mkdirSync(out, { recursive: true });
 let html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 for (const [needle, replacement] of [
   ['<head>', '<head><script>window.__assetFactories={};</script>'],
-  ['window.ALM = { Game,', 'window.ALM = { Models, GfxCore, Game,'],
+  ['window.ALM = { Game,', 'window.ALM = { Models, GfxCore, Organic, Game,'],
   ['  function makePigs(cap) {', '  window.__assetFactories.pig = pigGeometry;\n  function makePigs(cap) {'],
   ['  function makeFlock(n) {', '  window.__assetFactories.sheep = sheepGeo;\n  function makeFlock(n) {'],
   ['  function makeHens(cap) {', '  window.__assetFactories.hen = henGeometry;\n  function makeHens(cap) {'],
@@ -27,7 +27,7 @@ try {
   await page.goto('http://alm.test/index.html?q=high');
   await page.waitForFunction(() => window.ALM?.Game.state === 'menu', null, { timeout: 60000 });
   const result = await page.evaluate(() => {
-    const { Models, BUILDINGS, GfxCore } = ALM, F = window.__assetFactories, failures = [], meshes = [], refs = [], poses = [];
+    const { Models, BUILDINGS, GfxCore, Organic } = ALM, F = window.__assetFactories, failures = [], meshes = [], refs = [], poses = [];
     const audit = (name, root, rest = false) => {
       let tris = 0;
       root.updateMatrixWorld(true);
@@ -73,14 +73,16 @@ try {
     const released=()=>{geometryReleased=true;};skinA.geometry.addEventListener('dispose',released);
     dispose(a.root);if(!textureReleased||geometryReleased)throw new Error('Entfernen einer Figur gibt falsche Ressourcen frei');
     skinB.geometry.removeEventListener('dispose',released);audit('shared-skin/survivor',b.root,true);dispose(b.root);
+    // Schwein, Schaf und Henne: Geometrie der Herde (fein) mit gebackenen Haarschalen
+    const herdentier = (f, wolle) => { const m = new THREE.Mesh(f.geos[0], Organic.material({ wolle })); m.castShadow = m.receiveShadow = true; if (f.shell) m.add(new THREE.Mesh(f.shell, Organic.material({ wolle, schale: true }))); return m; };
     const cases = [
       ['Sepp · Altknecht', () => Models.human('sepp', 4)], ['Vroni · Sennerin', () => Models.human('vroni', 2)],
       ['Knecht', () => Models.human('knecht', 3)], ['Wache', () => Models.human('soeldner', 1)],
       ['Braunfleckvieh', () => Models.quadruped('cow', 0)], ['Saumesel', () => Models.quadruped('donkey', 1)],
-      ['Bergschaf', () => ({ root: new THREE.Mesh(F.sheep(false), Models.M.wool) })], ['Schaf · geschoren', () => ({ root: new THREE.Mesh(F.sheep(true), Models.M.fur) })],
-      ['Hausschwein', () => ({ root: new THREE.Mesh(F.pig(), Models.M.plain) })], ['Hirtenhund', () => Models.canine('dog', 2)],
+      ['Bergschaf', () => ({ root: herdentier(F.sheep(false), true) })], ['Schaf · geschoren', () => ({ root: herdentier(F.sheep(true)) })],
+      ['Hausschwein', () => ({ root: herdentier(F.pig()) })], ['Hirtenhund', () => Models.canine('dog', 2)],
       ['Wolf', () => Models.canine('wolf', 2)], ['Rehbock', () => F.deer('reh', 2)],
-      ['Gams', () => F.deer('gams', 1)], ['Henne', () => ({ root: new THREE.Mesh(F.hen(), Models.M.plain) })],
+      ['Gams', () => F.deer('gams', 1)], ['Henne', () => ({ root: herdentier(F.hen()) })],
     ];
     const R = GfxCore.renderer, scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(32, 1, .01, 100);
     scene.background = new THREE.Color(0x1c2623);
