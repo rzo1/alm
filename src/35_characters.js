@@ -183,7 +183,7 @@ const Characters = (() => {
   // -------------------------------- Kleidung ---------------------------------
   const armTeil = (x, y, f) => Math.abs(x) > (f ? AX.f : AX.m) + (1.33 - y) * .18 - .02 && y > .86 && Math.abs(x) > .15;
   function leib(K, P) {
-    const { L, female: f, kurz, lang, rock } = P, C = Models.C, c = new THREE.Color(), shirt = C(L.shirt), pants = C(L.pants), sock = C(L.sock), arm = P.jacke && L.vest ? C(L.vest) : shirt, skin = C(P.skin), ax0 = f ? AX.f : AX.m;
+    const { L, female: f, kurz, lang, rock } = P, C = Models.C, c = new THREE.Color(), shirt = C(L.shirt), pants = C(L.pants), sock = C(L.sock), arm = P.jacke && L.vest && P.look !== 'soeldner' ? C(L.vest) : shirt, skin = C(P.skin), ax0 = f ? AX.f : AX.m;
     const haut = (x, y, z) => armTeil(x, y, f) ? kurz && (1.355 - y) / .955 > (f ? .125 : .292) + (f ? 0 : .004 * Math.sin(z * 90)) : f && rock && y > 1.288 + Math.abs(x) * .22 && z > -.02 && Math.abs(x) < .088 || y > 1.385 && Math.hypot(x, z + .02) < (f ? .062 : .080);
     K.add(koerperForm(P), {
       stoffAt: (x, y, z) => haut(x, y, z) ? Organic.STOFF.skin : armTeil(x, y, f) || y > .845 ? Organic.STOFF.cloth : !lang && !rock && y > .497 && P.leder ? Organic.STOFF.leather : !lang && y < .497 ? [.50, .97, 0, 1] : Organic.STOFF.cloth,
@@ -299,7 +299,7 @@ const Characters = (() => {
   // -------------------------------- Bewegung ----------------------------------
   // Module setzen nach animate() gern eigene Arm- und Beinwinkel (zielen, sitzen, angeln). Weichen die Winkel von den zuletzt hier gesetzten ab,
   // hält sich die Grundhaltung zurück: Ellbogen neutral, und wer mit waagrechten Oberschenkeln sitzt, winkelt die Knie ab.
-  const ZIEL = { hueften: [.235, .985, .055], rueckenR: [.075, .93, -.165], rueckenL: [-.065, .95, -.170], traegerR: [.095, 1.13, .150], schuerzeL: [-.045, .93, .185], schuerzeR: [.045, .925, .190] }, vA = V(0, 0, 0);
+  const ZIEL = { hueften: [.235, .985, .055], rueckenR: [.075, .93, -.165], rueckenL: [-.065, .95, -.170], traegerR: [.095, 1.13, .150], schuerzeL: [-.045, .93, .185], schuerzeR: [.045, .925, .190] }, vA = V(0, 0, 0), qS = new THREE.Quaternion(), qH = new THREE.Quaternion();
   function animate(h, anim, dt, carry, speed) {
     dt = Math.min(dt, .1); h.t += dt * (anim === 'walk' || anim === 'carry' ? speed : 1);
     const t = h.t, P = h.props, N = h.person, S1 = h.st || (h.st = { r: mulberry32(Math.round(h.t * 1e4)), g: 0, gT: 3 + h.t % 6, lookT: 0, ly: 0, lx: 0, side: h.t % 2 < 1 ? -1 : 1, sideT: 4, stand: 1, fremd: 0, set: null, geste: 0 }), legs = [h.legL, h.legR];
@@ -342,8 +342,11 @@ const Characters = (() => {
     // Hände: Griff um Werkzeug und Last, sonst locker gekrümmt
     for (const [side, e] of [['L', eL], ['R', eR]]) { const H = h['hand' + side], holding = H.children.some(o => o.userData.held && o.visible), grip = holding || anim === 'chop' ? 1.65 : carry ? .75 : anim === 'milk' ? 1.1 + .5 * Math.sin(t * 9) * (side === 'L' ? 1 : -1) : .30; set(h['arm' + side].userData.elbow, 'x', S1.fremd ? -.16 : e); set(H.userData.finger, 'x', -grip); }
     if (anim === 'chop') {
-      const phase = t * 1.05 % 1, lift = phase < .62 ? smooth(0, .62, phase) : 1 - smooth(.62, .74, phase); solveArm(h, 'R', V(.02, lerp(1.0, 1.74, lift), lerp(.36, .13, lift)), k);
-      R.updateMatrixWorld(true); const left = h.handR.localToWorld(V(0, -.045, .15)); h.body.worldToLocal(left); solveArm(h, 'L', left, k);
+      // Beide Fäuste liegen immer am Stiel: Die Bahn führt den Stiel (Lage der rechten Hand, Winkel th um die Querachse), beide Arme lösen sich
+      // streng danach auf – ohne Nachlauf, sonst greift die linke Hand beim schnellen Schlag ins Leere.
+      S1.hack = Math.min(1, (S1.hack || 0) + dt * 4); const phase = t * 1.05 % 1, lift = phase < .62 ? smooth(0, .62, phase) : 1 - Math.pow(clamp((phase - .62) / .12, 0, 1), 1.6), q = S1.hack;
+      const th = lerp(.20, 2.45, lift), wz = lerp(.255, .17, lift) + .10 * Math.sin(lift * Math.PI), wy = lerp(1.10, 1.60, lift), dy = Math.sin(th), dz = Math.cos(th); qS.setFromAxisAngle(vA.set(1, 0, 0), -th);
+      for (const [side, x, a] of [['R', .035, 0], ['L', -.025, .13]]) { solveArm(h, side, vA.set(x, wy + dy * a, wz + dz * a), q); const u = h['arm' + side]; h['hand' + side].quaternion.slerp(qH.copy(u.quaternion).multiply(u.userData.elbow.quaternion).invert().multiply(qS), q); }
     } else if (carry && (walking || anim === 'idle')) {
       if (carry === 'stamm') solveArm(h, 'R', V(.25, 1.39, .30), k); else for (const [side, s] of [['L', -1], ['R', 1]]) solveArm(h, side, V(s * .14, carry === 'milch' ? .99 : 1.08, .32), k);
     } else if (anim === 'idle' && !S1.fremd && !S1.sitzt && !tool) {
@@ -351,6 +354,7 @@ const Characters = (() => {
       S1.gT -= dt; if (S1.gT < 0) { S1.gT = 7 + S1.r() * 12; S1.g = Math.floor(S1.r() * 5); S1.geste = 0; } S1.geste = Math.min(1, S1.geste + dt * .9); const q = S1.geste * (1 - Math.exp(-dt * 7)), Z = ZIEL, frei = s => !h['hand' + s].children.some(o => o.userData.held && o.visible), ziel = (s, p) => { if (frei(s)) solveArm(h, s, vA.set(...p), q); };
       if (S1.g === 1) ziel('R', Z.hueften); else if (S1.g === 2) { ziel('R', N.female ? Z.schuerzeR : Z.rueckenR); ziel('L', N.female ? Z.schuerzeL : Z.rueckenL); } else if (S1.g === 3) { if (N.female) { ziel('R', Z.schuerzeR); ziel('L', Z.schuerzeL); } else ziel('R', Z.traegerR); }
     }
+    if (anim !== 'chop' && S1.hack > 0) { S1.hack = Math.max(0, S1.hack - dt * 5); for (const s of ['L', 'R']) h['hand' + s].quaternion.slerp(qS.identity(), 1 - S1.hack); }
     if (P.staff.visible) P.staff.quaternion.copy(h.armR.quaternion).multiply(h.armR.userData.elbow.quaternion).invert();
     S1.set = [h.armL.rotation.x, h.armR.rotation.x, h.armL.rotation.z, h.armR.rotation.z, h.legL.rotation.x];
     for (const n of ['axe', 'saw', 'ladle', 'staff']) P[n].visible = tool === n;

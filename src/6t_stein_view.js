@@ -310,7 +310,7 @@
     const put = (parent, fn, x, y, z) => { const g = Models.partMesh(fn); g.position.set(x, y, z); g.visible = false; parent.add(g); return g; };
     return (h.sx = {
       block: put(h.body, b => { b.box('rock', 0.46, 0.3, 0.32, 0, 0, 0, { c: BLOCK[1] }); b.box('rock', 0.2, 0.05, 0.33, 0.06, 0.3, 0, { c: 0x7d796e }); }, 0, 0.84, 0.4),
-      pick: put(h.armR, b => { b.box('wood', 0.04, 0.04, 0.8, 0, -0.02, 0.32, { c: 0x7d6044 }); b.box('metal', 0.05, 0.46, 0.06, 0, -0.25, 0.68, { c: 0x6a6d72 }); b.box('metal', 0.05, 0.1, 0.1, 0, -0.07, 0.68, { c: 0x55585d }); }, 0, -0.56, 0),
+      pick: put(h.armR, b => { b.box('wood', 0.04, 0.04, 0.8, 0, -0.02, 0.32, { c: 0x7d6044 }); b.loft('plain', [[-0.27, 0.002, 0.004, -0.045], [-0.15, 0.011, 0.012, -0.012], [-0.02, 0.018, 0.020], [0.05, 0.018, 0.020], [0.14, 0.012, 0.018, -0.008], [0.2, 0.026, 0.003, -0.022]], 0, -0.02, 0.66, { c: 0x5a5a5c }); }, 0, -0.56, 0),
     });
   }
   Gfx.hooks.update.push((S, dt) => {
