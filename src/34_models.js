@@ -86,7 +86,7 @@ const Models = (() => {
         float lich = smoothstep(0.60, 0.74, fleck*0.55 + clump*0.45)*smoothstep(0.45, 0.70, fine); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.25,0.27,0.20), lich*0.42);
         // Moospolster: beginnen in den Fugen unter den Schindelkanten, dicht nur in feuchten Schattenzonen
         float mk = clump*0.42 + age*0.42 + broad*0.30 + shade*0.22 + (0.5-sT.a)*0.42 + (fine-0.5)*0.20, mo = smoothstep(0.76, 0.96, mk);
-        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.030,0.036,0.014), vec3(0.095,0.098,0.034), clamp(fine*0.6 + fleck*0.3 + (mk-0.8), 0., 1.)), mo*0.85);
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.030,0.036,0.014), vec3(0.095,0.098,0.034), clamp(fine*0.6 + fleck*0.3 + (mk-0.8), 0., 1.)), mo*0.55);
       #elif ALM_DET > 0
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10,0.115,0.05), smoothstep(0.64, 0.80, age)*smoothstep(0.58, 0.76, fleck)*0.35);
       #endif`;
@@ -158,7 +158,7 @@ const Models = (() => {
       m.onBeforeCompile = sh => {
         wx(sh); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAssetPos;').replace('#include <project_vertex>', '#include <project_vertex>\nvAssetPos = (modelMatrix*vec4(position,1.)).xyz;');
         sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAssetPos;\n' + GLSL_NOISE).replace('#include <color_fragment>', `#include <color_fragment>
-          { vec2 q = vAssetPos.xz + vAssetPos.y*vec2(0.7,-0.4); float a = vnoise(q*1.7), b = vnoise(q*vec2(19.,9.)), c = vnoise(q*vec2(47.,61.)); diffuseColor.rgb *= 0.30 + 0.35*a + 0.45*b + 0.45*c; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.085,0.062,0.036), smoothstep(0.62, 0.85, a*0.5 + b*0.5)*0.6); }`);
+          { vec2 q = vAssetPos.xz + vAssetPos.y*vec2(0.7,-0.4); float a = vnoise(q*1.7), b = vnoise(q*vec2(19.,9.)), c = vnoise(q*vec2(47.,61.)); diffuseColor.rgb *= 0.12 + 0.32*a + 0.38*b + 0.38*c; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.085,0.062,0.036), smoothstep(0.62, 0.85, a*0.5 + b*0.5)*0.6); }`);
       };
       m.customProgramCacheKey = () => 'alm-ground'; return m;
     };
