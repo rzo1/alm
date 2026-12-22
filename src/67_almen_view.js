@@ -129,7 +129,7 @@
         if (!mats) { const mk = c => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }); mats = { ok: mk(new THREE.Color(1.1, 0.95, 0.6)), full: mk(new THREE.Color(1.2, 0.3, 0.2)) }; }
         for (const a of Sim.almen.list()) if (a.hut) { const m = ringMesh(a); Gfx.scene.add(m); rings.push({ id: a.id, m }); }
       }
-      colT -= dt;
+      colT -= Gfx.uiDt;
       if (colT <= 0) {
         colT = 0.4;
         const k = Sim.almen.kindOf(p.type), all = Sim.almen.list();

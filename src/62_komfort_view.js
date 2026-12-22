@@ -143,7 +143,7 @@
     if (crackleT <= 0) { crackleT = 0.12 + Math.random() * 0.4; const b = near[0]; if (b && b.lit === true) Sound.playAt('knistern', b.x, b.z, 75); }
     // Wer auf der Bank sitzt, sitzt auch so (weicher Übergang aus der und in die normale Haltung)
     for (const a of S.agents) {
-      const h = Gfx.agentObj(a.id); if (!h) continue;
+      const h = Gfx.agentObj(a.id); if (!h || !dt) continue;   // Pause: Haltung bleibt
       const sit = a.status === 'Sitzt am Feuer' && a.anim === 'idle';
       if (!sit && !(h.kfSit > 0)) continue;
       h.kfSit = clamp((h.kfSit || 0) + (sit ? dt * 3.5 : -dt * 5), 0, 1);

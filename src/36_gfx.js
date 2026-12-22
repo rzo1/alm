@@ -69,6 +69,7 @@ const Gfx = (() => {
     focus() { return v3.set(this.x, Terrain.h(this.x, this.z), this.z); },
   };
 
+  let uiDt = 0, uiZeit = 0, still = false;   // Echtzeit seit dem letzten Bild, ihre Summe, Spiel pausiert (siehe update)
   // ------------------------------ Partikel ---------------------------------
   const PN = 1100, P = { pos: new Float32Array(PN * 3), size: new Float32Array(PN), alpha: new Float32Array(PN), col: new Float32Array(PN * 3), data: [], next: 0 };
   let pMesh, rainMesh, rainMat;
@@ -92,7 +93,7 @@ const Gfx = (() => {
   }
   function emit(x, y, z, o) {
     const i = P.next; P.next = (P.next + 1) % PN; const d = P.data[i];
-    d.life = d.max = o.life; d.vx = o.vx || 0; d.vy = o.vy || 0; d.vz = o.vz || 0; d.s0 = o.s0; d.s1 = o.s1; d.a = o.a; d.drag = o.drag || 0; d.wind = o.wind || 0; d.grav = o.grav || 0;
+    d.life = d.max = o.life; d.vx = o.vx || 0; d.vy = o.vy || 0; d.vz = o.vz || 0; d.s0 = o.s0; d.s1 = o.s1; d.a = o.a; d.drag = o.drag || 0; d.wind = o.wind || 0; d.grav = o.grav || 0; d.wach = still;
     P.pos[i * 3] = x; P.pos[i * 3 + 1] = y; P.pos[i * 3 + 2] = z; P.col[i * 3] = o.r; P.col[i * 3 + 1] = o.g; P.col[i * 3 + 2] = o.b;
   }
   const smoke = (x, y, z, k = 1) => emit(x + (Math.random() - 0.5) * 0.15, y, z + (Math.random() - 0.5) * 0.15, { life: 4.5 + Math.random() * 2.5, vx: (Math.random() - 0.5) * 0.2, vy: 0.9 + Math.random() * 0.5, vz: (Math.random() - 0.5) * 0.2, s0: 0.5, s1: 2.6 + Math.random() * 1.6, a: 0.34 * k, r: 0.8, g: 0.8, b: 0.82, wind: 1 });
@@ -100,10 +101,11 @@ const Gfx = (() => {
     for (let i = 0; i < n; i++) emit(x + (Math.random() - 0.5) * spread, y + Math.random() * 0.4, z + (Math.random() - 0.5) * spread, { life: 1 + Math.random() * 0.9, vx: (Math.random() - 0.5) * 1.6, vy: 0.5 + Math.random() * 1.2, vz: (Math.random() - 0.5) * 1.6, s0: 0.5, s1: 1.9, a: 0.42, r: 0.62, g: 0.52, b: 0.4, drag: 1.5 });
   }
   function chips(x, y, z) { for (let i = 0; i < 5; i++) emit(x, y, z, { life: 0.6 + Math.random() * 0.3, vx: (Math.random() - 0.5) * 3, vy: 1.5 + Math.random() * 2, vz: (Math.random() - 0.5) * 3, s0: 0.16, s1: 0.1, a: 1, r: 0.9, g: 0.72, b: 0.45, drag: 0.5, grav: 1 }); }
-  function updateParticles(dt, wind) {
+  // Bei Pause (dt = 0) steht auch Rauch in der Luft. Was erst während der Pause entsteht (Staub beim Setzen oder Abreißen), läuft in Echtzeit (d.wach).
+  function updateParticles(weltDt, wind) {
     for (let i = 0; i < PN; i++) {
       const d = P.data[i]; if (d.life <= 0) { if (P.alpha[i] !== 0) P.alpha[i] = 0; continue; }
-      d.life -= dt; const t = 1 - d.life / d.max;
+      const dt = d.wach ? uiDt : weltDt; d.life -= dt; const t = 1 - d.life / d.max;
       if (d.grav) d.vy -= 9 * dt;
       if (d.drag) { const f = Math.max(0, 1 - d.drag * dt); d.vx *= f; d.vy *= f; d.vz *= f; }
       P.pos[i * 3] += (d.vx + d.wind * wind * 0.9 * t) * dt; P.pos[i * 3 + 1] += d.vy * dt; P.pos[i * 3 + 2] += (d.vz + d.wind * wind * 0.35 * t) * dt;
@@ -294,7 +296,7 @@ const Gfx = (() => {
         if (Math.random() < dt * 9) { const r = Sim.rectOf(b.type, b.x, b.z, b.rot); dust(lerp(r.x0, r.x1, Math.random()), o.y0 + 0.2, lerp(r.z0, r.z1, Math.random()), 1, 0.5); }
       } else {
         if (!o.done) { o.done = true; o.pop = 1; const r = Sim.rectOf(b.type, b.x, b.z, b.rot); for (let i = 0; i < 14; i++) dust(lerp(r.x0, r.x1, Math.random()), o.y0 + 0.3, lerp(r.z0, r.z1, Math.random()), 1, 0.6); }
-        o.pop = Math.max(0, o.pop - dt * 2.5); grow(o, 1 + Math.sin(o.pop * Math.PI) * 0.06);
+        o.pop = Math.max(0, o.pop - uiDt * 2.5); grow(o, 1 + Math.sin(o.pop * Math.PI) * 0.06);
         if ((b.lvl || 0) !== o.lvl) setModel(o);                                   // Ausbaustufe geändert (z. B. geladen): Modell tauschen
         if (b.up > 0) {                                                            // Umbau: Gerüst ums Haus, etwas Staub
           if (!o.scaf) { o.scaf = Models.scaffold(b.type, o.hAt); o.scaf.traverse(c => { c.castShadow = false; }); o.g.add(o.scaf); }
@@ -346,16 +348,16 @@ const Gfx = (() => {
     Models.M.window.emissiveIntensity = lerp(Models.M.window.emissiveIntensity, night > 0.15 || S.weather.dark > 0.5 ? 1.9 : 0, Math.min(1, dt * 1.5));
     Models.M.fire.emissiveIntensity = 2.2 + Math.sin(GfxCore.U.uTime.value * 11) * 0.5 + Math.sin(GfxCore.U.uTime.value * 17.3) * 0.3;
   }
-  function updateFx(dt) {
+  function updateFx(weltDt) {
     for (let i = falling.length - 1; i >= 0; i--) {
-      const f = falling[i]; f.t += dt;
+      const f = falling[i], dt = f.wach ? uiDt : weltDt; f.t += dt;
       if (f.t < 1.4) { const k = Math.pow(f.t / 1.4, 2.4); f.m.quaternion.setFromAxisAngle(f.axis, k * 1.5).multiply(f.q0); }
       else if (!f.hit) { f.hit = true; dust(f.m.position.x + f.dir.x * 4, f.m.position.y + 0.3, f.m.position.z + f.dir.z * 4, 12, 5); Bus.emit('tree:hit', f.m.position.x, f.m.position.z); }
       if (f.t > 1.4) { f.m.scale.multiplyScalar(Math.max(0, 1 - dt * 1.6)); }
       if (f.t > 3.2) { scene.remove(f.m); falling.splice(i, 1); }
     }
-    for (let i = bolts.length - 1; i >= 0; i--) { const b = bolts[i]; b.t -= dt; b.m.material.opacity = b.t > 0.2 ? 1 : (Math.random() < 0.5 ? 0.25 : 1) * clamp(b.t / 0.2, 0, 1); if (b.t <= 0) { scene.remove(b.m); b.m.geometry.dispose(); bolts.splice(i, 1); } }
-    const time = GfxCore.U.uTime.value;
+    for (let i = bolts.length - 1; i >= 0; i--) { const b = bolts[i]; b.t -= uiDt; b.m.material.opacity = b.t > 0.2 ? 1 : (Math.random() < 0.5 ? 0.25 : 1) * clamp(b.t / 0.2, 0, 1); if (b.t <= 0) { scene.remove(b.m); b.m.geometry.dispose(); bolts.splice(i, 1); } }
+    uiZeit += uiDt; const time = uiZeit;   // der Zeiger der Einführung hüpft auch bei Pause
     if (markerFn) {
       const p = markerFn();
       if (p) { marker.visible = markerRing.visible = true; const y = Terrain.h(p.x, p.z);
@@ -491,16 +493,20 @@ const Gfx = (() => {
     Bus.on('tree:fell', i => {
       const m = GfxWorld.treeClone(i), t = World.trees[i]; GfxWorld.setTree(i, 0.0001);
       const a = Math.random() * TAU, dir = new THREE.Vector3(Math.sin(a), 0, Math.cos(a));
-      scene.add(m); falling.push({ m, t: 0, q0: m.quaternion.clone(), axis: new THREE.Vector3(dir.z, 0, -dir.x), dir, hit: false });
+      scene.add(m); falling.push({ m, t: 0, q0: m.quaternion.clone(), axis: new THREE.Vector3(dir.z, 0, -dir.x), dir, hit: false, wach: still });
     });
     Bus.on('lightning', lightning);
   }
-  function update(dt, S) {
-    GfxCore.U.uTime.value += dt;
+  // steht = Spiel pausiert: Kamera, Licht und Anzeigen laufen in Echtzeit weiter, die Welt steht still (dt = 0 für Figuren, Tiere, Rauch, Wasser, Wind).
+  // Auch die Module bekommen in Gfx.hooks.update dann dt = 0; was bei Pause weiterlaufen muss (Anzeigen, Nachführen von Bauten), zählt mit Gfx.uiDt.
+  function update(echtDt, S, steht) {
+    uiDt = echtDt; still = !!steht; let dt = echtDt;
+    if (!still) GfxCore.U.uTime.value += dt;
     Cam.update(dt);
     const focus = Cam.focus();
     GfxCore.updateEnvironment(S.clock, S.weather, focus, Cam.dist, dt);
     GfxWorld.update(dt, focus, S.weather.rain, Cam.dist);
+    if (still) dt = 0;
     updateEntities(S, dt, GfxCore.env.night);
     barsBegin();
     Guard.run(HOOKS.update, 'Gfx.hooks.update', S, dt, GfxCore.env.night);
@@ -510,7 +516,7 @@ const Gfx = (() => {
     if (rainMat) { rainMat.uniforms.uRain.value = S.weather.rain; camera.getWorldDirection(v3b); rainMat.uniforms.uC.value.copy(camera.position).addScaledVector(v3b, 38); rainMesh.visible = S.weather.rain > 0.01; const e = GfxCore.env; rainMat.uniforms.uHi.value.set(e.hiZ || 0, e.hiW, e.hiZ === null ? 0 : e.hiK, e.hiY); rainMat.uniforms.uHiR.value = e.hiR; }
   }
   function render() { GfxCore.render(Cam.dist, clamp(smooth(75, 20, Cam.dist) * 0.9 + 0.12 + Cam.dofBoost, 0, 1.4), Cam.fade); }
-  return { init, update, render, Cam, pick, groundAt, toScreen, setGhost, setMarker, thumbnail, dust, smoke, emit, chips, bar, BAR, place, drop, share, hooks: HOOKS,
+  return { init, update, get uiDt() { return uiDt; }, render, Cam, pick, groundAt, toScreen, setGhost, setMarker, thumbnail, dust, smoke, emit, chips, bar, BAR, place, drop, share, hooks: HOOKS,
     remodel(id) { const o = bObj.get(id); if (o) setModel(o); },   // Modell neu aufbauen, wenn sich sein Aussehen ohne Stufenwechsel ändert (Schadensstufe von Tor und Mauer)
     get scene() { return scene; }, get camera() { return camera; }, buildingObj: id => bObj.get(id), agentObj: id => aObj.get(id), cowObj: id => cObj.get(id),
     // Prüfung für tools/probe-gfx.mjs: Teile des Gebäudes (samt Einbauten) ohne Bodenkontakt; raw = ohne Hangausgleich

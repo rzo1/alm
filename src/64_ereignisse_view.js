@@ -348,7 +348,7 @@
       }
     } else if (rocks[0].visible || rocks.some(r => r.visible)) for (const r of rocks) r.visible = false;
     // ---- Warnfenster ----
-    uiT -= dt; if (uiT <= 0) { uiT = 0.25; updatePanel(S); }
+    uiT -= Gfx.uiDt; if (uiT <= 0) { uiT = 0.25; updatePanel(S); }
   });
 
   // Einmalige Effekte und Klänge

@@ -100,7 +100,7 @@ const SaumView = (() => {
   let exported = false;
   Gfx.hooks.update.push((S, dt) => {
     if (!exported && window.ALM) { exported = true; window.ALM.SaumView = SaumView; }   // für Prüfskripte
-    tick -= dt; if (tick > 0) return; tick = 0.5;
+    tick -= Gfx.uiDt; if (tick > 0) return; tick = 0.5;
     if (!an()) { if (grp) { Gfx.drop(grp); grp = null; sig = ''; stapel = 0; } return; }
     const k = key(S); if (k !== sig) { sig = k; build(S); }
   });

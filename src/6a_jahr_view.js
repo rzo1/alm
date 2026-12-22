@@ -86,7 +86,7 @@
       const G = gear(h);
       G.sense.visible = mow; G.heu.visible = carry;
       G.k = clamp(G.k + (mow ? dt * 4 : -dt * 5), 0, 1);
-      if (G.k > 0) {
+      if (G.k > 0 && dt) {   // Pause: Haltung bleibt
         const s = Math.sin(time * 3.4 + a.id), k = G.k;
         h.body.rotation.y = s * 0.6 * k; h.body.rotation.x = lerp(h.body.rotation.x, 0.3, k);
         h.armR.rotation.x = lerp(h.armR.rotation.x, -0.85, k); h.armL.rotation.x = lerp(h.armL.rotation.x, -1.05, k);
@@ -195,7 +195,7 @@
   // ------------------------- Tagwerk-Anzeige neben der Uhr ----------------------
   let sunEl = null, sunTxt = '', sunT = 0;
   Gfx.hooks.update.push((S, dt) => {
-    sunT -= dt; if (sunT > 0) return; sunT = 0.5;
+    sunT -= Gfx.uiDt; if (sunT > 0) return; sunT = 0.5;
     if (!sunEl) {
       const clock = document.querySelector('#clock'); if (!clock) return;
       sunEl = document.createElement('small'); sunEl.id = 'jahr-sun'; sunEl.style.whiteSpace = 'nowrap'; sunEl.title = 'Tagwerk: von früh bis Feierabend – im Sommer lang, im Winter kurz';

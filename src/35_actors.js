@@ -291,6 +291,8 @@ const Actors = (() => {
   // während der Stützphase gleichmäßig nach hinten und schwingt dann gebeugt vor. Dazu Atem, Ohren, Schweif, Wiederkäuen, Blicke.
   const SCHRITT = [.25, .75, 0, .5], GALOPP = [.55, .68, .02, .12];
   function animate(q, anim, dt, speed = 1) {
+    if (!(dt > 0)) { if (q.haltung) return; dt = .1; }   // Pause: Haltung einfrieren (wer erst während der Pause dazukommt, nimmt einmal seine Haltung ein)
+    q.haltung = true;
     dt = Math.min(dt, .1); q.t += dt * (anim === 'walk' || anim === 'run' ? speed : 1);
     const t = q.t, k = 1 - Math.exp(-dt * 9), soft = 1 - Math.exp(-dt * 3.2), L = q.look, run = anim === 'run', walk = anim === 'walk', graze = anim === 'graze', canine = q.kind === 'dog' || q.kind === 'wolf', big = q.kind === 'cow' || q.kind === 'donkey';
     const w = q.weg = lerp(q.weg || 0, walk || run ? 1 : 0, 1 - Math.exp(-dt * 7));

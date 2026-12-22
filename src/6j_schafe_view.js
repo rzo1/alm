@@ -227,7 +227,7 @@
     if (S.schafe.tour || ropes.length) updateRope(S);
     updateSheep(S, dt);
     if (S.dogs.length || dogObj.size) updateDogs(S, dt);
-    slow -= dt; if (slow <= 0) { slow = 0.4; if (S.schafe.guide) guideProps(S); updateHud(S); }
+    slow -= Gfx.uiDt; if (slow <= 0) { slow = 0.4; if (S.schafe.guide) guideProps(S); updateHud(S); }
   });
   Gfx.hooks.pick.push((ray, test, sphereT, big) => {
     const S = Sim.S; if (!S.sheep) return;

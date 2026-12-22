@@ -248,7 +248,7 @@ const KampfView = (() => {
     for (const fl of flashes) if (fl.t > 0) { fl.t -= dt; fl.s.visible = fl.t > 0; fl.s.material.opacity = clamp(fl.t / 0.09, 0, 1); }
     // Wölfe heulen ab und zu
     if (S.foes.length) { howlT -= dt; if (howlT <= 0) { howlT = 10 + Math.random() * 12; const w = S.foes.find(f => fdef(f.kind).model === 'wolf' && f.state !== 'flee'); if (w) Sound.playAt('howl', w.x, w.z, 320); } }
-    uiT -= dt; if (uiT <= 0) { uiT = 0.25; updateDom(S, sel); }
+    uiT -= Gfx.uiDt; if (uiT <= 0) { uiT = 0.25; updateDom(S, sel); }
   });
   Gfx.hooks.pick.push((ray, test, sphereT, big) => {
     for (const f of Sim.S.foes || []) test(sphereT(ray, f.x, Terrain.h(f.x, f.z) + (fdef(f.kind).beast ? 0.7 : 1.1), f.z, 1.15 * big) - 3, 'foe', f);
@@ -586,7 +586,7 @@ const KampfView = (() => {
   // Flügel je Tor anlegen, öffnen und schließen; wechselt die Schadensstufe, baut Gfx das Modell neu (die Flügel hängen dann schief oder fehlen)
   let gateList = [], gateT = 0; const gateShut = new Set();
   function gates(S, dt) {
-    gateT -= dt;
+    gateT -= Gfx.uiDt;
     if (gateT <= 0) {
       gateT = 0.3; gateList = S.buildings.filter(b => BUILDINGS[b.type].gate); gateShut.clear();
       if (S.foes && S.foes.length) for (const b of gateList) for (const f of S.foes) if (dist2(f.x, f.z, b.x, b.z) < GATE.near) { gateShut.add(b.id); break; }
@@ -603,7 +603,7 @@ const KampfView = (() => {
       }
       const vis = b.prog >= 1; t.L.visible = vis && sg < 2; t.R.visible = vis && sg < 3;
       const want = sg >= 2 ? 0.3 : shut ? 0 : 1;   // ab der Bresche klemmt der verbliebene Flügel
-      if (t.a !== want) t.a = Math.abs(want - t.a) < 0.01 ? want : lerp(t.a, want, Math.min(1, dt * 3));
+      if (t.a !== want) t.a = Math.abs(want - t.a) < 0.01 ? want : lerp(t.a, want, Math.min(1, Gfx.uiDt * 3));
       const ga = t.a * (GATE.openLv[lvl] || GATE.open); t.L.rotation.y = ga; t.R.rotation.y = -ga; o.g.userData.torOffen = t.a;
     }
   }
@@ -657,7 +657,7 @@ const KampfView = (() => {
   Gfx.hooks.reset.push(() => { wallsDirty = true; gateList = []; gateT = 0; if (logs) logs.count = 0; hideLine(); });
   Gfx.hooks.update.push((S, dt) => {
     if (!ready) return;
-    wallT -= dt;
+    wallT -= Gfx.uiDt;
     if (wallsDirty || (wallsBusy && wallT <= 0)) { wallT = 0.1; rebuildWalls(S); }
     gates(S, dt);
   });

@@ -197,7 +197,7 @@ const SauView = (() => {
   Gfx.hooks.update.push((S, dt) => {
     if (!pigMesh || !S.pigs) return;
     updatePigs(S, dt);
-    hamT -= dt; if (hamT <= 0) { hamT = 0.5; updateHams(S); }
+    hamT -= Gfx.uiDt; if (hamT <= 0) { hamT = 0.5; updateHams(S); }
     updateSparks(S, dt);
   });
   Gfx.hooks.pick.push((ray, test, sphereT, big) => { for (const p of Sim.S.pigs || []) if (p.st !== 'in') test(sphereT(ray, p.x, Terrain.h(p.x, p.z) + 0.45, p.z, 0.75 * big) - 3, 'sau', p); });

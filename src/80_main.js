@@ -391,7 +391,7 @@ const Game = (() => {
     hamT -= dt;
     if (hamT <= 0) { let site = null, ns = 0; for (const b of S.buildings) if (b.prog < 1 && Math.random() < 1 / ++ns) site = b; if (site && Math.random() < dt * 3.2 * Math.max(sp, 0) * ns) { hamT = 0.12; Sound.playAt('hammer', site.x, site.z, 130); } }
     // jeder Teil für sich abgesichert: Ein Fehler in Darstellung, Klang oder Oberfläche friert das Bild nicht ein
-    Guard.call('Gfx.update', Gfx.update, dt, S); Guard.call('Sound.update', Sound.update, dt, S, Cam); Guard.call('UI.update', UI.update, dt, S, speed); Guard.call('Gfx.render', Gfx.render);
+    Guard.call('Gfx.update', Gfx.update, dt, S, sp === 0 || simHalt); Guard.call('Sound.update', Sound.update, dt, S, Cam); Guard.call('UI.update', UI.update, dt, S, speed); Guard.call('Gfx.render', Gfx.render);
     // Grafikstufe bei schwacher Leistung einmalig automatisch senken
     if (fpsWarm > 0) fpsWarm -= dt; else { fpsT += dt; fpsN++; if (fpsT > 4) { const fps = fpsN / fpsT; fpsT = fpsN = 0;
       if (settings.auto && fps < 27 && !document.hidden) { const order = Object.keys(QUALITY), i = order.indexOf(settings.quality); if (i > 0) { settings.quality = order[i - 1]; Gfx.setQuality(settings.quality); store.set(LS.settings, settings); fpsWarm = 3; if (state === 'game') UI.toast(`Grafikstufe automatisch auf „${QUALITY[settings.quality].name}“ gesenkt.`); } } } }

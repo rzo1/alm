@@ -39,6 +39,7 @@ const ZombieView = (() => {
   }
   const KINDS_LOOK = { schlurfer: 'schlurfer', laeufer: 'laeufer', senner: 'senner' };
   function animate(o, u, dt) {
+    if (!dt && o.haltung) return;   // Pause: sonst würde legR unten in jedem Bild weiter gestaucht
     const walk = u.anim === 'walk', claw = u.anim === 'claw', run = u.kind === 'laeufer';
     Models.animateHuman(o, walk ? 'walk' : 'idle', dt, null, run ? 1.05 : 0.42);
     const t = o.t;
@@ -154,8 +155,8 @@ const ZombieView = (() => {
     if (!ready || !S.zombies || !S.zombie) return;
     if (!hooked) hookInput();
     frame++;
-    uiT -= dt; if (uiT <= 0) { uiT = 0.25; updateDom(S); }
-    syncT -= dt; if (syncT <= 0) { syncT = 0.5; syncMarks(S); }
+    uiT -= Gfx.uiDt; if (uiT <= 0) { uiT = 0.25; updateDom(S); }
+    syncT -= Gfx.uiDt; if (syncT <= 0) { syncT = 0.5; syncMarks(S); }
     const on = zs.enabled(), s = S.zombie;
     if (on && s.over && !endShown && !UI.modal) { endShown = true; setTimeout(() => { if (Sim.S === S && !UI.modal) showEnd(); }, 2200); }
     // grünlicher Bodennebel in den Nächten des Modus (um den Blickpunkt verteilt)

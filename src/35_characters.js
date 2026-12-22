@@ -301,6 +301,8 @@ const Characters = (() => {
   // hält sich die Grundhaltung zurück: Ellbogen neutral, und wer mit waagrechten Oberschenkeln sitzt, winkelt die Knie ab.
   const ZIEL = { hueften: [.235, .985, .055], rueckenR: [.075, .93, -.165], rueckenL: [-.065, .95, -.170], traegerR: [.095, 1.13, .150], schuerzeL: [-.045, .93, .185], schuerzeR: [.045, .925, .190] }, vA = V(0, 0, 0), qS = new THREE.Quaternion(), qH = new THREE.Quaternion();
   function animate(h, anim, dt, carry, speed) {
+    if (!(dt > 0)) { if (h.haltung) return; dt = .1; }   // Pause: Haltung einfrieren (wer erst während der Pause dazukommt, nimmt einmal seine Haltung ein)
+    h.haltung = true;
     dt = Math.min(dt, .1); h.t += dt * (anim === 'walk' || anim === 'carry' ? speed : 1);
     const t = h.t, P = h.props, N = h.person, S1 = h.st || (h.st = { r: mulberry32(Math.round(h.t * 1e4)), g: 0, gT: 3 + h.t % 6, lookT: 0, ly: 0, lx: 0, side: h.t % 2 < 1 ? -1 : 1, sideT: 4, stand: 1, fremd: 0, set: null, geste: 0 }), legs = [h.legL, h.legR];
     // Wer hat die Gelenke seit dem letzten Bild verstellt?

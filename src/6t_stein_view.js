@@ -315,7 +315,7 @@
   }
   Gfx.hooks.update.push((S, dt) => {
     if (!ready) return;
-    tick -= dt;
+    tick -= Gfx.uiDt;
     if (dirty || (busy && tick <= 0)) { tick = 0.1; rebuild(S); }
     for (const a of S.agents) {
       const h = Gfx.agentObj(a.id); if (!h) continue;

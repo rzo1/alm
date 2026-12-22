@@ -219,17 +219,17 @@ const BergView = (() => {
     // Wettersturz: Nebel und Schneetreiben blenden weich ein und aus; der Neuschnee folgt der Logik
     const ws = S.berg.ws, storm = S.weather.type === 'wettersturz' || !!(ws && ws.phase === 'run'), env = GfxCore.env;
     if (Terrain.highZ === null) {      // Hochgebirge: der Wettersturz gilt überall
-      fogK = lerp(fogK, storm ? 1 : 0, Math.min(1, dt * 0.35)); snowK = lerp(snowK, storm ? 1 : 0, Math.min(1, dt * 0.6));
+      fogK = lerp(fogK, storm ? 1 : 0, Math.min(1, Gfx.uiDt * 0.35)); snowK = lerp(snowK, storm ? 1 : 0, Math.min(1, Gfx.uiDt * 0.6));
       env.fog = fogK < 0.002 ? 0 : fogK; env.fogHi = env.hiK = 0; env.hiZ = null; snowMat.uniforms.uHi.value.set(0, 0, 0);
     } else {                           // Bergalm: oben Schneetreiben im Nebel, unten Regen – nach dem Ort, nicht nach der Kamera
-      stormK = lerp(stormK, storm ? 1 : 0, Math.min(1, dt * 0.5)); if (stormK < 0.002 && !storm) stormK = 0;
+      stormK = lerp(stormK, storm ? 1 : 0, Math.min(1, Gfx.uiDt * 0.5)); if (stormK < 0.002 && !storm) stormK = 0;
       snowK = stormK; fogK = stormK * lerp(0.12, 1, hiAt(Gfx.Cam.z));
       env.fog = stormK * 0.12; env.fogHi = stormK; env.hiK = stormK; env.hiZ = HI_Z(); env.hiW = HI_W; env.hiY = Terrain.h(Gfx.Cam.x, Gfx.Cam.z); env.hiR = snowMat.uniforms.uHiR.value = Gfx.Cam.dist * 1.6 + 60; snowMat.uniforms.uHi.value.set(HI_Z(), HI_W, env.hiY);
     }
-    const U = GfxWorld.WU.uFresh; U.value = lerp(U.value, S.berg.snow, Math.min(1, dt * 0.5)); if (U.value < 0.004 && !S.berg.snow) U.value = 0;
+    const U = GfxWorld.WU.uFresh; U.value = lerp(U.value, S.berg.snow, Math.min(1, Gfx.uiDt * 0.5)); if (U.value < 0.004 && !S.berg.snow) U.value = 0;
     snowMesh.visible = snowK > 0.01;
     if (snowMesh.visible) { const cam = Gfx.camera; cam.getWorldDirection(v3); snowMat.uniforms.uC.value.copy(cam.position).addScaledVector(v3, 26); snowMat.uniforms.uSnow.value = snowK; snowMat.uniforms.uPx.value = (GfxCore.renderer ? GfxCore.renderer.domElement.height : 700) * (Terrain.highZ === null ? 1 : clamp(Gfx.Cam.dist / 110, 1, 2.2)); snowMat.uniforms.uFar.value = Terrain.highZ === null ? 0 : smooth(120, 260, Gfx.Cam.dist); }   // Bergalm: aus der Übersicht größere, hellere Flocken – das Treiben steht dort nur vor dem oberen, vernebelten Bildteil
-    const bo = bank.material.opacity, bt = ws ? (ws.phase === 'warn' ? 0.85 : 0.6) : 0; bank.material.opacity = lerp(bo, bt, Math.min(1, dt * 0.25)); bank.visible = bank.material.opacity > 0.01;
+    const bo = bank.material.opacity, bt = ws ? (ws.phase === 'warn' ? 0.85 : 0.6) : 0; bank.material.opacity = lerp(bo, bt, Math.min(1, Gfx.uiDt * 0.25)); bank.visible = bank.material.opacity > 0.01;
     // Notsignal über Verunglückten
     const fl = S.berg.falls, t = GfxCore.U.uTime.value; let n = 0;
     for (const f of fl) { if (n >= 8) break; const s = 1 + Math.sin(t * 5 + n) * 0.25; beacons.setMatrixAt(n++, m4.compose(v3.set(f.x, Terrain.h(f.x, f.z) + 3.2 + Math.sin(t * 2.5) * 0.3, f.z), q4.identity(), s3.set(s, s * 1.5, s))); }

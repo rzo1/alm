@@ -177,7 +177,7 @@ const SchmuggelView = (() => {
     const f = M.fence(), show = f.da && f.wo === 'treff';
     if (show && !fenceObj) { fenceObj = Models.human('hehler', 77); Gfx.scene.add(fenceObj.root); }
     if (fenceObj) { fenceObj.root.visible = show; if (show) { Gfx.place(fenceObj.root, f.x, f.z, 0.8, dt); Models.animateHuman(fenceObj, 'idle', dt, null, 1); } }
-    uiT -= dt; if (uiT <= 0) { uiT = 0.3; updateDom(S); }
+    uiT -= Gfx.uiDt; if (uiT <= 0) { uiT = 0.3; updateDom(S); }
   });
   Gfx.hooks.pick.push((ray, test, sphereT, big) => {
     if (!on()) return;

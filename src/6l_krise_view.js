@@ -229,7 +229,7 @@ const KriseView = (() => {
     hud.addEventListener('click', e => { const b = e.target.closest('[data-kr]'); if (!b) return; Sound.play('click'); const k = b.dataset.kr; if (k === 'lage') lage(); else if (FRAGE[k]) FRAGE[k](); });
   }
   function updateHud(S, dt) {
-    hudT -= dt; if (hudT > 0 || !hud) return; hudT = 0.5;
+    hudT -= Gfx.uiDt; if (hudT > 0 || !hud) return; hudT = 0.5;
     const on = K.active() && S.mode !== 'menu' && typeof Game !== 'undefined' && Game.state === 'game';
     let h = '';
     if (on) {
