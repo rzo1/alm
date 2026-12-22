@@ -36,7 +36,7 @@ const WaldView = (() => {
   function showBar(on) {
     if (!bar) {
       bar = document.createElement('div'); bar.id = 'wald-bar';
-      bar.style.cssText = 'position:fixed;left:50%;top:74px;transform:translateX(-50%);z-index:7;display:none;align-items:center;gap:10px;padding:8px 14px;border-radius:10px;background:rgba(38,26,16,.92);border:2px solid #b98a3c;color:#f6ead2;font:600 15px Georgia,serif;box-shadow:0 4px 14px rgba(0,0,0,.45);max-width:92vw';
+      bar.style.cssText = 'position:fixed;left:50%;top:74px;transform:translateX(-50%);z-index:7;display:none;align-items:center;gap:10px;padding:8px 14px;border-radius:10px;background:rgba(38,26,16,.92);border:2px solid #b98a3c;color:#f6ead2;font-weight:600;font-size:15px;box-shadow:0 4px 14px rgba(0,0,0,.45);max-width:92vw';
       bar.innerHTML = `<span>${IS_TOUCH ? 'Tippe' : 'Klicke'} auf die Stelle, an der gefällt werden soll</span><button class="btn" style="margin:0;padding:5px 12px">Abbrechen</button>`;
       bar.addEventListener('pointerdown', e => e.stopPropagation());
       bar.querySelector('button').addEventListener('click', () => { cancel(); Sound.play('click'); });

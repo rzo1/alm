@@ -384,7 +384,7 @@ const SchmuggelView = (() => {
       .sw-tabs button.on{background:linear-gradient(#e2b54a,#9a6a18);color:#2a1a06;font-weight:700}.sw-body{overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;flex:1;min-height:0;padding-right:6px}.sw-body .btn{margin:2px}.sw-body .btn.wide{margin:6px 0}
       .sw-lage{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13.5px;padding:6px 9px;border-radius:7px;background:rgba(0,0,0,.28);margin-bottom:4px}
       #schwarz-hud{display:flex;flex-direction:column;gap:5px;align-items:flex-start;max-width:min(360px,62vw);pointer-events:auto}
-      #schwarz-hud .sw-line{padding:5px 10px;border-radius:8px;background:rgba(38,26,16,.9);border:2px solid #7a6ca8;color:#f6ead2;font:600 13.5px Georgia,serif;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+      #schwarz-hud .sw-line{padding:5px 10px;border-radius:8px;background:rgba(38,26,16,.9);border:2px solid #7a6ca8;color:#f6ead2;font-weight:600;font-size:13.5px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
       #schwarz-hud .sw-line.bad{border-color:#c0563a}#schwarz-hud .btn{margin:0;padding:3px 9px;min-height:30px}
       @media (max-height:520px){#schwarz-hud .sw-line{font-size:12.5px;padding:3px 8px}}`;
     document.head.appendChild(st);
