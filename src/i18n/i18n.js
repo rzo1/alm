@@ -26,3 +26,4 @@ const I18n = (() => {
     set(l) { try { if (l === 'auto') localStorage.removeItem(KEY); else localStorage.setItem(KEY, l); } catch (e) { /* egal */ } const u = new URL(location.href); u.searchParams.delete('lang'); if (u.href !== location.href) location.replace(u.href); else location.reload(); } };
 })();
 const __t = I18n.t;
+const __q = { en: ['“', '”'], fr: ['«\u00a0', '\u00a0»'], it: ['«', '»'], gsw: ['«', '»'] }[I18n.lang] || ['„', '“'], __komma = I18n.lang === 'en' ? '.' : ',';

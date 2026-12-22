@@ -19,9 +19,9 @@ test('Auf Deutsch liefert der umgeschriebene Quelltext dieselben Daten und dense
   const neu = files.map(f => transform(f, { idOf: m => { if (!nr.has(m)) { nr.set(m, ids.length); ids.push(m); } return nr.get(m); } }));
   let fremd = false; const t = (id, ...a) => { const x = ids[id].replace(/\{(\d+)\}/g, (_, i) => a[+i]); return fremd ? '⟦' + x + '⟧' : x; }, echt = Math.random;
   const spiel = code => { let z = 7; Math.random = () => { z = (z * 16807) % 2147483647; return z / 2147483647; };
-    try { return new Function('window', 'navigator', '__t', code + `
+    try { return new Function('window', 'navigator', '__t', '__q', '__komma', code + `
       const toasts = []; Bus.on('toast', x => toasts.push(x)); Sim.newGame(Object.assign(JSON.parse(JSON.stringify(MISSIONS.menu)), { mode: 'endless' })); for (let i = 0; i < 9000; i++) Sim.update(1 / 30);
-      return JSON.stringify([RES, BUILDINGS, MISSIONS, CAMPAIGNS, WEATHER, SEASONS, toasts, Sim.S]);`)({}, { maxTouchPoints: 0 }, t); } finally { Math.random = echt; } };
+      return JSON.stringify([RES, BUILDINGS, MISSIONS, CAMPAIGNS, WEATHER, SEASONS, toasts, Sim.S]);`)({}, { maxTouchPoints: 0 }, t, ['„', '“'], ','); } finally { Math.random = echt; } };
   const de = spiel(files.join('\n')); assert.equal(spiel(neu.join('\n')), de); assert.ok(ids.length > 1000);
   // Mit fremden Texten muss die Partie gleich verlaufen – sonst hängt Spiellogik an deutschem Wortlaut (Vergleich, Muster, Ersetzung)
   fremd = true; assert.equal(spiel(neu.join('\n')).replace(/[⟦⟧]/g, ''), de);

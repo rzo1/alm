@@ -114,7 +114,8 @@ export function transform(src, { idOf, onMsg, ignore = new Set(), onWord }) {
     let s = ''; n.quasis.forEach((q, i) => { s += q.value.cooked; if (i < exprs.length) s += MARK + i + MARK; });
     const back = x => esc(x).replace(/\u0001(\d+)\u0001/g, (_, i) => '${' + exprs[i] + '}');
     if (TECH.test(s)) return src.slice(n.start, n.end);
-    return '`' + segments(s, false, true).map(g => { if (g.raw !== undefined) return back(g.raw); const c = call(g, exprs, n); return c ? '${' + c + '}' : back(g.msg.replace(/\{(\d+)\}/g, (_, i) => MARK + g.args[i] + MARK)); }).join('') + '`';
+    // Anführungszeichen um eingesetzte Werte richten sich nach der Sprache (__q)
+    return '`' + segments(s, false, true).map(g => { if (g.raw !== undefined) return back(g.raw).replace(/„/g, '${__q[0]}').replace(/“/g, '${__q[1]}'); const c = call(g, exprs, n); return c ? '${' + c + '}' : back(g.msg.replace(/\{(\d+)\}/g, (_, i) => MARK + g.args[i] + MARK)); }).join('') + '`';
   };
-  return gen(ast);
+  return gen(ast).replace(/\.replace\('\.', ','\)/g, ".replace('.', __komma)");   // Dezimalzeichen je Sprache
 }
