@@ -78,49 +78,31 @@
 
   // --------------------------------- Hühner --------------------------------
   // Ein InstancedMesh für alle Hennen: sehr wenige Dreiecke, eine Geometrie, ein Material, ein Zeichenaufruf.
-  const HEN_COL = [0xf4eee2, 0xb5743e, 0x6a5a50].map(c => new THREE.Color(c));
+  const HEN_COL = [0xffffff, 0xd9a070, 0x86766c].map(c => new THREE.Color(c));
   let henMesh = null, henGeo = null, henCap = 0, eagleObj = null;
   const henView = new Map(), dummy = new THREE.Object3D(); dummy.rotation.order = 'YXZ'; dummy.scale.setScalar(1.35);   // etwas überzeichnet, damit sie im Almgras nicht verschwinden
-  function henGeometry() {
-    const b = new Models.MB();
-    const E=Organic.ellipsoid,skin=Organic.sculpt('hen-body',[E([0,.33,-.035],[.15,.16,.22]),E([0,.39,.105],[.115,.17,.13]),E([0,.49,.18],[.065,.14,.07]),E([0,.605,.23],[.065,.075,.074])],{step:.017,blend:.04});
-    b.add('plain',skin,{c:0xe9dfca});
-    for(const side of [-1,1]){
-      b.soft('plain',.045,.20,.32,side*.142,.245,-.07,{c:0xd3c5aa,rx:-.28});
-      for(let k=0;k<5;k++)b.soft('plain',.025,.04,.23,side*(.167-k*.006),.26+k*.025,-.13+k*.016,{c:k%2?0xb7aa8f:0xd5c8ae,rx:-.3});
-      b.limb('plain',[side*.07,.20,.02],[side*.07,.025,.05],.016,.01,{c:0xb89952});
-      for(let k=-1;k<=1;k++)b.curve('plain',[[side*.07,.025,.05],[side*.07+k*.025,.018,.10],[side*.07+k*.04,.008,.14]],[.009,.004],{c:0xb89952});
-      b.eye(side*.062,.607,.252,side,.31,0x473b20);
-    }
-    for(let k=-2;k<=2;k++)b.soft('plain',.055,.27,.055,k*.025,.36,-.30,{c:k%2?0x9b947e:0xc9bea5,rx:-.6,rz:-k*.12});
-    for(let k=0;k<4;k++)b.soft('plain',.028,.05+k%2*.016,.042,0,.635,.16+k*.034,{c:0xa64a3b});
-    b.add('plain',new THREE.ConeGeometry(.035,.10,8),{y:.594,z:.327,rx:Math.PI/2,c:0xbda05a});
-    b.soft('plain',.037,.067,.04,0,.51,.28,{c:0xa64a3b});
-    return b.build().children[0].geometry;
-  }
+  function henGeometry() { return Actors.farm('hen'); }
   function makeHens(cap) {
-    if (henMesh) { Gfx.scene.remove(henMesh); henMesh.dispose(); }
+    if (henMesh) henMesh.dispose();
     henGeo = henGeo || henGeometry(); henCap = cap;
-    henMesh = new THREE.InstancedMesh(henGeo, Models.M.plain, cap);
-    henMesh.castShadow = true; henMesh.receiveShadow = true; henMesh.frustumCulled = false; henMesh.count = 0;
-    for (let i = 0; i < cap; i++) henMesh.setColorAt(i, HEN_COL[0]);
-    Gfx.scene.add(henMesh);
+    henMesh = new Organic.Herde(henGeo.geos, henGeo.shell, cap, { size: 0.62 }).addTo(Gfx.scene);
   }
   function updateHens(S, dt) {
     const T = GfxCore.U.uTime.value, k = Math.min(1, dt * 8);
     if (S.hens.length > henCap) makeHens(Math.max(32, S.hens.length * 2));
-    let n = 0;
+    henMesh.begin();
     for (const h of S.hens) {
       if (h.st === 'in') continue;
-      let v = henView.get(h.id); if (!v) { v = { ry: h.hd, ph: (h.id * 0.37) % 1, tr: 0 }; henView.set(h.id, v); }
+      let v = henView.get(h.id); if (!v) { v = { ry: h.hd, takt: 0, aus: 0, kopf: 0, ph: (h.id * 0.37) % 1, tr: 0 }; henView.set(h.id, v); }
       v.ry = angLerp(v.ry, h.hd, k);
-      let pitch = 0, y = Terrain.h(h.x, h.z);
-      if (h.mv) { const s = T * (h.st === 'home' ? 22 : 13) + h.id; y += Math.abs(Math.sin(s)) * 0.035; pitch = Math.sin(s * 2) * 0.07; v.tr -= dt; if (v.tr <= 0) { v.tr = 1.2; GfxWorld.trample(h.x, h.z); } }
-      else { const p = (T * 0.45 + v.ph) % 1; if (p < 0.45) pitch = Math.abs(Math.sin(p / 0.45 * Math.PI * 3)) * 0.85; }   // picken und scharren
-      dummy.position.set(h.x, y, h.z); dummy.rotation.set(pitch, v.ry, 0); dummy.updateMatrix();
-      henMesh.setMatrixAt(n, dummy.matrix); henMesh.setColorAt(n, HEN_COL[h.hue % 3]); n++;
+      let kopf = Math.sin(T * 0.8 + h.id) * 0.12, y = Terrain.h(h.x, h.z), dreh = 0;
+      if (h.mv) { v.takt += dt * (h.st === 'home' ? 3.6 : 2.2); y += Math.abs(Math.sin(v.takt * TAU)) * 0.018; kopf = Math.sin(v.takt * TAU * 2) * 0.2; v.tr -= dt; if (v.tr <= 0) { v.tr = 1.2; GfxWorld.trample(h.x, h.z); } }
+      else { const p = (T * 0.45 + v.ph) % 1; if (p < 0.45) kopf = 0.5 + Math.abs(Math.sin(p / 0.45 * Math.PI * 3)) * 1.35; else { const q = T * 0.9 + h.id * 2.3; dreh = Math.sin(Math.floor(q) * 5.1) * 0.8; } }   // picken und scharren
+      dummy.position.set(h.x, y, h.z); dummy.rotation.set(v.kopf > 0.4 ? v.kopf * 0.22 : 0, v.ry, 0); dummy.updateMatrix();
+      v.kopf = lerp(v.kopf, kopf, Math.min(1, dt * 16)); v.dreh = lerp(v.dreh || 0, dreh, Math.min(1, dt * 14)); v.aus = lerp(v.aus, h.mv ? 0.62 : 0, Math.min(1, dt * 9));
+      henMesh.put(dummy.matrix, HEN_COL[h.hue % 3], v.takt, v.aus, v.kopf, v.dreh);
     }
-    if (henMesh.count || n) { henMesh.count = n; henMesh.instanceMatrix.needsUpdate = true; henMesh.instanceColor.needsUpdate = true; }
+    henMesh.end();
   }
 
   // --------------------------------- Adler ---------------------------------
@@ -146,7 +128,7 @@
       g.position.set(side*.18,.06,.10);root.add(g);return g;
     };
     const wl = wing(-1), wr = wing(1);
-    const prey = new THREE.Mesh(henGeo || (henGeo = henGeometry()), Models.M.plain); prey.position.set(0, -0.75, 0.1); prey.rotation.x = 0.5; prey.scale.setScalar(0.75); prey.visible = false; root.add(prey);
+    const prey = new THREE.Mesh((henGeo || (henGeo = henGeometry())).geos[1], Organic.material()); prey.position.set(0, -0.75, 0.1); prey.rotation.x = 0.5; prey.scale.setScalar(0.75); prey.visible = false; root.add(prey);
     root.scale.setScalar(0.72); root.visible = false; Gfx.scene.add(root);
     return { root, wl, wr, prey, px: 0, py: 0, pz: 0, has: false };
   }
@@ -172,7 +154,7 @@
   Gfx.hooks.reset.push(S => {
     if (!henMesh) makeHens(32);
     if (!eagleObj) eagleObj = makeEagle();
-    henView.clear(); henMesh.count = 0; eagleObj.root.visible = false; eagleObj.has = false;
+    henView.clear(); henMesh.clear(); eagleObj.root.visible = false; eagleObj.has = false;
   });
   Gfx.hooks.update.push((S, dt) => { if (!henMesh || !S.hens) return; updateHens(S, dt); updateEagle(S, dt); });
   Bus.on('hen:lost', h => henView.delete(h.id));

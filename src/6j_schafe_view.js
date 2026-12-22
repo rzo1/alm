@@ -113,30 +113,32 @@
 
   // --------------------------------- Schafe --------------------------------
   // Zwei InstancedMesh für die ganze Herde (im Vlies / geschoren): sehr wenige Dreiecke, je ein Zeichenaufruf.
-  const FLEECE = [0xf4efe2, 0xe9e1cf, 0xd8d0c0, 0x8a7a68].map(c => new THREE.Color(c)), BARE = [0xe6d6c8, 0xdccdbd, 0xd0c4b6, 0x9a8878].map(c => new THREE.Color(c));
+  const FLEECE = [0xffffff, 0xf5ead8, 0xdccfbc, 0x7d6a58].map(c => new THREE.Color(c)), BARE = [0xffffff, 0xf0e2d2, 0xdccbbb, 0x9a8878].map(c => new THREE.Color(c));
   let wool = null, bare = null, cap = 0, geoW = null, geoB = null;
   const dummy = new THREE.Object3D(); dummy.rotation.order = 'YXZ';
   function sheepGeo(shorn) { return Actors.farm('sheep', shorn); }
   function makeFlock(n) {
-    for (const m of [wool, bare]) if (m) { Gfx.scene.remove(m); m.dispose(); }
-    if (!geoW) { geoW = sheepGeo(false); geoB = sheepGeo(true); Gfx.share(geoW); Gfx.share(geoB); } cap = n;
-    const mk = (geo,mat) => { const m = new THREE.InstancedMesh(geo, mat, n); m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; m.count = 0; for (let i = 0; i < n; i++) m.setColorAt(i, FLEECE[0]); Gfx.scene.add(m); return m; };
-    wool = mk(geoW,Models.M.wool); bare = mk(geoB,Models.M.fur);
+    for (const m of [wool, bare]) if (m) m.dispose();
+    if (!geoW) { geoW = sheepGeo(false); geoB = sheepGeo(true); } cap = n;
+    wool = new Organic.Herde(geoW.geos, geoW.shell, n, { wolle: true, size: 0.85 }).addTo(Gfx.scene); bare = new Organic.Herde(geoB.geos, null, n, { size: 0.85 }).addTo(Gfx.scene);
   }
+  const sheepView = new Map();   // Tier-Id → weich nachgeführter Gang und Kopf
   function updateSheep(S, dt) {
     const T = GfxCore.U.uTime.value, list = S.sheep;
     if (list.length > cap) makeFlock(Math.max(96, list.length * 2));
-    let nw = 0, nb = 0;
+    wool.begin(); bare.begin(); if (sheepView.size > list.length + 60) sheepView.clear();
     for (let i = 0; i < list.length; i++) {
       const s = list[i], ph = (s.id * 0.37) % 1;
-      let y = Terrain.h(s.x, s.z), pitch = 0;
-      if (s.mv) { const q = T * (s.mv > 1 ? 15 : 8) + s.id; y += Math.abs(Math.sin(q)) * (s.mv > 1 ? 0.09 : 0.03); pitch = Math.sin(q * 2) * 0.05; }
-      else if (!s.in && !s.hold) { const p = (T * 0.11 + ph) % 1; if (p < 0.6) pitch = 0.3 + Math.sin(T * 5 + s.id) * 0.04; }   // grast
-      dummy.position.set(s.x, y, s.z); dummy.rotation.set(pitch, s.hd, 0); dummy.scale.setScalar(s.lamb > 0 ? 0.72 : 1.22); dummy.updateMatrix();
-      if (s.w < 0.3 && !(s.lamb > 0)) { bare.setMatrixAt(nb, dummy.matrix); bare.setColorAt(nb, BARE[s.hue % 4]); nb++; }
-      else { wool.setMatrixAt(nw, dummy.matrix); wool.setColorAt(nw, FLEECE[s.hue % 4]); nw++; }
+      let y = Terrain.h(s.x, s.z), kopf = -0.05 + Math.sin(T * 0.5 + s.id) * 0.1, dreh = Math.sin(T * 0.31 + s.id * 1.7) * 0.5;
+      let v = sheepView.get(s.id); if (!v) { v = { takt: ph, aus: 0, kopf: 0, dreh: 0 }; sheepView.set(s.id, v); }
+      if (s.mv) { v.takt += dt * (s.mv > 1 ? 2.5 : 1.3); const q = v.takt * TAU; y += Math.abs(Math.sin(q)) * (s.mv > 1 ? 0.07 : 0.015); kopf = 0.05 + Math.sin(q * 2) * 0.05; dreh = 0; }
+      else if (!s.in && !s.hold) { const p = (T * 0.11 + ph) % 1; if (p < 0.6) { kopf = 1.18 + Math.sin(T * 5 + s.id) * 0.06; dreh *= 0.5; } }   // grast
+      dummy.position.set(s.x, y, s.z); dummy.rotation.set(0, s.hd, 0); dummy.scale.setScalar(s.lamb > 0 ? 0.72 : 1.22); dummy.updateMatrix();
+      const e = Math.min(1, dt * 4); v.kopf = lerp(v.kopf, kopf, e); v.dreh = lerp(v.dreh, dreh, e); v.aus = lerp(v.aus, s.mv ? (s.mv > 1 ? 0.7 : 0.42) : 0, Math.min(1, dt * 7));
+      if (s.w < 0.3 && !(s.lamb > 0)) { bare.put(dummy.matrix, BARE[s.hue % 4], v.takt, v.aus, v.kopf, v.dreh); }
+      else wool.put(dummy.matrix, FLEECE[s.hue % 4], v.takt, v.aus, v.kopf, v.dreh);
     }
-    for (const [m, n] of [[wool, nw], [bare, nb]]) if (m.count || n) { m.count = n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+    wool.end(); bare.end();
   }
 
   // ---------------------------------- Hund ---------------------------------
@@ -150,16 +152,13 @@
     for (const d of S.dogs) {
       const o = dogObj.get(d.id) || makeDog(d), r = o.root.rotation;
       o.ry = angLerp(o.ry, d.hd, Math.min(1, dt * 10));
-      Models.animateQuad(o, d.anim === 'run' ? 'run' : d.anim === 'walk' ? 'walk' : 'idle', dt, 1);
-      if (d.anim === 'sit' || d.anim === 'lie') for (let i=0;i<4;i++) o.legs[i].rotation.x = lerp(o.legs[i].rotation.x, i < 2 ? (d.anim === 'lie' ? -1.15 : 0.1) : 1.2, Math.min(1,dt*8));
+      Models.animateQuad(o, ['run', 'walk', 'sit', 'lie', 'bite'].includes(d.anim) ? d.anim : 'idle', dt, 1);
       let y = Terrain.h(d.x, d.z), pitch = 0, low = 0;
-      if (d.anim === 'run') { y += Math.abs(Math.sin(T * 16 + d.id)) * 0.12; pitch = Math.sin(T * 16 + d.id) * 0.1; }
-      else if (d.anim === 'walk') y += Math.abs(Math.sin(T * 9 + d.id)) * 0.03;
-      else if (d.anim === 'bite') pitch = 0.25 + Math.sin(T * 22) * 0.12;
-      else if (d.anim === 'sit') pitch = -0.5;
-      else if (d.anim === 'lie') low = 0.2;
+      if (d.anim === 'bite') pitch = 0.25 + Math.sin(T * 22) * 0.12;
+      else if (d.anim === 'sit') { pitch = -0.52; low = 0.06; }
+      else if (d.anim === 'lie') low = 0.42;
       o.root.position.set(d.x, y - low, d.z); r.y = o.ry; r.x = lerp(r.x, pitch, Math.min(1, dt * 8));
-      o.tail.rotation.y = d.anim === 'lie' ? 0 : Math.sin(T * (d.anim === 'idle' || d.anim === 'sit' ? 9 : 5) + d.id) * 0.5; o.tail.rotation.x = d.anim === 'run' ? 0.1 : -0.5;
+      o.tail.rotation.y = d.anim === 'lie' ? 0 : Math.sin(T * (d.anim === 'idle' || d.anim === 'sit' ? 9 : 5) + d.id) * 0.35;
     }
     if (dogObj.size > S.dogs.length) for (const [id, o] of dogObj) if (!S.dogs.some(d => d.id === id)) { Gfx.drop(o.root); dogObj.delete(id); }
   }
@@ -220,14 +219,14 @@
   Gfx.hooks.reset.push(() => {
     for (const m of ropes) Gfx.drop(m); ropes.length = 0;
     if (!wool) makeFlock(96);
-    wool.count = 0; bare.count = 0;
+    wool.clear(); bare.clear(); sheepView.clear();
     for (const o of dogObj.values()) Gfx.drop(o.root); dogObj.clear();
   });
   let slow = 0;
   Gfx.hooks.update.push((S, dt) => {
     if (!wool || !S.sheep) return;
     if (S.schafe.tour || ropes.length) updateRope(S);
-    if (S.sheep.length || wool.count || bare.count) updateSheep(S, dt);
+    updateSheep(S, dt);
     if (S.dogs.length || dogObj.size) updateDogs(S, dt);
     slow -= dt; if (slow <= 0) { slow = 0.4; if (S.schafe.guide) guideProps(S); updateHud(S); }
   });

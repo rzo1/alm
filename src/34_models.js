@@ -1389,7 +1389,7 @@ const Models = (() => {
   const SKIN = 0xe2b08c;
   function partMesh(fn) { const b = new MB(); fn(b); const g = b.build(); return g; }
   function human(look, seed = 0, skinOverride) {
-    const r = mulberry32(seed * 97 + 5), female = look === 'vroni';
+    const r = mulberry32(seed * 97 + 5);
     const L = {
       vroni: { shirt: 0xf3eee3, vest: 0x8e3439, pants: 0x3e596c, hair: 0xb3945c, sock: 0xf1ece0 },
       sepp: { shirt: 0xeee8da, vest: 0x4f5b3b, pants: 0x4a3828, hair: 0xcfcfca, sock: 0xe6dfcf, hat: 0x38543b, beard: 0xd6d6d0 },
@@ -1398,16 +1398,7 @@ const Models = (() => {
       haendler: { shirt: 0x2f4d80, vest: 0x24365a, pants: 0x2a2a30, hair: 0x2b2019, sock: 0x2a2a30, hat: 0x1d1d22, beard: 0x3a2a1f },
     }[look] || (LOOKS[look] && LOOKS[look](r)) || {};
     const skin = skinOverride === undefined ? [0xd9ad8b, 0xc99a78, 0xe2b999, 0xc39170][seed % 4] : skinOverride;
-    const root = new THREE.Group(), body = new THREE.Bone(); root.add(body);
-    const leg = side => {
-      const g = new THREE.Bone(), knee = new THREE.Bone();
-      knee.add(partMesh(b=>Characters.boot(b,L)));
-      knee.position.y=-.43;g.add(knee);g.userData.knee=knee;g.position.set(side*.105,.88,0);body.add(g);return g;
-    };
-    const arm=side=>Characters.arm(body,side,L,skin,female);
-    const legL = leg(-1), legR = leg(1), armL = arm(-1), armR = arm(1);
-    body.add(partMesh(b=>Characters.dress(b,L,female,look)));
-    const head=Characters.head(skin,L,female,seed,look);head.scale.setScalar(.78);head.position.y=1.41;body.add(head);
+    const h = Characters.build(look, seed, L, skin), { root, body, legL, legR, armL, armR, head } = h;
     // Werkzeuge & Traglasten
     const props = {};
     const prop = (name, parent, fn, x, y, z) => { const g = partMesh(fn); g.position.set(x, y, z); g.visible = false; if(parent.userData.hand){g.userData.held=true;g.position.y+=.515;g.position.z-=.028;parent.userData.hand.add(g);}else parent.add(g); props[name] = g; };
@@ -1420,68 +1411,16 @@ const Models = (() => {
     prop('korb', body, b => { b.cyl('plain', 0.2, 0.15, 0.2, 0, 0, 0, { c: 0xa9844e, seg: 9 }); b.ball('plain', 0.18, 0, 0.2, 0, { sy: 0.5, c: 0x2d1438, detail: 1 }); }, 0, 0.9, 0.38);
     prop('stamm', body, b => { b.cyl('wood', 0.12, 0.13, 1.7, 0, 0, 0, { rx: Math.PI / 2, y: 0, c: 0x6a4a30, seg: 7 }); }, 0.26, 1.5, 0);
     if (look === 'hirte') props.staff.visible = true;
-    Characters.skin(root,body,armL,armR,legL,legR,L,female,look);
     root.scale.setScalar(1.22);
-    return { root, body, legL, legR, armL, armR, handL:armL.userData.hand, handR:armR.userData.hand, head, props, look, t: r() * 10, lastCarry: null };
+    return Object.assign(h, { props, look, t: r() * 10, lastCarry: null });
   }
   function hold(h,side,item){return Characters.hold(h,side,item);}
-  function animateHuman(h, anim, dt, carry, speed) {
-    h.t += dt * (anim === 'walk' || anim === 'carry' ? speed : 1);
-    const t = h.t, P = h.props;
-    let lL = 0, lR = 0, aL = 0, aR = 0, aLz = -0.06, aRz = 0.06, by = 0, lean = 0, hx = 0, hy = 0;
-    let tool = h.look === 'hirte' ? 'staff' : null;
-    switch (anim) {
-      case 'walk': case 'carry': { const s = Math.sin(t * 9.5); lL = s * 0.6; lR = -s * 0.6; aL = -s * 0.5; aR = s * 0.5; by = Math.abs(Math.cos(t * 9.5)) * 0.035; lean = 0.05;
-        if (carry === 'stamm') { aR = -2.7; aRz = 0.1; } else if (carry) { aL = -1.15; aR = -1.15; aLz = -0.25; aRz = 0.25; }
-        else if (tool) { aR = -0.5 + s * 0.12; }
-        break; }
-      case 'chop': { const p = (t * 1.05) % 1; const sw = p < 0.62 ? lerp(-0.7, -2.9, smooth(0, 0.62, p)) : p < 0.74 ? lerp(-2.9, -0.55, (p - 0.62) / 0.12) : -0.55 - (p - 0.74) * 0.5;
-        aL = sw; aR = sw; aLz = -0.25; aRz = 0.25; lean = p > 0.62 ? 0.3 : 0.05; lL = 0.25; lR = -0.25; tool = 'axe'; break; }
-      case 'saw': { const s = Math.sin(t * 7.5); aR = -1.15 + s * 0.4; aL = -0.9; aLz = -0.2; lean = 0.28 + s * 0.04; lL = 0.3; lR = -0.2; tool = 'saw'; break; }
-      case 'milk': { const s = Math.sin(t * 9); by = -0.4; lL = -1.35; lR = -1.35; aL = -0.75 + s * 0.22; aR = -0.75 - s * 0.22; lean = 0.25; hx = 0.25; tool = null; break; }
-      case 'work': { aR = -1.25 + Math.sin(t * 3.6) * 0.22; aRz = Math.cos(t * 3.6) * 0.35; aL = -0.3; lean = 0.14; hx = 0.2; tool = 'ladle'; break; }
-      case 'gather': { const s = Math.sin(t * 4.5); aL = -2.1 + s * 0.5; aR = -2.1 - s * 0.5; hx = -0.3; by = Math.max(0, s) * 0.03; tool = null; break; }
-      case 'cheer': { const s = Math.sin(t * 8); aL = -2.8; aR = -2.8; aLz = -0.3 + s * 0.25; aRz = 0.3 - s * 0.25; by = Math.abs(s) * 0.08; tool = null; break; }
-      default: { aL = Math.sin(t * 1.4) * 0.05; aR = -aL; hy = Math.sin(t * 0.45) * 0.45; by = Math.sin(t * 1.4) * 0.006; if (tool) aR = -0.45; }
-    }
-    const k = Math.min(1, dt * 14);
-    h.legL.rotation.x = lerp(h.legL.rotation.x, lL, k); h.legR.rotation.x = lerp(h.legR.rotation.x, lR, k);
-    const walking = anim === 'walk' || anim === 'carry', phase = Math.sin(t * 9.5);
-    for (const [leg, sign] of [[h.legL, 1], [h.legR, -1]]) if (leg.userData.knee) {
-      const bend = anim === 'milk' ? 1.3 : walking ? Math.max(0, -phase * sign) * 0.72 : 0.035;
-      leg.userData.knee.rotation.x = lerp(leg.userData.knee.rotation.x, bend, k);
-    }
-    h.armL.rotation.x = lerp(h.armL.rotation.x, aL, k); h.armR.rotation.x = lerp(h.armR.rotation.x, aR, k);
-    h.armL.rotation.z = lerp(h.armL.rotation.z, aLz, k); h.armR.rotation.z = lerp(h.armR.rotation.z, aRz, k);
-    h.body.position.y = lerp(h.body.position.y, by, k); h.body.rotation.x = lerp(h.body.rotation.x, lean, k);
-    h.head.rotation.x = lerp(h.head.rotation.x, hx, k); h.head.rotation.y = lerp(h.head.rotation.y, hy, k);
-    Characters.animateArms(h,anim,carry,dt);
-    for (const n of ['axe', 'saw', 'ladle', 'staff']) P[n].visible = tool === n;
-    if (carry !== h.lastCarry) { h.lastCarry = carry; for (const n of ['milch', 'kaese', 'korb', 'stamm']) P[n].visible = carry === n; }
-  }
+  function animateHuman(h, anim, dt, carry, speed) { Characters.animate(h, anim, dt, carry, speed); }
 
   // --------------------------------- Tiere ---------------------------------
   function quadruped(kind, hue = 0) { return Actors.animal(kind, hue); }
   function canine(kind, seed = 0) { return Actors.animal(kind, seed); }
-  function animateQuad(q, anim, dt, speed) {
-    q.t += dt * (anim === 'walk' || anim === 'run' ? speed : 1);
-    const t = q.t, k = Math.min(1, dt * 8);
-    let amp = 0, f = 0, hx = 0.12, hy = 0, by = 0;
-    if (anim === 'walk') { amp = 0.42; f = 5.5; hx = 0.15 + Math.sin(t * 5.5) * 0.04; }
-    else if (anim === 'run') { amp = 0.8; f = 11; hx = -0.1; by = Math.abs(Math.sin(t * 11)) * 0.07; }
-    else if (anim === 'graze') { hx = 1.02 + Math.sin(t * 5) * 0.07; hy = Math.sin(t * 0.7) * 0.25; }
-    else { hx = 0.1; hy = Math.sin(t * 0.5) * 0.5; }
-    const s = Math.sin(t * f) * amp;
-    q.legs[0].rotation.x = lerp(q.legs[0].rotation.x, s, k); q.legs[3].rotation.x = lerp(q.legs[3].rotation.x, s, k);
-    q.legs[1].rotation.x = lerp(q.legs[1].rotation.x, -s, k); q.legs[2].rotation.x = lerp(q.legs[2].rotation.x, -s, k);
-    if (q.skinned) q.legs.forEach((leg, i) => {
-      const swing = Math.sin(t * f + (i === 0 || i === 3 ? 0 : Math.PI));
-      leg.userData.knee.rotation.x = lerp(leg.userData.knee.rotation.x, Math.max(0, -swing) * amp * .85 * (leg.userData.front ? 1 : -1), k);
-    });
-    q.head.rotation.x = lerp(q.head.rotation.x, hx, k * 0.5); q.head.rotation.y = lerp(q.head.rotation.y, hy, k * 0.5);
-    q.tail.rotation.z = Math.sin(t * 2.3) * 0.35; q.tail.rotation.x = 0.15 + Math.sin(t * 1.7) * 0.1;
-    q.body.position.y = by;
-  }
+  function animateQuad(q, anim, dt, speed) { Actors.animate(q, anim, dt, speed); }
 
   // ------------------------------ Kleinteile -------------------------------
   // Holunderstrauch: bogige Äste aus einem Wurzelstock, Fiederblätter (fünf gefaltete Blättchen) über einer buckligen Krone,

@@ -90,23 +90,7 @@
   // --------------------------------- Wild ----------------------------------
   // Eigener Vierbeiner aus dem Baukasten: schlank, langer Hals; Rehbock mit Gehörn, Gämse mit Krucken und Gesichtsmaske
   function deer(kind, seed) { return Actors.animal(kind, seed); }
-  function animateDeer(q, anim, dt) {
-    q.t += dt;
-    const t = q.t, k = Math.min(1, dt * 8);
-    let amp = 0, f = 0, hx = 0.1, hy = 0, by = 0;
-    if (anim === 'walk') { amp = 0.45; f = 6.5; hx = 0.25 + Math.sin(t * 6.5) * 0.04; }
-    else if (anim === 'run') { amp = 0.95; f = 13; hx = 0.05; by = Math.abs(Math.sin(t * 13)) * 0.16; }   // Fluchtsprünge
-    else if (anim === 'graze') { hx = 1.5 + Math.sin(t * 5) * 0.06; hy = Math.sin(t * 0.7) * 0.2; }
-    else if (anim === 'dead') { hx = 0.9; }
-    else { hx = -0.12; hy = Math.sin(t * 0.6) * 0.7; }                                                    // sichern: Kopf hoch, lauschen
-    const s = Math.sin(t * f) * amp, run = anim === 'run';
-    q.legs[0].rotation.x = lerp(q.legs[0].rotation.x, s, k); q.legs[3].rotation.x = lerp(q.legs[3].rotation.x, run ? -s : s, k);
-    q.legs[1].rotation.x = lerp(q.legs[1].rotation.x, run ? s : -s, k); q.legs[2].rotation.x = lerp(q.legs[2].rotation.x, -s, k);
-    if(q.skinned)for(const leg of q.legs)leg.userData.knee.rotation.x=lerp(leg.userData.knee.rotation.x,Math.max(0,-leg.rotation.x)*.85*(leg.userData.front?1:-1),k);
-    q.head.rotation.x = lerp(q.head.rotation.x, hx, k * 0.5); q.head.rotation.y = lerp(q.head.rotation.y, hy, k * 0.5);
-    q.tail.rotation.x = anim === 'run' ? -1.4 : 0.2 + Math.max(0, Math.sin(t * 3.1) - 0.8) * 3;
-    q.body.position.y = by;
-  }
+  function animateDeer(q, anim, dt) { Actors.animate(q, anim, dt, 1); }
   const gObj = new Map();
   function addGameObj(g) { const q = deer(g.kind, g.id); q.root.position.set(g.x, Terrain.h(g.x, g.z), g.z); q.root.rotation.y = g.hd; Gfx.scene.add(q.root); gObj.set(g.id, q); return q; }
   function clearGameObjs() { for (const q of gObj.values()) Gfx.drop(q.root); gObj.clear(); }

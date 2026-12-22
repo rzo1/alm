@@ -423,13 +423,16 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
   Organische Hautnetze entstehen in `33_organic.js` aus eigenen Volumendefinitionen in `35_actors.js` (Tiere)
   und `35_characters.js` (Menschen). Das Figurenmodul erzeugt außerdem Gesichter, Haare, Kleidung und eigene Materialtexturen.
   `Organic.sculpt(key, shapes, opt)` hält die Geometrie im Cache; der Schlüssel muss Form und Farbpalette eindeutig benennen.
-  Bei mehreren Farbvarianten `Organic.tint(palettenschlüssel, grundform, colorAt)` verwenden: Positionen, Normalen und Gewichte bleiben geteilt.
-  `Organic.bind` bindet diese Geometrie an ein eigenes Skelett je Figur. Die bisherigen Handles `body`, `head`, `legs`,
+  Farben, Oberfläche (`aStoff`: Haar/Gewebe, Rauheit, Metall, Strichrichtung) und Kleinteile trägt `new Organic.Koerper(knochen)` zusammen
+  (`add` für Flächen, `mb(knochen, b => …)` für Baukastenteile); `build()` liefert EIN Netz, `Organic.coarse(netz, zellgröße)` die Fernstufen,
+  `Organic.stage(root, knochen, [fein, mittel, grob], { pelz })` zeigt sie nach Kameraabstand und Grafikstufe (ein Zeichenaufruf je Wesen).
+  Herden ohne Skelett laufen über `Organic.Herde` (InstancedMesh; Schritt, Kopfneigung und -drehung je Tier per `put`).
+  Jedes Wesen hat ein eigenes Skelett; gleiche Geometrien werden geteilt. Die bisherigen Handles `body`, `head`, `legs`,
   `armL`/`armR` bleiben verwendbar; bei Vierbeinern und Menschen liegen Knie unter `leg.userData.knee`.
   Menschen haben Ellbogen unter `arm.userData.elbow` und Handgelenke als `h.handL`/`h.handR`.
   `Models.hold(h, 'L' | 'R', objekt)` hängt Werkzeug ans Handgelenk und rechnet bisherige Schulterkoordinaten
   einmalig um (`y += .515`, `z -= .028`). Direkt in Handkoordinaten definierte Objekte mit `h.handR.add(objekt)`
-  anhängen und für die Griffanimation `objekt.userData.held = true` setzen. Hände verformen sich über ein Griff-Morphziel;
+  anhängen und für die Griffanimation `objekt.userData.held = true` setzen. Die Finger krümmen sich über den Knochen `hand.userData.finger`;
   Tragen und Holzhacken nutzen eine Zweigelenk-Lösung für die Arme, Röcke folgen den Beinen über Hautgewichte.
   Die Bindepose hält die Ärmel vom Rumpf getrennt, damit keine Hautbrücken entstehen.
   `tools/probe-assets.mjs` prüft Geometrie, Bindepose, normalisierte Hautgewichte und verformte Eckpunkte und rendert Referenz- und Bewegungstafeln;
