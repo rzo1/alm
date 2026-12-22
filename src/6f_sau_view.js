@@ -29,29 +29,22 @@ const SauView = (() => {
     });
     // Zaun um den Auslauf, vorn in der Mitte das offene Gatter
     const X0 = -4.7, X1 = 4.7, Z0 = -0.4, Z1 = 3.85;
-    const run = pts => {
-      for (let i = 0; i < pts.length; i++) {
-        const p = pts[i], y = hAt(p[0], p[1]);
-        b.cyl('wood', 0.07, 0.08, 1.35, p[0], y - 0.3, p[1], { c: 0x5f4630, seg: 6 });
-        const q = pts[i + 1]; if (!q) continue;
-        const y2 = hAt(q[0], q[1]);
-        for (const hh of [0.22, 0.52, 0.86]) b.beam('wood', [p[0], y + hh, p[1]], [q[0], y2 + hh, q[1]], 0.07, { c: hh > 0.6 ? 0x8a6c4c : 0x74583c, t2: 0.035 });
-      }
-    };
+    const run = pts => b.fence(pts, hAt, { h: 1.35, rails: [0.22, 0.52, 0.86], r0: 0.07, r1: 0.08, t: 0.07, t2: 0.035, c: 0x74583c, cu: 0x8a6c4c, cp: 0x5f4630 });
     run([[-0.85, Z1], [-2.8, Z1], [X0, Z1], [X0, 1.7], [X0, Z0]]);
     run([[0.85, Z1], [2.8, Z1], [X1, Z1], [X1, 1.7], [X1, Z0]]);
     b.at(0.85, hAt(0.85, Z1), Z1, 2.0, () => { for (const hh of [0.22, 0.52, 0.86]) b.box('wood', 1.6, 0.07, 0.035, 0.8, hh, 0, { c: 0x8a6c4c }); b.beam('wood', [0.05, 0.22, 0], [1.55, 0.86, 0], 0.06, { c: 0x74583c, t2: 0.03 }); });
     // Trog mit Molke
     const ty = hAt(SP.TROUGH[0], SP.TROUGH[1]);
     b.at(SP.TROUGH[0], ty, SP.TROUGH[1] + 0.35, 0, () => {
-      b.box('wood', 2.2, 0.34, 0.6, 0, 0.02, 0, { c: 0x5a4330 }); b.box('plain', 2.0, 0.04, 0.42, 0, 0.3, 0, { c: 0xe6e2c8 });
+      if (b.det) b.pair(() => b.box('wood', 2.2, 0.34, 0.6, 0, 0.02, 0, { c: 0x5a4330 }), () => b.trog(2.2, 0.38, 0.6, 0x6b5540, 0xdcd6b8)); else { b.box('wood', 2.2, 0.34, 0.6, 0, 0.02, 0, { c: 0x5a4330 }); b.box('plain', 2.0, 0.04, 0.42, 0, 0.3, 0, { c: 0xe6e2c8 }); }
       for (const x of [-0.95, 0.95]) b.box('wood', 0.14, 0.3, 0.72, x, -0.2, 0, { c: 0x4a3524 });
     });
     // Suhle: dunkler Schlamm mit Pfütze
     const my = hAt(SP.MUD[0], SP.MUD[1]);
+    if (b.det) b.pair(() => b.cyl('plain', 1.5, 1.6, 0.1, SP.MUD[0], my - 0.045, SP.MUD[1], { c: 0x4a3626, seg: 14, sz: 0.78 }), () => b.lache(SP.MUD[0], my, SP.MUD[1], 1.65, 1.3, 0x4a3626, 0.42)); else {
     b.cyl('plain', 1.5, 1.6, 0.1, SP.MUD[0], my - 0.045, SP.MUD[1], { c: 0x4a3626, seg: 14, sz: 0.78 });
     b.cyl('plain', 0.95, 1.0, 0.1, SP.MUD[0] + 0.1, my - 0.03, SP.MUD[1], { c: 0x3a2a1e, seg: 12, sz: 0.7 });
-    b.cyl('plain', 0.5, 0.5, 0.1, SP.MUD[0] + 0.2, my - 0.022, SP.MUD[1] + 0.05, { c: 0x5d5a52, seg: 10, sz: 0.6 });
+    b.cyl('plain', 0.5, 0.5, 0.1, SP.MUD[0] + 0.2, my - 0.022, SP.MUD[1] + 0.05, { c: 0x5d5a52, seg: 10, sz: 0.6 }); }
     // Stroh, Misthaufen, Eimer
     b.ball('plain', 0.55, -1.0, hAt(-1.0, 0.5) + 0.01, 0.5, { sy: 0.16, c: 0xa8935a, detail: 1 });
     b.ball('plain', 0.75, 4.0, hAt(4.0, 0.3) + 0.05, 0.3, { sy: 0.5, sx: 0.8, c: 0x4a3a22, detail: 1 });

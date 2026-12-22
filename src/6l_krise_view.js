@@ -28,6 +28,7 @@ const KriseView = (() => {
     for (const sx of [-1, 1]) for (const x of [-w / 2 - 0.35, w / 2 + 0.35]) b.box('wood', 0.09, 0.8, 0.09, x, y + 0.16, sx * (d / 2 + 0.35), { c: 0x4a3524 });
     b.box('wood', w + 0.8, 0.07, 0.07, 0, y + 0.95, d / 2 + 0.38, { c: 0x4a3524 }); b.box('wood', w + 0.8, 0.07, 0.07, 0, y + 0.95, -d / 2 - 0.38, { c: 0x4a3524 });
     for (let i = 0; i < 5; i++) b.box('wood', 0.9, 0.07, 0.3, 0, i * 0.25, d / 2 + 1.55 - i * 0.24, { c: 0x6b4c30 });   // Stiege
+    for (const sx of [-0.42, 0.42]) b.beam('wood', [sx, -0.15, d / 2 + 1.72], [sx, 1.24, d / 2 + 0.42], 0.08, { c: 0x5a4330, t2: 0.2 });   // Treppenwangen
     b.window(0, y + (big ? 3.1 : 2.75), d / 2 + 0.02, 0, { w: 0.5, h: 0.45 });
     b.barrel(-1.2, 0, 0.3, 0.85); b.barrel(-0.5, 0, -0.6, 0.8); b.box('wood', 0.8, 0.5, 0.7, 0.9, 0, 0, { c: 0x77583a, ry: 0.3 });
     // Dörrgestell mit aufgefädelten Früchten an der Seite

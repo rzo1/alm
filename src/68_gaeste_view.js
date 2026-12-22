@@ -39,8 +39,8 @@
       for (const z of [-0.5, 1.9]) post(s * 5.3, z);
       for (const y of [0.45, 0.9]) { b.box('wood', 3.9, 0.08, 0.07, s * 3.35, TY + y, 4.35, { c: 0x6b4a2f }); b.box('wood', 0.07, 0.08, 4.85, s * 5.3, TY + y, 1.92, { c: 0x6b4a2f }); }
       b.box('wood', 3.4, 0.2, 0.26, s * 3.35, TY + 0.98, 4.35, { c: 0x4d3623 });
-      const r = mulberry32(s > 0 ? 5 : 9);
-      for (let i = 0; i < 12; i++) b.ball('plain', 0.12 + r() * 0.05, s * (1.8 + i * 0.28), TY + 1.22 + r() * 0.08, 4.33 + (r() - 0.5) * 0.12, { c: r() < 0.7 ? 0xd12a2a : r() < 0.5 ? 0x3d7a2c : 0xf2c230, detail: 0 });
+      if (b.det) b.blossoms(s * 3.35, TY + 1.17, 4.35, 3.3, s > 0 ? 0xd12a2a : 0xe0566a, s > 0 ? 5 : 9); else { const r = mulberry32(s > 0 ? 5 : 9);
+      for (let i = 0; i < 12; i++) b.ball('plain', 0.12 + r() * 0.05, s * (1.8 + i * 0.28), TY + 1.22 + r() * 0.08, 4.33 + (r() - 0.5) * 0.12, { c: r() < 0.7 ? 0xd12a2a : r() < 0.5 ? 0x3d7a2c : 0xf2c230, detail: 0 }); }
     }
     // zwei Tische mit Bänken, gedeckt mit Krügen, Käsebrett und Sirupflasche
     for (const tx of [-3.1, 3.1]) b.at(tx, TY, 2.1, 0, () => {
@@ -71,7 +71,7 @@
     // Wäscheleine mit gelüfteten Decken, Bank mit Rucksack
     for (const z of [-1.7, 1.9]) b.box('wood', 0.1, 2.0, 0.1, 2.85, -0.3, z, { c: 0x5a4330 });
     b.box('plain', 0.02, 0.02, 3.6, 2.85, 1.62, 0.1, { c: 0x2a2a2c });
-    [[0xb8322a, -1.1], [0xe9e4d8, -0.3], [0x3f6a9a, 0.5], [0xd9a441, 1.3]].forEach(([c, z], i) => b.box('plain', 0.05, 0.75 - (i % 2) * 0.15, 0.62, 2.85, 0.88 + (i % 2) * 0.15, z, { c }));
+    [[0xb8322a, -1.1], [0xe9e4d8, -0.3], [0x3f6a9a, 0.5], [0xd9a441, 1.3]].forEach(([c, z], i) => b.det ? b.pair(() => b.box('plain', 0.05, 0.75 - (i % 2) * 0.15, 0.62, 2.85, 0.88 + (i % 2) * 0.15, z, { c }), () => b.at(2.85, 1.64, z, Math.PI / 2, () => b.tuch(0.68, 0.76 - (i % 2) * 0.15, c))) : b.box('plain', 0.05, 0.75 - (i % 2) * 0.15, 0.62, 2.85, 0.88 + (i % 2) * 0.15, z, { c }));
     b.box('wood', 1.4, 0.07, 0.36, 1.2, 0.85, 2.32, { c: 0x6b4c30 }); for (const x of [0.6, 1.8]) b.box('wood', 0.08, 0.45, 0.32, x, 0.4, 2.32, { c: 0x5a4330 });
     b.box('plain', 0.34, 0.42, 0.24, 1.55, 0.92, 2.32, { c: 0x2f6b4a, ry: 0.2 }); b.cyl('plain', 0.09, 0.09, 0.4, 0, 0, 0, { rz: Math.PI / 2, x: 1.55, y: 1.42, z: 2.32, c: 0x8a7a5a, seg: 8 });
     b.woodpile(-2.85, 0.4, -0.3, Math.PI / 2, 5, 0.5);

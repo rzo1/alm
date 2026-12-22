@@ -23,14 +23,7 @@
       for (let i = 1; i < 6; i++) { const t = i / 6; b.box('wood', 0.36, 0.05, 0.06, 0, lerp(0.74, fy + 0.03, t) + 0.01, lerp(0.92, 2.4, t), { c: 0x4a3524 }); }
     });
     const pts = [[-0.8, 2.3], [-2.3, 2.3], [-2.3, 1.0], [-2.3, -0.3], [-1.3, -0.3], null, [1.3, -0.3], [2.3, -0.3], [2.3, 1.0], [2.3, 2.3], [0.8, 2.3]];
-    for (let i = 0; i < pts.length; i++) {
-      const p = pts[i]; if (!p) continue;
-      const y = hAt(p[0], p[1]);
-      b.cyl('wood', 0.06, 0.07, 1.3, p[0], y - 0.3, p[1], { c: 0x6b5138, seg: 6 });
-      const q = pts[i + 1]; if (!q) continue;
-      const y2 = hAt(q[0], q[1]);
-      for (const hh of [0.25, 0.55, 0.85]) b.beam('wood', [p[0], y + hh, p[1]], [q[0], y2 + hh, q[1]], 0.05, { c: hh > 0.6 ? 0x8a6c4c : 0x7a5f43, t2: 0.03 });
-    }
+    b.fence(pts, hAt, { h: 1.3, rails: [0.25, 0.55, 0.85], r0: 0.06, r1: 0.07, t: 0.05, t2: 0.03, c: 0x7a5f43, cu: 0x8a6c4c, cp: 0x6b5138 });
     // offenes Gatter, Futtertrog, Tränke, Stroh
     b.at(0.8, hAt(0.8, 2.3), 2.3, 1.9, () => { for (const hh of [0.25, 0.55, 0.85]) b.box('wood', 1.4, 0.05, 0.03, 0.7, hh, 0, { c: 0x8a6c4c }); b.beam('wood', [0.05, 0.25, 0], [1.35, 0.85, 0], 0.05, { c: 0x7a5f43, t2: 0.03 }); });
     const ty = hAt(-1.5, 1.3);

@@ -256,13 +256,14 @@
   const BAT = { arm: ARMS.map(mk), core: CORES.map(mk), rub: mk(rubble) }, ALL = BAT.arm.concat(BAT.core, [BAT.rub]);
   let dirty = true, busy = false, tick = 0, ready = false;
   function inst(fn, n) {
-    const g = Models.partMesh(fn), ms = []; g.traverse(o => { if (o.isMesh) ms.push(o); });
+    const g = Bau.part(fn, 0.42), ms = []; g.traverse(o => { if (o.isMesh) ms.push(o); });
     if (ms.length !== 1) console.error('Steinmauer: Bauteil hat ' + ms.length + ' Meshes statt einem – gezeichnet wird nur eines');   // mehrere Materialien im Bauteil ließen sonst still Teile verschwinden
     const m = ms[ms.length - 1], im = new THREE.InstancedMesh(m.geometry, m.material, n);
     im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false; im.count = 0; Gfx.scene.add(im);
     return im;
   }
   const free = im => { if (im) { Gfx.scene.remove(im); im.geometry.dispose(); im.dispose(); } };
+  Bus.on('bau:stufe', () => { for (const B of ALL) { free(B.im); B.im = null; } dirty = true; });
   function flush(B) {
     const n = B.rec.length;
     if (!n) { if (B.im) { B.im.count = 0; B.im.visible = false; } return; }

@@ -234,6 +234,7 @@
       const kr = soot ? k * 0.72 : k, kg = soot ? k * 0.66 : k * 0.97, kb = soot ? k * 0.62 : k * 0.93;
       o.g.traverse(m => {
         if (!m.isMesh || !m.geometry.attributes.color || m.userData.evOwn) return;
+        if (k >= 1 && !m.userData.c0) return; Bau.own(m);       // unbeschädigte Häuser teilen sich ihre Geometrie
         const a = m.geometry.attributes.color, c0 = m.userData.c0 || (m.userData.c0 = a.array.slice());
         for (let i = 0; i < c0.length; i += 3) { a.array[i] = c0[i] * kr; a.array[i + 1] = c0[i + 1] * kg; a.array[i + 2] = c0[i + 2] * kb; }
         a.needsUpdate = true;
