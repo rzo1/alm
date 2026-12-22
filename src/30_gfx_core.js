@@ -597,7 +597,7 @@ const GfxCore = (() => {
     // Himmel
     const high = Terrain.map.land === 'hochgebirge';
     const K = skyAt(sy), zen = env.zen.setRGB(K[1], K[2], K[3]), hor = env.hor.setRGB(K[4], K[5], K[6]);
-    if (high) { zen.lerp(cB.setRGB(0.05, 0.19, 0.72), day * 0.6); hor.lerp(cB.setRGB(0.42, 0.65, 0.96), day * (1 - golden) * 0.7); }
+    if (high) { zen.lerp(cB.setRGB(0.07, 0.20, 0.60), day * 0.5); hor.lerp(cB.setRGB(0.48, 0.66, 0.90), day * (1 - golden) * 0.6); }
     const lum = lerp(0.05, 0.62, day);
     cC.setRGB(lum * 0.68, lum * 0.76, lum * 0.87); zen.lerp(cC, cover * (0.5 + dark * 0.45)); hor.lerp(cC, cover * (0.5 + dark * 0.45));
     zen.multiplyScalar(1 - dark * 0.55); hor.multiplyScalar(1 - dark * 0.5);
@@ -611,10 +611,10 @@ const GfxCore = (() => {
     U.uNight.value = night;
     // Umgebungslicht
     // Himmelslicht: oben kühl vom Zenit, unten warmgrün zurückgeworfenes Sonnenlicht der Wiese (im Winter hell vom Schnee)
-    hemi.color.copy(zen).lerp(hor, 0.42); { const g = hemi.color.g * 1.02; hemi.color.lerp(cB.setRGB(g, g, g), 0.25 * smooth(0, 0.2, sy)); } hemi.color.multiplyScalar(1.1);
+    hemi.color.copy(zen).lerp(hor, 0.42); { const g = hemi.color.g * 1.02; hemi.color.lerp(cB.setRGB(g, g, g), 0.25 * smooth(0, 0.2, sy)); } hemi.color.multiplyScalar(1.1); if (Terrain.glacier) { const g = hemi.color.g; hemi.color.lerp(cB.setRGB(g * 0.92, g, g * 1.08), 0.75 * day); }
     hemi.color.lerp(cB.setRGB(0.80, 0.66, 0.56), low * day * (1 - cover) * 0.22);   // tiefe Sonne: ein Teil des Streulichts ist warm
     const bounce = Math.max(ldir.y, 0) * (useMoon ? 0 : sunInt);
-    hemi.groundColor.setRGB(0.10, 0.115, 0.045).lerp(cB.setRGB(0.75, 0.80, 0.88), U.uSnowAmt.value * 0.7).multiply(cB.copy(sunCol).multiplyScalar(bounce * 0.55).add(cC.copy(hemi.color).multiplyScalar(1.5)));
+    hemi.groundColor.setRGB(0.10, 0.115, 0.045).lerp(cB.setRGB(0.75, 0.80, 0.88), U.uSnowAmt.value * 0.7).multiply(cB.copy(sunCol).multiplyScalar(bounce * 0.95).add(cC.copy(hemi.color).multiplyScalar(1.5)));
     hemi.intensity = K[10] + cover * 0.55 + env.flash * 6;
     U.uSunCol.value.copy(sun.color).multiplyScalar(sun.intensity);
     U.uAmbCol.value.copy(hemi.color).multiplyScalar(hemi.intensity);
@@ -629,7 +629,7 @@ const GfxCore = (() => {
     // Nebel
     // Dunstfarbe: der Himmel dahinter, zum Zenit hin gezogen (bläuliche Ferne); das Abendrot kommt nur auf der Sonnenseite dazu
     env.fogCol.copy(zen).lerp(hor, 0.5 + 0.25 * cover); { const g = env.fogCol.g * 0.92; env.fogCol.lerp(cB.setRGB(g, g, g), 0.3 * day); } ru.uFogCol.value.copy(env.fogCol).multiplyScalar(0.88);
-    ru.uFogFar.value.copy(zen).lerp(hor, 0.62 + 0.2 * cover).multiplyScalar(1.02);
+    ru.uFogFar.value.copy(zen).lerp(hor, 0.62 + 0.2 * cover).multiplyScalar(1.02); for (const c of [ru.uFogCol.value, ru.uFogFar.value]) { const g = c.g * 0.98; c.lerp(cB.setRGB(g * 0.93, g, g * 1.10), (Terrain.glacier ? 0.85 : 0.5) * day); }   // Dunst graublau statt himmelblau, vor allem vor den großen Wänden der Bergkarten
     ru.uFogGlow.value.copy(su.uGlow.value).multiplyScalar(0.55);
     ru.uSunCol.value.copy(sunCol).multiplyScalar(sunInt);
     ru.uFogDens.value = (0.00036 * (1 - 0.25 * golden) + weather.rain * 0.0008 + dark * 0.0002) * (high ? 0.7 : 1) + env.fog * 0.011;

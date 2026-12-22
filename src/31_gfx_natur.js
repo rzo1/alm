@@ -116,7 +116,7 @@ const Natur = (() => {
       if (y < Y0) { const a = d[p + 3] / 255, k = Math.min(1, a * 1.5); for (let q = 0; q < 3; q++) d[p + q] = lerp(base[q], d[p + q], k); continue; }
       d[p + 3] = 255;
       if (x < 512) {        // Rinde: längliche Schuppen (Fichte rotbraun) bzw. tiefe Längsrisse (Lärche), Flechtenflecken
-        const n = nz(N2, x * 0.5, y * (larch ? 0.32 : 0.75)), m = nz(N1, x * 0.5, y * 0.5), crack = smooth(0.52, 0.36, n), v = (0.62 + n * 0.62) * (1 - crack * 0.62), li = smooth(0.60, 0.72, m) * 0.55;
+        const n = nz(N2, x * 0.5, y * (larch ? 0.32 : 0.75)), m = nz(N1, x * 0.5, y * 0.5), crack = smooth(0.52, 0.36, n), v = (0.62 + n * 0.62) * (1 - crack * 0.45), li = smooth(0.60, 0.72, m) * 0.55;
         const b = larch ? [150, 112, 90] : [136, 108, 88]; d[p] = lerp(b[0] * v, 142 * v, li); d[p + 1] = lerp(b[1] * v, 148 * v, li); d[p + 2] = lerp(b[2] * v, 124 * v, li);
       } else if (x < 768) { const n = nz(N2, x * 2.2, y * 1.1), v = 0.45 + n * 0.9; d[p] = base[0] * v; d[p + 1] = base[1] * v; d[p + 2] = base[2] * v; }
       else { const dx = (x - 896) / 124, dy = (y - 895) / 124, a = Math.atan2(dy, dx), q = Math.hypot(dx, dy) * (1 + 0.05 * Math.sin(a * 3 + 1)), ring = 0.5 + 0.5 * Math.sin(q * 62 + nz(N1, x, y) * 5), crack = smooth(0.05, 0.0, Math.abs(Math.sin(a * 2.5 + 0.7)) - 0.02) * smooth(0.1, 0.5, q) * 0.4, v = (0.72 + ring * 0.26 - crack) * (q > 0.93 ? 0.45 : 1); d[p] = 196 * v; d[p + 1] = 158 * v; d[p + 2] = 108 * v; }
@@ -143,31 +143,31 @@ const Natur = (() => {
   // Nadelbaum. lod 0 = Nahbaum (gefaltete, gebogene Äste mit hängenden Zweigen), 1/2 = Bestand, 3 = ferner Bestand. type 0 Fichte, 1 Lärche.
   function conifer(type, lod) {
     const r = mulberry32((type ? 31 : 17) + lod * 5), B = builder(), H = type ? 9.0 : 9.6, R = type ? 2.05 : 2.35, near = lod === 0;
-    const tk = [1, 1.12, 1.28, 1.5][lod], tint = (type ? [0.60, 0.66, 0.56] : [0.52, 0.60, 0.58]).map(x => x * tk), y0 = type ? 1.9 : 1.15, mul = (s, c = tint) => [c[0] * s, c[1] * s, c[2] * s];
-    trunk(B, near ? 10 : 6, near ? 9 : 2, H * 0.985, type ? 0.2 : 0.23, type ? [0.8, 0.8, 0.8] : [0.78, 0.76, 0.78], 0.08);
+    const tk = [1, 1.12, 1.28, 1.5][lod], tint = (type ? [0.60, 0.66, 0.56] : [0.52, 0.60, 0.58]).map(x => x * tk), y0 = type ? 1.9 : lod < 2 ? 2.45 : 1.6, mul = (s, c = tint) => [c[0] * s, c[1] * s, c[2] * s];
+    trunk(B, near ? 10 : 6, near ? 9 : 2, H * 0.985, type ? 0.2 : 0.23, type ? [0.62, 0.62, 0.62] : [0.50, 0.47, 0.46], 0.08);
     // dunkler, gezackter Kern gibt dem Baum Masse (nah nur schmal – dort tragen die Äste)
     const NC = [5, 5, 4, 3][lod], NS = [8, 7, 6, 5][lod], fat = [0.24, 0.40, 0.52, 0.62][lod] * (type ? 0.72 : 1);
     for (let i = 0; i < NC; i++) {
-      const t = i / (NC - 1), h = lerp(3.0, 2.0, t) * (NC < 5 ? 1.2 : 1), yb = lerp(y0 + 0.25, H - 0.35 - h, t), rad = lerp(R * fat, 0.22, Math.pow(t, 0.85)), rot = r() * TAU, sh = (type ? 0.42 : 0.38) * (0.85 + r() * 0.3) * lerp(0.8, 1.2, t);
-      const P = k => { const a = rot + k / NS * TAU, f = (k % 2 ? 0.62 : 1.1) * rad, [u, v] = mixUv(AT.mass, k % 2, 0); return [[Math.cos(a) * f, yb - (k % 2 ? 0 : 0.36), Math.sin(a) * f], [Math.cos(a), 0.5, Math.sin(a)], u, v, mul(sh * 0.7)]; };
+      const t = i / (NC - 1), h = lerp(3.0, 2.0, t) * (NC < 5 ? 1.2 : 1), yb = lerp(y0 + 0.25, H - 0.35 - h, t), rad = lerp(R * fat, 0.22, Math.pow(t, 0.85)), rot = r() * TAU, sh = (type ? 0.52 : 0.54) * (0.85 + r() * 0.3) * lerp(0.8, 1.2, t);
+      const P = k => { const a = rot + k / NS * TAU, f = (k % 2 ? 0.62 : 1.1) * rad, [u, v] = mixUv(AT.mass, k % 2, 0); return [[Math.cos(a) * f, yb - (k % 2 ? 0 : 0.36), Math.sin(a) * f], [Math.cos(a), 0.5, Math.sin(a)], u, v, mul(sh * 0.95)]; };
       for (let k = 0; k < NS; k++) { const am = rot + (k + 0.5) / NS * TAU; B.tri(P(k), P(k + 1), [[0, yb + h, 0], [Math.cos(am), 0.9, Math.sin(am)], ...mixUv(AT.mass, 0.5, 1), mul(sh)]); }
     }
     // Äste: goldener Winkel, unten lang und hängend, zum Wipfel kurz und aufstrebend; Längen stark gestreut, einzelne Lücken
-    const NB = Math.round([128, 76, 40, 26][lod] * (type ? 0.8 : 1)), NL = near ? 3 : lod === 1 ? 2 : 1;
+    const NB = Math.round((type ? [102, 61, 32, 21] : [176, 96, 46, 28])[lod]), NL = near ? 3 : lod === 1 ? 2 : 1;
     for (let i = 0; i < NB; i++) {
-      const t = Math.pow(i / (NB - 1), 0.9), y = lerp(y0, H - 0.3, t) + (r() - 0.5) * 0.26, a = i * 2.39996 + (r() - 0.5) * 0.8, ca = Math.cos(a), sa = Math.sin(a), big = 0.72 + r() * 0.5;
+      const t = Math.pow(i / (NB - 1), 0.9), y = lerp(y0, H - 0.3, t) + (r() - 0.5) * 0.46, a = i * 2.39996 + (r() - 0.5) * 0.8, ca = Math.cos(a), sa = Math.sin(a), big = type || i % 3 ? 0.76 + r() * 0.44 : 0.50 + r() * 0.24;   // jeder dritte Ast kurz: Zwischenäste füllen die Lücken am Stamm
       const l = (R * Math.pow(1 - t, 0.80) * (0.70 + 0.30 * smooth(-0.02, 0.16, t)) + 0.30) * big, w = l * [0.36, 0.42, 0.56, 0.74][lod] * (1 + t * 0.4);
-      const up = lerp(type ? 0.10 : -0.06, 0.80, t * t) + (r() - 0.5) * 0.18, dn = lerp(type ? -0.34 : -0.62, -0.10, t), lift = type ? 0.10 : 0.26 * (1 - t);   // Fichte: Ast hängt durch, die Spitze hebt sich
-      const sh = (0.74 + r() * 0.42) * lerp(0.72, 1.16, t), fold = 0.24 * w, roll = (r() - 0.5) * 0.9;   // jeder Ast um seine Achse gedreht: keine gleichlaufenden Teller
+      const up = lerp(type ? 0.10 : 0.02, 0.80, t * t) + (r() - 0.5) * 0.18, dn = lerp(type ? -0.34 : -0.64, type ? -0.10 : -0.42, t), lift = type ? 0.10 : 0.30 * (1 - t);   // Fichte: Ast hängt durch, die Spitze hebt sich
+      const sh = (0.74 + r() * 0.42) * lerp(0.72, 1.16, t), fold = (type ? 0.24 : 0.62) * w, roll = (r() - 0.5) * 0.9;   // jeder Ast um seine Achse gedreht: keine gleichlaufenden Teller
       const ax = s => [0.03 + l * s * (1 - 0.10 * t), y + l * (up * s + dn * s * s + lift * s * s * s)];
-      const row = s => { const [o, yy] = ax(s), c = sh * lerp(0.42, 1.06, s), f = s < 0.01 ? 0.6 : 1, nr = 0.35 + s * 0.6, ny = 0.95 - s * 0.35;
+      const row = s => { const [o, yy] = ax(s), c = sh * lerp(type ? 0.42 : 0.60, 1.06, s), f = s < 0.01 ? 0.6 : 1, nr = type ? 0.35 + s * 0.6 : 0.55 + s * 0.55, ny = type ? 0.95 - s * 0.35 : 0.72 - s * 0.22;
         const P = q => { const [u, v] = mixUv(AT.bough, q * 0.5 + 0.5, lerp(0.02, 0.995, s)), e = Math.abs(q); return [[ca * o - sa * w * q * f, yy - fold * e * f + q * w * roll * s, sa * o + ca * w * q * f], [ca * nr - sa * q * 0.45, ny, sa * nr + ca * q * 0.45], u, v, mul(c * (e ? 1 : 0.86))]; };
         return near ? [P(-1), P(0), P(1)] : [P(-1), P(1)]; };
       let q0 = row(0); for (let k = 1; k <= NL; k++) { const q1 = row(k / NL); for (let j = 0; j < q0.length - 1; j++) B.quad(q0[j], q0[j + 1], q1[j], q1[j + 1]); q0 = q1; }
       // Vorhang aus herabhängenden Zweigen unter der Astachse: Tiefe auch aus flachem Blickwinkel
       if (lod < 2 && (near || i % 2 === 0) && t < 0.93) {
-        const hang = Math.min(l * (type ? 0.42 : 0.60), 1.05) * (0.75 + r() * 0.5), nk = near ? 2 : 1, tw = (r() - 0.5) * 0.35;
-        const P = (s, low) => { const [o, yy] = ax(s), [u, v] = mixUv(AT.hang, s, low ? 0.30 : 0.995); return [[ca * o - sa * tw * (low ? 0.35 : 0), yy - (low ? hang * (0.62 + 0.38 * Math.sin(s * 3)) : 0.03), sa * o + ca * tw * (low ? 0.35 : 0)], [ca * 0.6 - sa * 0.5, 0.55, sa * 0.6 + ca * 0.5], u, v, mul(sh * lerp(0.42, 0.95, s) * (low ? 0.84 : 0.72))]; };
+        const hang = Math.min(l * (type ? 0.42 : 0.66 * smooth(-0.22, 0.22, t)), 1.10) * (0.75 + r() * 0.5), nk = near ? 2 : 1, tw = (r() - 0.5) * 0.35;
+        const P = (s, low) => { const [o, yy] = ax(s), [u, v] = mixUv(AT.hang, s, low ? 0.30 : 0.995); return [[ca * o - sa * tw * (low ? 0.35 : 0), yy - (low ? hang * (0.62 + 0.38 * Math.sin(s * 3)) : 0.03), sa * o + ca * tw * (low ? 0.35 : 0)], [ca * 0.6 - sa * 0.5, 0.55, sa * 0.6 + ca * 0.5], u, v, mul(sh * lerp(type ? 0.42 : 0.62, 0.98, s) * (low ? 0.92 : 0.80))]; };
         for (let k = 0; k < nk; k++) B.quad(P(0.08 + 0.9 * k / nk, 1), P(0.08 + 0.9 * (k + 1) / nk, 1), P(0.08 + 0.9 * k / nk, 0), P(0.08 + 0.9 * (k + 1) / nk, 0));
       }
     }

@@ -111,7 +111,7 @@ const Tex = (() => {
   // rep = Wiederholung gegenüber den Baukasten-UV (0,39 je Meter); ao = Stärke der Fugenverdeckung
   const SURFACES = {
     // Lesesteinmauer: lagig gesetzte, unregelmäßige Bruchsteine, Zwickel in den Lücken, zurückliegender Kalkmörtel
-    stone: { S: [512, 1024, 2048, 2048], m: 5.13, d: 0.075, rep: 0.5, ao: 1.5, src: `
+    stone: { S: [512, 512, 1024, 2048], m: 5.13, d: 0.075, rep: 0.5, ao: 1.5, src: `
       void surf(vec2 p, out vec3 c, out float h, out float r){
         float w1 = fb(p, ivec2(9), 11, 3), w2 = fb(p, ivec2(9), 21, 3), grain = fb(p, ivec2(150), 31, 3), mid = fb(p, ivec2(34), 41, 4);
         vec2 q = p + vec2(w1, w2)*0.012 + vec2(gn(p, ivec2(60), 51), gn(p, ivec2(60), 52))*0.0016;
@@ -136,7 +136,7 @@ const Tex = (() => {
         r = mix(0.98, 0.80+0.10*k.x+grain*0.08, body);
       }` },
     // Bretterwand/Blockbalken: ungleich breite, gestoßene Lärchenbohlen, Fladermaserung um Äste, Trockenrisse
-    wood: { S: [512, 1024, 2048, 2048], m: 5.13, d: 0.03, rep: 0.5, ao: 1.3, src: `
+    wood: { S: [512, 512, 1024, 2048], m: 5.13, d: 0.03, rep: 0.5, ao: 1.3, src: `
       #define ROWS 22
       #define WOODPL
 ` + WOOD_SRC },
@@ -145,7 +145,7 @@ const Tex = (() => {
       #define ROWS 16
 ` + WOOD_SRC },
     // Handgespaltene Lärchenschindeln: v läuft zur Traufe; unterschiedlich lange, schräge, gerissene Brettchen
-    shingle: { S: [512, 1024, 2048, 2048], m: 5.13, d: 0.055, rep: 0.5, ao: 1.7, src: `
+    shingle: { S: [512, 512, 1024, 2048], m: 5.13, d: 0.055, rep: 0.5, ao: 1.7, src: `
       #define RN 26
       #define CN 38
       float edgeAt(int r, int k){ return float(k) + (h3(wr(ivec2(k, r), ivec2(CN, RN)), 3).x-0.5)*0.72; }
@@ -330,7 +330,7 @@ const GfxWorld = (() => {
     uNearCut: { value: 0 },                                                      // Äste näher als dieser Abstand zur Kamera werden ausgeblendet (m)
     uDeco: { value: new THREE.Vector4(0, 0, 40, 0) },                            // Unterwuchs: Mitte x/z, Reichweite, Anteil 0…1
     uLeafT: { value: new THREE.Color(1, 1, 1) }, uBloom: { value: 1 },           // Laub der Farne und Zwergsträucher je Jahreszeit, Blüte
-    uWet: U.uWet, uSkyRefl: U.uSkyRefl };
+    uWet: U.uWet, uSkyRefl: U.uSkyRefl, uTime: U.uTime, uSnowAmt: U.uSnowAmt };
 
   // ------------------------------ Bodenmaske -------------------------------
   // R = Erde/Trampelpfad, G = Wasser/Bachbett, B = kein Gras (Fels, Waldboden)
@@ -454,7 +454,7 @@ const GfxWorld = (() => {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix*vec4(transformed,1.)).xyz; vWN = normalize(mat3(modelMatrix)*objectNormal);');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vWP; varying vec3 vWN; uniform sampler2D uNoiseTex, uMaskTex, uLandTex, uBackTex, uDRock, uDGrav, uDTurf; uniform float uSnowS, uWet, uMapW, uMapH, uLand, uTL, uFresh, uFreshY; uniform vec3 uSkyRefl, uSeasonT; float tRough, tHgt, tSky;
+        varying vec3 vWP; varying vec3 vWN; uniform sampler2D uNoiseTex, uMaskTex, uLandTex, uBackTex, uDRock, uDGrav, uDTurf; uniform float uSnowS, uWet, uMapW, uMapH, uLand, uTL, uFresh, uFreshY, uTime, uSnowAmt; uniform vec3 uSkyRefl, uSeasonT; float tRough, tHgt, tSky;
         ${GLSL_MEADOW}
         vec3 bumpN(vec3 sp, vec3 N, float h){
           vec3 sx = dFdx(sp), sy = dFdy(sp); vec3 r1 = cross(sy, N), r2 = cross(N, sx); float det = dot(sx, r1);
@@ -505,6 +505,7 @@ const GfxWorld = (() => {
           #elif defined(T_DETAIL)
           { float f = smoothstep(0.55, 0.10, foot); n5 = mix(0.5, n5, f); n3 = mix(0.5, n3, 0.35 + 0.65*f); }                     // Körnung unter Bildpunktgröße ausblenden statt flimmern
           #endif
+          float farN = max(smoothstep(0.25, 1.4, foot), smoothstep(260., 620., length(vViewPosition)));
           if (uLand > 0.5) {
             // Steilwände: Von oben projiziert zöge sich die Körnung zu senkrechten Schlieren – dort von der Seite projizieren (zwei Ebenen, nach der Normalen gemischt)
             float stp = smoothstep(0.42, 0.68, slope), wz = n.z*n.z/max(n.x*n.x + n.z*n.z, 1e-4);
@@ -620,8 +621,17 @@ const GfxWorld = (() => {
             tHgt = mix(tHgt, n3*0.06 + n5*0.02, dm);
             #endif
             // Pfützen bei Regen
-            float pud = uWet > 0.01 ? smoothstep(0.3, 0.8, m.r)*min(uWet*1.6, 1.)*smoothstep(0.50, 0.58, texture2D(uNoiseTex, wp.xz*0.055+0.4).g + (n3-0.5)*0.06)*smoothstep(0.2, 0.05, slope) : 0.;
-            col = mix(col, col*0.4, pud); tRough = mix(tRough, 0.12, pud); tHgt *= 1.-pud; tSky = pud*1.8;
+            float pud = uWet > 0.01 ? smoothstep(0.3, 0.8, m.r)*min(uWet*1.6, 1.)*smoothstep(0.2, 0.05, slope) : 0.;
+            if (pud > 0.) {   // stehendes Wasser: glatter Spiegel mit nassem, dunklem Saum; Steinchen ragen nur am Rand heraus, Tropfen ziehen feine Ringe
+              float pn = texture2D(uNoiseTex, wp.xz*0.055+0.4).g + (n3-0.5)*0.05, rim = pud*smoothstep(0.44, 0.52, pn); pud *= smoothstep(0.50, 0.575, pn);
+              col *= 1. - 0.35*rim; col = mix(col, vec3(dot(col, vec3(0.33)))*vec3(0.42,0.38,0.32), pud*0.85); tRough = mix(tRough, 0.10, pud); tHgt *= 1.-pud; tSky = pud*1.25;
+              #ifdef T_HI
+              tG *= 1.-pud;
+              float rk = pud*smoothstep(0.05, 0.015, foot)*smoothstep(0.55, 0.9, uWet);
+              if (rk > 0.) for (int i = 0; i < 2; i++) { vec2 rp = wp.xz*(i == 0 ? 2.3 : 3.1) + float(i)*7.7, ri = floor(rp); float rh = fract(sin(dot(ri, vec2(12.99,78.23)))*43758.5), rt = uTime*(0.9 + 0.5*rh) + rh*9.; vec2 ro = fract(rp) - 0.5 - (vec2(fract(rh*17. + floor(rt)*0.37), fract(rh*31. + floor(rt)*0.71)) - 0.5)*0.45;
+                float rr = length(ro), q = rr - fract(rt)*0.42; tG.xz += ro/max(rr, 0.02)*sin(q*55.)*exp(-q*q*420.)*(1.-fract(rt))*0.30*rk; }
+              #endif
+            }
             // Bachbett: Kies
             vec3 bed = mix(vec3(0.085,0.085,0.08), vec3(0.34,0.33,0.31), smoothstep(0.3, 0.75, n5)) * (0.55+0.8*n3);
             #ifdef T_HI
@@ -640,23 +650,35 @@ const GfxWorld = (() => {
               float im = smoothstep(0.2, 0.55, L.r + (n3-0.5)*0.22);
               float band = texture2D(uNoiseTex, vec2(wp.x*0.006 + n1*0.4, wp.z*0.05)).r;
               vec3 ice = mix(vec3(0.10,0.25,0.36), vec3(0.36,0.56,0.66), n2*0.55+n5*0.45);
-              ice = mix(ice, vec3(0.085,0.09,0.085), smoothstep(0.56,0.76,band)*0.55*(1.-L.a));
-              ice = mix(ice, vec3(0.88,0.93,0.985), L.a);
+              ice = mix(ice, vec3(0.085,0.09,0.085), smoothstep(0.56,0.76,band)*0.55*(1.-L.a)); ice = mix(vec3(dot(ice, vec3(0.3,0.6,0.1))), ice, 0.50)*mix(0.46, 1., uSnowAmt);
+              float alb = mix(0.40, 0.95, uSnowAmt), dust = n2*0.5 + n3*0.3 + band*0.35;     // alter Firn ist grau und staubig; frisch und weiß nur im Winter
+              ice = mix(ice, vec3(0.90,0.94,0.985)*alb*(0.80 + 0.32*dust)*mix(vec3(1.), vec3(0.88,0.80,0.68), smoothstep(0.55, 0.85, dust)*(1.-uSnowAmt)*0.6), L.a);
               col = mix(col, ice, im); tRough = mix(tRough, mix(0.2, 0.62, L.a), im); tHgt = mix(tHgt, n5*0.12 + band*0.1, im); tSky = max(tSky, im*(1.-L.a)*0.55);
               float sm = smoothstep(0.3, 0.62, L.b + (n3-0.5)*0.3 + (n2-0.5)*0.2);
+              #ifdef T_HI
+              sm = smoothstep(0.42, 0.58, L.b + (n2-0.5)*0.55 + (n3-0.5)*0.25 + (gv.b-0.42)*0.75*(1.-farN) + (gv2.b-0.42)*0.55)*smoothstep(0.03, 0.16, L.b);   // am Rand liegen einzelne Steine im Gras
+              #endif
               vec3 scr = mix(vec3(0.075,0.072,0.068), vec3(0.20,0.195,0.18), n2*0.5+n6*0.5) * (0.7+0.5*n3);
               scr = mix(scr, scr*vec3(1.12,1.0,0.86), n1);
               #ifdef T_HI
-              scr = debris*0.95; sm *= 1.-rockM*0.88; tG = mix(tG, vec3(slp(gv).x + slp(gv2).x, 0., slp(gv).y + slp(gv2).y)*0.7, sm); tG *= (1.-im)*(1.-smoothstep(0.35, 0.6, L.a)*0.9);
+              { // Geröll in drei Maßstäben: Kies, Brocken, Blockfelder; feuchte und flechtige Zonen, dazwischen Rasenflecken – aus der Höhe trägt das Grobe das Bild
+                vec4 gv3 = det(uDGrav, mat2(0.83,0.56,-0.56,0.83)*wp.xz, mat2(0.83,0.56,-0.56,0.83)*wdx.xz, mat2(0.83,0.56,-0.56,0.83)*wdy.xz, 0.0213);
+                float fk = 1.-farN*0.75, big = smoothstep(0.50, 0.66, gv3.b)*smoothstep(0.35, 0.6, n1*0.4 + n2*0.6), tn = 0.5 + (gv.a-0.5)*0.55*fk + (gv2.a-0.5)*0.55 + (gv3.a-0.5)*0.75;
+                scr = mix(vec3(0.068,0.064,0.058), vec3(0.200,0.188,0.166), clamp(tn, 0., 1.))*mix(1., 0.52 + 0.72*smoothstep(0.1, 0.6, gv.b), fk)*(0.62 + 0.58*smoothstep(0.12, 0.6, gv2.b))*(0.72 + 0.42*smoothstep(0.1, 0.55, gv3.b));
+                scr *= mix(vec3(0.86,0.92,0.98), vec3(1.16,1.02,0.84), smoothstep(0.3, 0.7, n1*0.5 + n2*0.5)); scr *= 1. + 0.35*big;
+                scr = mix(scr, scr*vec3(0.62,0.68,0.46), smoothstep(0.52, 0.72, n2*0.6 + n4*0.3 + (gv3.a-0.5)*0.4)*0.75);
+                sm *= 1. - 0.85*smoothstep(0.60, 0.70, n2*0.65 + n3*0.2 + (0.5-gv3.b)*0.5)*smoothstep(1.02, 0.7, L.b); }
+              sm *= 1.-rockM*0.88; tG = mix(tG, vec3(slp(gv).x + slp(gv2).x, 0., slp(gv).y + slp(gv2).y)*0.7*(1.-farN*0.6), sm); tG *= (1.-im)*(1.-smoothstep(0.35, 0.6, L.a)*0.9);
               #endif
               col = mix(col, scr, sm*(1.-rockM*0.6)); tRough = mix(tRough, 0.9, sm);
               #ifndef T_HI
               tHgt = mix(tHgt, n3*0.5 + n5*0.3, sm);
               #endif
               float cv = L.g*(1.-0.8*uFresh);
-              col = mix(col, vec3(0.06,0.30,0.50), smoothstep(0.08, 0.4, cv)*0.85); col = mix(col, vec3(0.004,0.02,0.045), smoothstep(0.4, 0.8, cv));
+              col = mix(col, vec3(0.055,0.19,0.27), smoothstep(0.08, 0.4, cv)*0.7); col = mix(col, vec3(0.004,0.02,0.045), smoothstep(0.4, 0.8, cv));
               float sp = smoothstep(0.35, 0.6, L.a + (n3-0.5)*0.3)*(1.-im);
-              col = mix(col, vec3(0.84,0.90,0.97), sp); tRough = mix(tRough, 0.6, sp); tHgt *= 1.-sp*0.8;
+              float spE = smoothstep(0.12, 0.5, L.a + (n3-0.5)*0.35)*(1.-im); col = mix(col, col*vec3(0.62,0.58,0.52), spE*(1.-uSnowAmt)*0.8);     // nasser, platt gedrückter Saum, wo der Fleck schon abgetaut ist
+              col = mix(col, vec3(0.88,0.92,0.97)*alb*(0.74 + 0.30*n2 + 0.16*n3)*mix(vec3(0.74,0.66,0.55), vec3(1.), max(uSnowAmt, smoothstep(0.42, 0.85, L.a + (n2-0.5)*0.5))), sp); tRough = mix(tRough, 0.6, sp); tHgt *= 1.-sp*0.8;
             }
           }
           if (uFresh > 0.01) {     // Neuschnee (Wettersturz): dünne Decke auf allem, was nicht steil ist
@@ -674,7 +696,9 @@ const GfxWorld = (() => {
             // Hochgebirge/Bergalm: Schnee hält nur, wo es nicht zu steil ist – in den Felsbändern (folgen den Höhenlinien) nur auf Absätzen;
             // an Flanken ist er blau verschattet, auf Rücken vom Wind verharscht. Das gibt dem Gipfel und der Kulisse dahinter Kontur.
             back = smoothstep(uMapH-8., uMapH+40., max(abs(wp.x), abs(wp.z)));
-            float sl = slope + (n3-0.5)*0.10 + (n2-0.5)*0.10;
+            col *= mix(1., (0.50 + 0.62*smoothstep(0.25, 0.75, n1) + 0.42*smoothstep(0.35, 0.7, texture2D(uNoiseTex, vec2(wp.y*0.0052 + n4*0.5, (wp.x+wp.z)*0.0017)).g)), farN*back); col = mix(col, col*vec3(1.12,1.02,0.86), farN*back);   // ferne Wände: Bänder und Pfeiler in warmem Grau
+            float n2k = mix(n2, 0.5, farN*0.7);
+            float sl = slope + (n3-0.5)*0.10*(1.-farN) + (n2k-0.5)*0.10 + (n1-0.5)*0.16*farN;
             float fb = smoothstep(0.50, 0.66, texture2D(uNoiseTex, vec2(wp.y*0.017 + n1*0.5, n4*0.6 + 0.21)).r);
             float hold = mix(smoothstep(0.60, 0.36, sl), smoothstep(0.34, 0.15, sl), fb);
             // Kulisse innerhalb des Detailgitters (Schneeflächen jenseits der Spielfläche, z. B. hinter dem Gipfel der Bergalm): dieselbe Gliederung
@@ -689,7 +713,7 @@ const GfxWorld = (() => {
             sc = mix(sc, vec3(0.55,0.66,0.86), backIn*smoothstep(0.38, 0.62, texture2D(uNoiseTex, wp.xz*0.0037 + 0.63).g*0.7 + n2*0.3)*0.55);
             sc = mix(sc, vec3(0.66,0.76,0.92), smoothstep(0.08, 0.45, slope)*0.55);
             sc = mix(sc, vec3(0.74,0.82,0.93), smoothstep(0.45, 0.75, n4*0.55 + n2*0.45)*0.45);
-            sc *= 0.93 + 0.07*n3;
+            sc *= (0.93 + 0.07*n3)*mix(0.70, 1., uSnowAmt); sc = mix(sc, vec3(dot(sc, vec3(0.3,0.6,0.1)))*vec3(0.97,1.0,1.05), 0.5*(1.-uSnowAmt));
           }
           col = mix(col, sc, snow);
           #ifdef T_HI
@@ -697,6 +721,7 @@ const GfxWorld = (() => {
           #endif
           tRough = mix(tRough, 0.55, snow); tHgt *= 1.-snow*0.85;
           #ifdef T_HI
+          tG *= 1.-0.55*farN*step(0.5, uLand);   // ferne Wände: ruhige Flächen statt flirrender Körnung
           tG *= (1.-snow*0.86)*(1.-0.8*uFresh);
           #endif
           #ifdef T_DETAIL
@@ -707,7 +732,7 @@ const GfxWorld = (() => {
             #ifndef T_HI
             tHgt += max(back, backIn*snowAlt)*(n2*2.2 + n1*7.);
             #endif
-            col = mix(col, vec3(0.42,0.52,0.70), back*smoothstep(uMapH, uMapH+420., max(abs(wp.x), abs(wp.z)))*0.32);
+            col = mix(col, vec3(0.44,0.49,0.57), back*smoothstep(uMapH, uMapH+420., max(abs(wp.x), abs(wp.z)))*0.32);
           }
           col *= 1. - uWet*0.32*(1.-snow); tRough = mix(tRough, 0.45, uWet*(1.-snow)); tSky = max(tSky, uWet*0.1*(1.-snow));
           return col;
@@ -763,7 +788,12 @@ const GfxWorld = (() => {
     for (let i = 0; i < p2.count; i++) {
       const x = p2.getX(i), z = p2.getZ(i), m = Math.max(Math.abs(x), Math.abs(z));
       inside[i] = m < HO - 0.1 ? 1 : 0;
-      p2.setY(i, Terrain.raw(x, z) - (inside[i] ? 5 : 0));
+      let y = Terrain.raw(x, z);
+      if (Terrain.glacier && m > HO + 40) {   // Bergkarten: Grate, Scharten und Schultern in drei Größen brechen die gleichförmigen Kegel der Fernkulisse (nur Darstellung, oberhalb des Waldes)
+        const N = Terrain.noise, k = smooth(HO + 40, HO + 260, m) * smooth(Terrain.treeline + 12, Terrain.treeline + 120, y), q = f => Math.abs(N.n2(x * f + 31, z * f - 17));
+        if (k > 0) y += k * ((0.20 - q(0.0042)) * 170 + (0.20 - q(0.0105)) * 90 + (0.2 - q(0.023)) * 46 - 0.30 * Math.max(0, y - 190));
+      }
+      p2.setY(i, y - (inside[i] ? 5 : 0));
     }
     const idx = g2.index.array, keep = [];
     for (let i = 0; i < idx.length; i += 3) if (!(inside[idx[i]] && inside[idx[i + 1]] && inside[idx[i + 2]])) keep.push(idx[i], idx[i + 1], idx[i + 2]);
@@ -800,8 +830,8 @@ const GfxWorld = (() => {
     Terrain.streams.forEach((st, si) => {
       let first = true;
       for (let z = st.from === undefined ? -(R + 48) : st.from + 0.5; z <= R + 134; z += 1.5) {
-        const x = st.x(z), y = st.y(z), f = clamp(((st.y(z - 2) - st.y(z + 2)) / 4 - 0.035) * 14, 0, 1);
-        for (let c = 0; c < C; c++) { const px = x + X[c] * W; pos.push(px, y, z); uv.push(X[c], z); fall.push(f); depth.push(y - Terrain.h(px, z)); wuv.push((si * 16 + clamp(X[c] * W * 2 + 8, 0.6, 15.4)) / TW, (z - Z0) * 4 / TH); }
+        const x = st.x(z), y = st.y(z), sl = (st.y(z - 2) - st.y(z + 2)) / 4, fs = smooth(0.38, 0.95, sl), f = clamp((sl - 0.035) * 14, 0, 1) + fs;   // über 1: freier Fall, das Band löst sich vom Fels
+        for (let c = 0; c < C; c++) { const px = x + X[c] * W, g = Terrain.h(px, z), yy = fs > 0 ? Math.max(y, lerp(y, g + 0.45, fs)) : y; pos.push(px, yy, z); uv.push(X[c], z); fall.push(f); depth.push(yy - g); wuv.push((si * 16 + clamp(X[c] * W * 2 + 8, 0.6, 15.4)) / TW, (z - Z0) * 4 / TH); }
         if (!first) for (let c = 0; c < C - 1; c++) { const a = (n - 1) * C + c; idx.push(a, a + C, a + 1, a + 1, a + C, a + C + 1); }
         first = false; n++;
       }
@@ -819,15 +849,15 @@ const GfxWorld = (() => {
         vec3 flow(vec2 p, float s, vec2 v){ float t = uTime*0.45, a = fract(t), b = fract(t+0.5);
           return mix(texture2D(uNoiseTex, (p - v*a)*s + floor(t)*0.37).rgb, texture2D(uNoiseTex, (p - v*b)*s + floor(t+0.5)*0.53 + 0.19).rgb, abs(a*2.-1.)); }
         void main(){
-          float d = vDep; if (d < 0.) discard;
+          float d = vDep, sf = clamp(vFall-1., 0., 1.), fall1 = min(vFall, 1.); if (d < 0.) discard;
           float px = max(fwidth(vWP.x), fwidth(vWP.z)), fine = smoothstep(0.16, 0.03, px), mid = smoothstep(0.7, 0.15, px);
-          vec4 wk = texture2D(uWake, vWk); float ax = abs(vUv.x), sp = (1. + vFall*0.8)*mix(1., 0.45, smoothstep(0.25, 0.65, ax));
+          vec4 wk = texture2D(uWake, vWk); float ax = abs(vUv.x), sp = (1. + fall1*0.8)*mix(1., 0.45, smoothstep(0.25, 0.65, ax));
           vec2 p = vec2(vUv.x*3.6, vUv.y), vel = vec2(0., 2.1*sp);
           vec3 n1 = flow(p, 0.105, vel), n2 = flow(p + 3.3, 0.36, vel*0.9);
           p += (n1.rg - 0.5)*1.6;
           vec3 w = wv(p, vec2(0.45, 1.0), 1.3, 2.9*1.15, 0.13*mid) + wv(p, vec2(-0.75, 0.8), 2.3, 4.2*1.15, 0.09*mid) + wv(p, vec2(0.95, 0.6), 4.1, 5.4*1.15, 0.05*fine) + wv(p, vec2(-1.0, 0.35), 6.7, 7.6*1.15, 0.03*fine);
           // (Wellenphasen laufen überall gleich schnell – sonst zögen sie sich mit der Zeit zu Linien längs der Strömung auseinander)
-          float rough = 0.55 + vFall*0.9 + wk.r*0.9;
+          float rough = 0.55 + fall1*0.9 + wk.r*0.9;
           vec3 N = normalize(vec3(-(w.x*0.6 + (n2.r-0.5)*0.42)*rough, 1., -(w.y*0.6 + (n2.b-0.5)*0.42)*rough)), V = normalize(cameraPosition - vWP);
           float F = min(0.025 + 0.975*pow(1.-max(dot(N,V),0.), 5.), 0.75);
           vec3 R = reflect(-V, N), lit = (uAmbCol + uSunCol*0.6)*0.318;
@@ -840,11 +870,17 @@ const GfxWorld = (() => {
           float spec = pow(max(dot(R,uSunDir),0.), mix(60., 260., fine));
           // Schaum: an Steinen und im Kehrwasser, auf Schwellen, als feiner Saum am Ufer – immer aufgerissen, nie als geschlossene Fläche
           float br = (n2.g-0.5)*0.55 + (n2.b-0.5)*0.35 + (n1.b-0.5)*0.40 + 0.36;
-          float amt = wk.r*0.92 + smoothstep(0.12, 0.9, vFall)*(0.15 + 0.55*smoothstep(0.45, 0.7, n1.r)) + smoothstep(0.10, 0.0, d)*0.35 + smoothstep(0.62, 0.8, n1.r)*0.12;
+          float amt = wk.r*0.92 + smoothstep(0.12, 0.9, fall1)*(0.15 + 0.55*smoothstep(0.45, 0.7, n1.r)) + smoothstep(0.10, 0.0, d)*0.35 + smoothstep(0.62, 0.8, n1.r)*0.12;
           float foam = smoothstep(0.92 - amt*0.62, 1.22 - amt*0.62, br + amt*0.25);
           vec3 col = mix(body, refl, F) + uSunCol*spec*mix(0.25, 1.5, fine)*(1.-foam);
           col = mix(col, vec3(0.62,0.66,0.68)*lit*(0.72 + 0.4*n2.b), foam*0.92);
           float alpha = max(mix(0.10, 0.94, turb) + F*0.75, foam*0.92)*smoothstep(0.0, 0.035, d)*smoothstep(1., 0.93, ax);
+          if (sf > 0.) {   // Wasserfall: senkrecht gezogene weiße Strähnen in zwei Geschwindigkeiten, Gischt; die Ränder zerfasern in den Fels
+            float hy = vWP.y, e1 = texture2D(uNoiseTex, vec2(p.x*0.16 + 0.3, hy*0.012 + uTime*0.050)).g, e2 = texture2D(uNoiseTex, vec2(p.x*0.52, hy*0.021 + uTime*0.085)).b, e3 = texture2D(uNoiseTex, vec2(p.x*0.07 + 0.6, hy*0.05 + uTime*0.03)).r;
+            float str = e1*0.55 + e2*0.45, wd = 1. - smoothstep(0.30, 0.86, ax + (str-0.5)*0.9 + (e3-0.5)*0.35), body2 = smoothstep(0.30, 0.62, str + wd*0.22);
+            vec3 wc = mix(vec3(0.34,0.40,0.42), vec3(0.80,0.84,0.86), body2)*lit*(0.70 + 0.35*e3);
+            col = mix(col, wc, sf); alpha = mix(alpha, wd*(0.45 + 0.55*body2), sf);
+          }
           gl_FragColor = vec4(col, clamp(alpha, 0., 1.));
         }`,
     });
@@ -1022,7 +1058,7 @@ const GfxWorld = (() => {
     return attrGeo(pos, null, col, uv);
   }
   // Nahbereich ab „Hoch“: feine Halme und Rispen rund um den Blickpunkt, ausgestaltete Bäume nahe der Kamera, Unterwuchs (Reichweite in m)
-  const NEAR = { high: { grass: 14000, W: 33, stalks: 1500, blades: 6, trees: 36, R: 36, deco: 36 }, ultra: { grass: 52000, W: 46, stalks: 3000, blades: 7, trees: 64, R: 50, deco: 46 } };
+  const NEAR = { high: { grass: 11500, W: 31, stalks: 1500, blades: 6, trees: 36, R: 36, deco: 36 }, ultra: { grass: 34000, W: 42, stalks: 3000, blades: 7, trees: 64, R: 50, deco: 46 } };
   let grassMat, flowerMat, flowerG, nearMat, stalkMat, stalkG, nearGrass = null; const tuftG = {}, fineG = {};
   function buildGrass(q) {
     if (grass) { scene.remove(grass); grass.geometry.dispose(); scene.remove(flowers); flowers.geometry.dispose(); }
@@ -1094,8 +1130,11 @@ const GfxWorld = (() => {
     for (const g of geos) g.dispose(); for (const x of mats) { if (x.map) x.map.dispose(); x.dispose(); }
     treeMeshes = []; treeIndex = []; rockMeshes = []; nearTrees = []; decoMeshes = []; decoItems = []; nearSet = new Set();
   }
+  // Dargestellte Baumart: Echte Lärchen sind im Bestand selten – nur etwa jede vierte der dafür vorgesehenen; die übrigen erscheinen als
+  // Fichten und bleiben das ganze Jahr grün. Die Weltdaten (World.trees) bleiben unberührt.
+  let treeArt = [];
   function buildForest() {
-    disposeForest();
+    disposeForest(); treeArt = World.trees.map((t, i) => t.type === 1 && i * 0.7548777 % 1 > 0.26 ? 0 : t.type);
     // larch: Die Nadeln der Lärche (alles Grüne – Stamm und Rinde bleiben) nehmen die Farbe der Jahreszeit an: uLarch.rgb je Helligkeit, .a = Anteil.
     // Ein bloßes Einfärben über die Instanzfarbe reicht nicht – die Zweigtextur ist selbst grün, mehr als Olivgrün käme dabei nicht heraus.
     const sway = (sh, larch) => {
@@ -1124,13 +1163,15 @@ const GfxWorld = (() => {
           { vec2 tx = dFdx(vMapUv)*1024., ty = dFdy(vMapUv)*1024.; diffuseColor.a *= 1. + 0.17*max(0., 0.5*log2(max(max(dot(tx,tx), dot(ty,ty)), 1e-6))); }`)
         // Nadelgrün: matter und dunkler als die Wiese. Äste dicht vor der Kamera lösen sich auf, statt das Bild zu füllen
         .replace('#include <color_fragment>', `#include <color_fragment>
-          { float lg = dot(diffuseColor.rgb, vec3(0.25,0.65,0.10)); diffuseColor.rgb = mix(lg*vec3(0.92,1.0,0.84), diffuseColor.rgb, 0.62)*0.80;
+          { float lg = dot(diffuseColor.rgb, vec3(0.25,0.65,0.10)); diffuseColor.rgb = mix(lg*vec3(0.92,1.0,0.84), diffuseColor.rgb, 0.62)*${larch ? '0.62' : '0.88'};
             float nk = length(vViewPosition)/max(uNearCut, 0.1); if (nk < 1. && fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(0.06711056,0.00583715)))) > smoothstep(0.86, 1., nk)) discard; }`)
         .replace('#include <common>', '#include <common>\nuniform float uNearCut;')
         .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;')
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
           #if NUM_DIR_LIGHTS > 0
-          { float bl = pow(max(dot(normalize(vViewPosition), -directionalLights[0].direction), 0.), 3.); reflectedLight.directDiffuse *= 1. + bl*0.8; }
+          { float bl = pow(max(dot(normalize(vViewPosition), -directionalLights[0].direction), 0.), 3.); reflectedLight.directDiffuse *= 1. + bl*0.8;
+            // im Schatten und im Gegenlicht: Himmels- und Wiesenlicht zwischen den Zweigen, etwas Sonne scheint durch das Nadelkleid
+            reflectedLight.indirectDiffuse = reflectedLight.indirectDiffuse*1.6 + diffuseColor.rgb*directionalLights[0].color*0.080; }
           #endif`);
     }; return cardMat; };
     const cardMat = mkCard(false), cardLarch = mkCard(true);
@@ -1149,7 +1190,7 @@ const GfxWorld = (() => {
         const t = World.trees[ti]; treeIndex[ti] = { mesh, k }; mesh.setMatrixAt(k, treeMatrix(ti, 1, m4));
         // jeder Baum etwas anders: heller/dunkler, gelblicher/bläulicher; dazu Gruppen im Bestand (Mischwald in der Ferne)
         const v = 0.80 + rc() * 0.42, w = rc(), gr = Terrain.noise.n2(t.x * 0.013 + 3, t.z * 0.013) * 0.5 + Terrain.noise.n2(t.x * 0.05, t.z * 0.05 + 9) * 0.3 + (w - 0.5) * 0.7, y = clamp(gr, -0.5, 0.6);
-        mesh.setColorAt(k, ic.setRGB(v * (1 + y * 0.40), v * (1 + y * 0.12), v * (1 - y * 0.35)));
+        mesh.setColorAt(k, ic.setRGB(v * (1 + y * 0.26), v * (1 + y * 0.09), v * (1 - y * 0.22)));
       });
       mesh.computeBoundingSphere(); mesh.boundingSphere.radius += 3;
       mesh.userData = { far, total: list.length, lods, type, cone, thin, mats: [fm, cm], depth: cardDepth[+lm], card: far ? card : null };
@@ -1158,12 +1199,12 @@ const GfxWorld = (() => {
     // Baumarten 2 (Zirbe) und 3 (Latsche) gibt es nur im Hochgebirge: gedrungene bzw. flach am Boden liegende Abwandlungen der Fichte
     const VAR = { 2: [1.12, 0.74], 3: [1.5, 0.23] }, vary = (g, v) => { g.scale(v[0], v[1], v[0]); return g; };
     for (let type = 0; type < 4; type++) {
-      if (type > 1 && !World.trees.some(t => t.type === type)) continue;
+      if (type > 1 && !treeArt.includes(type)) continue;
       const v = VAR[type], bt0 = v ? 0 : type;
       const lods = [1, 2, 3].map(l => Natur.conifer(bt0, l)), nearG = Natur.conifer(bt0, 0), cone = treeGeometry(bt0), tiles = [], farList = [], MH = Terrain.HALF, CH = Math.round((type ? 2 : 3) * MH / 128), cell = MH * 2 / CH;
       if (v) { for (const g of lods) vary(g, v); vary(cone, v); vary(nearG, v); }
       World.trees.forEach((t, i) => {
-        if (t.type !== type) return;
+        if (treeArt[i] !== type) return;
         if (i >= World.playTreeCount) { farList.push(i); return; }
         const k = clamp(Math.floor((t.x + MH) / cell), 0, CH - 1) + clamp(Math.floor((t.z + MH) / cell), 0, CH - 1) * CH;
         (tiles[k] || (tiles[k] = [])).push(i);
@@ -1233,7 +1274,7 @@ const GfxWorld = (() => {
       const nf = wet > -0.1 && !high ? Math.floor(r() * 3.4) : 0, ns = wet < 0.15 || high ? Math.floor(r() * 3.2) : r() < 0.3 ? 1 : 0;
       for (let k = 0; k < nf; k++) { const p = at(1.7); add(0, p[0], p[1], 0.75 + r() * 0.75, r()); }
       for (let k = 0; k < ns; k++) { const p = at(2.1); add(1, p[0], p[1], 0.7 + r() * 0.9, r()); }
-      if (r() < 0.20 && !high) { const p = at(2.6), l = t.type === 1; add(l ? 6 : 2, p[0], p[1], 0.11 + r() * r() * 0.20, r()); }
+      if (r() < 0.20 && !high) { const p = at(2.6), l = treeArt[i] === 1; add(l ? 6 : 2, p[0], p[1], 0.11 + r() * r() * 0.20, r()); }
       if (r() < 0.045) { const p = at(2.3); add(3, p[0], p[1], 0.8 + r() * 0.7, r()); }
       if (r() < 0.022 && !high) { const p = at(2.8); add(4, p[0], p[1], 0.7 + r() * 0.6, r()); }
     }
@@ -1312,13 +1353,13 @@ const GfxWorld = (() => {
     for (const i of old) if (!next.has(i)) putTree(i); for (const i of next) if (!old.has(i)) putTree(i);
     const c = new THREE.Color();
     for (const m of nearTrees) {
-      let k = 0; for (const i of next) { if (World.trees[i].type !== m.userData.type) continue; const ti = treeIndex[i];
+      let k = 0; for (const i of next) { if (treeArt[i] !== m.userData.type) continue; const ti = treeIndex[i];
         m.setMatrixAt(k, treeMatrix(i, treeScale[i] === undefined ? 1 : treeScale[i], _m)); ti.mesh.getColorAt(ti.k, c); m.setColorAt(k++, c); }
       m.count = k; m.visible = k > 0; m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true;
     }
   }
   function treeClone(i) {              // für die Fall-Animation
-    const ti = treeIndex[i], near = nearSet.has(i) && nearTrees.find(m => m.userData.type === World.trees[i].type), src = near || ti.mesh;
+    const ti = treeIndex[i], near = nearSet.has(i) && nearTrees.find(m => m.userData.type === treeArt[i]), src = near || ti.mesh;
     const m = new THREE.Mesh(src.geometry, src.material); m.castShadow = true; if (src.customDepthMaterial) m.customDepthMaterial = src.customDepthMaterial;
     treeMatrix(i, 1, _m).decompose(m.position, m.quaternion, m.scale); return m;
   }
@@ -1377,7 +1418,7 @@ const GfxWorld = (() => {
   // im Herbst golden und stehen im Winter kahl; die Schneegrenze sinkt und steigt allmählich statt zu springen.
   const MEADOW = { fruehling: [0.88, 1.12, 0.8], sommer: [1, 1, 1], herbst: [1.62, 0.97, 0.58], winter: [0.95, 0.74, 0.5] },
     // Lärchennadeln: [r, g, b je Helligkeit, Anteil] – im Frühling hellgrün, im Herbst goldgelb, im Winter kahl (graubraunes Geäst)
-    LARCH = { fruehling: [0.55, 1.2, 0.25, 0.8], sommer: [0.55, 1.2, 0.25, 0], herbst: [2.4, 1.75, 0.22, 1], winter: [0.9, 0.72, 0.5, 1] }, FLOWER = { fruehling: 1, sommer: 1, herbst: 0.22, winter: 0 };
+    LARCH = { fruehling: [0.62, 1.12, 0.36, 0.7], sommer: [0.62, 1.12, 0.36, 0], herbst: [1.95, 1.28, 0.30, 0.92], winter: [0.9, 0.72, 0.5, 1] }, FLOWER = { fruehling: 1, sommer: 1, herbst: 0.22, winter: 0 };
   const LEAF = { fruehling: [1.25, 1.2, 0.9], sommer: [1, 1, 1], herbst: [3.4, 1.05, 0.75], winter: [2.0, 0.8, 0.9] };   // Farne braun, Heidelbeeren rot
   let seasonNow = '', seasonSnap = true;
   function applySeason(dt) {
