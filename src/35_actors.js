@@ -389,7 +389,7 @@ const Actors = (() => {
       L.push(E([s * .052, .225, .0], [.034, .060, .046], i, 0, 0, { k: .03 }));
       K.mb(0, () => {}); const g = [[.052, .185, .0], [.052, .11, -.012], [.052, .02, .008]].map(p => [s * p[0], p[1], p[2]]);
       const leg = new Models.MB(); leg.curve('horn', g, [.0125, .0085, .009], { c: 0xb98f3a }); for (const [dx, dz] of [[0, .085], [-.045, .07], [.045, .07], [0, -.05]]) leg.curve('horn', [[s * .052, .02, .008], [s * .052 + dx * .5, .020, .008 + dz * .5], [s * .052 + dx, .006, .008 + dz]], [.008, .006, .003], { c: 0xb98f3a });
-      const P = leg.parts.horn, q = new THREE.BufferGeometry(); for (const [k, d] of [['position', P.pos], ['normal', P.nor], ['color', P.col]]) q.setAttribute(k, new THREE.Float32BufferAttribute(d, 3)); K.add(q, { bone: i, stoff: 'horn' });
+      const P = leg.parts.horn.core, q = new THREE.BufferGeometry(); for (const [k, d] of [['position', P.pos], ['normal', P.nor], ['color', P.col]]) q.setAttribute(k, new THREE.Float32BufferAttribute(d, 3)); K.add(q, { bone: i, stoff: 'horn' });
     }
     const form = Organic.sculpt('hof-henne', L, { step: .0125, blend: .035, ao: .7 }), schuppe = (x, y, z) => { const a = Math.atan2(x, y - .33), u = z * 26 + (y > .42 ? y * 20 : 0), v = a * 7 + (Math.floor(u) % 2) * .5; return (u - Math.floor(u)) * (1 - Math.abs(v - Math.floor(v) - .5) * .8); };
     K.add(form, { colorAt: (x, y, z) => mix(0xb99c78, 0x8c6a48, schuppe(x, y, z) * .55, 0xc9a878, smooth(.42, .52, y) * .5, 0xb23a2c, z > .195 && y > .53 ? .7 : 0), stoff: [.6, .72, 0, 1] });

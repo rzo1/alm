@@ -370,7 +370,7 @@ const GfxCore = (() => {
         float l = dot(col, vec3(0.2126,0.7152,0.0722)), cs = max(col.r, max(col.g, col.b)) - min(col.r, min(col.g, col.b));
         col = max(mix(vec3(l), col, uSat + 0.14*(1.-smoothstep(0.05, 0.45, cs))), 0.);
         col *= mix(vec3(0.97,1.0,1.045), uTint, smoothstep(0.06, 0.6, l));
-        col = mix(col, col*col*(3.-2.*col), 0.15);
+        col = mix(col, col*col*(3.-2.*col), 0.26);
         vec2 q = vUv-0.5; col *= 1. - dot(q,q)*uVig;
         col = pow(col, vec3(1./2.2));
         col += (hash12(gl_FragCoord.xy + fract(uTime)*91.7)-0.5)/255.*1.5;
@@ -615,7 +615,7 @@ const GfxCore = (() => {
     ru.uFogFar.value.copy(zen).lerp(hor, 0.62 + 0.2 * cover).multiplyScalar(1.02);
     ru.uFogGlow.value.copy(su.uGlow.value).multiplyScalar(0.55);
     ru.uSunCol.value.copy(sunCol).multiplyScalar(sunInt);
-    ru.uFogDens.value = (0.00046 * (1 - 0.25 * golden) + weather.rain * 0.0008 + dark * 0.0002) * (high ? 0.7 : 1) + env.fog * 0.011;
+    ru.uFogDens.value = (0.00036 * (1 - 0.25 * golden) + weather.rain * 0.0008 + dark * 0.0002) * (high ? 0.7 : 1) + env.fog * 0.011;
     // Talnebel: am frühen Morgen steht er im Tal und zwischen den Bäumen, tagsüber löst er sich auf, abends kommt ein Hauch zurück
     const dawn = (clock < 12 ? 1 : 0.35) * smooth(-0.25, 0.02, sy) * (1 - smooth(0.12, 0.45, sy)) * (1 - 0.6 * cover);
     ru.uMist.value = 0.005 + dawn * 0.035 + night * 0.006 + weather.rain * 0.011 + env.fog * 0.2;

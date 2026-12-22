@@ -305,7 +305,7 @@ vec3 meadowCol(float n1, float n2, float n4){
   g = mix(g, vec3(0.028,0.068,0.026), smoothstep(0.55,0.25,n4)*0.3);
   g = mix(g, vec3(0.026,0.082,0.024), smoothstep(0.48,0.18,n2)*0.42);                       // feuchte, sattgrüne Mulden
   g = mix(g, vec3(0.128,0.118,0.040), smoothstep(0.55,0.85,n1)*smoothstep(0.35,0.65,n2)*0.30); // magere, falbe Rücken
-  return g;
+  return mix(vec3(dot(g, vec3(0.25,0.65,0.10))), g, 0.80)*vec3(1.05,0.93,1.0);              // gedeckt wie echte Bergwiesen – das helle Licht bringt die Leuchtkraft
 }
 // Fahrweg: zwischen den Radspuren bleibt eine Grasnarbe stehen (nur auf dem Karrenweg ins Tal; Verlauf wie Terrain.pathX)
 float pathX(float z){ return -5. + 9.*sin(z*0.028 + 1.) + 3.*sin(z*0.07); }
@@ -327,6 +327,7 @@ const GfxWorld = (() => {
     uBackTex: { value: null },
     uFreshY: { value: -1000 },   // Neuschnee liegt erst ab dieser Höhe (Bergalm: nur über der Stufe; sonst überall); uLand = 2 auf der Bergalm
     uDRock: { value: null }, uDGrav: { value: null }, uDTurf: { value: null },   // Detailtexturen (Natur.detailTextures, ab „Hoch“)
+    uNearCut: { value: 0 },                                                      // Äste näher als dieser Abstand zur Kamera werden ausgeblendet (m)
     uDeco: { value: new THREE.Vector4(0, 0, 40, 0) },                            // Unterwuchs: Mitte x/z, Reichweite, Anteil 0…1
     uLeafT: { value: new THREE.Color(1, 1, 1) }, uBloom: { value: 1 },           // Laub der Farne und Zwergsträucher je Jahreszeit, Blüte
     uWet: U.uWet, uSkyRefl: U.uSkyRefl };
@@ -512,8 +513,8 @@ const GfxWorld = (() => {
           }
           // Wiese: Grundfarbe wie die Halme, darüber fleckige Körnung (Halmschatten)
           #ifdef T_HI
-          vec3 g = meadowCol(n1, n2, n4) * uSeasonT * (0.40 + 0.62*tf.a + 0.62*tf2.a*(0.7+0.6*n3)) * mix(vec3(1.), vec3(1.12,0.97,0.80), smoothstep(0.55,0.8,tf2.b)*0.5);
-          tG.xz += slp(tf)*0.55 + slp(tf2)*0.35;
+          vec3 g = meadowCol(n1, n2, n4) * uSeasonT * (0.06 + 1.18*tf.a + 0.62*tf2.a*(0.7+0.6*n3)) * mix(vec3(1.), vec3(1.12,0.97,0.80), smoothstep(0.55,0.8,tf2.b)*0.5);
+          tG.xz += slp(tf)*0.75 + slp(tf2)*0.35;
           #elif defined(T_DETAIL)
           vec3 g = meadowCol(n1, n2, n4) * uSeasonT * (0.56 + 0.40*n3 + 0.42*n5*n5);
           #else
@@ -599,12 +600,17 @@ const GfxWorld = (() => {
             #ifdef T_HI
             float rx = wp.x - pathX(wp.z), rut = exp(-pow((abs(rx)-0.95)*3.6, 2.))*smoothstep(14., 20., wp.z)*step(abs(rx), 3.)*step(wp.z, 1000.);
             dirt = mix(vec3(0.090,0.062,0.038), vec3(0.205,0.158,0.108), clamp(n3*0.35 + n2*0.35 + (tf2.a-0.5)*0.9 + 0.15, 0., 1.))*(0.72 + 0.55*tf.b)*(1. - 0.30*rut)*(0.9 + 0.2*wear);
-            dirt = mix(dirt, mix(vec3(0.12,0.108,0.09), vec3(0.29,0.265,0.225), gd.a)*(0.6+0.6*gd.b), peb*0.75);
+            dirt = mix(dirt, mix(vec3(0.105,0.094,0.078), vec3(0.245,0.222,0.188), gd.a)*(0.6+0.6*gd.b), peb*0.75);
             tG.xz = mix(tG.xz, slp(gd)*mix(0.12, 0.6, peb) + slp(tf)*0.35 + slp(tf2)*0.3, dm); tG.x += dm*rut*(abs(rx)-0.95)*sign(rx)*2.2;
             #else
             dirt = mix(dirt, vec3(0.21,0.20,0.18), peb);
             #endif
-            col = mix(col, dirt, dm); tHgt = mix(tHgt, n3*0.06 + n5*0.025 + peb*0.03, dm); tRough = mix(tRough, 0.94, dm);
+            col = mix(col, dirt, dm); tRough = mix(tRough, 0.94, dm);
+            #ifdef T_HI
+            tHgt *= 1.-dm;      // das Relief steckt schon in tG; Bildschirm-Ableitungen gäben an Steinkanten schwarze Klötzchen
+            #else
+            tHgt = mix(tHgt, n3*0.06 + n5*0.02, dm);
+            #endif
             // Pfützen bei Regen
             float pud = uWet > 0.01 ? smoothstep(0.3, 0.8, m.r)*min(uWet*1.6, 1.)*smoothstep(0.50, 0.58, texture2D(uNoiseTex, wp.xz*0.055+0.4).g + (n3-0.5)*0.06)*smoothstep(0.2, 0.05, slope) : 0.;
             col = mix(col, col*0.4, pud); tRough = mix(tRough, 0.12, pud); tHgt *= 1.-pud; tSky = pud*1.8;
@@ -615,7 +621,7 @@ const GfxWorld = (() => {
               float bm = smoothstep(0.22, 0.58, m.g + (gv.b-0.42)*0.55 + (n2-0.5)*0.35), wt = smoothstep(0.62, 0.98, m.g + (n3-0.5)*0.12), id = fract(gv.a*7.3);
               bed = mix(vec3(0.10,0.098,0.09), vec3(0.40,0.39,0.36), gv.a)*mix(vec3(1.), mix(vec3(1.14,1.0,0.84), vec3(0.86,0.98,1.08), id), 0.55)*(0.42 + 0.75*smoothstep(0.05, 0.6, gv.b));
               bed = mix(bed, bed*vec3(0.36,0.37,0.34), wt); bed = mix(bed, vec3(0.045,0.065,0.026), wt*smoothstep(0.55, 0.8, tf2.a)*0.5);
-              col = mix(col, bed, bm); tRough = mix(tRough, mix(0.86, 0.22, wt), bm); tSky = max(tSky, bm*wt*0.55);
+              col = mix(col, bed, bm); tRough = mix(tRough, mix(0.86, 0.22, wt), bm); tSky = max(tSky, bm*wt*0.28);
               tG = mix(tG, vec3(slp(gv).x, 0., slp(gv).y)*0.95 + vec3(slp(gv2).x, 0., slp(gv2).y)*0.4, bm); }
             #else
             col = mix(col, bed, m.g); tRough = mix(tRough, 0.4, m.g); tHgt = mix(tHgt, n5*0.14, m.g);
@@ -815,7 +821,7 @@ const GfxWorld = (() => {
           vec3 R = reflect(-V, N), lit = (uAmbCol + uSunCol*0.6)*0.318;
           // Wasserkörper: im Flachen klar (der Kies scheint durch), mit der Tiefe grünlich-blau; schräger Blick = längerer Weg durchs Wasser
           float path = max(d, 0.)*(1. + 1.1*(1.-max(V.y, 0.))), deep = 1.-exp(-path*3.0);
-          vec3 body = mix(vec3(0.090,0.125,0.080), vec3(0.022,0.062,0.050), smoothstep(0.1, 0.85, deep))*lit*(0.85 + 0.35*n1.g);
+          vec3 body = mix(vec3(0.080,0.100,0.066), vec3(0.024,0.046,0.040), smoothstep(0.1, 0.85, deep))*lit*(0.85 + 0.35*n1.g);
           float turb = 1.-exp(-path*2.3);
           if (uMilk > 0.5) { body = mix(vec3(0.26,0.31,0.28), vec3(0.30,0.42,0.41), deep)*lit*(0.75+0.5*n1.g); turb = 1.-exp(-path*11.); }
           vec3 refl = mix(vec3(0.030,0.050,0.032)*lit, uSkyRefl*vec3(0.80,0.86,0.80)*(0.65+0.4*R.y), smoothstep(0.15, 0.80, R.y + (n1.r-0.5)*0.45));
@@ -825,7 +831,7 @@ const GfxWorld = (() => {
           float amt = wk.r*0.92 + smoothstep(0.12, 0.9, vFall)*(0.15 + 0.55*smoothstep(0.45, 0.7, n1.r)) + smoothstep(0.10, 0.0, d)*0.35 + smoothstep(0.62, 0.8, n1.r)*0.12;
           float foam = smoothstep(0.92 - amt*0.62, 1.22 - amt*0.62, br + amt*0.25);
           vec3 col = mix(body, refl, F) + uSunCol*spec*mix(0.25, 1.5, fine)*(1.-foam);
-          col = mix(col, vec3(0.80,0.85,0.87)*lit*(0.72 + 0.4*n2.b), foam*0.92);
+          col = mix(col, vec3(0.62,0.66,0.68)*lit*(0.72 + 0.4*n2.b), foam*0.92);
           float alpha = max(mix(0.10, 0.94, turb) + F*0.75, foam*0.92)*smoothstep(0.0, 0.035, d)*smoothstep(1., 0.93, ax);
           gl_FragColor = vec4(col, clamp(alpha, 0., 1.));
         }`,
@@ -1099,15 +1105,20 @@ const GfxWorld = (() => {
     const mkCard = (larch, deco) => { const cardMat = new THREE.MeshLambertMaterial({ map: atlas[+larch], alphaTest: 0.3, vertexColors: true, side: THREE.DoubleSide });
     cardMat.customProgramCacheKey = () => 'alm-conifer2' + (larch ? '-l' : '') + (deco ? '-d' : '');
     cardMat.onBeforeCompile = sh => {
-      sway(sh, larch);
+      sway(sh, larch); sh.uniforms.uNearCut = WU.uNearCut;
       if (deco) { sh.uniforms.uDeco = WU.uDeco; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec4 uDeco;').replace('#include <begin_vertex>', '#include <begin_vertex>' + DECO_FADE); }
       // Verkleinerungsstufen mitteln die Deckung weg – je gröber die Stufe, desto mehr Deckung zurückgeben, sonst würden ferne Bäume kahl
       sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
           { vec2 tx = dFdx(vMapUv)*1024., ty = dFdy(vMapUv)*1024.; diffuseColor.a *= 1. + 0.17*max(0., 0.5*log2(max(max(dot(tx,tx), dot(ty,ty)), 1e-6))); }`)
+        // Nadelgrün: matter und dunkler als die Wiese. Äste dicht vor der Kamera lösen sich auf, statt das Bild zu füllen
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          { float lg = dot(diffuseColor.rgb, vec3(0.25,0.65,0.10)); diffuseColor.rgb = mix(lg*vec3(0.92,1.0,0.84), diffuseColor.rgb, 0.62)*0.80;
+            float nk = length(vViewPosition)/max(uNearCut, 0.1); if (nk < 1. && fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(0.06711056,0.00583715)))) > smoothstep(0.86, 1., nk)) discard; }`)
+        .replace('#include <common>', '#include <common>\nuniform float uNearCut;')
         .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;')
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
           #if NUM_DIR_LIGHTS > 0
-          { float bl = pow(max(dot(normalize(vViewPosition), -directionalLights[0].direction), 0.), 3.); reflectedLight.directDiffuse *= 1. + bl*1.3; }
+          { float bl = pow(max(dot(normalize(vViewPosition), -directionalLights[0].direction), 0.), 3.); reflectedLight.directDiffuse *= 1. + bl*0.8; }
           #endif`);
     }; return cardMat; };
     const cardMat = mkCard(false), cardLarch = mkCard(true);
@@ -1377,7 +1388,7 @@ const GfxWorld = (() => {
   function update(dt, focus, wet, camDist) {
     applySeason(dt);
     WU.uCenter.value.set(focus.x, focus.z); WU.uGFar.value = clamp((camDist - 40) / 110, 0, 1) * 0.9;
-    WU.uGWide.value = clamp(camDist / 17, 1.15, 6);
+    WU.uGWide.value = clamp(camDist / 17, 1.15, 6); WU.uNearCut.value = clamp(camDist * 0.26, 2, 7);
     // Totale auf größeren Karten (Kamera weiter weg als auf „klein“ möglich): das Grasfenster wächst mit, statt als Fleck zu enden.
     // Weder stufenlos für alle Halme (dann wanderte bei jedem Zoomschritt die ganze Wiese) noch in festen Stufen für alle zugleich
     // (dann setzten sich an jeder Schwelle alle Halme und Blumen schlagartig neu): uGSt ist die gleitende Stufe, und jeder Halm wechselt

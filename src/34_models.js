@@ -152,6 +152,16 @@ const Models = (() => {
       };
       m.customProgramCacheKey = () => 'alm-glass'; tuned.push(m); return m;
     };
+    // Bewachsene Böschung: fleckige Narbe statt einer glatten grünen Fläche
+    const groundMaterial = () => {
+      const m = Tex.weather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), 2), wx = m.onBeforeCompile;
+      m.onBeforeCompile = sh => {
+        wx(sh); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAssetPos;').replace('#include <project_vertex>', '#include <project_vertex>\nvAssetPos = (modelMatrix*vec4(position,1.)).xyz;');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAssetPos;\n' + GLSL_NOISE).replace('#include <color_fragment>', `#include <color_fragment>
+          { vec2 q = vAssetPos.xz + vAssetPos.y*vec2(0.7,-0.4); float a = vnoise(q*1.7), b = vnoise(q*vec2(19.,9.)), c = vnoise(q*vec2(47.,61.)); diffuseColor.rgb *= 0.30 + 0.35*a + 0.45*b + 0.45*c; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.085,0.062,0.036), smoothstep(0.62, 0.85, a*0.5 + b*0.5)*0.6); }`);
+      };
+      m.customProgramCacheKey = () => 'alm-ground'; return m;
+    };
     M = {
       wood: pbrMaterial('wood', { ns: 1.0, snowy: true, color: WOOD_AGE, pom: 0.8 }), timber: pbrMaterial('timber', { ns: 0.8, snowy: true, color: WOOD_AGE }),
       stone: pbrMaterial('stone', { ns: 1.0, snowy: true, color: STONE_AGE, pom: 1 }), roof: pbrMaterial('shingle', { ns: 1.1, snowy: true, color: ROOF_AGE, pom: 0.9 }),
@@ -162,7 +172,7 @@ const Models = (() => {
       fur: pbrMaterial('fur', { ns: 0.35, world: false, light: FUZZ('0.8') }), wool: pbrMaterial('wool', { ns: 0.6, world: false, light: FUZZ('0.9') }),
       hide: pbrMaterial('fur', { ns: 0.30, world: false, light: FUZZ('0.6'), key: '-hide' }),
       rock: pbrMaterial('rock', { ns: 1.2, tint: 0xf6f4f0, snowy: true, color: ROCK_AGE }),     // gewachsener Fels und Bruchstein ohne Mauerfugen: im Winter liegt Schnee auf Bänken und Blöcken
-      ground: Tex.weather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), 2),   // bewachsener Boden am Gebäude (Erdhügel): im Winter verschneit
+      ground: groundMaterial(),   // bewachsener Boden am Gebäude (Erdhügel): im Winter verschneit
       leaf: leafMaterial(),
       metal: pbrMaterial('metal', { ns: 0.6, world: false, metal: 0.85, color: METAL, light: ENV('material.specularColor', '0.72') }),
       window: glassMaterial(),
@@ -203,7 +213,13 @@ const Models = (() => {
       const g = geo.index ? geo.toNonIndexed() : geo;
       const m = new THREE.Matrix4().compose(new THREE.Vector3(o.x || 0, o.y || 0, o.z || 0),
         o.q || new THREE.Quaternion().setFromEuler(new THREE.Euler(o.rx || 0, o.ry || 0, o.rz || 0, 'YXZ')), new THREE.Vector3(o.sx || 1, o.sy || 1, o.sz || 1));
-      g.applyMatrix4(this.top.clone().multiply(m));
+      // Holzfaser läuft entlang der längsten Achse des Bauteils (Pfosten, Streben, Rundhölzer), nicht quer dazu
+      let fa = null; const W = this.top.clone().multiply(m);
+      if (mat === 'timber' && !o.keepUV) {
+        g.computeBoundingBox(); const e = W.elements, b = g.boundingBox, L = [0, 1, 2].map(i => (b.max.getComponent(i) - b.min.getComponent(i)) * Math.hypot(e[i * 4], e[i * 4 + 1], e[i * 4 + 2])), i = L.indexOf(Math.max(...L)), q = Math.hypot(e[i * 4], e[i * 4 + 1], e[i * 4 + 2]);
+        if (L[i] > 1.4 * Math.max(L[(i + 1) % 3], L[(i + 2) % 3])) fa = [e[i * 4] / q, e[i * 4 + 1] / q, e[i * 4 + 2] / q];
+      }
+      g.applyMatrix4(W);
       const part = this.buf(mat);
       const rec = { mat, p: part, i0: part.pos.length / 3, n: g.attributes.position.count, lo: [1e9, 1e9, 1e9], hi: [-1e9, -1e9, -1e9] }; if (this.tier !== 'mid' && this.tier !== 'fine') this.recs.push(rec);
       const p = g.attributes.position, n = g.attributes.normal, u = g.attributes.uv, c = C(o.c === undefined ? 0xffffff : o.c), s = 0.39, gr = this.grime && mat !== 'fire' && mat !== 'window';
@@ -215,6 +231,10 @@ const Models = (() => {
         const tint = o.colorAt ? o.colorAt(x,y,z) : c;
         part.pos.push(x, y, z); part.nor.push(nx, ny, nz); part.col.push(tint.r * k, tint.g * k, tint.b * k);
         if (o.keepUV) part.uv.push(u.getX(i), u.getY(i));
+        else if (fa) {
+          const X = ny * fa[2] - nz * fa[1], Y = nz * fa[0] - nx * fa[2], Z = nx * fa[1] - ny * fa[0];
+          part.uv.push((x * fa[0] + y * fa[1] + z * fa[2]) * s, (x * X + y * Y + z * Z) * s + x * 0.03 + z * 0.05);
+        }
         else if (Math.abs(ny) > 0.75) part.uv.push(x * s, z * s);
         else if (Math.abs(nx) > Math.abs(nz)) part.uv.push(z * s, y * s);
         else part.uv.push(x * s, y * s);
@@ -799,7 +819,7 @@ const Models = (() => {
       for (let i = 0; i < 7; i++) { const a = i / 7 * TAU; b.ball('stone', 0.2 * s, Math.cos(a) * 0.55 * s, 0.1, Math.sin(a) * 0.55 * s, { c: 0x77726a, detail: 0 }); }
       b.ball('fire', 0.22 * s, 0, 0.15, 0, { detail: 0, sy: 0.6 }); b.ball('fire', 0.13 * s, 0.15, 0.2, 0.1, { detail: 0 });
       b.add('metal', new THREE.SphereGeometry(0.62 * s, 14, 8, 0, TAU, Math.PI / 2, Math.PI / 2), { y: 1.05 * s, c: 0xc17a3a }); b.cyl('metal', 0.64 * s, 0.62 * s, 0.08, 0, 1.02 * s, 0, { c: 0xd08a45, seg: 14 });
-      b.cyl('plain', 0.57 * s, 0.57 * s, 0.02, 0, 1.03 * s + 0.01, 0, { c: 0xf4f0e2, seg: 14 });
+      b.cyl('plain', 0.57 * s, 0.57 * s, 0.02, 0, 1.02 * s + 0.066, 0, { c: 0xf4f0e2, seg: 14 });
       for (const [px, pz] of [[-0.95, -0.3], [0.95, -0.3], [0, 0.9]]) b.beam('wood', [px * s, 0, pz * s], [0, 2.1 * s, 0], 0.09, { c: DARK });
       b.box('metal', 0.03, 1.0 * s, 0.03, 0, 1.1 * s, 0, { c: 0x2a2a2c });
       b.ud.smoke.push(b.point(0, 1.2 * s, 0).toArray().concat(0.5));

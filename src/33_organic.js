@@ -261,8 +261,8 @@ const Organic = (() => {
     // Baukasten-Teile (Models.MB): Materialname → Oberfläche
     mb(bone, fn, o = {}) {
       const b = new Models.MB(); fn(b);
-      for (const [mat, P] of Object.entries(b.parts)) {
-        if (!P.pos.length) continue;
+      for (const mat in b.parts) {
+        const P = b.parts[mat].core; if (!P || !P.pos.length) continue;   // Puffer je Detailstufe (34_models.js); Figuren nutzen nur den Kern
         const g = new THREE.BufferGeometry(); for (const [k, d] of [['position', P.pos], ['normal', P.nor], ['color', P.col]]) g.setAttribute(k, new THREE.Float32BufferAttribute(d, 3));
         // Schnüre, Knöpfe, Mundlinien: nur in der feinen Stufe (vergröbert gäben sie Flecken)
         const klein = new Uint8Array(P.pos.length / 3); if (mat !== 'hair' && mat !== 'horn') for (const q of b.recs) if (q.mat === mat && (d => d[1] < .026 || d[0] < (mat === 'metal' ? .03 : .016))([0, 1, 2].map(j => q.hi[j] - q.lo[j]).sort((a, b) => a - b))) klein.fill(1, q.i0, q.i0 + q.n);

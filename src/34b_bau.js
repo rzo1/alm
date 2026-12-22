@@ -137,7 +137,7 @@ const Bau = (() => {
   function barge(b, pt, q, dir, SL, c, plain, s0 = 0) {
     const N = Math.max(4, Math.round((SL - s0) / (plain ? 0.6 : 0.105))), low = s => plain ? -0.09 : -0.075 - 0.05 * Math.abs(Math.sin((s - s0) / 0.21 * PI)), f = 0.95 + b.rnd() * 0.1;
     for (let i = 0; i < N; i++) { const a = lerp(s0, SL + 0.07, i / N), e = lerp(s0, SL + 0.07, (i + 1) / N), T = 0.115;
-      for (const d of [1, -1]) { const z = q + dir * (d > 0 ? 0.045 : 0), mid = pt((a + e) / 2, 0, q + dir * 0.022); b.face('timber', [pt(a, T, z), pt(e, T, z), pt(e, low(e), z), pt(a, low(a), z)], c, { cen: mid, uv: [[a * S, 0.1], [e * S, 0.1], [e * S, 0.02], [a * S, 0.02]], f: f * (d > 0 ? 1 : 0.7) }); }
+      for (const d of [1, -1]) { const z = q + dir * (d > 0 ? 0.045 : 0), mid = pt((a + e) / 2, 0, q + dir * 0.022); b.face('timber', [pt(a, T, z), pt(e, T, z), pt(e, low(e), z), pt(a, low(a), z)], c, { cen: mid, uv: [[a * S, T * S], [e * S, T * S], [e * S, low(e) * S], [a * S, low(a) * S]], f: f * (d > 0 ? 1 : 0.7) }); }
       b.face('timber', [pt(a, low(a), q), pt(e, low(e), q), pt(e, low(e), q + dir * 0.045), pt(a, low(a), q + dir * 0.045)], c, { cen: pt((a + e) / 2, T, q + dir * 0.02), f: f * 0.6 });
     }
     b.face('timber', [pt(s0, 0.115, q), pt(SL + 0.07, 0.115, q), pt(SL + 0.07, 0.115, q + dir * 0.045), pt(s0, 0.115, q + dir * 0.045)], c, { cen: pt(SL / 2, 0, q), f: f * 1.1 });
