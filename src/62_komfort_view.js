@@ -9,7 +9,6 @@
   // -------------------------------- Modelle ----------------------------------
   // Wetterhahn: Pfahl in der Gebäudemitte; Pfeil und Gockel liegen in einem eigenen Material-Teil, damit sie sich im Wind drehen lassen
   Models.B.wetterhahn = b => {
-    const M = Models.M; if (!M.kfvane) M.kfvane = M.metal.clone();
     b.box('stone', 1.1, 2.9, 1.1, 0, -2.6, 0, { c: 0x9c978d }); b.box('stone', 0.8, 0.22, 0.8, 0, 0.3, 0, { c: 0x8a857c });
     b.cyl('wood', 0.085, 0.12, 4.1, 0, 0.3, 0, { c: 0x5a4330, seg: 8 });
     for (const [x, z] of [[0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]]) b.beam('wood', [x, 0.5, z], [0, 1.5, 0], 0.07, { c: 0x4a3524 });

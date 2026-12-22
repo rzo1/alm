@@ -607,7 +607,7 @@ const KampfView = (() => {
       const ga = t.a * (GATE.openLv[lvl] || GATE.open); t.L.rotation.y = ga; t.R.rotation.y = -ga; o.g.userData.torOffen = t.a;
     }
   }
-  Bus.on('bau:stufe', () => { if (logs) { Gfx.scene.remove(logs); logs.dispose(); logs = null; } wallsDirty = true; });   // Grafikstufe gewechselt: Stämme neu
+  Bus.on('bau:stufe', () => { if (logs) { Gfx.scene.remove(logs); logs.geometry.dispose(); logs.dispose(); logs = null; } wallsDirty = true; });   // Grafikstufe gewechselt: Stämme neu
   let logs = null, logCap = 0, wallsDirty = true, wallsBusy = false, wallT = 0, linePrev = null;
   const dummy = new THREE.Object3D(), tint = new THREE.Color();
   function logMesh(cap) {

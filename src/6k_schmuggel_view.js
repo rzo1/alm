@@ -60,7 +60,10 @@ const SchmuggelView = (() => {
     const r = mulberry32(23);
     for (const [x, z, s] of [[-0.6, -0.4, 0.95], [0.6, -0.5, 0.8], [0.1, 0.5, 0.6], [-0.9, 0.6, 0.5], [0.95, 0.5, 0.45]]) b.ball('stone', s, x, s * 0.35 - 0.2, z, { sy: 0.7 + r() * 0.2, ry: r() * 3, c: [0x8f8a80, 0x9c978d, 0x827d74][Math.floor(r() * 3)], detail: 1 });
     b.box('stone', 1.5, 0.16, 1.0, 0, 0.72, -0.35, { c: 0x8a857c, ry: 0.2 });
-    for (let i = 0; i < 6; i++) b.ball('ground', 0.22 + r() * 0.1, (r() - 0.5) * 2.2, 0.05, 0.9 + r() * 0.3, { c: 0x55723a, detail: 0 });
+    const moos = () => { for (let i = 0; i < 6; i++) b.ball('ground', 0.22 + r() * 0.1, (r() - 0.5) * 2.2, 0.05, 0.9 + r() * 0.3, { c: 0x55663a, detail: 0 }); };
+    if (b.det) b.pair(moos, () => {      // Moospolster und Grasbüschel am Fuß der Steine
+      for (let i = 0; i < 15; i++) { const a = -0.5 + i / 14 * 4.1, x = Math.cos(a) * (1.15 + r() * 0.25), z = Math.sin(a) * (0.85 + r() * 0.25) + 0.15; if (i % 3) b.tuft(x, -0.04, z, 0.2 + r() * 0.2, 7); const s = 0.13 + r() * 0.13; b.ball('ground', s, x * 0.92, 0.0, z * 0.92, { sx: 1.3, sy: 0.42, c: [0x3c4826, 0x46532b, 0x343f21][i % 3], detail: 2 }); }
+    }); else moos();
   };
   // Einbau-Verstecke sehen nach nichts aus: ein paar Heuballen bzw. Kisten an der Wand
   Models.ANNEX.versteck_boden = b => { for (const [x, y, z] of [[-0.5, 0, 0.45], [0.35, 0, 0.5], [-0.1, 0.5, 0.45]]) b.box('plain', 0.8, 0.5, 0.6, x, y, z, { c: 0xd2bb72 }); b.beam('wood', [0.95, 0, 0.9], [0.9, 1.6, 0.1], 0.05, { c: 0x7d6044 }); };

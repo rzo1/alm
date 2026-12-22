@@ -105,7 +105,7 @@ const Bau = (() => {
     },
     // abstehende Halme auf Heu und Stroh
     straws(n, at) {
-      const r = this.rnd, K = [0xc4b06a, 0x9d8a4c, 0xb49f59, 0x857a42];
+      const r = this.rnd, K = [0xc6b58c, 0x9b8860, 0xb39f76, 0x7f7050];
       for (let i = 0; i < n; i++) {
         const [p, q] = at(), l = 0.10 + r() * 0.2, d = [q[0] * 0.5 + (r() - 0.5) * 1.6, q[1] * 0.5 + (r() - 0.6) * 1.1, q[2] * 0.5 + (r() - 0.5) * 1.6], m = l / (Math.hypot(...d) || 1), w = 0.008 + r() * 0.006;
         const s = Math.abs(d[1]) * m > l * 0.8 ? [w, 0, 0] : [-d[2] * m / l * w, w * 0.6, d[0] * m / l * w];
@@ -147,8 +147,8 @@ const Bau = (() => {
     const a = w / 2, SL = Math.hypot(a, h), small = w < 2.4, steep = h / a > 1, c = o.c || 0x6a5f55, r = b.rnd, WOOD = 0x6d543d, z0 = -d / 2 - 0.02, z1 = d / 2 + 0.02, T0 = small ? 0.03 : 0.1;
     for (const g of [1, -1]) {
       const ux = g * a / SL, uy = -h / SL, nx = g * h / SL, ny = a / SL, pt = (s, t, z) => [ux * s + nx * (t + T0), h + uy * s + ny * (t + T0), z];
-      b.face('timber', [pt(0, -0.05, z0), pt(SL, -0.05, z0), pt(SL, -0.05, z1), pt(0, -0.05, z1)], 0x57452f, { cen: pt(SL / 2, 1, 0), uv: [[z0 * S, 0], [z0 * S, SL * S], [z1 * S, SL * S], [z1 * S, 0]] });
-      b.face('timber', [pt(0, 0.005, z0), pt(SL + 0.03, 0.005, z0), pt(SL + 0.03, 0.005, z1), pt(0, 0.005, z1)], c, { cen: pt(SL / 2, -1, 0), f: 0.4 });
+      b.face('timber', [pt(-(T0 - 0.05) * h / a, -0.05, z0), pt(SL, -0.05, z0), pt(SL, -0.05, z1), pt(-(T0 - 0.05) * h / a, -0.05, z1)], 0x57452f, { cen: pt(SL / 2, 1, 0), uv: [[z0 * S, 0], [z0 * S, SL * S], [z1 * S, SL * S], [z1 * S, 0]] });
+      b.face('timber', [pt(-T0 * h / a, 0.005, z0), pt(SL + 0.03, 0.005, z0), pt(SL + 0.03, 0.005, z1), pt(-T0 * h / a, 0.005, z1)], c, { cen: pt(SL / 2, -1, 0), f: 0.4 });
       shingles(b, pt, SL, z0, z1, c, small ? 0.62 : clamp(Math.sqrt(SL * d) / 6.4, 1, 1.22));
       if (!small) {
         const nr = Math.max(2, Math.round(d / 0.92)), in0 = Math.max(0.2, SL - 1.35);
@@ -205,7 +205,7 @@ const Bau = (() => {
     if (this.det && mat === 'plain' && HAY.has(o.c) && geo instanceof THREE.ConeGeometry) return this.pair(() => L.add.call(this, mat, geo, o), () => {      // Heumandl
       const { radius: R, height: H } = geo.parameters, g = new THREE.ConeGeometry(R, H, 14, 7), p = g.attributes.position, r = this.rnd;
       for (let i = 0; i < p.count; i++) { const u = 0.5 - p.getY(i) / H, a = Math.atan2(p.getZ(i), p.getX(i)), f = (0.75 + 0.55 * Math.sin(u * PI * 0.8)) * (1 + 0.1 * Math.sin(a * 5 + u * 9) + 0.08 * Math.sin(a * 11 - u * 17)); p.setXYZ(i, p.getX(i) * f, p.getY(i), p.getZ(i) * f); } g.computeVertexNormals();
-      const A = C(0x9c8a4e), B = C(0x6f6234), t = new THREE.Color(); L.add.call(this, 'plain', g, Object.assign({}, o, { colorAt: (x, y, z) => t.copy(A).lerp(B, Math.abs(Math.sin(x * 41 + y * 67 + z * 53) * 437) % 1) }));
+      const t = new THREE.Color(); L.add.call(this, 'hay', g, Object.assign({}, o, { colorAt: (x, y, z) => heufarbe(t, x, y, z) }));
       this.straws(170, () => { const u = Math.sqrt(r()), a = r() * TAU, q = R * u * 1.12; return [[(o.x || 0) + Math.cos(a) * q, (o.y || 0) + H * (0.5 - u), (o.z || 0) + Math.sin(a) * q], [Math.cos(a), -0.4, Math.sin(a)]]; }); });
     if (this.det && mat === 'roof') {
       const g = geo.parameters;
@@ -233,17 +233,25 @@ const Bau = (() => {
       if (w > 0.42 && d > 0.42) { const t = i % 2, a = t ? w : d, q = (b.rnd() * 0.3 + 0.35) * a; for (const [l, m] of [[q, -a / 2 + q / 2], [a - q, a / 2 - (a - q) / 2]]) b.push(shift(t ? m : 0, y, t ? 0 : m), () => b.cbox('rock', t ? l - 0.008 : w + k, s - 0.01, t ? d + k : l - 0.008, steinfarbe(b, c), { ch: 0.022, jit: 0.014 })); }
       else b.push(shift(0, y, 0), () => b.cbox('rock', w + k, s - 0.008, d + k, steinfarbe(b, c), { ch: 0.02, jit: 0.012 })); }
   }
+  const STROH = [0x93805a, 0x5f5136, 0xb3a07a].map(C), heufarbe = (t, x, y, z) => { const q = Math.abs(Math.sin(x * 41.3 + y * 67.1 + z * 53.9) * 437.5) % 1; return t.copy(STROH[0]).lerp(STROH[q < 0.5 ? 1 : 2], Math.abs(q - 0.5) * 1.3); };
   function heu(b, w, h, d, c, y0) {                 // loses Heu, rund gesetzt, mit abstehenden Halmen
-    const g = new THREE.BoxGeometry(w, h, d, 7, 5, 6), p = g.attributes.position, n = g.attributes.normal, H = [w / 2, h / 2, d / 2], sd = b.rnd() * 50, flat = Math.min(w, h, d) < 0.16;
+    const g = new THREE.BoxGeometry(w, h, d, 7, 5, 6), p = g.attributes.position, n = g.attributes.normal, H = [w / 2, h / 2, d / 2], sd = b.rnd() * 50, flat = Math.min(w, h, d) < 0.06;
     if (!flat) for (let i = 0; i < p.count; i++) {
       const u = [p.getX(i) / H[0], p.getY(i) / H[1], p.getZ(i) / H[2]], l = Math.hypot(...u), k = lerp(1, 1.16 / Math.max(l, 0.01), l > 1.05 ? (d < 0.4 ? 0.22 : 0.62) : 0), q = Math.sin(u[0] * 9 + sd) * Math.sin(u[1] * 8 + sd * 1.7) * Math.sin(u[2] * 10 + sd * 0.6) * 0.11 + 1 + (Math.abs(Math.sin(u[0] * 71 + u[1] * 47 + u[2] * 59) * 91) % 1 - 0.5) * 0.09, lo = u[1] < -0.9 ? 1.05 : 1;
       p.setXYZ(i, u[0] * H[0] * k * q * lo, u[1] * H[1] * (u[1] < 0 ? 1 : k * q), u[2] * H[2] * k * q * lo);
       const m = [n.getX(i) * 0.5 + u[0] * 0.7, n.getY(i) * 0.5 + u[1] * 0.7 + 0.1, n.getZ(i) * 0.5 + u[2] * 0.7], z = 1 / Math.hypot(...m); n.setXYZ(i, m[0] * z, m[1] * z, m[2] * z);
     }
-    const A = new THREE.Color(0x9c8a4e), B = new THREE.Color(0x5f5430), D = new THREE.Color(0xb8a660), t = new THREE.Color();
-    L.add.call(b, 'plain', g, { colorAt: (x, y, z) => { const q = Math.abs(Math.sin(x * 41.3 + y * 67.1 + z * 53.9) * 437.5) % 1; return t.copy(A).lerp(q < 0.5 ? B : D, Math.abs(q - 0.5) * 1.5); } });
+    const t = new THREE.Color();
+    L.add.call(b, 'hay', g, { colorAt: (x, y, z) => heufarbe(t, x, y, z) });
     const area = 2 * (w * h + h * d) + w * d, R = b.rnd;
     b.straws(Math.min(230, Math.round(area * 52)), () => { const f = R(), sx = R() < 0.5 ? -1 : 1; let q, m; if (f < 0.34) { q = [(R() - 0.5) * 1.8, R() * 1.9 - 0.95, sx * 0.93]; m = [0, 0.2, sx]; } else if (f < 0.62) { q = [sx * 0.93, R() * 1.9 - 0.95, (R() - 0.5) * 1.8]; m = [sx, 0.2, 0]; } else { q = [(R() - 0.5) * 1.7, 0.93, (R() - 0.5) * 1.7]; m = [0, 1, 0]; } return [[q[0] * H[0], q[1] * H[1], q[2] * H[2]], m]; });
+  }
+  // Glut: dunkle Scheite, dazwischen glühende Brocken – unregelmäßig, nie eine geschlossene leuchtende Fläche
+  function glut(b, x, y, z, w, h, dt) {
+    const r = b.rnd, n = Math.max(5, Math.round(w / 0.065));
+    for (let i = 0; i < n; i++) { const u = (i + 0.5) / n * 2 - 1, k = h * (0.16 + r() * 0.12) * (1.15 - 0.5 * u * u); b.rock(k, x + u * w * 0.42, y + k * 0.5, z + (r() - 0.5) * dt, { mat: i % 3 === 1 ? 'plain' : 'fire', c: 0x17110d, sy: 0.75, detail: 0 }); }
+    for (const e of [-1, 1]) b.span('timber', [x - e * w * 0.36, y + h * 0.10, z + dt * 0.3 * e], [x + e * w * 0.26, y + h * 0.52, z - dt * 0.3 * e], h * 0.15, h * 0.15, 0x241a14);
+    for (let i = 0; i < 4; i++) { const u = (i + 0.5) / 4 * 2 - 1, l = h * (0.34 + r() * 0.34) * (1.1 - 0.5 * u * u); L.add.call(b, 'fire', new THREE.ConeGeometry(l * 0.20, l, 5), { x: x + u * w * 0.3, y: y + h * 0.2 + l / 2, z: z + (r() - 0.5) * dt, rz: (r() - 0.5) * 0.5 }); }
   }
   function laterne(b, w, h) {
     const I = 0x2b2a28, q = w / 2 - 0.012; for (const x of [-q, q]) for (const z of [-q, q]) b.push(shift(x, 0, z), () => b.bar('metal', 0.022, h, 0.022, I));
@@ -256,10 +264,19 @@ const Bau = (() => {
     const plain = () => L.box.call(this, mat, w, h, d, x, y, z, o); if (!this.det || mat.includes('#')) return plain();
     const c = o.c === undefined ? 0xffffff : o.c, p = Object.assign({ x, y: y + h / 2, z }, o), rot = o.rx || o.ry || o.rz || o.q, mn = Math.min(w, h, d), mx = Math.max(w, h, d), near = fn => this.pair(plain, () => this.push(mat4(p), fn)), yb = this.top.elements[13] + p.y - h / 2;
     if (mat === 'plain' || mat === 'ground') {
+      if (HAY.has(c) && !rot && d < 0.32 && h > 0.35 && w > 0.5) {   // Heu hinter einer Luke oder im offenen Tor: keine Platte, sondern ein Berg in der Öffnung
+        const M = this.top.clone().multiply(mat4({ x, y, z })), I = new THREE.Matrix4(), q = this.opens.find(q => { if (!q.luke) return false; const e = I.copy(q.M).invert().multiply(M).elements; return Math.abs(e[12]) < q.w / 2 && Math.abs(e[14]) < 0.2 && e[13] > -0.3 && e[13] < q.h; });
+        this.step('far', plain); if (q) { q.heu = clamp((h + 0.12) / q.h, 0.3, 0.8); return this; }
+        if (d < 0.16) { this.opens.push({ M, w, h, o: {}, luke: true, heu: 0.86, out: 0, hit: false }); return this; }
+      }
       if (HAY.has(c) && mx > 0.25) return this.pair(() => L.box.call(this, mat, w, h, d, x, y, z, Object.assign({}, o, { c: 0xa8955a })), () => this.push(mat4(p), () => heu(this, w, h, d, c, yb)));
       if (WATER.has(c)) return L.box.call(this, 'water', w, h, d, x, y, z, o);
       if (FUGE.has(c) && w > 2 && d > 1 && h < 0.09) { this.rund = true; this.step('far', plain); return this; }
       return plain();
+    }
+    if (mat === 'fire' && !rot && d <= 0.12 && w > 0.3) {     // Feuerloch: gemauerte Nische mit Sturz, darin Glut auf Scheiten
+      if (h < 0.24) return this.pair(plain, () => glut(this, x, y, z, w, h, 0.05));
+      this.step('far', plain); this.opens.push({ M: this.top.clone().multiply(mat4({ x, y, z })), w, h: h + 0.06, o: {}, feuer: true, out: 0, hit: false }); return this;
     }
     if (mat === 'metal') return w === d && w > 0.17 && w < 0.3 && h > 0.27 && h < 0.4 ? near(() => laterne(this, w, h)) : plain();
     if (mat === 'plaster' || mat === 'stone' || mat === 'wood') {
@@ -269,6 +286,9 @@ const Bau = (() => {
       if (h > 0.85 && w < 1.7 && d < 1.7) return near(() => pier(this, w, h, d, c, yb));
       if (h <= 0.5 && Math.max(w, d) > 0.95) return near(() => flags(this, w, h, d, c, o));
       return mn > 0.07 ? near(() => this.cbox('rock', w, h, d, steinfarbe(this, c, 0.12), { ch: 0.028, jit: mn * 0.06 })) : plain();
+    }
+    if (mat === 'wood' && c === 0x2c2018 && !rot && d <= 0.08 && w > 0.7 && h > 0.5 && h < 2) {      // dunkle Luke im Giebel: echte Öffnung statt aufgesetzter Platte
+      this.step('far', plain); this.opens.push({ M: this.top.clone().multiply(mat4({ x, y, z })), w: w - 0.06, h, o: {}, luke: true, heu: 0, out: 0, hit: false }); return this;
     }
     if (mat === 'wood' || mat === 'timber') {
       const D = [w, h, d].sort((a, b) => a - b);
@@ -347,9 +367,9 @@ const Bau = (() => {
       // Fußpfetten auf der Wandkrone, vorn auf Kopfbügen
       for (const s of [-1, 1]) {
         this.push(shift(s * (w / 2 - 0.05), y + h - 0.04, 0), () => this.bar('timber', 0.2, 0.22, d + ov * 2 - 0.16, 0x614b37, { ef: 1.35 }));
-        if (ov > 0.55) for (const e of [-1, 1]) this.span('timber', [s * (w / 2 - 0.05), y + h - 0.72, e * (d / 2 + 0.05)], [s * (w / 2 - 0.05), y + h - 0.14, e * (d / 2 + ov * 0.68)], 0.11, 0.13, 0x6b533c);
+        if (ov > 0.55) for (const e of [-1, 1]) this.span('timber', [s * (w / 2 - 0.05), y + h - 0.72, e * (d / 2 + 0.05)], [s * (w / 2 - 0.05), y + h - 0.24, e * (d / 2 + ov * 0.62)], 0.11, 0.13, 0x6b533c);
       }
-      if (pitch > 1 && ov > 0.55) for (const e of [-1, 1]) this.span('timber', [0, y + h + pitch - 0.95, e * (d / 2 + 0.05)], [0, y + h + pitch - 0.22, e * (d / 2 + ov * 0.66)], 0.11, 0.13, 0x6b533c);
+      if (pitch > 1 && ov > 0.55) for (const e of [-1, 1]) this.span('timber', [0, y + h + pitch - 0.95, e * (d / 2 + 0.05)], [0, y + h + pitch - 0.40, e * (d / 2 + ov * 0.60)], 0.11, 0.13, 0x6b533c);
     });
     return res;
   };
@@ -386,6 +406,7 @@ const Bau = (() => {
       const hs = H.filter(h => h[3] > a + 0.01 && h[2] < e - 0.01);
       for (const [p, q] of free(-X - (xl ? 0 : x), X + (xl ? 0 : x), hs)) put(p, q, a, e);
       for (const h of hs) { if (h[2] > a) put(h[0], h[1], a, h[2]); if (h[3] < e) put(h[0], h[1], h[3], e); }
+      if (xl) for (const s of [-1, 1]) if (!hs.some(h => s < 0 ? h[0] < -X : h[1] > X)) { const x0 = s * (X - 0.01), x1 = s * (xl(a) + 0.03); b.face('timber', [[x0, a + 0.004, 0.028], [x1, a + 0.004, 0.028], [x0, e, 0.028]], t, { g: 0, u: k * 0.37, v: k * 0.2, cen: [0, 0, -9] }); }   // Balkenkopf nach der Dachneigung geschnitten
     });
   }
   // Bruchsteinmauer: Schichten wechselnder Höhe, jeder Stein einzeln; Eckquader greifen um die Ecke
@@ -427,7 +448,7 @@ const Bau = (() => {
     const { w, h } = g, a = w / 2, xl = y => a * (1 - y / h), H = holes(b, g.F, -a, a, 0, h, g.mat === 'wood' ? 0.07 : 0);
     b.push(g.F, () => {
       if (g.mat === 'stone' || g.mat === 'plaster') return panel(b, g.mat === 'stone' ? 'rock' : 'plaster', 0, h, y => -xl(y), xl, H, g.c, 0.02, 0.15, () => 1);
-      if (b.rund || h < 1) return b.push(shift(0, 0, 0.02), () => logs(b, w, H, 0, h, g.c, false, 0, xl));
+      if (b.rund || h < 1) return b.push(shift(0, 0, 0.02), () => { logs(b, w, H, 0, h, g.c, false, 0, xl); const k = 1 + 0.07 / h; panel(b, 'timber', 0, h * k, y => -xl(y / k) * k, y => xl(y / k) * k, H, C(g.c).clone().multiplyScalar(0.62), -0.03, 0, () => 1); });
       // senkrechte Deckelschalung, unten spitz ausgesägt über die Wandkrone gezogen
       const n = Math.max(6, Math.round(w / 0.21)), s = w / n, r = b.rnd, t = new THREE.Color();
       for (let i = 0; i < n; i++) {
@@ -440,7 +461,7 @@ const Bau = (() => {
           if (lap) for (const [x, k, q] of [[x0, -1, T[0]], [x1, 1, T[1]]]) if (q > lo) b.face('timber', [[x, lo, z], [x, q, z], [x, q, z - 0.03], [x, lo, z - 0.03]], t, { cen: [m, 0, z], f: 0.7 });
         }
       }
-      b.push(shift(0, 0, -0.03), () => b.face('timber', [[-a, 0, 0], [a, 0, 0], [0, h, 0]], 0x2a2018));
+      b.push(shift(0, 0, -0.03), () => b.face('timber', [[-a - 0.07 * a / h, 0, 0], [a + 0.07 * a / h, 0, 0], [0, h + 0.07, 0]], 0x2a2018));
     });
   }
 
@@ -462,6 +483,28 @@ const Bau = (() => {
   const VORHANG = new THREE.Color(20, 10.5, 8);      // mal Glasfarbe = heller Stoff; ab Rot > 2 weiß der Glas-Shader, dass es Vorhang ist (siehe scheiben)
   function buildOpen(b, q) {
     const { w, h, o } = q, D = q.hit ? 0.085 : -0.03, Z = q.hit ? q.out : 0.02, FR = o.frame || 0xe4dcc7, dunkel = (C(FR).r + C(FR).g) < 0.5, HOLZ = 0x5b4632, piece = (m, x, y, z, a, e, d, c, k) => b.push(shift(x, y, z), () => b.bar(m, a, e, d, c, k));
+    if (q.feuer) return b.push(q.M, () => {
+      const zb = q.hit ? -0.24 : 0.02, zf = q.hit ? q.out : 0.16, cen = [0, h / 2, 9], R = b.rnd, S = 0x7d776d, T = Math.max(0.12, zf - (q.hit ? -0.03 : 0)), zm = zf + 0.015 - T / 2;
+      b.face('plain', [[-w / 2 - 0.06, -0.03, zb], [w / 2 + 0.06, -0.03, zb], [w / 2 + 0.06, h + 0.06, zb], [-w / 2 - 0.06, h + 0.06, zb]], 0x0d0a08);
+      for (const e of [-1, 1]) b.face('plain', [[e * w / 2, 0, zb], [e * w / 2, 0, zf], [e * w / 2, h, zf], [e * w / 2, h, zb]], 0x1a1410, { cen: [e * 9, 0, 0] });
+      b.face('plain', [[-w / 2, 0.012, zb], [w / 2, 0.012, zb], [w / 2, 0.012, zf], [-w / 2, 0.012, zf]], 0x211a15, { cen: [0, -9, 0] });
+      for (const e of [-1, 1]) for (let i = 0; i < 2; i++) b.push(shift(e * (w / 2 + 0.055), h * (i + 0.5) / 2, zm), () => b.cbox('rock', 0.13 + R() * 0.03, h / 2 - 0.008, T, steinfarbe(b, S), { ch: 0.02, jit: 0.012 }));
+      b.push(shift(0, h + 0.07, zm + 0.01), () => b.cbox('rock', w + 0.34, 0.15, T + 0.03, steinfarbe(b, S, 0.1), { ch: 0.028, jit: 0.018 })); b.push(shift(0, -0.03, zf + 0.03), () => b.cbox('rock', w + 0.26, 0.06, 0.2, steinfarbe(b, S, 0.1), { ch: 0.02, jit: 0.01 }));
+      glut(b, 0, 0.015, q.hit ? -0.08 : 0.08, w * 0.94, h * 0.72, q.hit ? 0.12 : 0.05);
+    });
+    if (q.luke) return b.push(q.M, () => {
+      // Heuluke: dunkler Boden dahinter, das Heu liegt als Haufen zurückgesetzt in der Öffnung und fällt nach vorn ab
+      const J = 0.11, T = 0.5, zb = q.hit ? -T : 0, dk = 0x120d09, rn = b.rnd, sd = rn() * 40, W = w / 2;
+      const F = (p, cen) => b.face('plain', p, dk, { cen }); F([[-W, 0, zb], [W, 0, zb], [W, h, zb], [-W, h, zb]], [0, 0, zb - 1]);
+      if (q.hit) { for (const e of [-1, 1]) F([[e * W, 0, zb], [e * W, 0, Z - 0.02], [e * W, h, Z - 0.02], [e * W, h, zb]], [e * 9, 0, 0]); F([[-W, h, zb], [W, h, zb], [W, h, Z - 0.02], [-W, h, Z - 0.02]], [0, 9, 0]); }
+      for (const e of [-1, 1]) piece('timber', e * (W + J / 2 - 0.02), h / 2, Z - 0.02, J, h + 0.02, 0.15, HOLZ); piece('timber', 0, h + J / 2, Z - 0.015, w + J * 2 + 0.1, J, 0.17, HOLZ); piece('timber', 0, -0.045, Z + 0.01, w + J * 2 + 0.06, 0.09, 0.2, HOLZ);
+      if (!q.heu) return; const nx = Math.max(6, Math.round(w / 0.13)), ny = 7, D = q.hit ? T - 0.06 : 0.1, z0 = q.hit ? -0.03 : 0.08, top = u => h * q.heu * (0.86 + 0.16 * Math.sin(u * 3.1 + sd) + 0.07 * Math.sin(u * 9 + sd * 2) - 0.12 * u * u);
+      const pt = (i, j) => { const u = i / nx * 2 - 1, v = j / ny, k = Math.sin(i * 2.3 + j * 1.7 + sd) * 0.5 + Math.sin(i * 5.1 - j * 3.3 + sd) * 0.5; return [u * W, Math.min(h - 0.02, top(u) * Math.sin(v * 1.571) + k * 0.018 * (j ? 1 : 0)), z0 - D * (1 - Math.cos(v * 1.571)) + k * 0.03 + (rn() - 0.5) * 0.012]; }, G = [], t = new THREE.Color();
+      for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) G.push(pt(i, j)); const g = new THREE.BufferGeometry(), ix = []; for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const a = j * (nx + 1) + i; ix.push(a, a + 1, a + nx + 1, a + 1, a + nx + 2, a + nx + 1); }
+      g.setAttribute('position', new THREE.Float32BufferAttribute(G.flat(), 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(G.length * 2), 2)); g.setIndex(ix); g.computeVertexNormals(); L.add.call(b, 'hay', g, { colorAt: (x, y, z) => heufarbe(t, x, y, z) });
+      b.straws(Math.round(w * h * 95), () => { const p = G[Math.floor(rn() * G.length)]; return [[clamp(p[0] + (rn() - 0.5) * 0.1, -W + 0.04, W - 0.04), p[1], p[2] + 0.01], [0, 0.5, 0.8]]; });
+      b.straws(Math.round(w * 26), () => [[(rn() * 2 - 1) * W * 0.94, 0.01, Z + 0.02 + rn() * 0.05], [0, -0.5, 0.7]]);
+    });
     b.push(q.M, () => {
       if (q.tuer) {
         const c = o.c || 0x5c3d24, gr = w > 1.7, n = Math.max(3, Math.round(w / 0.17)), s = w / n, lz = -D + 0.03, J = gr ? 0.17 : 0.13;
@@ -581,7 +624,7 @@ const Bau = (() => {
     const K = o.cs || [0x4d7f34, 0x3f6e2c, 0x5a8c3c, 0x6a9a44], sy = o.sy || 1;
     if (!this.det) return L.ball.call(this, 'plain', R, x, y, z, { sy, c: o.c || K[0], detail: o.detail || 0 });
     const r = this.rnd, n = o.n || 60, s = o.s || 0.12;
-    if (R > 0.6) L.ball.call(this, 'plain', R * 0.8, x, y, z, { sy, c: 0x24391a, detail: 1 });
+    if (R > 0.6) { const g = new THREE.IcosahedronGeometry(R * 0.74, 2), p = g.attributes.position, kc = new THREE.Color(), k0 = C(0x1f3018), k1 = C(0x3a5226); for (let i = 0; i < p.count; i++) { const f = 0.94 + 0.10 * Math.sin(p.getX(i) * 7 + x * 9) * Math.sin(p.getY(i) * 8 + p.getZ(i) * 6 + z * 5); p.setXYZ(i, p.getX(i) * f, p.getY(i) * f, p.getZ(i) * f); } L.add.call(this, 'leaf', g, { x, y, z, sy, colorAt: (X, Y) => kc.copy(k0).lerp(k1, clamp((Y - y) / R * 0.6 + 0.4, 0, 1)) }); }
     for (let i = 0; i < n; i++) { const u = r() * 2 - 1, a = r() * TAU, q = Math.sqrt(1 - u * u), d = [Math.cos(a) * q, u, Math.sin(a) * q], k = R * (0.78 + r() * 0.3), p = [x + d[0] * k, y + d[1] * k * sy, z + d[2] * k], e = [r() - 0.5, r() - 0.6, r() - 0.5], m = Math.hypot(...e), D = e.map(v => v / m * s * (0.7 + r() * 0.6)), W = [D[2] * 0.6, 0, -D[0] * 0.6], N = [d[0], d[1] * 0.6 + 0.5, d[2]];
       this.face('leaf', [p.map((v, j) => v - D[j]), p.map((v, j) => v + W[j] + (j === 1 ? s * 0.15 : 0)), p.map((v, j) => v + D[j]), p.map((v, j) => v - W[j] + (j === 1 ? s * 0.15 : 0))], K[Math.floor(r() * K.length)], { nn: [N, N, N, N], f: 0.72 + 0.4 * (u * 0.5 + 0.5) + r() * 0.12 }); }
     return this;
@@ -755,5 +798,16 @@ const Bau = (() => {
     const old = Q; if ((q.det >= 2) !== (old.det >= 2)) setTimeout(() => Bus.emit('bau:stufe'), 0); Q = { det: q.det, far: q === QUALITY.ultra ? 120 : 45, near: q === QUALITY.ultra ? 40 : 26 };
     if (q.det >= 2 && old.det < 2 && typeof Sim !== 'undefined' && Sim.S) for (const b of Sim.S.buildings) if (!b.host) Gfx.remodel(b.id);
   });
-  return { on, part, mesh, lod, reveal, cached, own, geranien, shingles };
+  // Freistehender Heuhaufen (Halbmesser 1): unregelmäßige Kuppe, unten auslaufend, ab „Hoch“ mit abstehenden Halmen und einem Kranz loser Halme am Boden
+  function heuhaufen(b, c) {
+    const fein = Q.det >= 2, g = new THREE.IcosahedronGeometry(1, fein ? 5 : 3), p = g.attributes.position, t = new THREE.Color(), r = mulberry32(5);
+    const form = (x, y, z) => { const a = Math.atan2(z, x), u = Math.max(y, -0.15), q = Math.hypot(x, z), m = 1 + 0.07 * Math.sin(a * 3 + 1) + 0.05 * Math.sin(a * 5 - u * 4) + 0.035 * Math.sin(a * 11 + u * 9), f = q > 1e-4 ? (Math.pow(q, 0.9) * 1.06 + 0.16 * Math.max(0, 0.35 - u)) * m / q : 0; return [x * f, u * (1.30 + 0.10 * Math.sin(x * 4 + z * 3)) + 0.04, z * f]; };
+    for (let i = 0; i < p.count; i++) { const v = form(p.getX(i), p.getY(i), p.getZ(i)); p.setXYZ(i, v[0], v[1], v[2]); } g.computeVertexNormals();
+    if (!fein) return L.add.call(b, 'plain', g, { c });
+    const n = g.attributes.normal, acc = {}, key = i => p.getX(i).toFixed(3) + p.getY(i).toFixed(3) + p.getZ(i).toFixed(3); for (let i = 0; i < p.count; i++) { const a = acc[key(i)] || (acc[key(i)] = [0, 0, 0]); a[0] += n.getX(i); a[1] += n.getY(i); a[2] += n.getZ(i); } for (let i = 0; i < p.count; i++) { const a = acc[key(i)], l = 1 / Math.hypot(...a); n.setXYZ(i, a[0] * l, a[1] * l, a[2] * l); }
+    L.add.call(b, 'hay', g, { colorAt: (x, y, z) => heufarbe(t, x, y, z).multiplyScalar(0.62 + 0.42 * clamp(y * 1.4, 0, 1)) }); const old = b.rnd; b.rnd = r;
+    b.straws(620, () => { const y = Math.pow(r(), 1.3) * 0.98 - 0.02, a = r() * TAU, q = Math.sqrt(1 - y * y); return [form(Math.cos(a) * q, y, Math.sin(a) * q), [Math.cos(a) * q, y * 0.8 + 0.1, Math.sin(a) * q]]; });
+    b.straws(240, () => { const a = r() * TAU, q = 1.05 + r() * r() * 0.5; return [[Math.cos(a) * q, 0.03 + r() * 0.04, Math.sin(a) * q], [Math.cos(a) * 0.4, 0.3, Math.sin(a) * 0.4]]; }); b.rnd = old; return b;
+  }
+  return { on, part, mesh, lod, reveal, cached, own, geranien, shingles, heuhaufen };
 })();

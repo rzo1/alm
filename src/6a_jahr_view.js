@@ -42,9 +42,7 @@
   const piles = new Map();
   function pileOf(b) {
     let o = piles.get(b.id); if (o) return o;
-    const g = part(m => {
-      m.ball('plain', 1, 0, 0.45, 0, { sy: 0.95, c: HAY, detail: 2 }); m.ball('plain', 0.62, 0.35, 0.95, 0.1, { c: HAY2, detail: 1 }); m.ball('plain', 0.5, -0.5, 0.25, 0.4, { sy: 0.7, c: HAY2, detail: 1 });
-    });
+    const g = part(m => Bau.heuhaufen(m, HAY));
     const pole = part(m => { m.cyl('wood', 0.05, 0.07, 2.6, 0, -0.2, 0, { c: 0x5a4330, seg: 6 }); for (const y of [0.7, 1.3, 1.9]) m.box('wood', 0.9, 0.05, 0.05, 0, y, 0, { c: 0x6b4c30, ry: y * 2 }); });
     const p = Sim.localToWorld(b, 2.25, 3.5), y = Terrain.h(p[0], p[1]);
     g.position.set(p[0], y, p[1]); pole.position.set(p[0], y, p[1]); g.scale.setScalar(0.01);
@@ -66,7 +64,7 @@
   }
 
   Gfx.hooks.reset.push(() => { for (const id of Array.from(piles.keys())) dropPile(id); });
-  Bus.on('building:remove', b => dropPile(b.id));
+  Bus.on('building:remove', b => dropPile(b.id)); Bus.on('bau:stufe', () => { for (const id of Array.from(piles.keys())) dropPile(id); });
   Gfx.hooks.update.push((S, dt) => {
     if (!S.jahr) return;
     const time = GfxCore.U.uTime.value, on = Y.active();
