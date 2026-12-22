@@ -11,7 +11,7 @@ const Bau = (() => {
   for (const k of ['box', 'cyl', 'ball', 'add', 'beam', 'roof', 'gable', 'house', 'stones', 'window', 'door', 'chimney', 'balcony', 'woodpile', 'barrel', 'milkcan']) L[k] = P[k];
   const HAY = new Set([0xd2b45c, 0xcdb056, 0xd6ba62, 0xc9ab52, 0xb89c4a, 0xd2bb72, 0xbfa45a, 0xd9b45a, 0xa8935a]), WATER = new Set([0x4d7f94, 0x5d7f95, 0x6fa3b8]), FUGE = new Set([0x1d1610, 0x241a12, 0x120d09]);
   const CHEESE = new Set([0xf0dc8a, 0xe0c060, 0xf0c95a]), BELL = 0xc9a23a;
-  let Q = { det: 0 };
+  let Q = { det: 0, far: 92, near: 40 };
   const on = o => Q.det >= 2 && !o.plain;
   const mat4 = p => new THREE.Matrix4().compose(new THREE.Vector3(p.x || 0, p.y || 0, p.z || 0), p.q || new THREE.Quaternion().setFromEuler(new THREE.Euler(p.rx || 0, p.ry || 0, p.rz || 0, 'YXZ')), new THREE.Vector3(p.sx || 1, p.sy || 1, p.sz || 1));
   const shift = (x, y, z) => new THREE.Matrix4().makeTranslation(x, y, z), turn = (a, x, y, z) => new THREE.Matrix4().makeRotationY(a).setPosition(x || 0, y || 0, z || 0);
@@ -707,7 +707,7 @@ const Bau = (() => {
   }
   const lodSet = (m, T) => { if (m.userData.T !== T) { m.userData.T = T; range(m); } };
   function lod(g, cam) {
-    const d = Math.hypot(cam.position.x - g.position.x, cam.position.y - g.position.y, cam.position.z - g.position.z), old = g.userData.T || 0, far = Q.far, ruck = old === 2 ? 0.93 : 1, near = old ? 44 : 48;
+    const d = Math.hypot(cam.position.x - g.position.x, cam.position.y - g.position.y, cam.position.z - g.position.z), old = g.userData.T || 0, far = Q.far, ruck = old === 2 ? 0.93 : 1, near = Q.near * (old ? 0.92 : 1);
     const T = Q.det < 2 || d > far * ruck ? 2 : d > near ? 1 : 0; g.userData.T = T;
     for (const c of g.children) { if (c.userData.lod) lodSet(c, T); else if (c.isGroup) for (const m of c.children) if (m.userData.lod) lodSet(m, T); }
   }
@@ -746,13 +746,13 @@ const Bau = (() => {
   }
   // Vorhänge liegen im selben Netz wie das Glas und lassen nachts das Licht durch
   function scheiben(m) {
-    m.vertexColors = true; m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n{ float vh = step(2., vColor.r); roughnessFactor = mix(roughnessFactor, 0.9, vh); }').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n{ float vh = step(2., vColor.r); totalEmissiveRadiance *= 1. - 0.38*vh; }'); };
+    const glas = m.onBeforeCompile; m.vertexColors = true; m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n{ float vh = step(2., vColor.r); roughnessFactor = mix(roughnessFactor, 0.9, vh); }').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n{ float vh = step(2., vColor.r); totalEmissiveRadiance *= 1. - 0.38*vh; }'); glas.call(m, sh); };   // danach das spiegelnde Glas aus 34_models.js
     m.customProgramCacheKey = () => 'alm-scheibe';
   }
   const init = Models.initMaterials; Models.initMaterials = () => { const M = init(); M.water = wasser(); scheiben(M.window); return M; };
   Models.lodSet = lodSet;
   Bus.on('quality', q => {
-    const old = Q; if ((q.det >= 2) !== (old.det >= 2)) setTimeout(() => Bus.emit('bau:stufe'), 0); Q = { det: q.det, far: q === QUALITY.ultra ? 135 : 92 };
+    const old = Q; if ((q.det >= 2) !== (old.det >= 2)) setTimeout(() => Bus.emit('bau:stufe'), 0); Q = { det: q.det, far: q === QUALITY.ultra ? 120 : 45, near: q === QUALITY.ultra ? 40 : 26 };
     if (q.det >= 2 && old.det < 2 && typeof Sim !== 'undefined' && Sim.S) for (const b of Sim.S.buildings) if (!b.host) Gfx.remodel(b.id);
   });
   return { on, part, mesh, lod, reveal, cached, own, geranien, shingles };

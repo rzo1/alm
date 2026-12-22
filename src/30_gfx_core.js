@@ -5,12 +5,12 @@
 // ---------------------------------------------------------------------------
 // det = Detailgrad der Shader: 0 = schlank (wie die frühere Fassung, Bäume ohne Alpha-Test), 1 = Detailnormalen am Boden, Wolkenschatten,
 // 2 = zusätzlich volle Himmelsqualität. tree = Detailstufe der Nadelbäume in der Nähe (0 = fein … 2 = grob), ab treeFar Metern
-// Abstand eine Stufe gröber, ab dem 2,7-Fachen zwei; blades = Halme je Grasbüschel; rock = fein unterteilte Felsen. Teure Effekte hängen an ao/dof/bloom/fxaa/det – „Niedrig“ bleibt billig.
+// Abstand eine Stufe gröber, ab dem 2,7-Fachen zwei; blades = Halme je Grasbüschel; rock = fein unterteilte Felsen; msaa = Abtastungen je Bildpunkt. Teure Effekte hängen an ao/dof/bloom/fxaa/det – „Niedrig“ bleibt billig.
 const QUALITY = {
-  low:    { name: 'Niedrig', px: 1,    shadow: 1024, grass: 9000,  grassW: 90,  flowers: 1200, trees: 0.4, ao: 0, dof: 0, bloom: 0, fxaa: 0, rain: 1200, det: 0, tree: 2, treeFar: 0,   blades: 6, rock: 0 },
-  medium: { name: 'Mittel',  px: 1,    shadow: 2048, grass: 26000, grassW: 120, flowers: 3500, trees: 0.7, ao: 0, dof: 0, bloom: 1, fxaa: 1, rain: 2500, det: 1, tree: 1, treeFar: 20,  blades: 6, rock: 0 },
-  high:   { name: 'Hoch',    px: 1.5,  shadow: 2048, grass: 52000, grassW: 150, flowers: 6500, trees: 1,   ao: 1, dof: 1, bloom: 1, fxaa: 1, rain: 4000, det: 2, tree: 1, treeFar: 40,  blades: 7, rock: 0 },
-  ultra:  { name: 'Ultra',   px: 2,    shadow: 4096, grass: 90000, grassW: 170, flowers: 11000, trees: 1,  ao: 1, dof: 1, bloom: 1, fxaa: 1, rain: 6000, det: 2, tree: 0, treeFar: 110, blades: 8, rock: 1 },
+  low:    { name: 'Niedrig', px: 1,    shadow: 1024, grass: 9000,  grassW: 90,  flowers: 1200, trees: 0.4, ao: 0, dof: 0, bloom: 0, fxaa: 0, rain: 1200, det: 0, tree: 2, treeFar: 0,   blades: 6, rock: 0, msaa: 0 },
+  medium: { name: 'Mittel',  px: 1,    shadow: 2048, grass: 26000, grassW: 120, flowers: 3500, trees: 0.7, ao: 0, dof: 0, bloom: 1, fxaa: 1, rain: 2500, det: 1, tree: 1, treeFar: 20,  blades: 6, rock: 0, msaa: 0 },
+  high:   { name: 'Hoch',    px: 1.5,  shadow: 2048, grass: 52000, grassW: 150, flowers: 6500, trees: 1,   ao: 1, dof: 1, bloom: 1, fxaa: 1, rain: 4000, det: 2, tree: 1, treeFar: 40,  blades: 7, rock: 0, msaa: 0 },
+  ultra:  { name: 'Ultra',   px: 2,    shadow: 4096, grass: 90000, grassW: 170, flowers: 11000, trees: 1,  ao: 1, dof: 1, bloom: 1, fxaa: 1, rain: 6000, det: 2, tree: 0, treeFar: 110, blades: 8, rock: 1, msaa: 2 },
 };
 
 const GLSL_NOISE = `
@@ -38,28 +38,35 @@ float cloudN(vec2 uv){ vec2 w = vec2(vnoise(uv*0.7+3.1), vnoise(uv*0.7+7.7))-0.5
 
 // Weiche Sonnenschatten mit wachsendem Halbschatten (ab „Hoch“): Am Fuß einer Hütte ist die Kante scharf, am Schatten eines Wipfels weich.
 // Der Zweig hängt an shadowRadius – 0 (Niedrig/Mittel) nimmt den bisherigen 3×3-Filter von three.js. shadowRadius = Halbschatten in uv je
-// Tiefeneinheit der Schattenkarte (setzt updateEnvironment aus Ausschnitt und Bewölkung).
+// Tiefeneinheit der Schattenkarte (setzt updateEnvironment aus Ausschnitt und Bewölkung). Nur Materialien mit ALM_WEICHSCHATTEN
+// (das Gelände, auf dem man Halbschatten sieht) rechnen ihn; Häuser, Figuren, Halme und Nadeln bleiben beim 3×3-Filter – das spart viel.
 {
   const C = THREE.ShaderChunk, key = 'shadowmap_pars_fragment', soft = '#elif defined( SHADOWMAP_TYPE_PCF_SOFT )', vsm = '#elif defined( SHADOWMAP_TYPE_VSM )';
   const src = C[key], iS = src.indexOf(soft, src.indexOf('float getShadow(')), iV = src.indexOf(vsm, iS);
   if (iS > 0 && iV > 0) C[key] = (src.slice(0, iS) + soft + `
-      if ( shadowRadius > 0.0 ) shadow = almSoftShadow( shadowMap, 1.0 / shadowMapSize, shadowRadius, shadowCoord.xyz ); else {`
+      #ifdef ALM_WEICHSCHATTEN
+      float almK = shadowRadius*clamp( 2.2 - 0.02/gl_FragCoord.w, 0.0, 1.0 );   // ab 60 m schmaler, ab 110 m Kamerabstand der einfache Filter
+      if ( almK > 0.0 ) shadow = almSoftShadow( shadowMap, 1.0 / shadowMapSize, almK, shadowCoord.xyz ); else
+      #endif
+      {`
     + src.slice(iS + soft.length, iV) + '}\n' + src.slice(iV)).replace('float getShadow(', `
+    int shadowMapN( vec2 tx ) { return tx.x > 0.0004 ? 7 : 10; }   // 2048er-Karte (Hoch) 7 Proben, 4096er (Ultra) 10
     float almSoftShadow( sampler2D sm, vec2 tx, float k, vec3 c ) {
       float a = fract( 52.9829189*fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) )*6.2831853;
       vec2 r0 = vec2( cos( a ), sin( a ) ), d = r0; float smax = max( k*0.02, tx.x*3.0 ), zb = 0.0, nb = 0.0;
-      for ( int i = 0; i < 7; i ++ ) {          // Abstand der Verdecker schätzen
-        float z = unpackRGBAToDepth( texture2D( sm, c.xy + d*smax*sqrt( ( float( i ) + 0.35 )/7.0 ) ) );
+      int ns = shadowMapN( tx ), nz = ns/2; for ( int i = 0; i < nz; i ++ ) {          // Abstand der Verdecker schätzen
+        float z = unpackRGBAToDepth( texture2D( sm, c.xy + d*smax*sqrt( ( float( i ) + 0.35 )/float( nz ) ) ) );
         if ( z < c.z ) { zb += z; nb += 1.0; }
         d = mat2( -0.7373688, 0.6754903, -0.6754903, -0.7373688 )*d;
       }
       if ( nb < 0.5 ) return 1.0;
+      if ( nb > float( nz ) - 0.5 ) return 0.0;   // ringsum verdeckt: Kernschatten, der engere Filter fände auch nichts anderes
       float rad = clamp( ( c.z - zb/nb )*k, tx.x*1.3, smax ), s = 0.0; d = r0;
-      for ( int i = 0; i < 14; i ++ ) {
-        s += step( c.z, unpackRGBAToDepth( texture2D( sm, c.xy + d*rad*sqrt( ( float( i ) + 0.5 )/14.0 ) ) ) );
+      for ( int i = 0; i < ns; i ++ ) {
+        s += step( c.z, unpackRGBAToDepth( texture2D( sm, c.xy + d*rad*sqrt( ( float( i ) + 0.5 )/float( ns ) ) ) ) );
         d = mat2( -0.7373688, 0.6754903, -0.6754903, -0.7373688 )*d;
       }
-      return s/14.0;
+      return s/float( ns );
     }
     float getShadow(`);
   // Die Umgebungskarte liefert nur Glanz (Metall, Glas, nasse Flächen); das Himmelslicht auf matten Flächen kommt für alle Materialien,
@@ -101,7 +108,7 @@ const GfxCore = (() => {
 
     // Himmel
     skyMat = new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false, depthTest: false, defines: { CL_OCT: 5, SKY_HI: 1 },
+      side: THREE.BackSide, depthWrite: false, defines: { CL_OCT: 5, SKY_HI: 1 },
       uniforms: { uTime: U.uTime, uSunDir: U.uSunDir, uSunPos: { value: new THREE.Vector3(0, 1, 0) }, uZen: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uSunCol: { value: new THREE.Color() },
         uCover: { value: 0.2 }, uDark: { value: 0 }, uNight: U.uNight, uCloudLit: { value: new THREE.Color() }, uCloudShade: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() },
         uMoonDir: { value: new THREE.Vector3(0, 1, 0) }, uFlash: { value: 0 }, uCloudOff: { value: new THREE.Vector2() } },
@@ -168,7 +175,8 @@ const GfxCore = (() => {
         }`,
     });
     sky = new THREE.Mesh(new THREE.SphereGeometry(4000, 32, 16), skyMat);
-    sky.frustumCulled = false; sky.renderOrder = -1000; scene.add(sky);
+    sky.frustumCulled = false; sky.renderOrder = 2;   // zuletzt unter den deckenden Netzen, auf der fernsten Tiefe: nur wo wirklich Himmel ist, wird gerechnet
+    scene.add(sky);
 
     initPost(); initEnvMap();
     Bus.on('state:new', () => { daySnap = true; });   // neuer/geladener Spielstand: Sonnenlauf sofort passend
@@ -196,20 +204,23 @@ const GfxCore = (() => {
       // immer auf Bildpunktmitten auswerten: sonst passen Tiefe und Lage nicht zusammen und flache Flächen bekommen Streifen
       vec3 posAt(vec2 uv){ return viewPos((floor(uv/uDTexel)+0.5)*uDTexel); }
       void main(){
-        vec3 p = posAt(vUv); float dist = -p.z;
+        // Die Mitte eines halb aufgelösten Bildpunkts liegt genau auf der Grenze zweier Tiefenwerte: fest auf den linken unteren legen,
+        // sonst entscheidet der Rundungsfehler und ganze Zeilen bekommen eine falsche Normale (waagrechte Bänder)
+        vec2 u0 = (floor(vUv/uDTexel - 0.25)+0.5)*uDTexel;
+        vec3 p = posAt(u0); float dist = -p.z;
         float ign = fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
         float ao = 1., contact = 1., shaft = 1.;
         if (dist < 900.) {
           // Flächennormale aus dem jeweils näheren Nachbarn: keine falschen Normalen (Säume) an Kanten
-          vec3 xl = posAt(vUv - vec2(uDTexel.x, 0.)), xr = posAt(vUv + vec2(uDTexel.x, 0.)), yl = posAt(vUv - vec2(0., uDTexel.y)), yr = posAt(vUv + vec2(0., uDTexel.y));
+          vec3 xl = posAt(u0 - vec2(uDTexel.x, 0.)), xr = posAt(u0 + vec2(uDTexel.x, 0.)), yl = posAt(u0 - vec2(0., uDTexel.y)), yr = posAt(u0 + vec2(0., uDTexel.y));
           vec3 dx = abs(xl.z-p.z) < abs(xr.z-p.z) ? p-xl : xr-p, dy = abs(yl.z-p.z) < abs(yr.z-p.z) ? p-yl : yr-p;
           vec3 n = normalize(cross(dx, dy));
           // zwei Reichweiten in einer Spirale: innen feine Fugen (Dachtraufe, Zaunfuß), außen Hauswand und Waldrand
           float occ = 0., wsum = 0., R = 2.6, rs = min(R*uProjY*0.5/dist, 0.22), a = ign*6.2831853;
-          for (int i=0;i<14;i++){
-            float r = (float(i)+0.35+0.5*fract(ign*7.31))/14.; r *= r; a += 2.3999632;
+          for (int i=0;i<AO_N;i++){
+            float r = (float(i)+0.35+0.5*fract(ign*7.31))/float(AO_N); r *= r; a += 2.3999632;
             vec2 o = vec2(cos(a)*uRes.y/uRes.x, sin(a))*(r*rs + 0.0012);
-            vec3 v = posAt(vUv+o)-p; float dv = dot(v,v), rr = mix(0.6, R, r);
+            vec3 v = posAt(u0+o)-p; float dv = dot(v,v), rr = mix(0.6, R, r);
             float w = 1.-r*0.35;
             occ += w*max(0., dot(n, v)*inversesqrt(dv+1e-4) - 0.10 - dist*0.0006)*clamp(1.35 - dv/(rr*rr)*0.9, 0., 1.); wsum += w;
           }
@@ -225,10 +236,10 @@ const GfxCore = (() => {
         }
         if (uShaftK > 0.) {
           vec3 e = p*(min(dist, 170.)/dist), a0 = (uV2S*vec4(0.,0.,0.,1.)).xyz, a1 = (uV2S*vec4(e,1.)).xyz; float s = 0.;
-          for (int i=0;i<12;i++){ vec3 c = mix(a0, a1, (float(i)+ign)/12.);
+          for (int i=0;i<SH_N;i++){ vec3 c = mix(a0, a1, (float(i)+ign)/float(SH_N));
             bool inside = all(greaterThan(c.xy, vec2(0.))) && all(lessThan(c.xy, vec2(1.))) && c.z < 1.;
             s += inside ? step(c.z - 0.0006, unpackRGBAToDepth(texture2D(tShadow, c.xy))) : 0.8; }
-          shaft = s/12.;
+          shaft = s/float(SH_N);
         }
         gl_FragColor = vec4(ao, contact, shaft, min(dist, 4000.));
       }`, { tDepth: { value: null }, uProjInv: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2() }, uDTexel: { value: new THREE.Vector2() }, uProjY: { value: 1 }, uShaftK: { value: 0 }, uContactK: { value: 0 },
@@ -421,15 +432,20 @@ const GfxCore = (() => {
     envM.cube = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter });
     envM.cam = new THREE.CubeCamera(0.1, 50, envM.cube); envM.pm = new THREE.PMREMGenerator(renderer);
   }
+  // Nur Metall, Glas und Wasser spiegeln die Umgebungskarte – für Holz, Stein und Tuch wäre sie unsichtbar, kostete aber in jedem Bildpunkt
+  function setEnv(t) {
+    envM.on = !!t; const M = typeof Models !== 'undefined' && Models.M; if (!M) { envM.on = false; return; }
+    for (const k of ['metal', 'window', 'water']) if (M[k] && M[k].envMap !== t) { M[k].envMap = t; M[k].needsUpdate = true; }
+  }
   function updateEnvMap(dt) {
-    if (!quality.ao) { if (scene.environment) scene.environment = null; return; }
+    if (!quality.ao) { if (envM.on) setEnv(null); return; }
     envM.t -= dt; const u = envM.mat.uniforms, z = u.uZen.value, h = u.uHor.value, s = u.uSunPos.value;
     const sig = [z.r * 2, z.g * 2, z.b * 2, h.r, h.g, h.b, s.x * 0.7, s.y, u.uCover.value * 0.6];
-    if (scene.environment && (envM.t > 0 || !sig.some((v, i) => Math.abs(v - envM.sig[i]) > 0.03 + 0.05 * Math.abs(v)))) return;
+    if (envM.on && (envM.t > 0 || !sig.some((v, i) => Math.abs(v - envM.sig[i]) > 0.03 + 0.05 * Math.abs(v)))) return;
     envM.t = 1.5; envM.sig = sig;
     u.uGnd.value.setRGB(0.055, 0.085, 0.028).lerp(cB.setRGB(0.8, 0.86, 0.94), U.uSnowAmt.value * 0.85).multiply(cC.copy(U.uAmbCol.value).add(cA.copy(U.uSunCol.value).multiplyScalar(0.6)).multiplyScalar(0.318));
     const rt = renderer.getRenderTarget(); envM.cam.update(renderer, envM.scene); envM.rt = envM.pm.fromCubemap(envM.cube.texture, envM.rt); renderer.setRenderTarget(rt);
-    scene.environment = envM.rt.texture;
+    setEnv(envM.rt.texture);
   }
   // Lichtquellen für den Fenster- und Feuerschein: Lage aus den Netzen mit den Materialien „window“ und „fire“ ablesen (je Geometrie einmal),
   // die nächsten am Blickpunkt an den Auflösungs-Shader geben. Keine echten Punktlichter – sie kosteten in jedem Material Rechenzeit.
@@ -477,8 +493,8 @@ const GfxCore = (() => {
     const pw = Math.max(2, Math.floor(w * px)), ph = Math.max(2, Math.floor(h * px));
     [rtScene, rtAO, rtAO2, rtComp, rtLDR, ...bloomRT].forEach(r => r && r.dispose());
     const hf = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false };
-    // Kantenglättung ab „Hoch“: echtes MSAA für Dachkanten, Zäune und Halme (auf hochauflösenden Schirmen genügen zwei Proben), danach FXAA
-    rtScene = new THREE.WebGLRenderTarget(pw, ph, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, samples: quality.ao ? (px < 1.4 ? 4 : 2) : 0 });
+    // Kantenglättung: auf „Ultra“ zweifaches MSAA für Dachkanten, Zäune und Halme, danach FXAA; „Hoch“ verlässt sich auf FXAA
+    rtScene = new THREE.WebGLRenderTarget(pw, ph, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, samples: quality.msaa });
     rtScene.depthTexture = new THREE.DepthTexture(pw, ph, THREE.UnsignedIntType);
     rtScene.depthTexture.minFilter = rtScene.depthTexture.magFilter = THREE.NearestFilter;
     const aw = quality.ao ? pw >> 1 : 2, ah = quality.ao ? ph >> 1 : 2, nf = { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false };
@@ -499,6 +515,7 @@ const GfxCore = (() => {
     skyMat.defines = quality.det ? { CL_OCT: 5, SKY_HI: quality.det } : { CL_OCT: 5, CL_FAST: 1 }; skyMat.needsUpdate = true;
     mResolve.defines = quality.det ? { CL_OCT: 3, CLOUD_SH: 1 } : {}; mResolve.needsUpdate = true;
     if (quality.ao) { mResolve.defines.HQ = 1; mResolve.defines.NL = quality.det > 1 && quality.px >= 2 ? NL_MAX : 14; }
+    mAO.defines = quality.px >= 2 ? { AO_N: 14, SH_N: 12 } : { AO_N: 9, SH_N: 6 }; mAO.needsUpdate = true;
     mFXAA.defines = quality.ao ? { SHARP: 1 } : {}; mFXAA.needsUpdate = true;
     resize(W, H);
     Bus.emit('quality', quality);

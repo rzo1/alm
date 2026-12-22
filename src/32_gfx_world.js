@@ -464,7 +464,12 @@ const GfxWorld = (() => {
         #ifdef T_HI
         // Detailtexturen: RG Neigung, B Höhe, A Tönung. tG sammelt die Neigung in Weltrichtungen; die Normale wird erst am Schluss gekippt.
         vec3 tG;
+        #ifdef T_GRAD
         vec4 det(sampler2D t, vec2 p, vec2 dx, vec2 dy, float s){ return textureGrad(t, p*s, dx*s, dy*s); }
+        #else
+        // „Hoch“: Verkleinerungsstufe einmal je Abfrage aus der Bildpunktgröße – ohne anisotrope Filterung, dafür viel billiger
+        vec4 det(sampler2D t, vec2 p, vec2 dx, vec2 dy, float s){ return textureLod(t, p*s, 0.25*log2(max(dot(dx,dx)*dot(dy,dy), 1e-20)) + log2(s*1024.) - 0.35); }
+        #endif
         vec2 slp(vec4 a){ return a.rg*2. - 1.; }
         vec2 rockTri(vec3 p, vec3 dx, vec3 dy, vec3 w, float s, inout vec3 g, float k){
           vec2 r = vec2(0.);
@@ -487,11 +492,14 @@ const GfxWorld = (() => {
           #ifdef T_HI
           tG = vec3(0.);
           vec4 tf = det(uDTurf, wp.xz, wdx.xz, wdy.xz, 0.27), tf2 = det(uDTurf, mat2(0.8,0.6,-0.6,0.8)*wp.xz, mat2(0.8,0.6,-0.6,0.8)*wdx.xz, mat2(0.8,0.6,-0.6,0.8)*wdy.xz, 0.071);
-          vec4 gv = det(uDGrav, wp.xz, wdx.xz, wdy.xz, 0.31), gv2 = det(uDGrav, wp.zx, wdx.zx, wdy.zx, 0.067);
+          vec4 gv = vec4(0.5), gv2 = gv, mk0 = texture2D(uMaskTex, wp.xz/uMapW+0.5);
+          float fanN = slope > 0.03 ? texture2D(uNoiseTex, wp.xz*0.0061 + 0.13).g*0.7 + n2*0.32 + smoothstep(0.10, 0.30, slope)*0.22 : 0.;
+          bool gvl = fanN > 0.55 || mk0.g > 0.01 || uLand > 0.5;                          // Geröll nur dort abtasten, wo es vorkommt (Hang, Ufer, Hochgebirge)
+          if (gvl) { gv = det(uDGrav, wp.xz, wdx.xz, wdy.xz, 0.31); gv2 = det(uDGrav, wp.zx, wdx.zx, wdy.zx, 0.067); }
           float ste = smoothstep(0.17, 0.21, slope);
           if (ste > 0.) {   // steile Böschungen: Narbe und Geröll von der Seite projizieren, sonst zögen sie Schlieren
             bool xz = n.z*n.z > n.x*n.x; vec2 q = xz ? wp.xy : wp.zy, qx = xz ? wdx.xy : wdx.zy, qy = xz ? wdy.xy : wdy.zy;
-            tf = mix(tf, det(uDTurf, q, qx, qy, 0.27), ste); gv = mix(gv, det(uDGrav, q, qx, qy, 0.31), ste); tf2 = mix(tf2, det(uDTurf, q, qx, qy, 0.071), ste);
+            tf = mix(tf, det(uDTurf, q, qx, qy, 0.27), ste); if (gvl) gv = mix(gv, det(uDGrav, q, qx, qy, 0.31), ste); tf2 = mix(tf2, det(uDTurf, q, qx, qy, 0.071), ste);
           }
           n5 = clamp((tf.a-0.5)*1.9 + 0.5, 0., 1.); n6 = clamp((tf2.a-0.5)*2.2 + 0.5, 0., 1.);
           #elif defined(T_DETAIL)
@@ -538,7 +546,7 @@ const GfxWorld = (() => {
           #ifdef T_HI
           vec3 rkG = vec3(0.);
           rockM = 0.;
-          if (slope > 0.10 || wp.y > 110.) {
+          if (slope + (n2-0.5)*0.16 > 0.125 || wp.y > 110.) {
             // Fels: gebankter Kalk aus drei Maßstäben (Handstück 8 m, Wandstufe 43 m, Bergflanke 260 m), jede Ebene von der Seite projiziert, zu der sie zeigt
             vec3 w = pow(abs(n), vec3(11.)); w /= w.x+w.y+w.z;
             vec2 r1 = rockTri(wp, wdx, wdy, w, 0.125, rkG, 0.95), r2 = rockTri(wp + vec3(0., n1*9., 0.), wdx, wdy, w, 0.023, rkG, 1.05);
@@ -549,7 +557,7 @@ const GfxWorld = (() => {
             float hz = n.z*n.z > n.x*n.x ? wp.x : wp.z;
             float bandT = texture2D(uNoiseTex, vec2(wp.y*0.021 + n1*0.9, n4*0.7)).g, run = textureGrad(uNoiseTex, vec2(hz*0.085 + n1*0.5, wp.y*0.006), vec2(0.004), vec2(0.004)).g;
             float tone = clamp(0.44 + (r1.y-0.5)*0.95 + (r2.y-0.5)*0.85 + (r3.y-0.5)*0.7 + (bandT-0.5)*0.34, 0., 1.);
-            rock = mix(vec3(0.085,0.083,0.080), vec3(0.385,0.365,0.325), tone);
+            rock = mix(vec3(0.075,0.073,0.071), vec3(0.285,0.270,0.243), tone);
             rock = mix(rock, rock*mix(vec3(0.90,0.98,1.08), vec3(1.16,1.0,0.80), smoothstep(0.35,0.7,bandT)), 0.45);
             rock *= mix(0.55, 1.06, smoothstep(0.16, 0.52, r1.x)) * mix(0.62, 1.08, smoothstep(0.2, 0.62, r2.x));                       // Fugen und Rücksprünge liegen im Schatten
             rock *= 1. - 0.17*smoothstep(0.56, 0.80, run + (r2.y-0.5)*0.2)*smoothstep(0.3, 0.55, slope);                                // dunkle Wasserstreifen
@@ -559,8 +567,8 @@ const GfxWorld = (() => {
           // Geröll und offene Erde am Übergang von der Wiese zum Fels
           #ifdef T_HI
           // Schuttfächer am Wandfuß: Zungen aus Geröll, die in der Fallrichtung ausfransen
-          float fan = smoothstep(0.55, 0.72, texture2D(uNoiseTex, wp.xz*0.0061 + 0.13).g*0.7 + n2*0.32 + smoothstep(0.10, 0.30, slope)*0.22)*smoothstep(0.07, 0.17, slope + (gv2.b-0.5)*0.08);
-          vec3 debris = mix(vec3(0.115,0.108,0.098), vec3(0.36,0.345,0.31), gv.a*0.55 + gv2.a*0.45)*(0.55+0.65*smoothstep(0.1,0.6,gv.b));
+          float fan = smoothstep(0.55, 0.72, fanN)*smoothstep(0.07, 0.17, slope + (gv2.b-0.5)*0.08);
+          vec3 debris = mix(vec3(0.095,0.089,0.081), vec3(0.265,0.253,0.228), gv.a*0.55 + gv2.a*0.45)*(0.55+0.65*smoothstep(0.1,0.6,gv.b));
           float debM = smoothstep(0.35, 0.65, fan + (gv.b-0.4)*0.5)*(1.-smoothstep(uMapH*4., uMapH*9., length(wp.xz))*0.5);
           g = mix(g, debris, debM); tG = mix(tG, vec3(slp(gv).x + slp(gv2).x, 0., slp(gv).y + slp(gv2).y)*0.6, debM);
           float scree = 0.;
@@ -580,7 +588,7 @@ const GfxWorld = (() => {
             // Waldboden: Nadelstreu
             #ifdef T_HI
             { float lit = smoothstep(0.15, 0.6, m.b + (n2-0.5)*0.5 + (tf2.a-0.5)*0.4)*(1.-rockM)*0.9*(uLand > 0.5 ? smoothstep(0.10, 0.05, slope) : 1.);   // im Hochgebirge meint die Maske am Hang „kein Gras“, nicht Waldboden
-              vec3 fl = mix(vec3(0.075,0.050,0.028), vec3(0.030,0.060,0.018), smoothstep(0.42, 0.62, n2*0.5 + tf2.b*0.5))*(0.35 + 1.25*tf.a);
+              vec3 fl = mix(vec3(0.075,0.050,0.028), vec3(0.034,0.050,0.019)*uSeasonT, smoothstep(0.42, 0.62, n2*0.5 + tf2.b*0.5))*(0.35 + 1.25*tf.a);
               col = mix(col, fl, lit); }
             m.r = pathMask(wp.xz, m.r);
             #else
@@ -590,7 +598,7 @@ const GfxWorld = (() => {
             float dm = smoothstep(0.30, 0.62, m.r*1.15 + (n3-0.5)*0.42 + (n5-0.5)*0.22);
             #ifdef T_HI
             dm = smoothstep(0.34, 0.66, m.r*1.12 + (n2-0.5)*0.75*(1.-smoothstep(0.75,1.,m.r)) + (n3-0.5)*0.30 + (tf.b-0.5)*0.55);
-            float wear = smoothstep(0.45, 0.95, m.r + (n2-0.5)*0.3); vec4 gd = det(uDGrav, wp.xz, wdx.xz, wdy.xz, 0.83); float peb = smoothstep(0.40, 0.50, gd.b + (n2-0.5)*0.42 + (tf2.b-0.5)*0.35 - 0.05*wear);
+            float wear = smoothstep(0.45, 0.95, m.r + (n2-0.5)*0.3); vec4 gd = m.r > 0.01 ? det(uDGrav, wp.xz, wdx.xz, wdy.xz, 0.83) : vec4(0.5); float peb = smoothstep(0.40, 0.50, gd.b + (n2-0.5)*0.42 + (tf2.b-0.5)*0.35 - 0.05*wear);
             #elif defined(T_DETAIL)
             float peb = smoothstep(0.84, 0.93, n5)*step(0.55, n6);
             #else
@@ -618,8 +626,8 @@ const GfxWorld = (() => {
             vec3 bed = mix(vec3(0.085,0.085,0.08), vec3(0.34,0.33,0.31), smoothstep(0.3, 0.75, n5)) * (0.55+0.8*n3);
             #ifdef T_HI
             { // Ufer: Steine in mehreren Größen, zum Wasser hin nass und dunkel, nach außen ein ausgefranster Übergang in die Wiese
-              float bm = smoothstep(0.22, 0.58, m.g + (gv.b-0.42)*0.55 + (n2-0.5)*0.35), wt = smoothstep(0.62, 0.98, m.g + (n3-0.5)*0.12), id = fract(gv.a*7.3);
-              bed = mix(vec3(0.10,0.098,0.09), vec3(0.40,0.39,0.36), gv.a)*mix(vec3(1.), mix(vec3(1.14,1.0,0.84), vec3(0.86,0.98,1.08), id), 0.55)*(0.42 + 0.75*smoothstep(0.05, 0.6, gv.b));
+              float bm = smoothstep(0.22, 0.58, m.g + (gv.b-0.42)*0.55 + (n2-0.5)*0.35)*smoothstep(0.01, 0.06, m.g), wt = smoothstep(0.62, 0.98, m.g + (n3-0.5)*0.12), id = fract(gv.a*7.3);
+              bed = mix(vec3(0.085,0.082,0.075), vec3(0.30,0.29,0.265), gv.a)*mix(vec3(1.), mix(vec3(1.14,1.0,0.84), vec3(0.86,0.98,1.08), id), 0.55)*(0.42 + 0.75*smoothstep(0.05, 0.6, gv.b));
               bed = mix(bed, bed*vec3(0.36,0.37,0.34), wt); bed = mix(bed, vec3(0.045,0.065,0.026), wt*smoothstep(0.55, 0.8, tf2.a)*0.5);
               col = mix(col, bed, bm); tRough = mix(tRough, mix(0.86, 0.22, wt), bm); tSky = max(tSky, bm*wt*0.28);
               tG = mix(tG, vec3(slp(gv).x, 0., slp(gv).y)*0.95 + vec3(slp(gv2).x, 0., slp(gv2).y)*0.4, bm); }
@@ -684,6 +692,9 @@ const GfxWorld = (() => {
             sc *= 0.93 + 0.07*n3;
           }
           col = mix(col, sc, snow);
+          #ifdef T_HI
+          tG *= 1.-0.6*snow;   // Schnee deckt die Narbe zu
+          #endif
           tRough = mix(tRough, 0.55, snow); tHgt *= 1.-snow*0.85;
           #ifdef T_HI
           tG *= (1.-snow*0.86)*(1.-0.8*uFresh);
@@ -720,7 +731,8 @@ const GfxWorld = (() => {
     const p1 = g1.attributes.position;
     for (let i = 0; i < p1.count; i++) p1.setY(i, Terrain.h(p1.getX(i), p1.getZ(i)));
     g1.computeVertexNormals();
-    const inner = terrainInner = new THREE.Mesh(g1, terrainMat); inner.receiveShadow = true; scene.add(inner);
+    const inner = terrainInner = new THREE.Mesh(g1, terrainMat); inner.receiveShadow = true; inner.renderOrder = 1;   // nach Halmen, Bäumen und Häusern: was sie verdecken, muss der teure Bodenshader nicht rechnen
+    scene.add(inner);
     // Zwischenring (Hochgebirge, Bergalm): Die Kamera darf dort über den Rand des Detailgitters hinaus zum Gipfel – ein 4-m-Netz von
     // RING m Breite ums Detailgitter ersetzt in diesem Gürtel die 16-m-Maschen des Panoramas. Innen liegt es auf den Randpunkten des
     // Detailgitters (eine abgesenkte Reihe darunter als Schürze), außen läuft es über drei Reihen auf die Panorama-Maschen zu (fugenlos).
@@ -743,7 +755,7 @@ const GfxWorld = (() => {
         ix.push(a, c, b, b, c, d);
       }
       const g3 = new THREE.BufferGeometry(); g3.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g3.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g3.setIndex(ix);
-      terrainRing = new THREE.Mesh(g3, terrainMat); terrainRing.receiveShadow = true; scene.add(terrainRing);
+      terrainRing = new THREE.Mesh(g3, terrainMat); terrainRing.receiveShadow = true; terrainRing.renderOrder = 1; scene.add(terrainRing);
     }
     // äußeres Bergpanorama
     const SEG = 176, EXT = 1408, g2 = new THREE.PlaneGeometry(EXT * 2, EXT * 2, SEG, SEG); g2.rotateX(-Math.PI / 2);
@@ -756,7 +768,7 @@ const GfxWorld = (() => {
     const idx = g2.index.array, keep = [];
     for (let i = 0; i < idx.length; i += 3) if (!(inside[idx[i]] && inside[idx[i + 1]] && inside[idx[i + 2]])) keep.push(idx[i], idx[i + 1], idx[i + 2]);
     g2.setIndex(keep); g2.computeVertexNormals();
-    const outer = terrainOuter = new THREE.Mesh(g2, terrainMat); outer.receiveShadow = true; scene.add(outer);
+    const outer = terrainOuter = new THREE.Mesh(g2, terrainMat); outer.receiveShadow = true; outer.renderOrder = 1; scene.add(outer);
 
     // Höhentextur für Gras
     const G = H * 2 + 1, data = new Uint16Array(G * G);
@@ -823,7 +835,7 @@ const GfxWorld = (() => {
           float path = max(d, 0.)*(1. + 1.1*(1.-max(V.y, 0.))), deep = 1.-exp(-path*3.0);
           vec3 body = mix(vec3(0.080,0.100,0.066), vec3(0.024,0.046,0.040), smoothstep(0.1, 0.85, deep))*lit*(0.85 + 0.35*n1.g);
           float turb = 1.-exp(-path*2.3);
-          if (uMilk > 0.5) { body = mix(vec3(0.26,0.31,0.28), vec3(0.30,0.42,0.41), deep)*lit*(0.75+0.5*n1.g); turb = 1.-exp(-path*11.); }
+          if (uMilk > 0.5) { body = mix(vec3(0.19,0.23,0.21), vec3(0.20,0.29,0.285), deep)*lit*(0.75+0.5*n1.g); turb = 1.-exp(-path*11.); }
           vec3 refl = mix(vec3(0.030,0.050,0.032)*lit, uSkyRefl*vec3(0.80,0.86,0.80)*(0.65+0.4*R.y), smoothstep(0.15, 0.80, R.y + (n1.r-0.5)*0.45));
           float spec = pow(max(dot(R,uSunDir),0.), mix(60., 260., fine));
           // Schaum: an Steinen und im Kehrwasser, auf Schwellen, als feiner Saum am Ufer – immer aufgerissen, nie als geschlossene Fläche
@@ -1010,7 +1022,7 @@ const GfxWorld = (() => {
     return attrGeo(pos, null, col, uv);
   }
   // Nahbereich ab „Hoch“: feine Halme und Rispen rund um den Blickpunkt, ausgestaltete Bäume nahe der Kamera, Unterwuchs (Reichweite in m)
-  const NEAR = { high: { grass: 26000, W: 40, stalks: 1500, blades: 6, trees: 36, R: 36, deco: 36 }, ultra: { grass: 52000, W: 46, stalks: 3000, blades: 7, trees: 64, R: 50, deco: 46 } };
+  const NEAR = { high: { grass: 17000, W: 36, stalks: 1500, blades: 6, trees: 36, R: 36, deco: 36 }, ultra: { grass: 52000, W: 46, stalks: 3000, blades: 7, trees: 64, R: 50, deco: 46 } };
   let grassMat, flowerMat, flowerG, nearMat, stalkMat, stalkG, nearGrass = null; const tuftG = {}, fineG = {};
   function buildGrass(q) {
     if (grass) { scene.remove(grass); grass.geometry.dispose(); scene.remove(flowers); flowers.geometry.dispose(); }
@@ -1338,7 +1350,8 @@ const GfxWorld = (() => {
     for (const m of rockMeshes) m.geometry = m.userData.lods[q.det > 1 ? 1 + q.rock : 0];
     for (const m of [rockMat, decoMeshes[5] && decoMeshes[5].material]) if (m) { if (q.det > 1) m.defines.T_HI = 1; else delete m.defines.T_HI; m.needsUpdate = true; }
     if (q.det) terrainMat.defines.T_DETAIL = 1; else delete terrainMat.defines.T_DETAIL;
-    if (q.det > 1) { const D = Natur.detailTextures(GfxCore.renderer); WU.uDRock.value = D[0].texture; WU.uDGrav.value = D[1].texture; WU.uDTurf.value = D[2].texture; terrainMat.defines.T_HI = 1; } else delete terrainMat.defines.T_HI;
+    if (q.det > 1) { const D = Natur.detailTextures(GfxCore.renderer); WU.uDRock.value = D[0].texture; WU.uDGrav.value = D[1].texture; WU.uDTurf.value = D[2].texture; terrainMat.defines.T_HI = terrainMat.defines.ALM_WEICHSCHATTEN = 1; } else { delete terrainMat.defines.T_HI; delete terrainMat.defines.ALM_WEICHSCHATTEN; }
+    if (GfxCore.qname === 'ultra') terrainMat.defines.T_GRAD = 1; else delete terrainMat.defines.T_GRAD;
     terrainMat.needsUpdate = true;
     if (q.det < 2) for (const m of decoMeshes) m.visible = false;
     decoAt = null; nearDirty = true; lodT = 0; treeLod();
@@ -1362,7 +1375,7 @@ const GfxWorld = (() => {
   }
   // Jahreszeit: Wiese färbt sich (Frühling frisch, Herbst gelb), Blumen blühen nur im Frühling und Sommer, die Lärchen werden
   // im Herbst golden und stehen im Winter kahl; die Schneegrenze sinkt und steigt allmählich statt zu springen.
-  const MEADOW = { fruehling: [0.88, 1.12, 0.8], sommer: [1, 1, 1], herbst: [1.75, 0.95, 0.5], winter: [0.95, 0.74, 0.5] },
+  const MEADOW = { fruehling: [0.88, 1.12, 0.8], sommer: [1, 1, 1], herbst: [1.62, 0.97, 0.58], winter: [0.95, 0.74, 0.5] },
     // Lärchennadeln: [r, g, b je Helligkeit, Anteil] – im Frühling hellgrün, im Herbst goldgelb, im Winter kahl (graubraunes Geäst)
     LARCH = { fruehling: [0.55, 1.2, 0.25, 0.8], sommer: [0.55, 1.2, 0.25, 0], herbst: [2.4, 1.75, 0.22, 1], winter: [0.9, 0.72, 0.5, 1] }, FLOWER = { fruehling: 1, sommer: 1, herbst: 0.22, winter: 0 };
   const LEAF = { fruehling: [1.25, 1.2, 0.9], sommer: [1, 1, 1], herbst: [3.4, 1.05, 0.75], winter: [2.0, 0.8, 0.9] };   // Farne braun, Heidelbeeren rot
