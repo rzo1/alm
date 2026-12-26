@@ -16,7 +16,7 @@ const RES = {
 const RES_ORDER = ['taler', 'bretter', 'proviant', 'milch', 'kaese', 'bergkaese', 'holunder', 'sirup'];
 
 const BUILDINGS = {
-  // levels: Ausbaustufen (überschreiben Werte des Grundgebäudes); annexSlots: so viele Betriebe lassen sich einbauen (siehe annexOf)
+  // levels: Ausbaustufen (überschreiben Werte des Grundgebäudes; nennt dessen desc eine Zahl, die sich ändert, bringt die Stufe eine eigene desc mit); annexSlots: so viele Betriebe lassen sich einbauen (siehe annexOf)
   // Jede Stufe: name, cost, time (Umbauzeit in Sekunden) und die Kennwerte, die sie ändert – gelesen wird immer über Sim.prop(b, 'wert').
   // Was eine Stufe bringt, zeigt das Infofenster aus diesen Kennwerten (Sim.ausbau.perks, 29_einbauten.js); notes = zusätzliche Stichpunkte.
   almhaus:     { name: 'Altes Almhaus', size: [10, 8], h: 6.5, fixed: true, housing: 2, comfort: 60, annexSlots: 1,
@@ -35,7 +35,7 @@ const BUILDINGS = {
                  desc: 'Der Holzknecht fällt Bäume in der Umgebung und sägt sie zu Brettern. Am besten nah am Wald bauen.' },
   wohnhuette:  { name: 'Wohnhütte', size: [7, 6], h: 5.5, cost: { bretter: 8 }, buildTime: 9, housing: 2, comfort: 100,
                  // annexNoise: Ein Betrieb im Wohnhaus stört (Lärm, Rauch) – je Einbau sinkt die Wohnlichkeit um so viele Punkte (× BUILDINGS.einbau.noise)
-                 levels: [{ name: 'Wohnhaus', cost: { bretter: 12 }, time: 10, housing: 4, annexSlots: 1, annexNoise: 8 }, { name: 'Großes Wohnhaus', cost: { bretter: 20, taler: 25 }, time: 14, housing: 6, annexSlots: 2 }],
+                 levels: [{ name: 'Wohnhaus', cost: { bretter: 12 }, time: 10, housing: 4, annexSlots: 1, annexNoise: 8, desc: 'Bietet mehr Knechten Platz als die einfache Wohnhütte. Neue Bewohner steigen aus dem Tal herauf.' }, { name: 'Großes Wohnhaus', cost: { bretter: 20, taler: 25 }, time: 14, housing: 6, annexSlots: 2 }],
                  desc: 'Bietet Platz für zwei Knechte. Neue Bewohner steigen aus dem Tal herauf.' },
   weide:       { name: 'Weide', size: [18, 14], h: 1.5, cost: { bretter: 6 }, buildTime: 5, open: true,
                  levels: [{ name: 'Weide mit Unterstand', cost: { bretter: 10 }, time: 8, milk: 1.15, calm: true }],
@@ -49,7 +49,7 @@ const BUILDINGS = {
                  levels: [{ name: 'Große Sennerei', cost: { bretter: 16, taler: 30 }, time: 12, batch: 2, maxWorkers: 3, notes: ['Großer Kessel: zwei Laibe je Arbeitsgang'] }],
                  desc: 'Im Kupferkessel wird aus zwei Kannen Milch ein Laib Käse. Kurze Wege zum Stall sparen Zeit.' },
   kaesekeller: { name: 'Käsekeller', size: [7, 7], h: 4, cost: { bretter: 10 }, buildTime: 9, slots: 8, annexOf: ['almhaus'], annexSlots: 1,
-                 levels: [{ name: 'Tiefer Käsekeller', cost: { bretter: 14, taler: 25 }, time: 12, slots: 14, ripen: 1.25, annexSlots: 2 }],
+                 levels: [{ name: 'Tiefer Käsekeller', cost: { bretter: 14, taler: 25 }, time: 12, slots: 14, ripen: 1.25, annexSlots: 2, desc: 'Im tiefen Keller reift Jungkäse schneller zu würzigem Bergkäse heran. Fasst deutlich mehr Laibe als der einfache Käsekeller.' }],
                  desc: 'Im kühlen Keller reift Jungkäse zu würzigem Bergkäse heran. Fasst acht Laibe.' },
   sudhuette:   { name: 'Sudhütte', size: [6, 5], h: 4.5, cost: { bretter: 8 }, buildTime: 8, worker: 'Sirupkocher', look: 'knecht', maxWorkers: 2,
                  levels: [{ name: 'Sudhaus', cost: { bretter: 12, taler: 20 }, time: 10, batch: 2, maxWorkers: 3, notes: ['Zweiter Kessel: zwei Körbe Holunder und zwei Flaschen Sirup je Gang'] }],

@@ -45,7 +45,8 @@ BUILDINGS.bruecke = { name: 'Brücke', size: [14, 4], h: 3.2, cost: { bretter: 1
 BUILDINGS.almhuette = { name: 'Almhütte', size: [8, 6], h: 5.5, cost: { bretter: 16 }, buildTime: 14, housing: 2, comfort: 90, almCenter: true,
   desc: 'Mittelpunkt einer neuen Alm: Stube für zwei Leute, Lager und Handelsplatz. In ihrem Umkreis darf wieder gebaut werden.' };
 // Ausbau statt Neubau: Die Almhütte lässt sich aufstocken und nimmt wie das Almhaus Betriebe als Einbau auf
-Object.assign(BUILDINGS.almhuette, { annexSlots: 1, levels: [{ name: 'Ausgebaute Almhütte', cost: { bretter: 16, taler: 20 }, time: 12, housing: 4, annexSlots: 2 }] });
+Object.assign(BUILDINGS.almhuette, { annexSlots: 1, levels: [{ name: 'Ausgebaute Almhütte', cost: { bretter: 16, taler: 20 }, time: 12, housing: 4, annexSlots: 2,
+  desc: 'Mittelpunkt dieser Alm: Stuben für mehr Leute, Lager und Handelsplatz. In ihrem Umkreis darf wieder gebaut werden.' }] });
 for (const t of ['sennerei', 'kaesekeller']) if (BUILDINGS[t].annexOf && !BUILDINGS[t].annexOf.includes('almhuette')) BUILDINGS[t].annexOf.push('almhuette');
 BUILD_ORDER.push('bruecke', 'almhuette');
 BUILDINGS.almhaus.almCenter = true;

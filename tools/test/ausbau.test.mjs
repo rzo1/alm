@@ -648,3 +648,23 @@ test('Einhof: Stallteil im Großen Wohnhaus und im Stattlichen Almhof – drei K
   assert.ok(S.cows.every(c => !c.stall || g.Sim.getB(c.stall)), 'keine Kuh hängt an einem Stall, den es nicht mehr gibt'); assert.equal(g.Sim.comfortOf(hut), 100);
   g.Sim.load(g.Sim.serialize()); g.run(30);
 });
+
+test('Beschreibung: nennt der Text des Grundgebäudes eine Größe, haben Ausbaustufe und kleiner Einbau einen eigenen (#20)', () => {
+  const g = boot(), Z = /\b(zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|zwölf|\d+)\b/i;
+  const REZEPT = ['sennerei'];   // „aus zwei Kannen Milch ein Laib Käse“ gilt in jeder Stufe
+  const text = (type, lvl, host) => g.Sim.prop({ type, lvl, host }, 'desc');
+  for (const t of Object.keys(g.BUILDINGS)) {
+    const d = g.BUILDINGS[t]; if (!Z.test(d.desc || '') || REZEPT.includes(t)) continue;
+    (d.levels || []).forEach((l, i) => assert.doesNotMatch(text(t, i + 1), Z, `${t}, Stufe ${l.name}: feste Zahl des Grundgebäudes`));
+    if (d.annex) assert.ok(d.annex.desc && !Z.test(d.annex.desc), `${t} als Einbau: feste Zahl des eigenen Gebäudes`);
+  }
+  // Berggasthaus bis zum Berghotel: „Vier Betten“ steht nur am einfachen Haus
+  assert.equal(g.BUILDINGS.wirtshaus.beds, 4); assert.match(text('wirtshaus', 0), /Vier Betten/);
+  for (const l of [1, 2]) { assert.doesNotMatch(text('wirtshaus', l), /Vier Betten/); assert.match(text('wirtshaus', l), /Mehr Betten/); }
+  assert.doesNotMatch(text('bruecke', 1), /Holzsteg/, 'die Steinbrücke ist kein Holzsteg');
+  // Einbau: klein, bis das Haus voll ausgebaut ist – dann volle Größe und der gewöhnliche Text; die Stichpunkte bleiben ohne Beschreibung
+  const h = rich({ unlocked: ['wirtshaus', 'lager_gaeste'] }), W = h.put('wirtshaus', 14, 34), L = h.Sim.addAnnex(W.id, 'lager_gaeste');
+  assert.equal(h.Sim.prop(L, 'beds'), 4); assert.doesNotMatch(h.Sim.prop(L, 'desc'), Z);
+  assert.ok(!h.Sim.ausbau.annexNotes('lager_gaeste', W).some(t => /Schlafplätze/.test(t)));
+  W.lvl = 2; assert.equal(h.Sim.prop(L, 'beds'), 6); assert.match(h.Sim.prop(L, 'desc'), /^Sechs /);
+});

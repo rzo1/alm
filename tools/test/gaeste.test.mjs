@@ -556,6 +556,41 @@ test('Bettenvergabe: Gäste schlafen im eigenen Gasthaus, erst wenn es voll ist 
   assert.ok(G.income(B).today - G.income(A).today >= lcap * g.BALANCE.gaeste.bedPrice - 6 * 40, 'das Bettgeld des Lagers liegt bei B');
 });
 
+test('Gasthaus mit eingebautem Matratzenlager: das Fenster zählt die Betten unterm eigenen Dach mit (#19)', () => {
+  const { g, A, B } = zweiHaeuser(), G = g.Sim.gaeste, S = g.S(), text = fenster(g), cap = g.Sim.prop(A, 'beds');
+  const L = g.Sim.addAnnex(A.id, 'lager_gaeste'); assert.ok(L);
+  assert.doesNotMatch(text(A), /eingebauten Matratzenlager/, 'solange gebaut wird, gibt es dort keine Betten');
+  L.prog = 1; const lcap = g.Sim.prop(L, 'beds'), alle = 2 * cap + lcap;
+  S.guests[0].bed = L.id;   // einer der drei liegt im Lager
+  assert.match(text(A), new RegExp(`Betten belegt 2 / ${cap} dazu im eingebauten Matratzenlager 1 / ${lcap} auf der ganzen Alm 3 / ${alle} `));
+  assert.match(text(B), new RegExp(`Betten belegt 0 / ${cap} auf der ganzen Alm 3 / ${alle} `)); assert.doesNotMatch(text(B), /eingebauten/, 'das Lager gehört zum anderen Haus');
+  // A ohne Wirt, B offen: das Lager vergibt weiter Betten, nur die des Hauses sind zu
+  const wA = A.worker, wB = B.worker; A.worker = null;
+  assert.match(text(A), new RegExp(`Betten noch 2 belegt · geschlossen .* dazu im eingebauten Matratzenlager 1 / ${lcap} auf der ganzen Alm 1 / ${cap + lcap} Ruf der Alm`));
+  // alle Häuser zu: beide Zeilen des Hauses nennen zusammen alle drei – keine Alm-Zeile, kein „1 / 0“
+  B.worker = null;
+  assert.match(text(A), /Betten noch 2 belegt · geschlossen .* dazu im eingebauten Matratzenlager noch 1 belegt Ruf der Alm/);
+  assert.match(text(B), /Alm: kein Haus offen noch 3 belegt/); assert.doesNotMatch(text(A), /\d+ \/ 0\b/);
+  // das Lager allein ist nicht nutzbar: sein Gast steht in der eigenen Zeile, nicht noch einmal unter „in geschlossenen Häusern“
+  A.worker = wA; B.worker = wB; L.prog = 0.5;
+  assert.match(text(A), new RegExp(`Betten belegt 2 / ${cap} dazu im eingebauten Matratzenlager noch 1 belegt auf der ganzen Alm 2 / ${2 * cap} Ruf der Alm`));
+  assert.match(text(B), /in geschlossenen Häusern noch 1 belegt/);
+});
+
+test('Matratzenlager ohne offenes Gasthaus: „bleibt leer“ steht nur da, wenn niemand mehr darin liegt (#21)', () => {
+  const { g, A, B } = zweiHaeuser(), S = g.S(), text = fenster(g), L = g.put('lager_gaeste', 30, 40), E = g.Sim.addAnnex(A.id, 'lager_gaeste'); E.prog = 1;
+  const offen = /Kein Berggasthaus|Ohne Berggasthaus/;
+  S.guests[0].bed = L.id; S.guests[1].bed = E.id; S.guests[2].bed = E.id;
+  for (const b of [L, E]) assert.doesNotMatch(text(b), offen, 'mit Wirt kein Hinweis');
+  A.worker = B.worker = null;   // beide Wirte fort: gebuchte Plätze bleiben belegt – frei stehend wie eingebaut
+  for (const [b, n] of [[L, 1], [E, 2]]) {
+    assert.match(text(b), new RegExp(`Schlafplätze belegt ${n} / ${g.Sim.prop(b, 'beds')} Kein Berggasthaus mit Wirt – es kommen keine neuen Gäste, noch ${n} belegt\\. `));
+    assert.doesNotMatch(text(b) + g.Sim.prop(b, 'desc'), /leer/);
+  }
+  for (const q of S.guests) q.bed = 0;
+  for (const b of [L, E]) assert.match(text(b), /Schlafplätze belegt 0 \/ \d+ Ohne Berggasthaus mit Wirt bleibt das Lager leer\./);
+});
+
 test('Feste: Eintritt steht als „davon Feste u. a.“ unter der Alm-Zeile – Häuser + Sonstiges = Alm, auch nach Laden und Abriss', () => {
   const { g, A, B } = zweiHaeuser(), G = g.Sim.gaeste, S = g.S(), text = fenster(g);
   const haus = G.income(A).today, summe = h => h.S().buildings.reduce((n, b) => n + h.Sim.gaeste.income(b).today, 0) + h.Sim.gaeste.sonstiges().today;

@@ -172,3 +172,27 @@ test('Almanach: Module tragen eigene Seiten nach; eine kaputte Seite reißt das 
   try { assert.match(A.render('kaputt', g.Sim.S), /Kaputt/); } finally { console.error = log; }
   assert.equal(A.render('gibtsnicht', g.Sim.S), A.render('grundlagen', g.Sim.S));
 });
+
+test('Missionsende: der Hinweis auf die vorgegebene Alm steht nur da, wenn es eine nächste Mission gibt (#28)', () => {
+  const box = { className: '', scrollTop: 0 }, tun = [];
+  const attrappe = new Proxy(function () {}, { get: (t, k) => k === Symbol.toPrimitive ? () => '' : attrappe, apply: () => attrappe, set: () => true });
+  const doc = { querySelector: q => q === '#modal-box' ? box : attrappe, querySelectorAll: () => [], getElementById: () => attrappe, createElement: () => attrappe, addEventListener() {} };
+  const UI = new Function('document', 'window', 'Bus', 'Seiten', 'Sound', 'Tex', readFileSync(new URL('60_ui.js', dir), 'utf8') + '\nreturn UI;')(
+    doc, {}, { on() {}, emit: (e, v) => tun.push([e, v]) }, { apply() {} }, attrappe, attrappe);
+  const v = { title: 'Geschafft', text: 'Text' }, seh = next => { UI.victory(v, [], next); return box.innerHTML; };
+  const mit = seh('Der erste Almsommer'), ohne = seh(null);
+  assert.match(mit, /nächste Mission beginnt mit einer vorgegebenen Alm/); assert.match(mit, /ersetzt sie diesen Spielstand/);
+  assert.doesNotMatch(ohne, /vorgegebenen Alm|ersetzt sie/);
+  // Der Hinweis nennt die Knöpfe so, wie sie heißen – und steht vor ihnen
+  const knopf = /data-v="endless">([^<]+)</.exec(mit)[1]; assert.ok(mit.includes(`„${knopf}“`));
+  assert.ok(mit.indexOf('v-keep') < mit.indexOf('data-v="next"'));
+  const menue = /data-m="export">([^<]+)</.exec(readFileSync(new URL('60_ui.js', dir), 'utf8'))[1]; assert.ok(mit.includes(`„${menue}“`));
+  // Dasselbe in jeder Sprache: Der Hinweis zitiert die übersetzte Beschriftung
+  const nackt = s => s.replace(/[\u00a0\u202f]/g, ' ');
+  for (const l of ['en', 'fr', 'it', 'gsw']) {
+    const d = JSON.parse(readFileSync(new URL(`i18n/${l}.json`, dir), 'utf8')), satz = k => nackt(d[Object.keys(d).find(q => q.startsWith(k))]);
+    assert.ok(satz('Willst du deine Alm behalten').includes(nackt(d[knopf])), l); assert.ok(satz('Startest du später eine Mission').includes(nackt(d[menue])), l);
+  }
+  // Die drei Wege bleiben, wie sie waren
+  for (const [html, wege] of [[mit, ['next', 'endless', 'menu']], [ohne, ['endless', 'menu']]]) assert.deepEqual([...html.matchAll(/data-v="(\w+)"/g)].map(m => m[1]), wege);
+});
