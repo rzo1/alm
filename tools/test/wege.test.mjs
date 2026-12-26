@@ -62,6 +62,22 @@ test('Alter Spielstand: Kühe im Trog kommen von selbst heraus, auch nachts; ebe
   w.lvl = 1; g.Bus.emit('building:upgraded', w); assert.ok(g.run(6, () => !S.cows.some(c => im(c, TROG2))) >= 0, 'macht dem Unterstand Platz');
 });
 
+test('Alter Spielstand: Auch eine Kuh, die gerade in den Trog hineinläuft, bleibt daneben stehen', () => {
+  const g = alm(2, 0), c = g.S().cows[0], a = g.Sim.localToWorld(g.w, 5.5, 1), t = g.Sim.localToWorld(g.w, 5.5, -3.5);
+  g.run(5); Object.assign(c, { x: a[0], z: a[1], state: 'graze', moving: true, path: [t], pi: 0, t: 18, milk: 0, hold: null }); g.Sim.load(g.Sim.serialize());
+  const S = g.S(), w = S.buildings.find(b => b.type === 'weide'), k = S.cows.find(q => q.id === c.id); S.frozenClock = true; S.clock = 11; let drinnen = 0;
+  for (let i = 0; i < 300; i++) { g.run(0.05); if (TROG.some(r => drin(r, lokal(w, k.x, k.z)))) drinnen++; } assert.equal(drinnen, 0);
+});
+
+test('Wer jeden Takt mit frischem Weg geht (Festgäste, Wartende), pendelt nicht vor dem Gatter', () => {
+  const g = alm(1, 0), X = g.Sim.X;
+  for (const [A, B] of [[[4, 9], [7, 3]], [[7, 3], [12, 3]], [[-6, 10], [-6, -1]], [[-6, -1], [-10, 2]], [[0, 10], [0, 0]]]) {
+    const a = g.Sim.localToWorld(g.w, ...A), b = g.Sim.localToWorld(g.w, ...B), e = { x: a[0], z: a[1], pi: 0 }; let k = 0;
+    for (; k < 900 && Math.hypot(e.x - b[0], e.z - b[1]) > 0.3; k++) { e.pi = 0; X.follow(e, [b.slice()], 3, 1 / 30); }
+    assert.ok(k < 900, `von ${A} nach ${B}`);
+  }
+});
+
 test('Jede Tür bleibt erreichbar, und kein Weg führt durch Mauern oder Vorbauten', () => {
   const g = boot(Object.assign(wieder(ALM), { cows: 0 })), X = g.Sim.X; let n = 0;
   for (const b of g.S().buildings) if (!g.BUILDINGS[b.type].open) for (const l of g.BUILDINGS[b.type].levels ? [0, 1] : [0]) {

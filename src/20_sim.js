@@ -409,10 +409,16 @@ const Sim = (() => {
     }
     return path;
   }
-  // Wer in einem Hindernis der Weide steht (alter Spielstand, eben ausgebaut), geht gleich heraus
+  // Wer in einem Hindernis der Weide steht (alter Spielstand, eben ausgebaut), geht gleich heraus; wer gerade hineinwill, bekommt einen Platz daneben
   function raeumen() {
     for (const F of fenceList) if (F.hin.length && F.b.prog >= 1) for (const c of S.cows) {
-      if (c.state !== 'graze' || c.moving) continue;
+      if (c.state !== 'graze' && c.state !== 'wait') continue;
+      if (c.moving) {   // auch wer unterwegs zum Melken angehalten wurde
+        const n = c.path ? c.path.length - 1 : -1; if (n < 0) continue;
+        const Z = toLocal(F.b, c.path[n][0], c.path[n][1]), z = F.hin.some(r => inRect(r, Z)) ? heraus(F.hin, Z, KUH_FREI, innen(F.f, 1.4)) : Z; if (z !== Z) c.path[n] = localToWorld(F.b, z[0], z[1]);
+        continue;
+      }
+      if (c.state === 'wait') continue;
       const P = toLocal(F.b, c.x, c.z); if (!F.hin.some(r => inRect(r, P))) continue;
       const q = heraus(F.hin, P, KUH_FREI, innen(F.f, 1.4)); if (q !== P) { c.path = [localToWorld(F.b, q[0], q[1])]; c.pi = 0; c.moving = true; c.t = 7; }
     }
@@ -495,6 +501,8 @@ const Sim = (() => {
         L = iA ? [G.inn, G.out].concat(aussenrum(f, G.out, B)) : aussenrum(f, A, G.out).concat([G.out, G.inn]);
         if (iA && Math.hypot(A[0] - G.inn[0], A[1] - G.inn[1]) < 0.3) L.shift();
         if (!iA && Math.hypot(A[0] - G.out[0], A[1] - G.out[1]) < 0.3) L.splice(L.length - 2, 1);
+        // Schon im Gatter: weiter hindurch, nicht erst zurück (wer jeden Takt mit frischem Weg geht, pendelte sonst davor hin und her)
+        else if (Math.hypot(A[0] - f.gate[0], A[1] - f.gate[1]) < 1.45 && amGatter(f, A, iA ? G.out : G.inn, iA)) L = iA ? [G.out].concat(aussenrum(f, G.out, B)) : [G.inn];
         }
       } else { if (segRect(f, A, B, 0) < 0) continue; L = aussenrum(f, A, B); }
       while (L.length && Math.hypot(L[0][0] - A[0], L[0][1] - A[1]) < 0.25) L.shift();   // nichts einfügen, wo man schon steht
