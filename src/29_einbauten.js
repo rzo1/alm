@@ -3,7 +3,7 @@
 // eigenes Gebäude in welches Haus einbauen lässt (Mehrzweckgebäude – spart Bauplätze der Alm).
 //
 // So bekommt ein Gebäude eine Ausbaustufe (ein Datensatz plus ein Modell, siehe src/ERWEITERN.md „Ausbaustufen und Einbauten“):
-//   BUILDINGS.x.levels = [{ name, cost, time, <kennwert>: neuerWert, …, notes: ['Stichpunkt'] }]   – im eigenen Modul oder unten in LEVELS
+//   BUILDINGS.x.levels = [{ name, cost, time, <kennwert>: neuerWert, …, notes: ['Stichpunkt'], desc: 'Text' }]   – im eigenen Modul oder unten in LEVELS
 //   Models.LV.x = [(b, hAt, opt) => …]                                                              – Modell der Stufe im selben Grundriss
 //   und überall, wo das Modul den Kennwert liest: Sim.prop(gebäude, 'kennwert') statt BUILDINGS.x.kennwert.
 // Allgemeine Kennwerte, die der Kern schon versteht (jedes Gebäude, jede Stufe):
@@ -40,10 +40,12 @@ BUILD_ORDER.push('kammer');
                { name: 'Gemauerter Wachturm', cost: { bretter: 18, taler: 60 }, time: 18, reach: 1.4, warn: 60, eye: 10, plat: 8.28, tough: 0.5, maxWorkers: 2, signal: true }],
     fischer: [{ name: 'Fischerhütte mit Reusen', cost: { bretter: 10, taler: 15 }, time: 10, traps: 120 }],
     jagdhuette: [{ name: 'Jagdhaus', cost: { bretter: 12, taler: 25 }, time: 10, meat: 3, notes: ['Hochsitz und Zerwirkraum'] }],
-    wirtshaus: [{ name: 'Großes Berggasthaus', cost: { bretter: 30, taler: 60 }, time: 16, beds: 7, seats: 12, annexSlots: 2 },
+    wirtshaus: [{ name: 'Großes Berggasthaus', cost: { bretter: 30, taler: 60 }, time: 16, beds: 7, seats: 12, annexSlots: 2,
+                  desc: 'Wanderer kehren ein und zahlen gut für Käse, Milch und Sirup von der Alm – am besten für frisch Gekochtes aus der Almküche. Mehr Betten für Übernachtungsgäste als im einfachen Gasthaus. Braucht einen Wirt – und Vorräte.' },
                 { name: 'Berghotel', cost: { bretter: 45, taler: 150 }, time: 24, beds: 12, seats: 16, maxWorkers: 3, annexSlots: 3, notes: ['Veranda und Bettenstock'] }],
     feuerstelle: [{ name: 'Dorfplatz mit Linde', cost: { bretter: 10, taler: 30 }, time: 10, seats: 18, fest: 50 }],
-    bruecke: [{ name: 'Steinbrücke', cost: { bretter: 12, taler: 60 }, time: 18, tough: 0.2 }],
+    bruecke: [{ name: 'Steinbrücke', cost: { bretter: 12, taler: 60 }, time: 18, tough: 0.2,
+                desc: 'Eine gemauerte Brücke über den Bergbach. Leute und Vieh kommen trockenen Fußes hinüber – und am anderen Ufer lässt sich eine zweite Alm gründen.' }],
   };
   // ---- Einbauten: Was sich plausibel unter ein Dach bringen lässt, ist einbaubar. [Betrieb, Wirtsgebäude, Störfaktor im Wohnhaus
   //      (1 = annexNoise des Wirts), Größe als Einbau { kennwert: wert } – gilt, bis das Wirtsgebäude voll ausgebaut ist].
@@ -55,7 +57,7 @@ BUILD_ORDER.push('kammer');
   const BARN = ['heustadel', 'heuschober'];        // Stadel: Geräte- und Vorratskammer, Versteck, Hühnersteige, Schlafboden
   const ANNEX = [
     ['sennerei', ALM.concat(['stall']), 1, { maxWorkers: 1 }],                                   // Stallsennerei; nicht im Wohnhaus (Molke, Dampf, Rauch)
-    ['kaesekeller', ALM.concat(['wirtshaus'], HOME), 0.25, { slots: 6 }],                        // Keller unterm Haus
+    ['kaesekeller', ALM.concat(['wirtshaus'], HOME), 0.25, { slots: 6, desc: 'Im kühlen Keller unterm Haus reift Jungkäse zu würzigem Bergkäse heran. Fasst etwas weniger Laibe als ein eigener Käsekeller.' }],   // Keller unterm Haus
     ['kueche', ALM.concat(['wirtshaus'], HOME), 1, { maxWorkers: 1 }],                           // Küche im Almhaus, im Gasthaus oder als Stube mit Herd
     ['waffenkammer', ALM.concat(['wachturm', 'holzfaeller'], HOME), 0.5],                        // Gewehrschrank in der Stube, Rüstkammer im Turm oder in der Werkstatt
     ['sudhuette', ALM.concat(['wirtshaus', 'kaesekeller'], HOME), 1, { maxWorkers: 1 }],         // Sudkessel
@@ -63,7 +65,7 @@ BUILD_ORDER.push('kammer');
     ['kammer', ['stall', 'sennerei', 'holzfaeller', 'wirtshaus'].concat(BARN), 0],               // Knechtkammer: Wohnen unter dem Dach des Betriebs (Käsekeller nicht: zu feucht)
     // Stallteil im Großen Wohnhaus und im Stattlichen Almhof (Einhof): drei Kühe, bleibt immer klein
     ['stall', ALM.slice(0, 1).concat(HOME), 1.5, { cows: 3, maxWorkers: 1 }, { annexFrom: { almhaus: 2, wohnhuette: 2 }, annexFixed: true }],
-    ['lager_gaeste', ['wirtshaus', 'almhuette'].concat(BARN, HOME), 0.75, { beds: 4 }],          // Matratzenlager unterm Dach
+    ['lager_gaeste', ['wirtshaus', 'almhuette'].concat(BARN, HOME), 0.75, { beds: 4, desc: 'Einfache Schlafplätze für Wanderer unter fremdem Dach. Gehört zum Berggasthaus – ohne Wirt bleibt es leer.' }],   // Matratzenlager unterm Dach
     ['jagdhuette', ALM.concat(['wirtshaus'], HOME), 0.5, { maxWorkers: 1 }],                     // Jagdkammer
     // Betriebe der Module, die später laden:
     ['raeucherkammer', ALM.concat(['wirtshaus', 'kaesekeller'], HOME), 1.5],                     // Selch im Rauchfang

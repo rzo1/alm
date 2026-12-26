@@ -52,7 +52,8 @@ BUILDINGS.heuschober = { name: 'Heuschober', size: [6, 5], h: 4.2, cost: { brett
   desc: 'Ein zweiter Stadel fürs Bergheu samt eigenem Mahder. Jeder Schober fasst Heu für sechs Kühe über einen Winter.' };
 // Ausbaustufe: mehr Fassung auf demselben Platz und Platz für einen zweiten Einbau (z. B. Schlafboden = Kammer, Hühnersteige)
 BUILDINGS.heuschober.annexSlots = 1;
-BUILDINGS.heuschober.levels = [{ name: 'Großer Heuschober', cost: { bretter: 10, taler: 10 }, time: 8, hay: 100, annexSlots: 2 }];
+BUILDINGS.heuschober.levels = [{ name: 'Großer Heuschober', cost: { bretter: 10, taler: 10 }, time: 8, hay: 100, annexSlots: 2,
+  desc: 'Ein großer Stadel fürs Bergheu samt eigenem Mahder. Fasst deutlich mehr Heu als ein einfacher Schober.' }];
 BUILD_ORDER.push('heuschober');
 
 BALANCE.jahr = {
