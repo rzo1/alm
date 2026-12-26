@@ -73,7 +73,7 @@
 BUILDINGS.wirtshaus = { name: 'Berggasthaus', size: [11, 9], h: 6.5, cost: { bretter: 30 }, buildTime: 14, worker: 'Wirt', look: 'knecht', beds: 4, seats: 8, terrace: 0.3,
   desc: 'Wanderer kehren ein und zahlen gut für Käse, Milch und Sirup von der Alm – am besten für frisch Gekochtes aus der Almküche. Vier Betten für Übernachtungsgäste. Braucht einen Wirt – und Vorräte.' };
 BUILDINGS.lager_gaeste = { name: 'Matratzenlager', size: [6, 5], h: 4, cost: { bretter: 12 }, buildTime: 8, beds: 6, small: true,
-  desc: 'Sechs einfache Schlafplätze für Wanderer. Gehört zum Berggasthaus – ohne Wirt bleibt es leer.' };
+  desc: 'Sechs einfache Schlafplätze für Wanderer. Gehört zum Berggasthaus – ohne Wirt wird kein Platz vergeben.' };
 BUILD_ORDER.push('wirtshaus', 'lager_gaeste');
 
 BALANCE.gaeste = {

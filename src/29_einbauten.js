@@ -65,7 +65,7 @@ BUILD_ORDER.push('kammer');
     ['kammer', ['stall', 'sennerei', 'holzfaeller', 'wirtshaus'].concat(BARN), 0],               // Knechtkammer: Wohnen unter dem Dach des Betriebs (Käsekeller nicht: zu feucht)
     // Stallteil im Großen Wohnhaus und im Stattlichen Almhof (Einhof): drei Kühe, bleibt immer klein
     ['stall', ALM.slice(0, 1).concat(HOME), 1.5, { cows: 3, maxWorkers: 1 }, { annexFrom: { almhaus: 2, wohnhuette: 2 }, annexFixed: true }],
-    ['lager_gaeste', ['wirtshaus', 'almhuette'].concat(BARN, HOME), 0.75, { beds: 4, desc: 'Einfache Schlafplätze für Wanderer unter fremdem Dach. Gehört zum Berggasthaus – ohne Wirt bleibt es leer.' }],   // Matratzenlager unterm Dach
+    ['lager_gaeste', ['wirtshaus', 'almhuette'].concat(BARN, HOME), 0.75, { beds: 4, desc: 'Einfache Schlafplätze für Wanderer unter fremdem Dach. Gehört zum Berggasthaus – ohne Wirt wird kein Platz vergeben.' }],   // Matratzenlager unterm Dach
     ['jagdhuette', ALM.concat(['wirtshaus'], HOME), 0.5, { maxWorkers: 1 }],                     // Jagdkammer
     // Betriebe der Module, die später laden:
     ['raeucherkammer', ALM.concat(['wirtshaus', 'kaesekeller'], HOME), 1.5],                     // Selch im Rauchfang

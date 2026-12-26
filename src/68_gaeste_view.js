@@ -170,7 +170,7 @@
   UI.ext.info.lager_gaeste = (b, S) => {
     if (!S.inn) return '';
     const n = S.guests.filter(g => g.bed === b.id).length, ok = S.buildings.some(q => Sim.gaeste.open(q));
-    return `<div class="row"><span>Schlafplätze belegt</span><b>${n} / ${Sim.prop(b, 'beds')}</b></div>${ok ? '' : '<div class="status bad">Ohne Berggasthaus mit Wirt bleibt das Lager leer.</div>'}<div class="hint">Bergsteiger und späte Gäste zahlen ${BALANCE.gaeste.bedPrice} Taler für die Nacht.</div>`;
+    return `<div class="row"><span>Schlafplätze belegt</span><b>${n} / ${Sim.prop(b, 'beds')}</b></div>${ok ? '' : `<div class="status bad">${n ? `Kein Berggasthaus mit Wirt – es kommen keine neuen Gäste, noch ${n} belegt.` : 'Ohne Berggasthaus mit Wirt bleibt das Lager leer.'}</div>`}<div class="hint">Bergsteiger und späte Gäste zahlen ${BALANCE.gaeste.bedPrice} Taler für die Nacht.</div>`;
   };
   for (const k of Sim.gaeste.MENU) UI.ext.act['ausschank_' + k] = () => Sim.gaeste.setServe(k, !Sim.gaeste.serves(k));
   UI.ext.sel.guest = (sel, S) => {
