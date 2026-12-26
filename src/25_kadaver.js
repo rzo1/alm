@@ -198,7 +198,7 @@ Sim.kadaver = (() => {
       }
     } else if (how === 'zerfall') {
       Sim.addStat('kadaver.zerfallen', 1);
-      if (c.kind === 'mensch') { S.kadaver.trauer = Math.min(K.sat.trauerMax, S.kadaver.trauer + K.sat.lost); toast(`Von ${c.name} sind nur Gebeine geblieben – niemand hat ihn zur Kapelle getragen. Das lastet auf den Leuten.`, 'warn'); }
+      if (c.kind === 'mensch') { S.kadaver.trauer = Math.min(K.sat.trauerMax, S.kadaver.trauer + K.sat.lost); toast(`Von ${c.name} sind nur Gebeine geblieben – niemand hat den Leichnam zur Kapelle getragen. Das lastet auf den Leuten.`, 'warn'); }
       else toast(`${der(c)} ist zu Knochen zerfallen.`);
     }
     Bus.emit('corpse:cleared', c, how, got, a || null);

@@ -191,7 +191,7 @@ MISSIONS.tutorial = {
         { id: 'b', type: 'built', b: 'wohnhuette', n: 1, text: 'Baue eine Wohnhütte', hl: '[data-build="wohnhuette"]' },
         { id: 'p', type: 'stat', key: 'arrived', n: 1, text: 'Warte, bis ein Knecht oder eine Magd einzieht' },
       ],
-      outro: [{ who: 'sepp', text: 'Der Bua is fleißig, den kenn i. Und wo a Bett frei is, kimmt bald no oana nach.' }],
+      outro: [{ who: 'sepp', text: 'Fleißige Händ san des, des siehg i glei. Und wo a Bett frei is, kimmt bald no wer nach.' }],
     },
     { id: 'kuehe', chapter: 4, title: 'Kühe auf die Alm',
       unlock: ['weide', 'stall'],

@@ -508,9 +508,9 @@ PORTRAITS.hauptmann = 'Hauptmann von Rechberg'; PORTRAITS.notburga = 'Witwe Notb
     { id: 'aushebung', chapter: 4, title: 'Der Werbetrupp',
       onStart: [toMorning, merkRaid, { do: 'call', fn: () => { K.fordere({ art: 'aushebung', n: 3, frist: 400 }); } }],
       intro: [
-        { who: 'hauptmann', text: 'Das Regiment hat Lücken. Ich brauche einen gesunden Mann von diesem Hof. Er bekommt Rock, Sold und Brot – und wenn Gott will, sehen Sie ihn wieder.' },
+        { who: 'hauptmann', text: 'Das Regiment hat Lücken. Ich brauche einen gesunden Menschen von diesem Hof. Er bekommt Rock, Sold und Brot – und wenn Gott will, sehen Sie ihn wieder.' },
         { who: 'sepp', text: 'An Lenz schaugt er o. Mein Bua. Vroni, i bin z\'alt, mi nimmt er ned – i hab\'n g\'fragt.' },
-        { who: 'vroni', text: 'Wir können einen stellen. Wir können ihn loskaufen, wenn der Hauptmann sich darauf einlässt. Wir können die Knechte im Heu verstecken. Oder …' },
+        { who: 'vroni', text: 'Wir können jemanden stellen. Wir können uns loskaufen, wenn der Hauptmann sich darauf einlässt. Wir können die Leute im Heu verstecken. Oder …' },
         { who: 'sepp', text: 'Sag\'s ned. I woaß, was „oder“ hoaßt. Was\'d aa machst, Madl: I trag\'s mit.' },
       ],
       goals: fordZiele(3, 'Gib dem Werbeoffizier eine Antwort: einen Knecht oder eine Magd stellen, loskaufen, verstecken – oder dich widersetzen'),
@@ -718,7 +718,7 @@ PORTRAITS.hauptmann = 'Hauptmann von Rechberg'; PORTRAITS.notburga = 'Witwe Notb
         { id: 'b', type: 'stat', key: 'krise.boten', n: 1, text: 'Schicke einen Boten zum Sonnberg: tauschen oder helfen (Leiste „Lage“ → Nachbarn)', hl: '#krise-hud' },
         { id: 'z', type: 'fn', test: S => (S.flags.k5botez || 0) >= 1, text: 'Warte, bis der Bote mit der Antwort zurück ist – das dauert ein paar Stunden', mark: S => { const a = S.agents.find(q => q.duty && q.duty.k === 'bote' && !q.asleep); return a && { x: a.x, z: a.z, h: 4.5 }; }, after: 'b' },
       ],
-      outro: [{ who: 'notburga', text: 'Vergelt\'s Gott, Vroni – des hat ma dei Knecht ausricht\'n soll\'n, und i sag\'s da selber, wenn i wieder geh\'n ko. Aber schau zu de Schwaiger umi. Da is\'s ärger ois bei mir.' }],
+      outro: [{ who: 'notburga', text: 'Vergelt\'s Gott, Vroni – des hat dei Bot ausricht\'n soll\'n, und i sag\'s da selber, wenn i wieder geh\'n ko. Aber schau zu de Schwaiger umi. Da is\'s ärger ois bei mir.' }],
     },
     { id: 'not', chapter: 2, title: 'Die Not der Schwaiger',
       onStart: [{ do: 'call', fn: () => { K.not('schwaig', 0.6); } }, { do: 'frage', id: 'not' }],
@@ -727,7 +727,7 @@ PORTRAITS.hauptmann = 'Hauptmann von Rechberg'; PORTRAITS.notburga = 'Witwe Notb
         { who: 'vroni', text: 'Wir haben die Kammer für unseren eigenen Winter gefüllt. Alles, was ich ihr gebe, nehme ich unseren Leuten weg. Und alles, was ich ihr nicht gebe …' },
       ],
       goals: [{ id: 'q', type: 'frage', q: 'not', text: 'Entscheide, was die Schwaigerin mit heimnimmt' }],
-      outro: [{ who: 'sepp', get text() { const w = Sim.S.flags.k5w_not; return w === 'nichts' ? 'Sie hat „Vergelt\'s Gott“ g\'sagt. Für nix. Des is mir durch und durch ganga.' : 'Da Knecht tragt\'s ihr umi. Sie is hinter eahm herganga wia oane, de wieder Bod\'n unter de Fiaß hat.'; } }],
+      outro: [{ who: 'sepp', get text() { const w = Sim.S.flags.k5w_not; return w === 'nichts' ? 'Sie hat „Vergelt\'s Gott“ g\'sagt. Für nix. Des is mir durch und durch ganga.' : 'Oans von unsere Leut tragt\'s ihr umi. Sie is hinterdrei ganga wia oane, de wieder Bod\'n unter de Fiaß hat.'; } }],
     },
     { id: 'streit', chapter: 3, title: 'Der Grenzstein',
       onStart: [{ do: 'call', fn: () => { K.streit('moar'); } }],
@@ -999,7 +999,7 @@ PORTRAITS.hauptmann = 'Hauptmann von Rechberg'; PORTRAITS.notburga = 'Witwe Notb
     { id: 'talschaft', chapter: 3, title: 'Der Talschaftsbrief',
       onStart: [{ do: 'frage', id: 'talschaft' }],
       intro: [
-        { who: 'notburga', get text() { return lebende().length ? 'Griaß di, Vroni. I bin selber kemma, des letzte Stückl hat mi dei Knecht trag\'n. Mir Höf, de no steh\'n, ham was ausg\'macht – und i wui wiss\'n, ob d\'Alm dabei is.' : 'Griaß di, Vroni. I bin de Letzte von drent. Moarhof, Schwaighof – ois laar. I woit bloß, dass\'d as von mir hörst und ned vom Wind.'; } },
+        { who: 'notburga', get text() { return lebende().length ? 'Griaß di, Vroni. I bin selber kemma, des letzte Stückl ham mi deine Leut trag\'n. Mir Höf, de no steh\'n, ham was ausg\'macht – und i wui wiss\'n, ob d\'Alm dabei is.' : 'Griaß di, Vroni. I bin de Letzte von drent. Moarhof, Schwaighof – ois laar. I woit bloß, dass\'d as von mir hörst und ned vom Wind.'; } },
         { who: 'sepp', text: 'A Brief mit siebn Kreuzl drunter, weil koana schreib\'n ko. Aber a jed\'s Kreuzl is a Hof, der no steht. Überleg da guat, ob unsers dabei sei soll.' },
       ],
       goals: [

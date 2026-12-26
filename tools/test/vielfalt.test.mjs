@@ -68,3 +68,8 @@ test('Aushebung: Wer heimkehrt, ist dieselbe Person', () => {
   o.heim = true; o.tag = S.day; S.season = 'sommer'; assert.ok(g.run(10, () => S.agents.some(q => q.name === 'Apollonia')) >= 0);
   const b = S.agents.find(q => q.name === 'Apollonia'); assert.deepEqual([b.g, b.haut, b.v], ['f', 2, id]);
 });
+
+test('Texte, die eine Magd treffen können, sind nicht auf Männer gemünzt', () => {
+  const g = boot(ALM, 1, { missions: true }), alle = JSON.stringify(g.MISSIONS, (k, v) => typeof v === 'function' ? undefined : v);
+  for (const t of ['Der Bua is fleißig', 'oana von de Buam hat', 'einen gesunden Mann von diesem Hof', 'dei Knecht trag', 'dei Knecht ausricht', 'Da Knecht tragt']) assert.ok(!alle.includes(t), t);
+});
