@@ -766,7 +766,7 @@ const Bau = (() => {
     }
     const b = new MB(); b.grime = true; b.det = true; b.start(type, null); b.recs = e.low.slice(); b.settle(hAt, { terrace: true, pads: e.pads });
     const g = b.build(); for (const [geo, mat, n, sh] of e.ms) { const m = new THREE.Mesh(geo, mat); m.castShadow = sh; m.receiveShadow = true; mesh(m, n); g.add(m); }
-    g.userData = Object.assign({}, e.ud); return g;
+    g.userData = Object.assign({}, e.ud, { terrace: b.terrace }); return g;
   }
   // einzelnes Bauteil in Nahfassung ohne Fernstufe (Torflügel, Palisadenstamm, Mauerstücke); grob = Höhe der Steinschichten
   function part(fn, grob) {

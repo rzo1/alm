@@ -152,7 +152,7 @@ test('Echte Rodung: Holzknechte schlagen mit Arbeitsgebiet „bleibt Wiese“ di
   assert.equal(g.Sim.wald.setArea(hut.id, -12, -76).ok, true); g.Sim.wald.setKeep(hut.id, true);
   const d0 = seg(g, 'bannwald').sicher; assert.ok(g.run(1500, () => seg(g, 'bannwald').sicher > 0.65) >= 0, 'unterer Teil frei'); assert.ok(d0 < 0.2);
   assert.equal(g.Sim.wald.setArea(hut.id, -12, -100).ok, true); g.Sim.wald.setKeep(hut.id, true);
-  assert.ok(g.run(4000, () => ersch(g, 'hochleger').stufe >= 1) >= 0, 'Schneise geschlagen'); assert.ok(g.toasts.some(t => /Schneise durch den Bannwald ist geschlagen/.test(t)));
+  assert.ok(g.run(4000, () => ersch(g, 'hochleger').stufe >= 1) >= 0, 'Schneise geschlagen'); g.run(3); assert.ok(g.toasts.some(t => /Schneise durch den Bannwald ist geschlagen/.test(t)));
   g.run(600); assert.equal(ersch(g, 'hochleger').stufe, 1, 'die Schneise bleibt frei (bleibt Wiese)');
 });
 

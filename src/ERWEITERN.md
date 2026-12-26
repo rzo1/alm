@@ -405,6 +405,10 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
   Plätze je Wirtsgebäude: `Models.ANNEX_SLOTS.wirtstyp = [[x, z, Drehung], …]` (Reihenfolge = Reihenfolge der Einbauten; fehlen Plätze, werden
   Seiten- und Rückwand benutzt); hat eine Ausbaustufe andere Wände, eigene Plätze unter `ANNEX_SLOTS['wirtstyp:stufe']` (gilt auch für höhere Stufen).
   `platz.host` nennt dem Anbauteil den Wirtstyp. Unbekannte Einbautypen bekommen ein Zunftschild, Einbauten im Bau ein Gerüst.
+- Wege um Gebäude: Was ein Modell über seinen Grundriss hinausragen lässt (Stufen, Bank, Vordach-Pfosten), steht als `VORBAU.typ = [[x0, x1, z0, z1], …]`
+  in `10_data.js` (oder im eigenen Modul), Tröge und Unterstände auf der Weide je Stufe in `HINDERNIS.weide`, die Plätze der Einbauten in `EINBAU_PLATZ`
+  (= `Models.ANNEX_SLOTS`). Leute und Vieh gehen darum herum. Wer ein Modell ändert, misst dort nach. Trittflächen, auf denen Figuren stehen dürfen:
+  `b.ud.tritt = [[x0, x1, z0, z1, Höhe], …]`; `Gfx.boden(x, z)` liefert die Höhe samt Hangterrasse.
 - Materialien: zusätzlich `ground` für bewachsenen Boden am Gebäude (Erdhügel; im Winter verschneit, `plain` bleibt schneefrei).
 - Materialien: `wood`, `stone`, `roof`, `plaster` sind PBR-Materialien aus zwei gepackten Karten
   (`Tex.pbr(name)`: `map` = Farbe + Höhe im Alphakanal, `normal` = Normale x/y + Rauheit + Verdeckung; Muster als GLSL in `SURFACES`, Auflösung je Grafikstufe);

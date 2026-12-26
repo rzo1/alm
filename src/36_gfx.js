@@ -223,7 +223,7 @@ const Gfx = (() => {
     const m = Models.building(b.type, o.hAt, { lvl: b.lvl || 0, ref: b });
     o.fix = []; o.reveal = !m.children.some(c => c.userData.fix) && (!!BUILDINGS[b.type].open || m.children.some(c => { c.geometry.computeBoundingBox(); return c.geometry.boundingBox.min.y < -0.7; }));
     for (const c of m.children.slice()) { c.userData.mdl = 1; if (c.userData.fix) o.fix.push(c); g.add(c); }
-    Object.assign(g.userData, m.userData); o.smoke0 = m.userData.smoke || []; o.lvl = b.lvl || 0;
+    g.userData.terrace = g.userData.tritt = undefined; Object.assign(g.userData, m.userData); o.smoke0 = m.userData.smoke || []; o.lvl = b.lvl || 0;
     if (!m.userData.cheese) delete g.userData.cheese;
     if (g.userData.cheese) for (const p of g.userData.cheese) { const w = Models.cheeseWheel(); w.position.fromArray(p); w.visible = false; g.add(w); o.wheels.push(w); }
     setAnnexes(o);
@@ -279,8 +279,21 @@ const Gfx = (() => {
     if (S.trader) addTrader(S.trader);
     Guard.run(HOOKS.reset, 'Gfx.hooks.reset', S);
   }
+  // Boden unter einer Figur: das Gelände – oder die aufgemauerte Terrasse eines Hauses am Hang und die Stufen vor der Tür (Figuren steigen hinauf
+  // statt bis zum Bauch darin zu stecken). Am Rand der Terrasse auf gut einem halben Meter ansteigend.
+  function boden(x, z) {
+    let y = Terrain.h(x, z);
+    for (const o of bObj.values()) {
+      const t = o.g.userData.terrace, T = o.g.userData.tritt, b = o.b; if ((!t && !T) || b.prog < 1 || Math.abs(x - b.x) > 11 || Math.abs(z - b.z) > 11) continue;
+      const p = Sim.X.toLocal(b, x, z);
+      if (t) { const d = Math.hypot(Math.max(0, t.x0 - p[0], p[0] - t.x1), Math.max(0, t.z0 - p[1], p[1] - t.z1)); if (d < 0.6) y = Math.max(y, lerp(o.y0 + t.top, y, d / 0.6)); }
+      if (T) for (const s of T) if (p[0] > s[0] && p[0] < s[1] && p[1] > s[2] && p[1] < s[3]) y = Math.max(y, o.y0 + s[4]);
+    }
+    return y;
+  }
   function place(obj, x, z, hd, dt, lean) {
-    const y = Terrain.h(x, z);
+    const ziel = boden(x, z), y0 = obj.position.y, nah = Math.abs(obj.position.x - x) + Math.abs(obj.position.z - z) < 2 && Math.abs(ziel - y0) < 3;
+    const y = nah && ziel > Terrain.h(x, z) + 0.05 ? lerp(y0, ziel, Math.min(1, dt * 9)) : ziel;   // Stufen weich nehmen
     obj.position.set(x, y, z);
     obj.rotation.y = angLerp(obj.rotation.y, hd, Math.min(1, dt * 9));
     if (lean) { const e = 0.9, s = Math.sin(obj.rotation.y), c = Math.cos(obj.rotation.y); obj.rotation.x = lerp(obj.rotation.x, -Math.atan2(Terrain.h(x + s * e, z + c * e) - Terrain.h(x - s * e, z - c * e), 2 * e), Math.min(1, dt * 6)); }
@@ -516,7 +529,7 @@ const Gfx = (() => {
     if (rainMat) { rainMat.uniforms.uRain.value = S.weather.rain; camera.getWorldDirection(v3b); rainMat.uniforms.uC.value.copy(camera.position).addScaledVector(v3b, 38); rainMesh.visible = S.weather.rain > 0.01; const e = GfxCore.env; rainMat.uniforms.uHi.value.set(e.hiZ || 0, e.hiW, e.hiZ === null ? 0 : e.hiK, e.hiY); rainMat.uniforms.uHiR.value = e.hiR; }
   }
   function render() { GfxCore.render(Cam.dist, clamp(smooth(75, 20, Cam.dist) * 0.9 + 0.12 + Cam.dofBoost, 0, 1.4), Cam.fade); }
-  return { init, update, get uiDt() { return uiDt; }, render, Cam, pick, groundAt, toScreen, setGhost, setMarker, thumbnail, dust, smoke, emit, chips, bar, BAR, place, drop, share, hooks: HOOKS,
+  return { init, update, get uiDt() { return uiDt; }, render, Cam, pick, groundAt, toScreen, setGhost, setMarker, thumbnail, dust, smoke, emit, chips, bar, BAR, place, boden, drop, share, hooks: HOOKS,
     remodel(id) { const o = bObj.get(id); if (o) setModel(o); },   // Modell neu aufbauen, wenn sich sein Aussehen ohne Stufenwechsel ändert (Schadensstufe von Tor und Mauer)
     get scene() { return scene; }, get camera() { return camera; }, buildingObj: id => bObj.get(id), agentObj: id => aObj.get(id), cowObj: id => cObj.get(id),
     // Prüfung für tools/probe-gfx.mjs: Teile des Gebäudes (samt Einbauten) ohne Bodenkontakt; raw = ohne Hangausgleich

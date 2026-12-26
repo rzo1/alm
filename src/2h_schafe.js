@@ -133,6 +133,8 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
   const penMid = b => Sim.localToWorld(b, PEN.x, PEN.z);
 
   // ------------------------------- Herde -----------------------------------
+  // Tränke und Heuraufe im Pferch (am Modell gemessen, 6j_schafe_view.js): Die Schafe stehen daneben und laufen darum herum
+  const TROG = [X.rectO([0.05, 0.55, 0.95, 2.25]), X.rectO([4.05, 4.65, -2.65, -0.75])], imPferch = q => Math.abs(q[0] - PEN.x) <= PEN.hw + 0.05 && Math.abs(q[1] - PEN.z) <= PEN.hd + 0.05;
   const flk = b => b.fl || (b.fl = (() => { const p = penMid(b); return { m: 'pen', x: p[0], z: p[1], hd: 0, path: null, pi: 0, t: 0, sT: Z.strayEvery, hu: 0, why: '' }; })());
   const sheepOf = id => st().sheep.filter(s => s.f === id);
   const herdOf = id => st().sheep.filter(s => s.f === id && !s.c);
@@ -275,7 +277,7 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
     }
     if (fl.m === 'pen') {
       const p = penMid(b), u = Sim.localToWorld(b, PEN.x + PEN.hw, PEN.z), v = Sim.localToWorld(b, PEN.x, PEN.z + PEN.hd);
-      a.x = p[0]; a.z = p[1]; a.ux = u[0] - p[0]; a.uz = u[1] - p[1]; a.vx = v[0] - p[0]; a.vz = v[1] - p[1]; a.run = false; a.pen = true; a.ok = true;
+      a.x = p[0]; a.z = p[1]; a.ux = u[0] - p[0]; a.uz = u[1] - p[1]; a.vx = v[0] - p[0]; a.vz = v[1] - p[1]; a.run = false; a.pen = true; a.ok = true; a.b = b;
     } else circle(a, fl.x, fl.z, fl.m === 'graze' && !fl.path ? (tight ? Z.spreadDog : Z.spread) : 3, fl.m === 'home');
   }
   // Ein Schaf: läuft seinem Bezugspunkt nach (Herde, Trupp, Dieb) – gerade Linie, keine Wegsuche, keine Zuteilungen
@@ -288,6 +290,9 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
     else {
       const a = ANCH.get(s.c || s.f); if (!a || !a.ok) { s.mv = 0; return; }
       tx = a.x + s.ox * a.ux + s.oz * a.vx; tz = a.z + s.ox * a.uz + s.oz * a.vz; run = a.run; pen = a.pen;
+      if (pen) {
+        const q = X.heraus(TROG, X.toLocal(a.b, tx, tz), 0.45, imPferch), P = X.toLocal(a.b, s.x, s.z), L = (imPferch(P) && X.eckenweg(TROG, P, q, 0.4, imPferch)) || [], z = Sim.localToWorld(a.b, ...(L.find(e => Math.hypot(e[0] - P[0], e[1] - P[1]) > 0.8) || q)); tx = z[0]; tz = z[1];
+      }
     }
     const dx = tx - s.x, dz = tz - s.z, d2 = dx * dx + dz * dz;
     if (d2 < 0.5) {

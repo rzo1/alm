@@ -113,7 +113,7 @@
       h.root.visible = !(g.asleep || g.inside || (g.state === 'away' && !g.kl));   // am Gipfelanstieg (g.kl) sieht man sie – auch jenseits der Spielfläche
       if (!h.root.visible) { o.y = null; continue; }
       const inn = g.inn && Sim.getB(g.inn), sit = g.sit && g.state !== 'walk';
-      const y = Math.max(Terrain.h(g.x, g.z), inn ? terraceY(inn, g.x, g.z) : -1e9) - (sit ? 0.47 : 0);
+      const y = Math.max(Gfx.boden(g.x, g.z), inn ? terraceY(inn, g.x, g.z) : -1e9) - (sit ? 0.47 : 0);
       o.y = o.y === null || g.kl ? y : lerp(o.y, y, Math.min(1, dt * 9));   // am steilen Gipfelanstieg ohne Nachziehen: sonst sänken sie bergauf in den Fels
       h.root.position.set(g.x, o.y, g.z);
       h.root.rotation.y = angLerp(h.root.rotation.y, g.hd, Math.min(1, dt * 9));

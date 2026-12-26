@@ -47,6 +47,7 @@ BALANCE.stein = {
   season: { winter: { bruch: 0.5, lese: 0 } },   // Jahreszeit: Faktor für Bruch (Geröll, Fels) und Lesesteine
   takt: 0.8,                     // Ring-Ausbau: so viele Sekunden später beginnt jeweils das nächste Stück
 };
+VORBAU.steinbruch = [[-4, 3.8, -4.2, 0]];   // Felswand und Blöcke ragen hinten und seitlich über den Grundriss
 BUILDINGS.steinbruch = { name: 'Steinbruch', size: [7, 6], h: 3.6, cost: { bretter: 10 }, buildTime: 10, worker: 'Steinbrecher', look: 'knecht', maxWorkers: 2,
   small: true, remote: true, cat: 'handwerk', noSnow: true,
   desc: 'Steinbrecher brechen Blöcke aus Geröll und Fels und behauen sie am Bruch. Am Geröllfeld ist er ergiebig, an Felsblöcken mäßig – auf der Wiese klauben sie nur Lesesteine. Kleinbau: braucht keinen Platz der Alm und darf auch draußen am Fels stehen.' };

@@ -66,7 +66,7 @@ const KriseView = (() => {
       o.body.add(part(b => { b.ball('plain', 0.26, 0, 1.05, -0.3, { c: f.art === 'bettler' ? 0x6b6456 : 0xb8554a, detail: 1, sy: 0.9 }); b.box('plain', 0.05, 0.5, 0.3, 0.12, 0.95, -0.05, { c: 0x4a3524 }); }));
       if (f.art === 'kind') o.root.scale.multiplyScalar(0.72);
     }
-    o.root.position.set(f.x, Terrain.h(f.x, f.z), f.z); o.root.rotation.y = f.hd; o.seen = frame;
+    o.root.position.set(f.x, Gfx.boden(f.x, f.z), f.z); o.root.rotation.y = f.hd; o.seen = frame;
     Gfx.scene.add(o.root); figs.set(f.id, o); return o;
   }
   Gfx.hooks.reset.push(() => { for (const o of figs.values()) Gfx.drop(o.root); figs.clear(); initDom(); lazy(); hudHTML = ''; });

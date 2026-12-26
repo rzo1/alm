@@ -533,7 +533,8 @@ test('Brücke: Sturm und Hochwasser beschädigen sie, eine angeschlagene wird fo
   const z = friedlich(boot(alm({ mode: 'endless', res: { taler: 100, bretter: 60, proviant: 5000 } }))), E = z.BALANCE.events; z.put('bruecke', z.Terrain.streamX(0), 0);
   E.grace = 0; z.S().ev.cool = 0; for (const k in E.chance) E.chance[k] = k === 'gale' ? 50 : 0;
   z.Sim.setWeather('clear', 1e9); z.run(200); assert.equal(z.Sim.stat('ev.bridge'), 0, 'bei ruhigem Wetter nicht');
-  z.Sim.setWeather('storm', 1e9); assert.ok(z.run(200, () => z.Sim.stat('ev.bridge') > 0) >= 0, 'im Gewittersturm schon');
+  // schlägt vorher ein Blitz ein, brennt es und danach gilt die Schonfrist – die zählt hier nicht
+  z.Sim.setWeather('storm', 1e9); assert.ok(z.run(200, () => { z.S().ev.cool = 0; return z.Sim.stat('ev.bridge') > 0; }) >= 0, 'im Gewittersturm schon');
 });
 
 test('Händler bleibt aus: ein entsandter Knecht macht den Weg frei, sonst dauert es mehrere Markttage', () => {

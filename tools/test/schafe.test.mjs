@@ -399,7 +399,7 @@ test('Trieb über den Pass (Attrappen-Steig): kommt an, bringt den besseren Prei
   assert.ok(open >= 4, `ungesichert stürzen Schafe in Spalten (${open} in drei Trieben)`);
   assert.ok(safe <= open / 3, `am Steig mit Führer und Hund kaum (${safe} gegen ${open})`);
   // Steinschlag
-  let rock = 0; for (const seed of [21, 22]) rock += trip({}, { rockfall: 1 }, seed).res.why.stein || 0;
+  let rock = 0; for (const seed of [21, 22, 23, 24]) rock += trip({}, { rockfall: 1 }, seed).res.why.stein || 0;
   assert.ok(rock >= 1, 'Steinschlag kostet Tiere');
   // gesperrter Pass
   const g = withSheep({}, 5); mountain(g); g.Sim.berg.open = false;

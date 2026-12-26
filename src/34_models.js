@@ -483,13 +483,13 @@ const Models = (() => {
       for (let i = 0; i <= nx; i++) for (let j = 0; j <= nz; j++) lo = Math.min(lo, hAt(lerp(x0, x1, i / nx), lerp(z0, z1, j / nz)));
       if (lo > -0.14) return;                                    // ebener Bauplatz: nichts zu tun
       if (o.terrace) {
-        if (this.det) { this.bank(hAt, x0, x1, z0, z1, -0.07, lo); this.terrace = { x0, x1, z0, z1, top: -0.03 }; return; }
+        if (this.det) { this.bank(hAt, x0, x1, z0, z1, -0.07, lo); this.ud.terrace = this.terrace = { x0, x1, z0, z1, top: -0.03 }; return; }
         const bot = lo - 0.5, top = -0.07;
         this.stack.push(new THREE.Matrix4());
         this.box('stone#fix', x1 - x0, top - bot, z1 - z0, (x0 + x1) / 2, bot, (z0 + z1) / 2, { c: 0x8f8a80 });
         this.box('stone#fix', x1 - x0 - 0.1, 0.05, z1 - z0 - 0.1, (x0 + x1) / 2, top - 0.01, (z0 + z1) / 2, { c: 0x5a4d40 });
         this.stack.pop();
-        this.terrace = { x0, x1, z0, z1, top: top + 0.04 };
+        this.ud.terrace = this.terrace = { x0, x1, z0, z1, top: top + 0.04 };
         return;
       }
       const S = MB.support(R, hAt), ok = S.ok;
@@ -1314,6 +1314,7 @@ const Models = (() => {
   function almStufen(b) {
     b.box('stone', 2.1, 1.0, 1.0, 0.2, -0.4, 4.35, { c: 0x857f74 }); b.box('stone', 2.5, 0.7, 1.6, 0.2, -0.4, 4.6, { c: 0x857f74 }); b.box('stone', 2.9, 0.4, 2.1, 0.2, -0.4, 4.75, { c: 0x857f74 });
     b.box('stone', 2.2, 0.3, 1.1, 0.2, 0.6, 4.4, { c: 0x8f8a80 }); b.box('stone', 2.6, 0.3, 0.9, 0.2, 0.3, 5.0, { c: 0x8f8a80 }); b.box('stone', 3.0, 0.3, 0.6, 0.2, 0, 5.6, { c: 0x8f8a80 });
+    b.ud.tritt = [[-1.3, 1.7, 5.3, 5.9, 0.3], [-1.1, 1.5, 4.55, 5.45, 0.6], [-0.9, 1.3, 3.85, 4.95, 0.9]];   // Trittflächen: wer darauf steht, wird angehoben (Gfx.boden)
   }
   function almProps(b) {
     almStufen(b);
@@ -1329,24 +1330,7 @@ const Models = (() => {
   // +z von der Wand weg; höchstens etwa 2,9 m breit und 1,3 m tief. Rauchpunkte über b.ud.smoke, Reifeplätze über b.ud.cheese.
   // ANNEX_SLOTS.wirtstyp = [[x, z, Drehung], …] – feste Plätze in Gebäudekoordinaten, je Einbau einer (überdecken sich nicht).
   // Hat eine Ausbaustufe andere Wände (Lauben, Vorbauten), bekommt sie eigene Plätze: ANNEX_SLOTS['wirtstyp:stufe'] (gilt auch für höhere Stufen).
-  const ANNEX_SLOTS = {
-    almhaus: [[4.8, -1.2, Math.PI / 2], [-4.8, -1.9, -Math.PI / 2], [0.5, -3.8, Math.PI]],
-    almhuette: [[-3.6, -0.9, -Math.PI / 2], [0.4, -2.6, Math.PI]],
-    wirtshaus: [[4.95, -2.5, Math.PI / 2], [-4.95, -2.5, -Math.PI / 2], [0, -4.32, Math.PI]],
-    heustadel: [[2.75, -0.3, Math.PI / 2]],
-    sennerei: [[0, -2.72, Math.PI]],
-    heuschober: [[2.55, -0.2, Math.PI / 2], [-2.55, -0.2, -Math.PI / 2]],
-    kaesekeller: [[3.42, 1.0, Math.PI / 2], [-3.42, 1.0, -Math.PI / 2]], 'kaesekeller:1': [[3.5, 1.0, Math.PI / 2], [-3.5, 1.0, -Math.PI / 2]],
-    'holzfaeller:1': [[-1.25, -2.32, Math.PI]],        // Rückwand der Hütte (Werkstatt, Rüstkammer)
-    'kapelle:1': [[-2.02, -0.9, -Math.PI / 2]],
-    'stall:1': [[-4.75, -0.2, -Math.PI / 2]],
-    // Wohnhaus: Rückwand (kein Balkon, kein Holzstoß); Großes Wohnhaus: Rückwand links und rechts – die Lauben an Front und Seiten bleiben frei
-    'wohnhuette:1': [[0.3, -2.6, Math.PI]],
-    'wohnhuette:2': [[1.55, -2.6, Math.PI], [-1.55, -2.6, Math.PI]],
-    'stall:2': [[-4.75, -0.2, -Math.PI / 2], [0, -3.25, Math.PI]],   // Stallsennerei an der linken Traufseite, zweiter Platz an der Rückwand
-    'wachturm:1': [[0, -1.3, Math.PI]],               // Rüstkammer an der Rückseite des Turms
-    'wachturm:2': [[0, -1.52, Math.PI]],
-  };
+  const ANNEX_SLOTS = EINBAU_PLATZ;   // die Tabelle steht in 10_data.js: auch die Wegsuche geht um die Anbauten herum
   const slotsOf = (type, lvl) => { for (let l = lvl || 0; l > 0; l--) if (ANNEX_SLOTS[type + ':' + l]) return ANNEX_SLOTS[type + ':' + l]; return ANNEX_SLOTS[type] || []; };
   const ANNEX = {
     // Kellerabgang: gemauerter Vorbau mit Bogentür, daneben das Reifebrett mit Käselaiben

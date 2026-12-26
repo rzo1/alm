@@ -164,7 +164,7 @@ test('Wettersturz mitten im Aufstieg: Die Seilschaft kehrt geordnet um – niema
 
 test('Nacht: Wer es nicht mehr schafft, bleibt über Nacht und bricht in aller Früh auf; eine verspätete Seilschaft kehrt vor der Dunkelheit um', () => {
   // Ankunft am Nachmittag: Der Tag reicht nicht mehr für den Eiskogel
-  const g = welt(HG, { uhr: true, clock: 12.2 }), S = g.S(), gs = g.gaeste(2);
+  const g = welt(HG, { uhr: true, clock: 11.9 }), S = g.S(), gs = g.gaeste(2);
   assert.ok(g.G.tourZeit(gs[0]) / g.BALANCE.dayLength * 24 > 7, 'die Tour dauert den halben Tag');
   assert.ok(g.run(400, () => gs.every(q => q.morgen === 1)) >= 0, 'sie verschieben den Gipfel auf morgen'); assert.ok(gs.every(q => q.bed && q.state === 'rest' && /morgen/.test(q.status)));
   let nachts = 0;
