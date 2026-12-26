@@ -36,7 +36,7 @@ const BUILDINGS = {
   wohnhuette:  { name: 'Wohnhütte', size: [7, 6], h: 5.5, cost: { bretter: 8 }, buildTime: 9, housing: 2, comfort: 100,
                  // annexNoise: Ein Betrieb im Wohnhaus stört (Lärm, Rauch) – je Einbau sinkt die Wohnlichkeit um so viele Punkte (× BUILDINGS.einbau.noise)
                  levels: [{ name: 'Wohnhaus', cost: { bretter: 12 }, time: 10, housing: 4, annexSlots: 1, annexNoise: 8 }, { name: 'Großes Wohnhaus', cost: { bretter: 20, taler: 25 }, time: 14, housing: 6, annexSlots: 2 }],
-                 desc: 'Bietet Platz für zwei Knechte. Neue Bewohner steigen aus dem Tal herauf.' },
+                 desc: 'Bietet Platz für zwei Knechte oder Mägde. Neue Bewohner steigen aus dem Tal herauf.' },
   weide:       { name: 'Weide', size: [18, 14], h: 1.5, cost: { bretter: 6 }, buildTime: 5, open: true,
                  levels: [{ name: 'Weide mit Unterstand', cost: { bretter: 10 }, time: 8, milk: 1.15, calm: true }],
                  desc: 'Eingezäunte Almwiese. Hier grasen die Kühe und geben Milch.' },
@@ -53,7 +53,7 @@ const BUILDINGS = {
                  desc: 'Im kühlen Keller reift Jungkäse zu würzigem Bergkäse heran. Fasst acht Laibe.' },
   sudhuette:   { name: 'Sudhütte', size: [6, 5], h: 4.5, cost: { bretter: 8 }, buildTime: 8, worker: 'Sirupkocher', look: 'knecht', maxWorkers: 2,
                  levels: [{ name: 'Sudhaus', cost: { bretter: 12, taler: 20 }, time: 10, batch: 2, maxWorkers: 3, notes: ['Zweiter Kessel: zwei Körbe Holunder und zwei Flaschen Sirup je Gang'] }],
-                 desc: 'Der Knecht erntet Holunder von den Sträuchern und kocht daraus Sirup.' },
+                 desc: 'Hier werden Holunderdolden von den Sträuchern geerntet und zu Sirup verkocht.' },
   // Gesamtvision – in späteren Kampagnen freigeschaltet
   raeucherkammer: { name: 'Räucherkammer', future: true },   // das Sägewerk ist die Ausbaustufe der Holzfällerhütte
   brennerei: { name: 'Brennerei', future: true }, wirtshaus: { name: 'Wirtshaus', future: true },
@@ -103,10 +103,41 @@ const SEASON_ORDER = ['fruehling', 'sommer', 'herbst', 'winter'];
 const NAMES = {
   knecht: ['Hias', 'Girgl', 'Wastl', 'Toni', 'Lenz', 'Flori', 'Korbi', 'Naz', 'Bertl', 'Schorsch', 'Vinz', 'Luck', 'Kaspar', 'Blasi', 'Ferdl', 'Gustl', 'Hansl', 'Jackl', 'Loisl', 'Maxl',
     'Michl', 'Peter', 'Quirin', 'Rupert', 'Simmerl', 'Steffl', 'Thomerl', 'Veit', 'Wiggerl', 'Xare', 'Anderl', 'Bene', 'Christl', 'Done', 'Franzl', 'Jörgl', 'Marti', 'Pauli', 'Sixt', 'Zacherl'],
+  magd: ['Leni', 'Afra', 'Marei', 'Nanni', 'Kuni', 'Thekla', 'Evi', 'Sofie', 'Hedi', 'Loni', 'Agnes', 'Babette', 'Centa', 'Luise', 'Moidl', 'Paula', 'Regina', 'Annerl', 'Martha', 'Josefa',
+    'Emmi', 'Franziska', 'Genovev', 'Hanni', 'Johanna', 'Klara', 'Lisbeth', 'Magdalena', 'Philomena', 'Sabine', 'Stina', 'Theresia', 'Viktoria', 'Walburga', 'Elis', 'Rosina', 'Barbara', 'Judith', 'Kreszenz', 'Anna'],
   hof: ['vom Moarhof', 'vom Bachlehen', 'vom Sonnberg', 'vom Kreuzbichl', 'vom Hinteregg', 'vom Oberlehen', 'vom Steinach', 'vom Waldhäusl'],
   cow: ['Liesl', 'Resi', 'Zenzi', 'Burgl', 'Mirl', 'Gretl', 'Alma', 'Bella', 'Berta', 'Blümle', 'Bless', 'Cilli', 'Dirndl', 'Edelweiß', 'Fanny', 'Flecki', 'Gundl', 'Heidi', 'Kathl', 'Lotte',
     'Mariandl', 'Nannerl', 'Olga', 'Rosl', 'Scheckl', 'Stern', 'Traudl', 'Urschl', 'Vevi', 'Walli'],
 };
+
+// Magd und Knecht: gleiche Arbeit, gleicher Lohn, alle Berufe – für die Spielregeln sind beide base 'knecht'. Dazu kommt je Person
+//   g: 'f' | 'm'   Magd oder Knecht (fehlt bei Leuten aus älteren Spielständen: Knecht)
+//   haut: 1 | 2    brauner bzw. dunkler Hautton (fehlt: hell); das genaue Aussehen leitet die Darstellung aus der Id ab
+// Beides wird beim Anwerben einmal festgelegt und steht im Spielstand. Math.random wird dafür nicht bemüht, sonst liefe die Simulation anders.
+const Leute = (() => {
+  const HAUT = { je: 9, dunkel: 0.55 };   // von so vielen hat eine Person einen braunen oder dunklen Hautton; Anteil der dunklen darunter
+  // Berufe je Gebäudetyp, wo die Bezeichnung in BUILDINGS (worker/hand) nur auf eine Seite passt; Module tragen eigene nach (Leute.FRAU.typ = …)
+  const FRAU = { holzfaeller: 'Holzfällerin', stall: 'Hirtin', sudhuette: 'Sirupköchin', wachturm: 'Turmwächterin', fischer: 'Fischerin', jagdhuette: 'Jägerin', wirtshaus: 'Wirtin', saustall: 'Sauhirtin', raeucherkammer: 'Selcherin',
+    brennerei: 'Brennerin', schaeferei: 'Schäferin', speicher: 'Vorratsmeisterin', heustadel: 'Mahderin', heuschober: 'Mahderin' };
+  const MANN = { sennerei: 'Senner', kueche: 'Koch', webstube: 'Weber' };
+  const wurf = (n, salz) => mulberry32(Math.imul(n + 1, 2654435761) + salz | 0)();   // fester Wert zu einer Zahl
+  const frau = a => !!a && (a.g === 'f' || a.base === 'vroni');
+  // Gezogen wird ohne Zurücklegen: von je zwei Neuen ist eine Magd, von je neun hat eine Person einen dunkleren Hautton – so bleibt auch eine kleine Alm gemischt.
+  function los(S) {
+    const z = S.leute || (S.leute = { n: 0, g: '', offen: true }), h = S.nextId, i = z.n % HAUT.je; z.n++;
+    const g = z.g ? (z.g === 'f' ? 'm' : 'f') : wurf(h, 11) < 0.5 ? 'f' : 'm'; z.g = z.g ? '' : g;
+    if (!i) z.offen = true;
+    let haut = 0; if (z.offen && wurf(h, 23) < 1 / (HAUT.je - i)) { z.offen = false; haut = wurf(h, 37) < HAUT.dunkel ? 2 : 1; }
+    return { g, haut };
+  }
+  const ausName = name => NAMES.magd.includes(String(name).split(' ')[0]) ? 'f' : 'm';
+  // Gäste und Festbesucher: v = ihre Zufallszahl fürs Aussehen; das Geschlecht folgt dem Namen
+  const gast = (v, name) => { const o = { g: NAMES.wandrerin.includes(name) ? 'f' : 'm' }; if (wurf(v, 41) < 1 / HAUT.je) o.haut = wurf(v, 53) < HAUT.dunkel ? 2 : 1; return o; };
+  const beruf = (typ, a) => { const d = BUILDINGS[typ]; return d ? (frau(a) ? FRAU[typ] : MANN[typ]) || d.worker || d.hand || '' : ''; };
+  const stand = a => a.base === 'vroni' ? 'Sennerin' : a.base === 'sepp' ? 'Altknecht' : frau(a) ? 'Magd' : 'Knecht';
+  const merk = a => { const o = { g: a.g, haut: a.haut, v: a.v || a.id }; if (!o.g) delete o.g; if (!o.haut) delete o.haut; return o; };   // was von einer Person bleibt, wenn sie die Alm verlässt
+  return { HAUT, FRAU, MANN, los, frau, ausName, gast, beruf, stand, merk };
+})();
 
 const PORTRAITS = { sepp: 'Sepp', vroni: 'Vroni', xaver: 'Händler Xaver' };
 
@@ -155,10 +186,10 @@ MISSIONS.tutorial = {
     },
     { id: 'wohnen', chapter: 3, title: 'Ein Dach überm Kopf',
       unlock: ['wohnhuette'],
-      intro: [{ who: 'sepp', text: 'Mir zwoa alloa dapacken des ned. Bau a Wohnhütt\'n – dann kimmt a Knecht aus\'m Tal aufi und hilft uns.' }],
+      intro: [{ who: 'sepp', text: 'Mir zwoa alloa dapacken des ned. Bau a Wohnhütt\'n – dann kimmt a Knecht oder a Magd aus\'m Tal aufi und hilft uns.' }],
       goals: [
         { id: 'b', type: 'built', b: 'wohnhuette', n: 1, text: 'Baue eine Wohnhütte', hl: '[data-build="wohnhuette"]' },
-        { id: 'p', type: 'stat', key: 'arrived', n: 1, text: 'Warte, bis ein Knecht einzieht' },
+        { id: 'p', type: 'stat', key: 'arrived', n: 1, text: 'Warte, bis ein Knecht oder eine Magd einzieht' },
       ],
       outro: [{ who: 'sepp', text: 'Der Bua is fleißig, den kenn i. Und wo a Bett frei is, kimmt bald no oana nach.' }],
     },
@@ -166,7 +197,7 @@ MISSIONS.tutorial = {
       unlock: ['weide', 'stall'],
       intro: [
         { who: 'sepp', text: 'Jetzt brauch ma des Wichtigste: d\'Küah! Zäun a Weide ei und bau an Stall glei daneb\'n.' },
-        { who: 'sepp', text: 'Wenn da Stall steht, klickst\'n o und holst drei Küah vom Tal aufi. Oana von de Knecht macht dann an Hirten.' },
+        { who: 'sepp', text: 'Wenn da Stall steht, klickst\'n o und holst drei Küah vom Tal aufi. Oans von de Leut macht dann an Hirten.' },
         { who: 'sepp', text: 'Und wennst as ned derwarten kannst: Klick a Kuah o und melk\'s selber – a Kandl gibt\'s, sobald\'s Euter voll is.' },
       ],
       goals: [
@@ -200,7 +231,7 @@ MISSIONS.tutorial = {
       unlock: ['sudhuette'],
       onStart: [{ do: 'focus', x: 29, z: 30, dist: 46 }],
       intro: [{ who: 'sepp', text: 'Siehgst de Hollerstaud\'n drunt am Bach? Aus de Beer\'n koch ma an Sirup – der geht im Tal weg wia de warma Semmeln.' },
-              { who: 'sepp', text: 'Bau a Sudhütt\'n in da Näh. Wenn no a Knecht frei is, brockt er d\'Dolden und stellt si an Kessel.' }],
+              { who: 'sepp', text: 'Bau a Sudhütt\'n in da Näh. Wenn no wer frei is, brockt der d\'Dolden und stellt si an Kessel.' }],
       goals: [
         { id: 'b', type: 'built', b: 'sudhuette', n: 1, text: 'Baue eine Sudhütte nahe den Holundersträuchern', hl: '[data-build="sudhuette"]', mark: [29, 30] },
         { id: 'h', type: 'stat', key: 'harvested.holunder', n: 4, text: 'Ernte 4 Körbe Holunder' },
@@ -262,7 +293,7 @@ MISSIONS.tutorial = {
     { id: 'wolf', chapter: 11, title: 'Der Wolf',
       onStart: [{ do: 'clock', to: 19, unless: [18.5, 20.3], nextDay: true, fade: true, text: 'Es wird Abend …' }, { do: 'flag', key: 'wehr' }],
       intro: [{ who: 'sepp', text: 'Pst, Vroni! Hörst des Heulen drent am Waldrand? A Wolf schleicht um d\'Weid\'! Z\'erst d\'Küah in Stall – läut d\'Wetterglock\'n!' },
-              { who: 'sepp', text: 'Dann biet\'st mi auf: Klick mi o und sag „Aufbieten“. A G\'wehr hamma ned, aber mei Axt duat\'s aa – d\'Knecht nehman Mistgabel und Knüppel.' },
+              { who: 'sepp', text: 'Dann biet\'st mi auf: Klick mi o und sag „Aufbieten“. A G\'wehr hamma ned, aber mei Axt duat\'s aa – d\'Leut nehman Mistgabel und Knüppel.' },
               { who: 'sepp', text: 'Wer aufbot\'n is, den schickst hi, wo\'st\'n brauchst: Rechtsklick auf d\'Wies\'n – oder glei auf\'n Wolf, des hoaßt: Drauf!' }],
       timers: [{ id: 'wolf', after: 'in', do: [{ do: 'call', fn: S => {
         if (!Sim.kampf) { S.flags.wolfDa = true; return; }

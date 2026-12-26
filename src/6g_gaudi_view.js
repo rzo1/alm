@@ -109,7 +109,7 @@ const GaudiView = (() => {
     hair: [0x4a3222, 0x2b2019, 0x8a5a2e, 0xc9a23a, 0x9a9a94][Math.floor(r() * 5)], sock: 0xe6dfcf, hat: r() < 0.5 ? [0x2b2722, 0x38543b, 0x5a4330][Math.floor(r() * 3)] : 0, beard: r() < 0.2 ? 0x4a3222 : 0 });
   const objs = new Map();   // Id eines Talgasts/Musikanten → { h, inst, mug, y }
   function addLeut(l) {
-    const h = Models.human(l.k === 'musi' ? 'musikant' : 'festgast', l.v % 9973), o = { h, inst: null, mug: null, y: null };
+    const h = Models.human(l.k === 'musi' ? 'musikant' : 'festgast', l.v % 9973, undefined, l), o = { h, inst: null, mug: null, y: null };
     if (l.k === 'musi') { o.inst = instMesh(l.inst); if (o.inst) h.body.add(o.inst); }
     if (l.k !== 'musi' || l.inst === 'gstanzl') { o.mug = mugMesh(); o.mug.visible = false; Models.hold(h,'R',o.mug); }
     Gfx.scene.add(h.root); objs.set(l.id, o);

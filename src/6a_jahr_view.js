@@ -145,7 +145,7 @@
     let s = `<div class="row"><span>${ic('heu')} Heu</span><b>${Math.floor(h.n)} / ${h.cap}</b></div><div class="row">${UI.bar(h.cap ? h.n / h.cap * 100 : 0, h.cows && h.n < h.winterNeed ? 'low' : '')}</div>`;
     s += `<div class="row"><span>Mahd</span><div class="seg"><button class="${mow ? 'on' : ''}" data-act="jahrmow1">An</button><button class="${mow ? '' : 'on'}" data-act="jahrmow0">Aus</button></div></div>`;
     s += w ? `<div class="row"><span>${BUILDINGS[b.type].hand}</span><b>${esc(w.name)}</b></div><div class="status">${esc(w.status)}</div>`
-      : `<div class="status">${!mow ? 'Die Mahd ruht – hier wird kein Knecht gebraucht.' : win ? 'Im Winter ruht die Mahd.' : 'Kein Knecht frei – gemäht wird erst, wenn alle anderen Stellen besetzt sind.'}</div>`;
+      : `<div class="status">${!mow ? 'Die Mahd ruht – hier wird niemand gebraucht.' : win ? 'Im Winter ruht die Mahd.' : 'Niemand frei – gemäht wird erst, wenn alle anderen Stellen besetzt sind.'}</div>`;
     if (h.cows) s += `<div class="row"><span>Winterbedarf (${h.cows} ${h.cows === 1 ? 'Kuh' : 'Kühe'})</span><b class="${h.n < h.winterNeed ? 'bad' : ''}">${Math.ceil(h.winterNeed)} Heu</b></div>`;
     if (h.cows && win) s += `<div class="status${h.days < 1 ? ' bad' : ''}">${h.n >= 1 ? `Das Heu reicht noch ${days(h.days)}.` : 'Kein Heu mehr – die Kühe hungern!'}</div>`;
     return s + `<div class="hint">Von Frühling bis Herbst wird bei trockenem Wetter gemäht. Im Winter stehen die Kühe im Stall und fressen ${BALANCE.jahr.hayPerCowDay} Heu je Tier und Tag – ohne Heu keine Milch, und nach etwa ${BALANCE.jahr.starveDays} Tagen verenden sie.</div>`;

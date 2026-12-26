@@ -21,11 +21,17 @@ const Characters = (() => {
     return mats;
   }
 
-  const LEDER = new Set(['sepp', 'knecht', 'sauhirt', 'fuehrer', 'jaeger', 'festgast', 'musikant', 'nachbar', 'talbursch']), JACKE = new Set(['haendler', 'jaeger', 'zoellner', 'soldat', 'offizier', 'soeldner', 'hehler']), LANG = new Set(['hirte', 'haendler', 'soldat', 'offizier', 'soeldner', 'zoellner', 'dieb', 'hehler', 'marodeur', 'bettler', 'fluechtling', 'wanderer', 'fischer', 'koch', 'schlurfer', 'laeufer', 'senner', 'selcher']);
+  const LEDER = new Set(['sepp', 'knecht', 'sauhirt', 'fuehrer', 'jaeger', 'festgast', 'musikant', 'nachbar', 'talbursch']), JACKE = new Set(['haendler', 'jaeger', 'zoellner', 'soldat', 'offizier', 'soeldner', 'hehler']), LANG = new Set(['hirte', 'haendler', 'soldat', 'offizier', 'soeldner', 'zoellner', 'dieb', 'hehler', 'marodeur', 'bettler', 'fluechtling', 'wanderer', 'fischer', 'koch', 'schlurfer', 'laeufer', 'senner', 'selcher']), HOSE = new Set(['wanderer', 'fuehrer']);   // HOSE: hier tragen auch Frauen Hosen
   const AX = { m: .180, f: .156 }, ID = { body: 0, pelvis: 1, head: 2, L: [3, 4, 5, 6, 7], R: [8, 9, 10, 11, 12], legL: [13, 14, 15], legR: [16, 17, 18] };
+  const GLANZ = [.06, .48, 0, 1];   // dunklere Haut wirft Himmels- und Mondlicht stärker zurück: so bleiben Gesichter auch nachts erkennbar
   // --------------------------------- Person ----------------------------------
   // Aus Aussehen und Zahl der Figur leitet sich alles Persönliche ab: Alter, Statur, Gesicht, Haar- und Barttracht, Ärmel, Haltung
-  function person(look, seed, L, skin) {
+  function person(look, seed, L, skin, wer) {
+    if (wer) {   // Magd, Knecht oder Gast mit festgelegtem Geschlecht: Gesicht, Statur und Frisur hängen nur an der Zahl der Figur und bleiben bei jedem Berufswechsel gleich
+      const r = mulberry32(seed * 7919 + 1213), q = Array.from({ length: 9 }, r), female = wer.g === 'f', haut = skin === 0x9fb08f || skin === 0xa9ad98 || skin === 0x869a80 ? 0 : wer.haut || 0, hc = Models.C(L.hair || 0x4a3222), grey = Math.min(hc.r, hc.g, hc.b) > .26, rock = female && !HOSE.has(look);
+      return { look, L, skin, female, haut, kraus: haut === 2, old: grey, rock, face: Math.floor(q[0] * 5), nase: q[1], statur: look === 'laeufer' || look === 'schlurfer' ? -.6 : female ? q[2] * .8 - .2 : look === 'selcher' || look === 'koch' ? .9 : q[2] * 1.3 - .45, frisur: Math.floor(q[3] * 4), bart: L.beard && !female ? Math.floor(q[4] * 4) : -1, stoppel: !L.beard && !female && q[4] < .5,
+        kurz: rock ? !L.cape && q[5] < .65 : !female && (look === 'knecht' || look === 'sauhirt') && q[5] < .6, jacke: !rock && JACKE.has(look), lang: !rock && LANG.has(look), leder: !female && LEDER.has(look), auge: (haut ? [0x6e4220, 0x55331a, 0x7a4d26, 0x4c2c16] : [0x5a3c1e, 0x4a6272, 0x5f6b45, 0x3a2a1a])[Math.floor(q[6] * 4)] };
+    }
     const r = mulberry32(seed * 7919 + look.length * 131 + 11), hair = Models.C(L.hair || 0x4a3222), grey = Math.min(hair.r, hair.g, hair.b) > .26;
     const female = look === 'vroni' || (['festgast', 'wanderer', 'fluechtling'].includes(look) && r() < .42), old = look === 'sepp' || look === 'senner' || look === 'offizier' || grey, rock = female && look !== 'wanderer';
     const P = { look, L, skin, female, old, rock, face: Math.floor(r() * 5), nase: r(), statur: look === 'laeufer' || look === 'schlurfer' ? -.6 : female ? r() * .5 - .1 : look === 'selcher' || look === 'koch' || look === 'haendler' ? .9 : r() * 1.3 - .45, frisur: Math.floor(r() * 4), bart: L.beard && !female ? (look === 'sepp' || look === 'senner' ? 3 : Math.floor(r() * 4)) : -1, stoppel: !L.beard && !female && r() < .5,
@@ -43,10 +49,11 @@ const Characters = (() => {
     return Organic.sculpt(key, L, { grid: [[[-9, .0085]], [[-9, .018], [.09, .0085], [.27, .012]], [[-9, .014], [.02, .0085]]], blend: .034, ao: .5 });
   }
   function head(K, P) {
-    const { L, skin, female: f, old } = P, C = Models.C, form = headForm(P), M = new THREE.Matrix4(), H = ID.head, base = C(skin), lipC = C(f ? 0xa2504a : 0x9a5f50), blood = C(0xb0523f), dark = C(0x5a3a2c), beard = C(L.beard || L.hair || 0x4a3222), c = new THREE.Color(), pale = skin === 0x9fb08f || skin === 0xa9ad98 || skin === 0x869a80;
+    const { L, skin, female: f, old } = P, C = Models.C, form = headForm(P), M = new THREE.Matrix4(), H = ID.head, base = C(skin), tief = P.haut || 0, aus = (hex, k, hell) => C(skin).clone().lerp(C(hex), k).multiplyScalar(hell),   // Röte, Lippen und Schatten dunkler Haut kommen aus dem Hautton selbst
+      lipC = tief ? aus(0x8f3b36, f ? .50 : .28, f ? .92 : .78) : C(f ? 0xa2504a : 0x9a5f50), blood = tief ? aus(0x9a3d2a, .38, .95) : C(0xb0523f), dark = tief ? aus(0x20130e, .55, .8) : C(0x5a3a2c), beard = C(L.beard || L.hair || 0x4a3222), c = new THREE.Color(), pale = skin === 0x9fb08f || skin === 0xa9ad98 || skin === 0x869a80;
     const g = (x, y, cx, cy, wx, wy) => Math.exp(-(((x - cx) / wx) ** 2 + ((y - cy) / wy) ** 2));
     const inv = K.bones[H].matrixWorld.clone().invert(), q = V(0, 0, 0);
-    K.add(form, { bone: H, local: true, stoff: 'skin', colorAt(X, Y, Z) {
+    K.add(form, { bone: H, local: true, stoff: tief ? GLANZ : 'skin', colorAt(X, Y, Z) {
       q.set(X, Y, Z).applyMatrix4(inv); const x = q.x, y = q.y, ax = Math.abs(x), front = smooth(-.01, .06, q.z); c.copy(base);
       c.lerp(blood, (pale ? .1 : 1) * ((f ? .30 : .20) * g(ax, y, .060, .190, .026, .022) * front + .24 * g(x, y, 0, .176, .020, .014) * front + (ax > .088 && q.z < .03 ? .22 : 0)));
       c.lerp(lipC, (pale ? .2 : f ? .80 : .5) * g(x, y, 0, .1455, .026, .0085) * front);
@@ -68,31 +75,45 @@ const Characters = (() => {
       for (let i = 0; i <= 5; i++) { const t = i / 5; brow.push([s * lerp(.020, .076, t), .2660 + (f ? .0065 : .0035) * Math.sin(t * 3.0) - t * (old ? .008 : .003) - (P.nase > .7 ? (1 - t) * .005 : 0), .1035 - t * t * .030]); }
       K.mb(H, b => { b.curve('hair', line, f ? [.0010, .0022, .0014] : [.0006, .0012, .0006], { c: 0x1d1512 }); b.curve('hair', brow, f ? [.0020, .0032, .0010] : old ? [.0040, .0060, .0030] : [.0030, .0050, .0016], { c: C(L.hair || 0x3a2a1c).clone().multiplyScalar(old ? .9 : .6).getHex() }); b.ball('nass', .0032, s * .0085, .1685, .1175, { c: 0x3a1a14, detail: 1, sy: .6 }); });
     }
-    const mund = []; for (let i = 0; i <= 8; i++) { const x = (i / 8 - .5) * .050; mund.push([x, .1458 + Math.abs(x) * (f ? .10 : .03), .1030 - x * x * 13]); } K.mb(H, b => b.curve('skin', mund, [.0006, .0017, .0006], { c: 0x4e2620 }));
-    hairdo(K, P); if (P.bart >= 0) beardo(K, P); if (L.hat) hat(K, P);
+    const mund = []; for (let i = 0; i <= 8; i++) { const x = (i / 8 - .5) * .050; mund.push([x, .1458 + Math.abs(x) * (f ? .10 : .03), .1030 - x * x * 13]); } K.mb(H, b => b.curve('skin', mund, [.0006, .0017, .0006], { c: tief ? 0x2e1510 : 0x4e2620 }));
+    hairdo(K, P); if (L.tuch) kopftuch(K, P); if (P.bart >= 0) beardo(K, P); if (L.hat) hat(K, P);
   }
   const strand = (x, y, z) => .5 + .5 * Math.sin(Math.atan2(x, z + .03) * 34 + nz(x * 24, y * 9, z * 24) * 9);
-  function mane(K, key, shapes, color, len = .006, hoehe = null) {
-    const form = Organic.sculpt(key, shapes, { step: .0098, blend: .022, ao: .6, push: (x, y, z) => (strand(x, y, z) - .5) * len + nz(x * 22, y * 14, z * 22) * len * 1.5 }), inv = K.bones[ID.head].matrixWorld.clone().invert(), q = V(0, 0, 0), c = new THREE.Color(), base = Models.C(color);
-    K.add(form, { bone: ID.head, local: true, stoff: 'hair', colorAt(X, Y, Z) { q.set(X, Y, Z).applyMatrix4(inv); return c.copy(base).multiplyScalar(.70 + .42 * strand(q.x, q.y, q.z) + nz(q.x * 40, q.y * 12, q.z * 40) * .3); } });
+  function mane(K, key, shapes, color, len = .006, kraus = false) {   // kraus: dicht gelocktes Haar ohne Strähnen
+    const form = Organic.sculpt(key, shapes, { step: .0098, blend: .022, ao: .6, push: (x, y, z) => kraus ? nz(x * 62, y * 62, z * 62) * .011 : (strand(x, y, z) - .5) * len + nz(x * 22, y * 14, z * 22) * len * 1.5 }), inv = K.bones[ID.head].matrixWorld.clone().invert(), q = V(0, 0, 0), c = new THREE.Color(), base = Models.C(color);
+    K.add(form, { bone: ID.head, local: true, stoff: kraus ? 'felt' : 'hair', colorAt(X, Y, Z) { q.set(X, Y, Z).applyMatrix4(inv); if (kraus) return c.copy(base).multiplyScalar(1 + nz(q.x * 90, q.y * 90, q.z * 90) * 1.1); return c.copy(base).multiplyScalar(.70 + .42 * strand(q.x, q.y, q.z) + nz(q.x * 40, q.y * 12, q.z * 40) * .3); } });
   }
   function hairdo(K, P) {
     const { L, female: f, frisur: t, old } = P, c = L.hair || 0x4a3222, H = ID.head, hut = !!L.hat, cut = (y, r = .130) => E([0, y, .100], [.094, r, .104], 0, 0, 0, { sub: true, k: .012 }), nape = y => E([0, y - .15, 0], [.24, .15, .24], 0, 0, 0, { sub: true, k: .012 });
     const ears = [-1, 1].map(s => E([s * .112, .200, .004], [.030, .036, .032], 0, 0, 0, { sub: true, k: .01 }));
+    if (P.kraus && !old) {
+      const hoch = [.006, .022, .034, .012][t], voll = f && !hut && t === 2 ? .022 : hoch * .55, stirn = cut(f ? .205 : .196, .122);
+      mane(K, `haar-k-${f}-${t}-${hut}`, [E([0, .286 + (hut ? 0 : hoch * .4), -.030], [.103 + (hut ? 0 : voll), .107 + (hut ? 0 : hoch), .121 + (hut ? 0 : voll * .8)], 0), E([0, .222, -.080], [.084 + (hut ? 0 : voll * .5), .070, .056], 0), stirn, nape(f ? .165 : .172), ...(hut ? [E([0, .44, 0], [.2, .07, .2], 0, 0, 0, { sub: true, k: .01 })] : []), ...(voll > .02 ? [] : ears)], c, 0, true);
+      if (!f) return;
+      if (hut || t === 2) return;
+    } else if (f) {
+      const tuch = !!L.tuch, voll = P.haut === undefined || tuch || hut ? [] : [E([0, .346, .020], [.060, .036, .074], 0)];   // voll: der Scheitel zeigt keine Kopfhaut
+      mane(K, 'haar-f-' + (hut ? 'h' : tuch ? 't' : voll.length ? 'v' : 'o'), [...voll, E([0, .282, -.030], [.102, .105, .122], 0), E([0, .215, -.085], [.082, .075, .062], 0), ...(tuch ? [] : [-1, 1]).map(s => E([s * .046, .335, .036], [.058, .040, .062], 0, .3, s * .5)), E([0, .205, .108], [.080, .110, .092], 0, 0, 0, { sub: true, k: .014 }), nape(.165), E([0, .413, .02], [.0025, .026, .13], 0, 0, 0, { sub: true, k: .010 })], c, .005);
+    }
     if (f) {
-      mane(K, 'haar-f-' + (hut ? 'h' : 'o'), [E([0, .282, -.030], [.102, .105, .122], 0), E([0, .215, -.085], [.082, .075, .062], 0), ...[-1, 1].map(s => E([s * .046, .335, .036], [.058, .040, .062], 0, .3, s * .5)), E([0, .205, .108], [.080, .110, .092], 0, 0, 0, { sub: true, k: .014 }), nape(.165), E([0, .413, .02], [.0025, .026, .13], 0, 0, 0, { sub: true, k: .010 })], c, .005);
       const zopf = (pts, r, bn = H) => {     // geflochtener Zopf: drei umeinander laufende Stränge
         const path = new THREE.CatmullRomCurve3(pts.map(p => V(...p))), n = Math.max(20, pts.length * 9), dark = Models.C(c);
         for (let k = 0; k < 3; k++) { const q = []; for (let i = 0; i <= n; i++) { const u = i / n, p = path.getPointAt(u), a = u * path.getLength() / r * 1.05 + k * TAU / 3, tn = path.getTangentAt(u), s1 = V(0, 0, 1).cross(tn).normalize(), s2 = tn.clone().cross(s1); p.addScaledVector(s1, Math.sin(a) * r * .62).addScaledVector(s2, Math.sin(a * 2) * r * .30); q.push(p.toArray()); } K.mb(bn, b => b.curve('hair', q, [r * .55, r * .62, r * .55, r * .34], { c: dark.clone().multiplyScalar(.82 + k * .13).getHex() })); }
       };
-      if (!hut && (P.look === 'vroni' ? t % 2 === 0 : t < 2)) { const ring = []; for (let i = 0; i <= 12; i++) { const a = i / 12 * TAU + Math.PI; ring.push([Math.sin(a) * .100, .352 + Math.cos(a) * .012, Math.cos(a) * .110 - .020]); } zopf(ring, .023); }          // Haarkranz
-      else if (t % 2 || hut) for (const s of [-1, 1]) { zopf([[s * .088, .205, -.062], [s * .118, .130, -.050], [s * .122, .030, -.004], [s * .112, -.075, .052], [s * .108, -.135, .075]], .020); K.mb(H, b => { b.loft('cloth', [[-.010, .013, .013], [.010, .013, .013]], s * .1085, -.130, .072, { c: L.vest || 0x8e3439, seg: 9 }); for (const d of [-1, 1]) b.soft('cloth', .030, .018, .010, s * .1085 + d * .016, -.140, .082, { c: L.vest || 0x8e3439, rz: d * .5 }); }); }
-      else mane(K, 'haar-dutt', [E([0, .275, -.158], [.047, .043, .040], 0), S([-.03, .262, -.145], [.03, .262, -.145], .02, .02, 0)], c, .006);
+      if (!hut && !L.tuch && (P.look === 'vroni' ? t % 2 === 0 : t < 2)) { const ring = []; for (let i = 0; i <= 12; i++) { const a = i / 12 * TAU + Math.PI; ring.push([Math.sin(a) * .100, .352 + Math.cos(a) * .012, Math.cos(a) * .110 - .020]); } zopf(ring, .023); }          // Haarkranz
+      else if (L.tuch ? t < 2 : t % 2 || hut) for (const s of [-1, 1]) { zopf([[s * .088, .205, -.062], [s * .118, .130, -.050], [s * .122, .030, -.004], [s * .112, -.075, .052], [s * .108, -.135, .075]], .020); K.mb(H, b => { b.loft('cloth', [[-.010, .013, .013], [.010, .013, .013]], s * .1085, -.130, .072, { c: L.vest || 0x8e3439, seg: 9 }); for (const d of [-1, 1]) b.soft('cloth', .030, .018, .010, s * .1085 + d * .016, -.140, .082, { c: L.vest || 0x8e3439, rz: d * .5 }); }); }
+      else mane(K, 'haar-dutt', [E([0, .275, -.158], [.047, .043, .040], 0), S([-.03, .262, -.145], [.03, .262, -.145], .02, .02, 0)], c, .006, !!P.kraus);
       return;
     }
     if (old && t === 3 && !hut) { mane(K, 'haar-kranz', [E([0, .235, -.045], [.105, .062, .110], 0), cut(.235, .12), nape(.165), E([0, .36, 0], [.095, .085, .12], 0, 0, 0, { sub: true, k: .015 }), ...ears], c); return; }   // Glatze mit Haarkranz
     const top = [[E([-.030, .372, .030], [.060, .030, .070], 0, .2, .25), E([.045, .355, .045], [.048, .034, .055], 0, .2, -.4)], [E([0, .372, .015], [.075, .036, .090], 0), E([0, .345, .078], [.060, .030, .030], 0, .4)], [E([.035, .365, .055], [.062, .030, .045], 0, .3, -.3), E([-.05, .35, .05], [.04, .034, .05], 0, .2, .5)], [E([0, .36, .02], [.09, .045, .09], 0)]][t];
     mane(K, `haar-m-${t}-${hut}-${old}`, [E([0, .284, -.032], [.104, .108, .122], 0), E([0, .225, -.080], [.085, .070, .055], 0), ...(hut ? [] : top), ...[-1, 1].map(s => E([s * .093, .230, .022], [.012, .040, .016], 0)), cut(old ? .215 : .190, old ? .128 : .120), nape(t === 3 ? .13 : .168), ...(hut ? [E([0, .44, 0], [.2, .07, .2], 0, 0, 0, { sub: true, k: .01 })] : []), ...ears], c, t === 1 ? .012 : .007);
+  }
+  // Kopftuch: liegt über dem Haar, hinten zum Dreieck gebunden, im Nacken geknotet
+  function kopftuch(K, P) {
+    const H = ID.head, c = P.L.tuch, form = Organic.sculpt('kopftuch', [E([0, .290, -.032], [.112, .114, .132], 0), E([0, .215, -.092], [.088, .078, .058], 0), S([0, .20, -.135], [0, .10, -.150], .040, .010, 0), E([0, .215, .118], [.120, .122, .096], 0, 0, 0, { sub: true, k: .008 }), E([0, .02, .02], [.24, .15, .15], 0, 0, 0, { sub: true, k: .01 })], { step: .0098, blend: .022, ao: .5, push: (x, y, z) => nz(x * 16, y * 26, z * 16) * .007 });
+    K.add(form, { bone: H, local: true, stoff: 'cloth', color: c });
+    K.mb(H, b => { b.soft('cloth', .022, .018, .016, 0, .165, -.158, { c }); for (const s of [-1, 1]) b.loft('cloth', [[0, .007, .005], [-.035, .015, .005], [-.075, .003, .003]], s * .012, .162, -.160, { c, rz: s * .55, rx: .15, seg: 8 }); });
   }
   function beardo(K, P) {
     const c = P.L.beard, t = P.bart, mouth = E([0, .1445, .112], [.023, .0085, .030], 0, 0, 0, { sub: true, k: .006 }), up = E([0, .245, .10], [.075, .068, .10], 0, 0, 0, { sub: true, k: .012 });
@@ -100,7 +121,7 @@ const Characters = (() => {
     const voll = [E([0, .118, .040], [.070, .050, .062], 0), E([0, .098, .068], [.040, .034, .034], 0), ...[-1, 1].map(s => E([s * .078, .172, .012], [.017, .052, .026], 0))];
     if (t === 1) mane(K, 'bart-schnauz', schnauz, c, .003);
     else if (t === 2) mane(K, 'bart-kinn', [...schnauz, E([0, .096, .074], [.026, .030, .026], 0), S([0, .09, .078], [0, .058, .084], .017, .006, 0), mouth], c, .004);
-    else mane(K, 'bart-voll-' + t, [...voll, ...schnauz, ...(t === 3 ? [E([0, .066, .066], [.046, .050, .034], 0), E([0, .025, .070], [.028, .042, .022], 0)] : []), up, mouth], c, .008);
+    else mane(K, 'bart-voll-' + t + (P.kraus ? 'k' : ''), [...voll, ...schnauz, ...(t === 3 ? [E([0, .066, .066], [.046, .050, .034], 0), E([0, .025, .070], [.028, .042, .022], 0)] : []), up, mouth], c, .008, !!P.kraus);
   }
   // Drehkörper mit eigener Form je Winkel (Hüte)
   const lathe = (K, prof, o) => K.add(sheet(prof.length - 1, 36, (u, v) => { const p = prof[Math.round(v * (prof.length - 1))], a = Math.PI - u * TAU, s = Math.sin(a), k = Math.cos(a), f = o.form ? o.form(a, p[0], p[1]) : 0; return V(s * p[0] * (o.oval || .90), p[1] + f, k * p[0] * 1.04 - .016 + (p[2] || 0)); }, o.dick || .006), { bone: ID.head, local: true, stoff: o.stoff || 'felt', color: o.c, colorAt: o.colorAt });
@@ -114,7 +135,7 @@ const Characters = (() => {
       const hoch = look === 'zoellner' ? .10 : .155; lathe(K, [[.122, .315], [.120, .36], [look === 'zoellner' ? .142 : .114, .315 + hoch], [.10, .318 + hoch], [.001, .320 + hoch]], { c }); schnur(.318, .125, look === 'offizier' ? 0xb99a4a : band, .026);
       K.add(sheet(4, 14, (u, v) => { const a = (.5 - u) * 2.1, r = .118 + v * .062; return V(Math.sin(a) * r * .92, .326 - v * .030, Math.cos(a) * r * 1.02 - .016); }, .005), { bone: H, local: true, stoff: 'horn', color: 0x14120f }); K.mb(H, b => { b.ball('metal', .017, 0, .375, .108, { c: 0xb08d3e, sz: .4 }); }); return;
     }
-    if (look === 'hirte' || look === 'sauhirt' || look === 'fischer' || look === 'bettler' || look === 'wanderer' && t === 1) { krempe(.112, .235, .335, -.028, .012); krone(.122, .332, .100, .80, .012); schnur(.340, .125, band, .015, 'leather'); return; }     // breiter Hirtenhut
+    if (look === 'hirte' || look === 'sauhirt' || look === 'fischer' || look === 'bettler' || look === 'wanderer' && t === 1 || look === 'knecht' && P.female) { krempe(.112, .235, .335, -.028, .012); krone(.122, .332, .100, .80, .012); schnur(.340, .125, band, .015, 'leather'); return; }     // breiter Hirtenhut
     if (look === 'haendler' || look === 'selcher' || look === 'hehler' || look === 'senner') { krempe(.112, .190, .337, .012, 0); krone(.121, .333, .140, .92, .004); schnur(.342, .124, 0x3a2f2a, .030); return; }                       // hoher schwarzer Filz
     if (look === 'dieb' || look === 'marodeur' || look === 'schlurfer') { krempe(.112, .195, .333, -.04, .016); krone(.122, .330, .085, .82, .030); return; }                                    // zerdrückter Schlapphut
     // Tiroler Hut: schmale, hinten aufgeschlagene Krempe, gekniffene Krone, Kordel; Feder, Gamsbart oder Blumen
@@ -165,10 +186,10 @@ const Characters = (() => {
     const f = P.female, w = f ? .88 : 1, id = side < 0 ? ID.L : ID.R, Pm = id[3], Fi = id[4];
     const L = [E([0, -.042, 0], [.033 * w, .040, .0165], 0), E([side * .022 * w, -.036, .007], [.017, .027, .016], 0), S([0, .012, 0], [0, -.02, 0], .023 * w, .026 * w, 0), S([side * .030 * w, -.040, .007], [side * .043 * w, -.068, .020], .0108, .0092, 0, { k: .008 }), S([side * .043 * w, -.068, .020], [side * .040 * w, -.092, .027], .0092, .0072, 0, { k: .006 })];
     for (let i = 0; i < 4; i++) { const x = (-.0255 + i * .017) * w, l = [.036, .045, .042, .030][side > 0 ? 3 - i : i]; L.push(S([x, -.070, .001], [x * 1.03, -.070 - l * .55, .006], .0092, .0085, 1, { k: .004 }), S([x * 1.03, -.070 - l * .55, .006], [x, -.070 - l, .017], .0083, .0068, 1, { k: .004 })); }
-    const form = Organic.sculpt(`hand-${side}-${f}`, L, { step: .0068, blend: .010, ao: .6 }), c = new THREE.Color(), base = Models.C(P.skin), rot = Models.C(0xb0523f);
+    const form = Organic.sculpt(`hand-${side}-${f}`, L, { step: .0068, blend: .010, ao: .6 }), c = new THREE.Color(), base = Models.C(P.skin), rot = P.haut ? Models.C(P.skin).clone().lerp(Models.C(0xc08a68), .55) : Models.C(0xb0523f);
     // Handfläche und Finger sind zwei Knochen; die Haut an den Grundgelenken folgt beiden
     const m = K.bones[Pm].matrixWorld, inv = m.clone().invert(), q = V(0, 0, 0);
-    K.add(form, { matrix: m, stoff: 'skin', weight: (x, y, z) => { q.set(x, y, z).applyMatrix4(inv); return [Pm, Fi, Math.abs(q.x) > .031 * w && q.y > -.078 ? 0 : smooth(-.060, -.080, q.y)]; }, colorAt: (x, y, z) => { q.set(x, y, z).applyMatrix4(inv); return c.copy(base).lerp(rot, .16 + .14 * smooth(-.07, -.11, q.y)); } });
+    K.add(form, { matrix: m, stoff: P.haut ? GLANZ : 'skin', weight: (x, y, z) => { q.set(x, y, z).applyMatrix4(inv); return [Pm, Fi, Math.abs(q.x) > .031 * w && q.y > -.078 ? 0 : smooth(-.060, -.080, q.y)]; }, colorAt: (x, y, z) => { q.set(x, y, z).applyMatrix4(inv); return c.copy(base).lerp(rot, .16 + .14 * smooth(-.07, -.11, q.y)); } });
   }
   function boot(K, side, P) {
     const leg = side < 0 ? ID.legL : ID.legR, x = side * .095, tx = x + side * .012, form = Organic.sculpt('schuh', [E([0, .062, -.030], [.040, .052, .046], 0), S([0, .060, -.01], [.004, .050, .075], .040, .036, 0), E([.007, .046, .115], [.043, .037, .056], 0), S([0, .08, -.012], [0, .185, -.010], .046, .052, 0, { k: .02 }), E([0, .178, -.010], [.056, .016, .058], 0, 0, 0, { k: .01 })], { step: .0125, blend: .030, ao: .6, push: (X, Y, Z) => { const t = Math.abs((Y * 40 + Z * 14) % 1 - .5); return Y > .06 && Y < .15 ? -t * .002 : 0; } });
@@ -186,7 +207,7 @@ const Characters = (() => {
     const { L, female: f, kurz, lang, rock } = P, C = Models.C, c = new THREE.Color(), shirt = C(L.shirt), pants = C(L.pants), sock = C(L.sock), arm = P.jacke && L.vest && P.look !== 'soeldner' ? C(L.vest) : shirt, skin = C(P.skin), ax0 = f ? AX.f : AX.m;
     const haut = (x, y, z) => armTeil(x, y, f) ? kurz && (1.355 - y) / .955 > (f ? .125 : .292) + (f ? 0 : .004 * Math.sin(z * 90)) : f && rock && y > 1.288 + Math.abs(x) * .22 && z > -.02 && Math.abs(x) < .088 || y > 1.385 && Math.hypot(x, z + .02) < (f ? .062 : .080);
     K.add(koerperForm(P), {
-      stoffAt: (x, y, z) => haut(x, y, z) ? Organic.STOFF.skin : armTeil(x, y, f) || y > .845 ? Organic.STOFF.cloth : !lang && !rock && y > .497 && P.leder ? Organic.STOFF.leather : !lang && y < .497 ? [.50, .97, 0, 1] : Organic.STOFF.cloth,
+      stoffAt: (x, y, z) => haut(x, y, z) ? (P.haut ? GLANZ : Organic.STOFF.skin) : armTeil(x, y, f) || y > .845 ? Organic.STOFF.cloth : !lang && !rock && y > .497 && P.leder ? Organic.STOFF.leather : !lang && y < .497 ? [.50, .97, 0, 1] : Organic.STOFF.cloth,
       colorAt: (x, y, z) => { if (haut(x, y, z)) return c.copy(skin); const seit = Math.abs(Math.atan2(x, z)); c.copy(armTeil(x, y, f) || P.jacke && L.vest && y > .73 && seit > .10 + .16 * smooth(1.12, 1.34, y) + .12 && y < 1.375 ? arm : !P.jacke && L.vest && y > .85 && (f ? y < 1.245 : seit > .10 && y < 1.33 - .19 * Math.pow(Math.max(0, Math.cos(seit)), 5) - .10 * Math.pow(Math.sin(seit), 6)) ? C(L.vest) : y > .845 ? shirt : rock || !lang && y < .497 ? sock : pants);
         if (P.leder && !lang && y < .845 && y > .497) c.multiplyScalar(1 + .22 * smooth(.62, .55, y) * smooth(-.02, .06, z) + nz(x * 14, y * 14, z * 14) * .35);             // speckig geriebene Knie
         return c.multiplyScalar(1 + nz(x * 6, y * 6, z * 6) * .16 - (lang ? .25 * smooth(.25, .08, y) : 0)); } });
@@ -253,7 +274,7 @@ const Characters = (() => {
     const c = L.pants, saum = Models.C(c).clone().lerp(Models.C(0xe0d4b8), .55).getHex();
     K.add(sheet(22, 96, (u, v) => point(-u * TAU, lerp(.215, .856, v)), -.007), { weight, stoff: 'cloth', colorAt: (x, y, z) => Actors.mix(c).multiplyScalar(1 + nz(x * 8, y * 4, z * 8) * .18) });
     for (const [y0, y1] of [[.246, .262], [.272, .278]]) K.add(sheet(1, 96, (u, v) => point(-u * TAU, lerp(y0, y1, v), .0035)), { weight, stoff: 'cloth', color: saum });
-    const sch = P.look === 'vroni' ? 0xe3dac4 : [0xd9d0ba, 0x7a94a8, 0xb06a5c, 0x8f9a6a, 0x4a3a5a][P.face];
+    const sch = P.look === 'vroni' ? 0xe3dac4 : P.look === 'koch' ? 0xf0ece2 : [0xd9d0ba, 0x7a94a8, 0xb06a5c, 0x8f9a6a, 0x4a3a5a][P.face];
     K.add(sheet(20, 32, (u, v) => { const a = lerp(-.86, .86, u), y = lerp(.262, .852, v); return point(a, y, .007 + .004 * Math.sin(u * 40) * (1 - v)); }, .005), { weight, stoff: 'cloth', colorAt: (x, y, z) => Actors.mix(sch, 0x5a4a42, Math.abs(Math.sin(Math.atan2(x, z) * 26)) > .93 && P.look !== 'vroni' ? .3 : 0) });
     K.add(sheet(2, 48, (u, v) => point(-u * TAU, lerp(.836, .866, v), .010), -.005), { bone: 1, stoff: 'cloth', color: sch });
     K.mb(1, b => b.at(0, -.92, 0, 0, () => { for (const s of [-1, 1]) { b.soft('cloth', .052, .030, .020, .055 + s * .026, .838, .118, { c: sch, rz: s * .35 }); b.loft('cloth', [[0, .006, .004], [-.06, .013, .004], [-.17, .016, .003], [-.175, .002, .002]], .055 + s * .010, .850, .128, { c: sch, rz: s * .10, rx: -.20, seg: 8 }); } b.soft('cloth', .020, .022, .020, .055, .842, .124, { c: sch }); }));
@@ -263,13 +284,13 @@ const Characters = (() => {
   const pool = new Map();
   function release(key) { const e = pool.get(key); if (!e || --e.refs > 0) return; const idle = [...pool].filter(([, v]) => v.refs <= 0); if (idle.length > 12) { const [k, v] = idle.sort((a, b) => a[1].at - b[1].at)[0]; for (const g of v.geos) { g.userData.shared = false; g.dispose(); } pool.delete(k); } }
   let uhr = 0;
-  function build(look, seed, L, skin) {
-    const P = person(look, seed, L, skin), f = P.female, ax = f ? AX.f : AX.m, root = new THREE.Group(), mk = (parent, x, y, z) => { const b = new THREE.Bone(); b.position.set(x, y, z); parent.add(b); return b; };
+  function build(look, seed, L, skin, wer) {
+    const P = person(look, seed, L, skin, wer), f = P.female, ax = f ? AX.f : AX.m, root = new THREE.Group(), mk = (parent, x, y, z) => { const b = new THREE.Bone(); b.position.set(x, y, z); parent.add(b); return b; };
     const body = mk(root, 0, 0, 0), pelvis = mk(body, 0, .92, 0), head_ = mk(body, 0, 1.388, 0); head_.scale.setScalar(.78);
     const arm = s => { const u = mk(body, s * ax, 1.355, 0); u.rotation.z = s * .30; const l = mk(u, 0, -.28, 0), h = mk(l, 0, -.235, .028), p = mk(h, 0, 0, 0); p.rotation.y = -s * Math.PI / 2; const g = mk(p, 0, -.068, 0); u.userData.elbow = l; u.userData.hand = h; h.userData.finger = g; return [u, l, h, p, g]; };
     const leg = s => { const u = mk(pelvis, s * .095, -.04, 0), l = mk(u, 0, -.43, 0), t = mk(l, 0, -.35, 0); u.userData.knee = l; u.userData.foot = t; return [u, l, t]; };
     const aL = arm(-1), aR = arm(1), lL = leg(-1), lR = leg(1), bones = [body, pelvis, head_, ...aL, ...aR, ...lL, ...lR]; root.updateMatrixWorld(true);
-    const key = look + '|' + seed + '|' + skin + '|' + Object.values(L).join(); let e = pool.get(key);
+    const key = look + '|' + seed + '|' + skin + '|' + Object.values(L).join() + (wer ? '|' + wer.g + (wer.haut || 0) : ''); let e = pool.get(key);
     if (!e) {
       const K = new Organic.Koerper(bones); leib(K, P); kleidung(K, P); statur(K, P); head(K, P); for (const s of [-1, 1]) { hand(K, s, P); boot(K, s, P); }
       const fine = K.build(); e = { geos: [fine, Organic.coarse(fine, .030), Organic.coarse(fine, .068)], refs: 0 }; pool.set(key, e);

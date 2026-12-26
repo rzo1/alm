@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { boot, ALM } from './harness.mjs';
+const holzer = a => a.g === 'f' ? 'Holzfällerin' : 'Holzknecht';   // Berufsbezeichnung je nach Person
 
 const start = extra => Object.assign({}, ALM, extra);
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -36,7 +37,7 @@ test('Tod eines Knechts: Leichnam bleibt liegen, Trauer, Begräbnis bei der Kape
   assert.equal(S.agents.length, n0 - 1);
   assert.equal(S.corpses.length, 1);
   const c = S.corpses[0];
-  assert.equal(c.kind, 'mensch'); assert.equal(c.name, a.name); assert.equal(c.title, 'Holzknecht');
+  assert.equal(c.kind, 'mensch'); assert.equal(c.name, a.name); assert.equal(c.title, holzer(a));
   assert.ok(dist(c, pos) < 0.01, 'er liegt, wo er gefallen ist'); assert.ok(c.age < 0.01);
   assert.equal(kd.list()[0], c); assert.equal(kd.label(c), 'Leichnam von ' + a.name);
   g.run(0.2);
@@ -50,8 +51,8 @@ test('Tod eines Knechts: Leichnam bleibt liegen, Trauer, Begräbnis bei der Kape
   assert.equal(carrier.carry, 'kadaver');
   assert.ok(g.run(400, () => S.graves.length === 1) >= 0, 'er wird begraben');
   const gr = S.graves[0], kap = S.buildings.find(b => b.type === 'kapelle');
-  assert.equal(gr.name, a.name); assert.equal(gr.title, 'Holzknecht'); assert.equal(gr.day, c.day);
-  assert.equal(gr.text, `Hier ruht ${a.name}, Holzknecht, † Tag ${c.day}`);
+  assert.equal(gr.name, a.name); assert.equal(gr.title, holzer(a)); assert.equal(gr.day, c.day);
+  assert.equal(gr.text, `Hier ruht ${a.name}, ${holzer(a)}, † Tag ${c.day}`);
   assert.ok(dist(gr, kap) < 12, 'das Grab liegt neben der Kapelle'); assert.ok(dist(gr, kap) > 2.5);
   assert.equal(S.corpses.length, 0); assert.equal(kd.graves()[0], gr);
   assert.equal(carrier.duty, null); assert.equal(carrier.carry, null);

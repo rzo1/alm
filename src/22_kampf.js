@@ -119,7 +119,7 @@ BALANCE.kampf = {
     wolf:     { name: 'Wolf', plural: ['Wolf', 'Wölfe'], akk: 'einen Wolf', hp: 40, dmg: 6, range: 1.9, cd: 1.2, speed: 6.2, flee: 0.35,
                 ai: 'wolf', via: 'wald', night: true, beast: true, fearsFire: true, scares: true, wall: 'stop', model: 'wolf', kills: 'von den Wölfen getötet worden',
                 sub: 'Hungriger Räuber aus dem Bergwald', states: { come: 'Schleicht heran', main: 'Auf der Jagd', eat: 'Frisst an seinem Riss', flee: 'Flieht in den Wald' },
-                text: { warn: 'Wolfsgeheul im Wald – ein Rudel schleicht heran! Kühe in den Stall, Feuer schüren!', start: 'Wölfe auf der Alm! Biete die Knechte auf und bring die Kühe in den Stall.',
+                text: { warn: 'Wolfsgeheul im Wald – ein Rudel schleicht heran! Kühe in den Stall, Feuer schüren!', start: 'Wölfe auf der Alm! Biete deine Leute auf und bring die Kühe in den Stall.',
                         dead: 'Das Wolfsrudel ist erlegt.', gone: 'Die Wölfe sind in den Wald zurückgewichen.' } },
     dieb:     { name: 'Viehdieb', plural: ['Viehdieb', 'Viehdiebe'], hp: 55, dmg: 7, range: 1.8, cd: 1.3, speed: 4.0, fleeK: 1.3,
                 ai: 'dieb', via: 'any', shy: true, wall: 'gap', look: 'dieb', weapon: 'knueppel',
@@ -128,7 +128,7 @@ BALANCE.kampf = {
     soeldner: { name: 'Söldner', plural: ['Söldner', 'Söldner'], hp: 110, dmg: 14, range: 1.9, cd: 1.4, speed: 3.4, flee: 0.25, aggro: 8, gun: { dmg: 16, range: 18, cd: 5, hit: 0.5 },
                 ai: 'soeldner', via: 'pfad', scares: true, wall: 'break', look: 'soeldner', weapon: 'saebel', fromDay: 12,
                 sub: 'Marodierender Landsknecht', states: { come: 'Zieht den Saumpfad herauf', main: 'Plündert und brandschatzt', loot: 'Plündert das Almhaus', wall: 'Hackt sich durch die Palisade', flee: 'Zieht ab' },
-                text: { warn: 'Waffengeklirr vom Saumpfad – Söldner ziehen herauf! Biete die Knechte auf!', start: 'Söldner überfallen die Alm!', dead: 'Die Söldner sind geschlagen!', gone: 'Die Söldner ziehen ab.' } },
+                text: { warn: 'Waffengeklirr vom Saumpfad – Söldner ziehen herauf! Biete deine Leute auf!', start: 'Söldner überfallen die Alm!', dead: 'Die Söldner sind geschlagen!', gone: 'Die Söldner ziehen ab.' } },
   },
   // Vorgabewerte für Feindarten, die niemand angemeldet hat (sicherer Rückfall statt Absturz)
   unknown: { name: 'Eindringling', plural: ['Eindringling', 'Eindringlinge'], hp: 60, dmg: 8, range: 1.9, cd: 1.4, speed: 3.6, flee: 0.3, aggro: 8, ai: 'soeldner', via: 'pfad', scares: true, wall: 'break',
@@ -176,7 +176,7 @@ Sim.kampf = (() => {
   const depotOf = e => (Sim.depot && Sim.depot(e.x, e.z)) || X.nearestB('almhaus', e.x, e.z);   // Lager, das Diebe und Söldner ausräumen: Almhaus oder Almhütte
   const LURES = []; let lureList = [];
   const WARNERS = [];   // zusätzliche Vorwarnzeit zufälliger Überfälle: WARNERS.push(art => sekunden) – es zählt der größte Wert (Streifen)
-  const jobOf = a => { const b = a && a.job && Sim.getB(a.job); return b ? { type: b.type, name: BUILDINGS[b.type].worker || '' } : (a && a.duty && (a.duty.was || (a.duty.back && a.duty.back.was))) || null; };
+  const jobOf = a => { const b = a && a.job && Sim.getB(a.job); return b ? { type: b.type, name: Leute.beruf(b.type, a) } : (a && a.duty && (a.duty.was || (a.duty.back && a.duty.back.was))) || null; };
 
   // ------------------------------- Bewegung --------------------------------
   // m hält den Wegspeicher (bei Feinden der Feind selbst, bei Wehrleuten der Sonderauftrag).

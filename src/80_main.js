@@ -345,8 +345,8 @@ const Game = (() => {
     Bus.on('ui:defeat', c => { const id = Sim.S.mission; store.del(LS.save); if (c === 'retry') startMission(id); else startMenu(); });
     Bus.on('autosave', () => save());
     Bus.on('guard', onGuard);
-    Bus.on('agent:arrived', a => UI.toast(`Knecht ${a.name} ist eingezogen.`, 'good'));
-    Bus.on('agent:job', (a, b) => { if (Sim.S.mode !== 'menu' && Sim.S.t > 1) UI.toast(`${a.name} arbeitet jetzt: ${BUILDINGS[b.type].worker} (${BUILDINGS[b.type].name}).`); });
+    Bus.on('agent:arrived', a => UI.toast(Leute.frau(a) ? `Magd ${a.name} ist eingezogen.` : `Knecht ${a.name} ist eingezogen.`, 'good'));
+    Bus.on('agent:job', (a, b) => { if (Sim.S.mode !== 'menu' && Sim.S.t > 1) UI.toast(`${a.name} arbeitet jetzt: ${Leute.beruf(b.type, a)} (${BUILDINGS[b.type].name}).`); });
     Bus.on('trader:arrived', () => { if (Sim.S.mode !== 'menu') { UI.toast('Händler Xaver ist am Almhaus angekommen!', 'good'); Sound.play('bell', 0.8, 700); } });
     Bus.on('weather', t => { if (state !== 'game') return; if (t === 'brewing') UI.toast('Dunkle Wolken ziehen auf – ein Gewitter naht!', 'warn'); else if (t === 'storm') UI.toast('Das Gewitter ist da!', 'warn'); });
     Bus.on('building:done', b => { if (state === 'game' && Sim.S.t > 1 && !BUILDINGS[b.type].wall) UI.toast(`${BUILDINGS[b.type].name} ist fertig.`, 'good'); });

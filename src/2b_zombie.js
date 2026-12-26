@@ -159,7 +159,7 @@ Sim.zombie = (() => {
     refreshFires(S);
     const kinds = opt.kind ? Array.from({ length: n }, () => opt.kind) : opt.night ? plan(opt.night, n) : Array.from({ length: n }, () => 'schlurfer');
     const out = spawnGroup(S, kinds, opt);
-    if (out.length && !opt.quiet) toast('Untote auf der Alm! Biete die Knechte auf und schür das Feuer.', 'warn');
+    if (out.length && !opt.quiet) toast('Untote auf der Alm! Biete deine Leute auf und schür das Feuer.', 'warn');
     // der Turmwächter meldet auch sie – und läutet selbst Sturm, wenn er das darf (wie bei Wölfen, Dieben und Söldnern)
     if (out.length && Sim.kampf && Sim.kampf.towerAlert) Sim.kampf.towerAlert('zombie');
     return out;
@@ -331,7 +331,7 @@ Sim.zombie = (() => {
   function onDeath(a) {
     const S = Sim.S; if (!a || !enabled() || S.zombie.over) return;
     const s = S.zombie; if (s.fallen.some(f => f.aid === a.id)) return;
-    const f = { aid: a.id, name: a.name, look: a.base || a.look, x: a.onTower ? a.onTower[0] : a.x, z: a.onTower ? a.onTower[1] : a.z, night: s.night, day: S.day };
+    const f = { aid: a.id, name: a.name, look: a.base || a.look, g: a.g, x: a.onTower ? a.onTower[0] : a.x, z: a.onTower ? a.onTower[1] : a.z, night: s.night, day: S.day };
     s.fallen.push(f); Sim.addStat('zombie.gefallen', 1);
     Bus.emit('zombie:fallen', f);
   }
@@ -351,7 +351,7 @@ Sim.zombie = (() => {
         if (Number.isFinite(k.x) && Number.isFinite(k.z)) { x = k.x; z = k.z; }
         if (typeof Sim.kadaver.remove === 'function') Sim.kadaver.remove(k.id);
       }
-      const u = spawnOne(S, 'schlurfer', x, z, { name: f.name, risen: true, look: f.look });
+      const u = spawnOne(S, 'schlurfer', x, z, { name: f.name, risen: true, look: f.look, g: f.g });
       Sim.addStat('zombie.auferstanden', 1);
       Bus.emit('zombie:risen', u, f);
       toast(`${f.name} steht als Untoter wieder auf!`, 'warn');

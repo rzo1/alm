@@ -12,6 +12,7 @@ Schlüssel in `src/i18n/<sprache>.json` ist der deutsche Text. `{0}`, `{1}` … 
 | Sennerei / Sennerin | dairy / dairymaid | fromagerie / fromagère | caseificio / casara | Chääserei / Sennerin |
 | Käsekeller / Bergkäse / Jungkäse | cheese cellar / mountain cheese / young cheese | cave à fromage / fromage de montagne / fromage frais | cantina del formaggio / formaggio di montagna / formaggio giovane | Chääschäller / Bergchäs / Jungchäs |
 | Knecht / Hirte / Holzknecht | farmhand / herdsman / woodcutter | valet / vacher / bûcheron | garzone / mandriano / boscaiolo | Chnächt / Hirt / Holzer |
+| Magd / Hirtin / Holzfällerin (beide zusammen: farmhands …) | farm maid / herdswoman / woodcutter | servante / vachère / bûcheronne | garzona / mandriana / boscaiola | Magd / Hirtin / Holzere |
 | Holzfällerhütte / Sägewerk | woodcutter’s hut / sawmill | cabane de bûcheron / scierie | capanna del boscaiolo / segheria | Holzerhütte / Sagi |
 | Wohnhütte / Wohnhaus / Stall / Weide | cabin / house / cowshed / pasture | cabane / maison / étable / pâturage | alloggio / casa / stalla / pascolo | Wohnhütte / Wohnhuus / Stall / Weid |
 | Sudhütte / Holunder / Holundersirup | brewing hut / elderberry / elderberry syrup | cabane à sirop / sureau / sirop de sureau | capanna del bollitore / sambuco / sciroppo di sambuco | Sudhütte / Holder / Holdersirup |

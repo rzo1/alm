@@ -87,7 +87,7 @@
   });
   const objs = new Map();   // Gast-ID → { h, y, stick }
   function add(g) {
-    const h = Models.human('wanderer', g.v % 9973), c = PACKS[g.v % PACKS.length];
+    const h = Models.human('wanderer', g.v % 9973, undefined, g), c = PACKS[g.v % PACKS.length];
     // Rucksack mit Deckenrolle
     h.body.add(Models.partMesh(b => {
       b.box('plain', 0.34, 0.44, 0.2, 0, 0.86, -0.23, { c }); b.box('plain', 0.24, 0.2, 0.07, 0, 0.9, -0.36, { c: 0x2a2a2c });

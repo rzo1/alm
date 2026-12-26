@@ -137,7 +137,7 @@ Sim.hooks.endless.push(S => {
     for (let i = 0; i < (o.knechte || 0); i++) {
       const h = Sim.housing().free[0]; if (!h) break;
       const d = Sim.doorOf(h);
-      X.addAgent({ name: X.freshName(NAMES.knecht, S.agents.map(a => a.name).concat(['Korbi']), NAMES.hof), look: 'knecht', x: d[0] + (i % 3) - 1, z: d[1] + 1 + (i % 2), home: h.id });
+      X.addAgent({ ...X.freshPerson(S.agents.map(a => a.name).concat(['Korbi'])), x: d[0] + (i % 3) - 1, z: d[1] + 1 + (i % 2), home: h.id });
     }
     const kori = S.agents.find(a => a.name === 'Korbinian'), kammer = S.buildings.find(b => b.type === 'kammer');
     if (kori && kammer) kori.home = kammer.id;   // der Bergführer schläft in der Kammer überm Heu, nicht in Vronis Stube
@@ -227,7 +227,7 @@ Sim.hooks.endless.push(S => {
         goals: [
           { id: 'h', type: 'res', key: 'bretter', n: 22, text: 'Kaufe beim Händler Bretter, bis 22 im Lager liegen – hier oben wächst kein Bauholz', mark: 'trader', hl: '#trade-btn' },
           { id: 'b', type: 'built', b: 'schaeferei', n: 1, text: 'Baue eine Schäferei unter dem Gletschervorfeld (Bauleiste: Vieh)', hl: '[data-build="schaeferei"]', mark: [FOLD.x, FOLD.z], after: 'h' },
-          { id: 'w', type: 'fn', test: () => Sim.builtOf('schaeferei').some(b => b.worker), text: 'Warte, bis ein Knecht als Schäfer antritt', after: 'b' },
+          { id: 'w', type: 'fn', test: () => Sim.builtOf('schaeferei').some(b => b.worker), text: 'Warte, bis jemand die Stelle als Schäfer antritt', after: 'b' },
         ],
         onComplete: [{ do: 'traderGo' }, { do: 'call', fn: S => { const b = fold(); if (b && !Sim.schafe.away().length) Sim.schafe.away().push({ f: b.id, n: HERDE, wo: 'pass', zweck: 'kauf', day: S.day, wool: 0.35 }); } }],
         outro: [{ who: 'sepp', text: 'A Pferch, a Hütt\'n, a Schafer. Jetzt fehl\'n bloß no d\'Schaf – und de steh\'n drent überm Joch, bei de Bauern, von dene mas kafft ham.' }],

@@ -516,7 +516,7 @@ if (BALANCE.kampf) {
   function arrive(S, Y, f) {
     f.st = 'da'; f.bis = S.t + f.dauer;
     if (f.art === 'abgabe' && !f.liste) f.liste = makeListe(S, Y);
-    toast(f.art === 'abgabe' ? `Der Offizier verliest die Forderung: ${listText(f.liste)}.` : f.art === 'quartier' ? `Der Offizier verlangt Quartier für ${f.n} Mann, ${f.tage} Tage lang – Betten und Kost.` : 'Der Offizier verlangt einen Knecht für das Regiment.', 'warn');
+    toast(f.art === 'abgabe' ? `Der Offizier verliest die Forderung: ${listText(f.liste)}.` : f.art === 'quartier' ? `Der Offizier verlangt Quartier für ${f.n} Mann, ${f.tage} Tage lang – Betten und Kost.` : 'Der Offizier verlangt einen Knecht oder eine Magd für das Regiment.', 'warn');
     Bus.emit('krise:forderung', f, 'da'); Bus.emit('krise:frage', 'forderung', f);
   }
   function leave(S, Y, f, was) {
@@ -528,7 +528,7 @@ if (BALANCE.kampf) {
   function removeAgent(a) { const S = Sim.S, i = S.agents.indexOf(a); if (i < 0) return; X.endDuty(a, 'fort'); X.freeAgent(a); S.agents.splice(i, 1); S.jobT = 0; Bus.emit('agent:remove', a); }
   function conscript(S, Y, a) {
     const T = K.ford.fortTage;
-    Y.fort.push({ name: a.name, look: a.base, tag: S.day + T[0] + Math.floor(Math.random() * (T[1] - T[0] + 1)), heim: Math.random() < K.ford.heimkehr });
+    Y.fort.push({ name: a.name, look: a.base, ...Leute.merk(a), tag: S.day + T[0] + Math.floor(Math.random() * (T[1] - T[0] + 1)), heim: Math.random() < K.ford.heimkehr });
     removeAgent(a); bil(Y, 'eingezogen');
   }
   function liefern(agentId) {
@@ -549,7 +549,7 @@ if (BALANCE.kampf) {
     }
     const a = recruit(S, agentId); if (!a) return { ok: false, text: 'Es gibt niemanden, den sie nehmen könnten.' };
     const name = a.name; conscript(S, Y, a); obrigkeit(8, 'rekrut'); count('geliefert');
-    toast(`${name} zieht mit den Soldaten ins Tal. Ob er wiederkommt, weiß nur der Herrgott.`, 'warn');
+    toast(Leute.frau(a) ? `${name} zieht mit den Soldaten ins Tal. Ob sie wiederkommt, weiß nur der Herrgott.` : `${name} zieht mit den Soldaten ins Tal. Ob er wiederkommt, weiß nur der Herrgott.`, 'warn');
     leave(S, Y, f, 'geliefert'); return { ok: true, wer: name, text: name + ' ist eingezogen.' };
   }
   function verhandeln() {
@@ -566,7 +566,7 @@ if (BALANCE.kampf) {
     let text;
     if (f.art === 'abgabe') { for (const k in f.liste) { f.liste[k] = Math.floor(f.liste[k] * K.ford.nachlass); if (f.liste[k] < 1) delete f.liste[k]; } if (!Object.keys(f.liste).length) f.liste.taler = 1; text = `Der Offizier lässt mit sich reden: Er begnügt sich mit ${listText(f.liste)} und wartet länger.`; }
     else if (f.art === 'quartier') { f.tage = Math.max(1, f.tage - 1); f.n = Math.max(2, f.n - 1); const i = Y.zug.findIndex(q => q.g === 'trupp' && q.art === 'soldat'); if (i >= 0 && Y.zug.filter(q => q.g === 'trupp').length > f.n) Y.zug.splice(i, 1); text = `Der Offizier lässt mit sich reden: ${f.n} Mann, ${f.tage} ${f.tage === 1 ? 'Tag' : 'Tage'}.`; }
-    else { f.art = 'abgabe'; f.liste = { taler: K.ford.loskauf }; text = `Der Offizier lässt mit sich reden: Für ${K.ford.loskauf} Taler Loskaufgeld bleibt der Knecht daheim.`; }
+    else { f.art = 'abgabe'; f.liste = { taler: K.ford.loskauf }; text = `Der Offizier lässt mit sich reden: Für ${K.ford.loskauf} Taler Loskaufgeld bleiben alle daheim.`; }
     f.bis += f.dauer * 0.5; toast(text, 'good');
     Bus.emit('krise:forderung', f, 'verhandelt'); return { ok: true, text };
   }
@@ -579,7 +579,7 @@ if (BALANCE.kampf) {
       const n = Math.min(f.liste[k], hab(S, Y, k)); if (n > 0) { nimm(S, Y, k, n); Y.versteck[k] = (Y.versteck[k] || 0) + n; }
     }
     f.st = 'sucht'; f.t = K.ford.suche; for (const q of Y.zug) if (q.g === 'trupp') q.anim = 'gather';
-    toast(f.art === 'abgabe' ? '„Mir ham nix!“ – Die Vorräte sind im Versteck, das Vieh im Wald. Die Soldaten durchsuchen die Alm …' : '„Bei uns is koaner, der taugt!“ – Die Knechte verstecken sich im Heu. Die Soldaten durchsuchen die Alm …', 'warn');
+    toast(f.art === 'abgabe' ? '„Mir ham nix!“ – Die Vorräte sind im Versteck, das Vieh im Wald. Die Soldaten durchsuchen die Alm …' : '„Bei uns is koaner, der taugt!“ – Die Leute verstecken sich im Heu. Die Soldaten durchsuchen die Alm …', 'warn');
     return { ok: true, text: 'Versteckt – die Soldaten suchen.' };
   }
   function stash() { try { const s = Sim.schmuggel && typeof Sim.schmuggel.stash === 'function' && Sim.schmuggel.stash(); return Array.isArray(s) ? s.length > 0 : !!s; } catch (e) { return false; } }
@@ -668,9 +668,9 @@ if (BALANCE.kampf) {
     for (let i = Y.fort.length - 1; i >= 0; i--) {
       const o = Y.fort[i]; if (S.day < o.tag || !SEASONS[S.season].trader) continue;
       Y.fort.splice(i, 1);
-      if (!o.heim) { bil(Y, 'verloren'); toast(`Nachricht aus dem Tal: ${o.name} ist beim Regiment geblieben – er kommt nicht wieder.`, 'warn'); continue; }
+      if (!o.heim) { bil(Y, 'verloren'); toast(Leute.frau(o) ? `Nachricht aus dem Tal: ${o.name} ist beim Regiment geblieben – sie kommt nicht wieder.` : `Nachricht aus dem Tal: ${o.name} ist beim Regiment geblieben – er kommt nicht wieder.`, 'warn'); continue; }
       const home = Sim.housing().free[0] || Sim.depot(0, 0), d = home ? Sim.doorOf(home) : spot();
-      const a = X.addAgent({ name: S.agents.some(q => q.name === o.name) ? X.freshName(NAMES.knecht, S.agents.map(q => q.name), NAMES.hof) : o.name, look: o.look === 'vroni' || o.look === 'sepp' ? 'knecht' : o.look || 'knecht', x: Terrain.pathX(X.VALLEY.z), z: X.VALLEY.z, home: home && Sim.prop(home, 'housing') ? home.id : null });
+      const a = X.addAgent({ name: S.agents.some(q => q.name === o.name) ? X.freshName(Leute.frau(o) ? NAMES.magd : NAMES.knecht, S.agents.map(q => q.name), NAMES.hof) : o.name, g: o.g, haut: o.haut, v: o.v, look: o.look === 'vroni' || o.look === 'sepp' ? 'knecht' : o.look || 'knecht', x: Terrain.pathX(X.VALLEY.z), z: X.VALLEY.z, home: home && Sim.prop(home, 'housing') ? home.id : null });
       a.arriving = true; a.plan = [Object.assign(X.go(d[0], d[1], 'Kehrt vom Regiment heim'), { trail: true }), X.act('arrive')];
       toast(`${a.name} ist vom Regiment entlassen und steigt wieder zur Alm herauf!`, 'good');
     }
@@ -800,7 +800,7 @@ if (BALANCE.kampf) {
     const S = Sim.S, Y = S.krise, D = NB[id]; if (!D || !(n > 0)) return [];
     const p = rand(D.wo), z = spot(), out = [], ernst = gefahr(Y);
     for (let i = 0; i < n; i++) {
-      const a = X.addAgent({ name: `${X.freshName(NAMES.knecht, S.agents.map(q => q.name.split(' ')[0]))} (${D.name})`, look: 'nachbar', x: p[0] + (i % 2) * 1.2, z: p[1] + Math.floor(i / 2) * 1.2 });
+      const w = X.freshPerson(S.agents.map(q => q.name.split(' ')[0]), 'nachbar'), a = X.addAgent({ ...w, name: `${w.name} (${D.name})`, x: p[0] + (i % 2) * 1.2, z: p[1] + Math.floor(i / 2) * 1.2 });
       a.gast = id; a.gastT = 0; a.status = ernst ? 'Eilt zu Hilfe' : 'Sieht nach dem Rechten'; out.push(a);
       // aufgeboten wird nur, wenn (noch) Gefahr ist: Wer erst nach der Entwarnung eintrifft, hält nicht wieder Wache, sondern kehrt um (stepGaeste)
       if (kf && ernst) { kf.muster(a.id); kf.order([a.id], { move: [z[0] + i * 1.5 - 2, z[1] + 2] }); }
@@ -896,7 +896,7 @@ if (BALANCE.kampf) {
     const figs = Y.zug.filter(q => q.g === 'flucht');
     for (let i = 0; i < n; i++) {
       const q = figs[i] || { x: spot()[0], z: spot()[1] }, home = Sim.housing().free[0];
-      const a = X.addAgent({ name: X.freshName(NAMES.knecht, S.agents.map(p => p.name), NAMES.hof), look: 'knecht', x: q.x, z: q.z, home: home ? home.id : null });
+      const a = X.addAgent({ ...X.freshPerson(), x: q.x, z: q.z, home: home ? home.id : null });
       a.status = 'Ist aufgenommen'; a.fluechtling = f.von;
       const j = Y.zug.indexOf(figs[i]); if (j >= 0) Y.zug.splice(j, 1);
     }
@@ -961,7 +961,7 @@ if (BALANCE.kampf) {
         if (b.t <= 0) {
           const n = b.n * K.bettel.lohn; S.res.bretter += n; Sim.addStat('produced.bretter', n);
           let stay = '';
-          if (Math.random() < K.bettel.bleibt && Sim.housing().free.length) { const h = Sim.housing().free[0], q = Y.zug.find(z => z.g === 'bettel'), a = X.addAgent({ name: X.freshName(NAMES.knecht, S.agents.map(p => p.name), NAMES.hof), look: 'knecht', x: q ? q.x : spot()[0], z: q ? q.z : spot()[1], home: h.id }); stay = ` ${a.name} bleibt als Knecht.`; if (q) Y.zug.splice(Y.zug.indexOf(q), 1); S.jobT = 0; }
+          if (Math.random() < K.bettel.bleibt && Sim.housing().free.length) { const h = Sim.housing().free[0], q = Y.zug.find(z => z.g === 'bettel'), a = X.addAgent({ ...X.freshPerson(), x: q ? q.x : spot()[0], z: q ? q.z : spot()[1], home: h.id }); stay = Leute.frau(a) ? ` ${a.name} bleibt als Magd.` : ` ${a.name} bleibt als Knecht.`; if (q) Y.zug.splice(Y.zug.indexOf(q), 1); S.jobT = 0; }
           toast(`Die Bettler haben ${n} Bretter gehackt und ziehen satt weiter.${stay}`, 'good'); for (const q of Y.zug) if (q.g === 'bettel') q.tun = null;
           zugGeht(Y, 'bettel'); b.st = 'geht';
         }

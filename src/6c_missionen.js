@@ -50,7 +50,7 @@ Sim.hooks.migrate.push(S => {
     for (let i = 0; i < (o.knechte || 0); i++) {
       const h = Sim.housing().free[0]; if (!h) break;
       const d = Sim.doorOf(h);
-      X.addAgent({ name: X.freshName(NAMES.knecht, S.agents.map(a => a.name), NAMES.hof), look: 'knecht', x: d[0] + (i % 3) - 1, z: d[1] + 1 + (i % 2), home: h.id });
+      X.addAgent({ ...X.freshPerson(), x: d[0] + (i % 3) - 1, z: d[1] + 1 + (i % 2), home: h.id });
     }
     const st = S.buildings.filter(b => b.type === 'stall');
     if (o.stall2 && st[1]) for (const c of S.cows.slice(-o.stall2)) { c.stall = st[1].id; const p = X.pasturePoint(c); c.x = p[0]; c.z = p[1]; }
@@ -85,7 +85,7 @@ Sim.hooks.migrate.push(S => {
         ],
         goals: [
           { id: 'up', type: 'lvl', b: 'wohnhuette', lvl: 1, text: 'Baue die Wohnhütte zum Wohnhaus aus (Wohnhütte anwählen → „Ausbauen“)', mark: 'building:wohnhuette', hl: '[data-act="upgrade"]' },
-          { id: 'pop', type: 'pop', n: 6, text: 'Warte, bis zwei neue Knechte einziehen', after: 'up' },
+          { id: 'pop', type: 'pop', n: 6, text: 'Warte, bis zwei neue Leute einziehen', after: 'up' },
         ],
         outro: [{ who: 'sepp', text: 'Zwoa neue Buam, und d\'Alm is koan Schritt enger wor\'n. So g\'fallt ma des!' }],
       },

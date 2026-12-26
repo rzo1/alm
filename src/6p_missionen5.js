@@ -55,7 +55,7 @@ PORTRAITS.hauptmann = 'Hauptmann von Rechberg'; PORTRAITS.notburga = 'Witwe Notb
     if (on.obrigkeit) p.rel = Math.round(K.obrigkeit().rel);
     if (on.nachbarn) { p.nb = Object.assign({}, v.nb); for (const n of K.nachbarn()) p.nb[n.id] = { rel: Math.round(n.rel), bund: !!n.bund, tot: !!n.tot }; }
     if (S.flags.k5bettler) p.bettler = S.flags.k5bettler;
-    if (S.flags.k5rekrut) p.rekrut = S.flags.k5rekrut;
+    if (S.flags.k5rekrut) { p.rekrut = S.flags.k5rekrut; p.rekrutW = S.flags.k5rekrutW || null; }
     if (S.flags.k5w_bund) p.allein = S.flags.k5w_bund === 'allein';
     if (Sim.stat('krise.aufgenommen')) p.gast = (v.gast || 0) + Sim.stat('krise.aufgenommen');
     merken(p);
@@ -74,7 +74,7 @@ PORTRAITS.hauptmann = 'Hauptmann von Rechberg'; PORTRAITS.notburga = 'Witwe Notb
   Bus.on('krise:forderung', (f, was) => {
     if (!aktiv()) return; const S = Sim.S;
     if (['geliefert', 'gefunden', 'nichts', 'widerstand', 'gepfaendet', 'ende'].includes(was)) { S.flags.k5ford = was; S.flags.k5fordN = (S.flags.k5fordN || 0) + 1; }
-    if (f.art === 'aushebung' && (was === 'geliefert' || was === 'gefunden' || was === 'gepfaendet')) { const l = S.krise.fort[S.krise.fort.length - 1]; if (l) S.flags.k5rekrut = l.name; }
+    if (f.art === 'aushebung' && (was === 'geliefert' || was === 'gefunden' || was === 'gepfaendet')) { const l = S.krise.fort[S.krise.fort.length - 1]; if (l) { S.flags.k5rekrut = l.name; S.flags.k5rekrutW = { g: l.g, haut: l.haut, v: l.v }; } }
   });
 
   // ------------------------------- Eigene Fragen ------------------------------
@@ -168,7 +168,7 @@ PORTRAITS.hauptmann = 'Hauptmann von Rechberg'; PORTRAITS.notburga = 'Witwe Notb
     for (let i = 0; i < (o.knechte || 0); i++) {
       const h = Sim.housing().free[0]; if (!h) break;
       const d = Sim.doorOf(h);
-      X.addAgent({ name: i === 0 && o.lenz !== false ? 'Lenz' : X.freshName(NAMES.knecht, S.agents.map(a => a.name).concat(['Lenz']), NAMES.hof), look: 'knecht', x: d[0] + (i % 3) - 1, z: d[1] + 1 + (i % 2), home: h.id });
+      X.addAgent({ ...(i === 0 && o.lenz !== false ? { name: 'Lenz', look: 'knecht' } : X.freshPerson(S.agents.map(a => a.name).concat(['Lenz']))), x: d[0] + (i % 3) - 1, z: d[1] + 1 + (i % 2), home: h.id });
     }
     const st = S.buildings.filter(b => b.type === 'stall');
     if (st[1]) for (const c of S.cows.slice(-Math.floor(S.cows.length / 2))) { c.stall = st[1].id; const p = X.pasturePoint(c); c.x = p[0]; c.z = p[1]; }
@@ -227,7 +227,7 @@ PORTRAITS.hauptmann = 'Hauptmann von Rechberg'; PORTRAITS.notburga = 'Witwe Notb
   const ESSEN1 = 40, HEU1 = 20, DOERR1 = 3, HUNGER = 150;
   const doerr = S => hab(S, 'doerrobst') + hab(S, 'doerrfleisch');
   const winterRest = S => S.season === 'winter' ? Math.max(0, Math.ceil(SEASONS.winter.days - S.seasonDay + (S.krise.ext || 0) - S.clock / 24 - 0.02)) : 0;
-  const hungerFail = { test: S => (S.flags.k5hunger || 0) > HUNGER * 2, text: 'Der Tisch ist seit Tagen leer. Die Knechte schnüren ihre Bündel, einer nach dem andern – eine Alm, die ihre Leute nicht satt bekommt, ist keine mehr.' };
+  const hungerFail = { test: S => (S.flags.k5hunger || 0) > HUNGER * 2, text: 'Der Tisch ist seit Tagen leer. Mägde und Knechte schnüren ihre Bündel, einer nach dem andern – eine Alm, die ihre Leute nicht satt bekommt, ist keine mehr.' };
   MISSIONS.schlechtesjahr = {
     id: 'schlechtesjahr', campaign: 'krise', title: 'Das schlechte Jahr', season: 'herbst', seasons: true, diff: 'normal', krise: { jahre: ['schlecht', 'normal'] }, tradeGoals: {},
     halt: ['herbst', 2], nacht: true,
@@ -351,7 +351,7 @@ PORTRAITS.hauptmann = 'Hauptmann von Rechberg'; PORTRAITS.notburga = 'Witwe Notb
     titel: 'Der Bub vom Schwaighof', wer: 'Ein Kind, barfuß, außer Atem',
     text: '„D\'Muatta schickt mi. Bei uns lieg\'n fünfe im Fieber, und d\'Kloane kriagt schier koa Luft mehr. Habts a Medizin? Und a weng was zum Ess\'n – es kocht ja koana mehr.“',
     antworten: [
-      { id: 'alles', label: 'Medizin und Essen schicken', hint: '2 Medizin und 12 Proviant. Ein Knecht trägt es hinüber – und was drüben hilft, fehlt hier: Flackert das Fieber noch einmal auf, muss neue Medizin her.', gold: true, aus: S => S.res.medizin < 2 || S.res.proviant < 12, tun: () => bote('schwaig', 'hilfe', { gib: { medizin: 2, proviant: 12 } }) },
+      { id: 'alles', label: 'Medizin und Essen schicken', hint: '2 Medizin und 12 Proviant. Jemand von der Alm trägt es hinüber – und was drüben hilft, fehlt hier: Flackert das Fieber noch einmal auf, muss neue Medizin her.', gold: true, aus: S => S.res.medizin < 2 || S.res.proviant < 12, tun: () => bote('schwaig', 'hilfe', { gib: { medizin: 2, proviant: 12 } }) },
       { id: 'essen', label: 'Nur Essen schicken', hint: '12 Proviant. Die Medizin bleibt bei den eigenen Kranken.', aus: S => S.res.proviant < 12, tun: () => bote('schwaig', 'hilfe', { gib: { proviant: 12 } }) },
       { id: 'nichts', label: '„Mir ham selber Kranke.“', hint: 'Der Bub geht mit leeren Händen heim. Am Schwaighof wird man es nicht vergessen.' },
     ],
@@ -393,7 +393,7 @@ PORTRAITS.hauptmann = 'Hauptmann von Rechberg'; PORTRAITS.notburga = 'Witwe Notb
       ],
       timers: [{ id: 'f3', after: 's', do: [{ do: 'event', ev: 'plague', warn: 25, n: 2, severe: false }] }],
       goals: [
-        { id: 's', type: 'fn', test: S => !!S.flags.k5weg || !!(Sim.events.blockade() || {}).sent, text: 'Schicke einen Knecht ins Tal, der den Saumpfad frei macht (Almhaus anwählen)', mark: 'building:almhaus', hl: '[data-ev="send"]' },
+        { id: 's', type: 'fn', test: S => !!S.flags.k5weg || !!(Sim.events.blockade() || {}).sent, text: 'Schicke einen Knecht oder eine Magd ins Tal, um den Saumpfad frei zu machen (Almhaus anwählen)', mark: 'building:almhaus', hl: '[data-ev="send"]' },
         { id: 'w', type: 'fn', test: S => [!!S.flags.k5weg, pflege(S)], text: 'Halte durch, bis der Weg frei ist – das Fieber greift weiter um sich (üppige Kost bringt Schwerkranke durch; Medizin tauscht die Notburga gegen Bretter)', after: 's' },
       ],
       onComplete: [{ do: 'trader' }],
@@ -513,8 +513,8 @@ PORTRAITS.hauptmann = 'Hauptmann von Rechberg'; PORTRAITS.notburga = 'Witwe Notb
         { who: 'vroni', text: 'Wir können einen stellen. Wir können ihn loskaufen, wenn der Hauptmann sich darauf einlässt. Wir können die Knechte im Heu verstecken. Oder …' },
         { who: 'sepp', text: 'Sag\'s ned. I woaß, was „oder“ hoaßt. Was\'d aa machst, Madl: I trag\'s mit.' },
       ],
-      goals: fordZiele(3, 'Gib dem Werbeoffizier eine Antwort: einen Knecht stellen, loskaufen, verstecken – oder dich widersetzen'),
-      outro: [{ who: 'sepp', get text() { const S = Sim.S, w = S.flags.k5ford, r = S.flags.k5rekrut; return r ? `Da ${r} is mit eahna owi. Umdraht hat er si no, am Gatter. ${r === 'Lenz' ? 'Mei Bua. I hab eahm mei Messer mitgeb\'n.' : 'Da Lenz hat eahm sei Jopp\'n nachtrag\'n.'}` : w === 'widerstand' ? 'Koana von uns tragt eahnan Rock. Aber frag mi ned, was des kost\' hat – und no kost\'n werd.' : 'Alle san no da. Alle. I zähl s\' heit auf d\'Nacht dreimoi durch, des sag i da.'; } }],
+      goals: fordZiele(3, 'Gib dem Werbeoffizier eine Antwort: einen Knecht oder eine Magd stellen, loskaufen, verstecken – oder dich widersetzen'),
+      outro: [{ who: 'sepp', get text() { const S = Sim.S, w = S.flags.k5ford, r = S.flags.k5rekrut; return r && Leute.ausName(r) === 'f' ? `D\'${r} is mit eahna owi. Umdraht hat sa si no, am Gatter. Da Lenz hat ihr sei Jopp\'n nachtrag\'n.` : r ? `Da ${r} is mit eahna owi. Umdraht hat er si no, am Gatter. ${r === 'Lenz' ? 'Mei Bua. I hab eahm mei Messer mitgeb\'n.' : 'Da Lenz hat eahm sei Jopp\'n nachtrag\'n.'}` : w === 'widerstand' ? 'Koana von uns tragt eahnan Rock. Aber frag mi ned, was des kost\' hat – und no kost\'n werd.' : 'Alle san no da. Alle. I zähl s\' heit auf d\'Nacht dreimoi durch, des sag i da.'; } }],
     },
     { id: 'versprengte', chapter: 5, title: 'Versprengte',
       onStart: [{ do: 'clock', to: 17.5, when: [5, 17.5], fade: true, text: 'Am Abend …' }, merkRaid],
@@ -687,9 +687,9 @@ PORTRAITS.hauptmann = 'Hauptmann von Rechberg'; PORTRAITS.notburga = 'Witwe Notb
   };
   FRAGEN.beistand = {
     titel: 'Die Glocke vom Sonnberg', wer: 'Sturmläuten, weit weg',
-    text: 'Am Sonnberg sind Plünderer am Hof. Ein Knecht könnte hinüberlaufen und beistehen – er ist dann eine gute Weile fort und kann verwundet werden. Bleibt er, bleibt die Notburga allein.',
+    text: 'Am Sonnberg sind Plünderer am Hof. Ein Knecht oder eine Magd könnte hinüberlaufen und beistehen – wer geht, ist eine gute Weile fort und kann verwundet werden. Geht niemand, bleibt die Notburga allein.',
     antworten: [
-      { id: 'schicken', label: 'Einen Knecht hinüberschicken', hint: 'Das vergisst man am Sonnberg nicht. Aber er fehlt hier, wenn es ernst wird.', gold: true, tun: () => bote('sonnberg', 'beistand') },
+      { id: 'schicken', label: 'Jemanden hinüberschicken', hint: 'Das vergisst man am Sonnberg nicht. Aber dann fehlt hier jemand, wenn es ernst wird.', gold: true, tun: () => bote('sonnberg', 'beistand') },
       { id: 'bleiben', label: 'Die Glocke überhören', hint: 'Alle Hände bleiben auf der Alm. Am Sonnberg wird man wissen, wer nicht gekommen ist.',
         tun: () => { const n = K.nachbar('sonnberg'); if (!n || n.tot) return; const rel = n.rel - 15, ab = n.bund && rel < n.bundAb - 10; K.stelle('sonnberg', { rel, bund: ab ? false : n.bund }); if (ab) sag('Witwe Notburga kündigt das Bündnis auf – ihr seid nicht gekommen, als die Glocke ging.', 'warn'); } },
     ],
@@ -757,7 +757,7 @@ PORTRAITS.hauptmann = 'Hauptmann von Rechberg'; PORTRAITS.notburga = 'Witwe Notb
         { who: 'sepp', text: 'Staad! Hörst as? Des is ned unser Glock\'n. Des is d\'Notburga drent am Sonnberg – de läut\' Sturm. A Witwe, zwoa Dirndl und a alter Knecht geg\'n a Handvoll Plünderer.' },
         { who: 'vroni', text: 'Wenn ich einen hinüberschicke, fehlt er hier – stundenlang, und vielleicht kommt er blutig zurück. Und die Rotte aus dem Tal kann jeden Tag vor unserem Tor stehen.' },
       ],
-      goals: [{ id: 'q', type: 'frage', q: 'beistand', text: 'Entscheide: einen Knecht zum Sonnberg schicken – oder die Glocke überhören' }],
+      goals: [{ id: 'q', type: 'frage', q: 'beistand', text: 'Entscheide: jemanden zum Sonnberg schicken – oder die Glocke überhören' }],
       outro: [{ who: 'sepp', get text() { return Sim.S.flags.k5w_beistand === 'schicken' ? 'Er rennt scho. Guat so. Wer woaß, wann mir selber läut\'n – und wer dann rennt.' : 'Jetzt hat s\' aufg\'hört z\'läut\'n. I woaß ned, ob des guat is oder schlecht. I woaß\'s wirklich ned.'; } }],
     },
     { id: 'untergang', chapter: 6, title: 'Rauch am Hang',
@@ -808,7 +808,7 @@ PORTRAITS.hauptmann = 'Hauptmann von Rechberg'; PORTRAITS.notburga = 'Witwe Notb
     titel: 'Ein Bote im Schneesturm', wer: S => { const n = winterNb(S); return n ? `Ein Knecht vom ${n.name}, halb erfroren` : 'Ein Fremder'; },
     text: S => { const n = winterNb(S); return `„${n ? n.wer : 'Drent'} schickt mi. Uns is as Dach vom Stadel ei\'brocha, as Heu is nass, und z\'ess\'n hamma no für zwoa Tag. Wenn\'s ihr was entbehr\'n kennts …“ – Der Winter dauert auch hier noch an. Was jetzt hinausgeht, fehlt bis zum Frühjahr.`; },
     antworten: [
-      { id: 'teilen', label: 'Essen mitgeben', hint: '12 Proviant aus der eigenen Kammer. Der Knecht trägt es durch den Schnee.', gold: true, aus: S => S.res.proviant < 12 || !winterNb(S), tun: S => bote(winterNb(S).id, 'hilfe', { gib: { proviant: 12 } }) },
+      { id: 'teilen', label: 'Essen mitgeben', hint: '12 Proviant aus der eigenen Kammer. Der Bote trägt es durch den Schnee.', gold: true, aus: S => S.res.proviant < 12 || !winterNb(S), tun: S => bote(winterNb(S).id, 'hilfe', { gib: { proviant: 12 } }) },
       { id: 'heu', label: 'Heu mitgeben', hint: '10 Bund Heu. Das eigene Vieh steht dafür einen halben Tag früher vor dem leeren Barren.', aus: S => S.res.heu < 10 || !winterNb(S), tun: S => bote(winterNb(S).id, 'hilfe', { gib: { heu: 10 } }) },
       { id: 'nichts', label: '„Mir ham selber nix.“', hint: 'Er trinkt eine Schale Milch und geht zurück in den Sturm.' },
     ],
@@ -956,10 +956,10 @@ PORTRAITS.hauptmann = 'Hauptmann von Rechberg'; PORTRAITS.notburga = 'Witwe Notb
       prep(S, { knechte: Math.max(2, Math.min(10, v.neu ? 8 : v.leute)), lenz: !v.graeber.concat(v.fort).some(g => g.name === 'Lenz') && v.rekrut !== 'Lenz', gewehre: 3, ring: true, rel: v.rel, lager: { proviant: 30, doerrobst: 6 }, nb });
       // die Gräber der Kampagne stehen hinter der Kapelle; der Winter hat Spuren an den Dächern gelassen
       const kap = S.buildings.find(b => b.type === 'kapelle');
-      for (const g of v.graeber) { const c = Sim.kadaver.add('mensch', kap.x + 4, kap.z + 6, { name: g.name, cause: 'krise' }); if (c) Sim.kadaver.bury(c.id); }
+      for (const g of v.graeber) { const c = Sim.kadaver.add('mensch', kap.x + 4, kap.z + 6, { name: g.name, g: Leute.ausName(g.name), cause: 'krise' }); if (c) Sim.kadaver.bury(c.id); }
       if (S.kadaver) S.kadaver.trauer = 0;
       for (const t of ['stall', 'heustadel']) { const b = S.buildings.find(q => q.type === t); if (b) Sim.damage(b.id, 0.3, 'schnee'); }
-      S.flags.k5heim = v.rekrut && v.rel > -25 ? v.rekrut : '';
+      S.flags.k5heim = v.rekrut && v.rel > -25 ? v.rekrut : ''; S.flags.k5heimW = v.rekrutW || null;
     },
     fail: [lostFolk(2)],
     steps: [],
@@ -975,7 +975,8 @@ PORTRAITS.hauptmann = 'Hauptmann von Rechberg'; PORTRAITS.notburga = 'Witwe Notb
       ],
       timers: [{ id: 'heim', at: 20, when: S => !!S.flags.k5heim, do: [{ do: 'call', fn: S => {
         const h = Sim.housing().free[0] || almhaus(), d = Sim.doorOf(h), X = Sim.X;
-        const a = X.addAgent({ name: S.agents.some(q => q.name === S.flags.k5heim) ? S.flags.k5heim + ' der Jüngere' : S.flags.k5heim, look: 'knecht', x: Terrain.pathX(X.VALLEY.z), z: X.VALLEY.z, home: h.id });
+        const w = S.flags.k5heimW || {}, doppelt = S.agents.some(q => q.name === S.flags.k5heim);
+        const a = X.addAgent({ ...w, name: !doppelt ? S.flags.k5heim : S.flags.k5heim + (Leute.frau(w) ? ' die Jüngere' : ' der Jüngere'), look: 'knecht', x: Terrain.pathX(X.VALLEY.z), z: X.VALLEY.z, home: h.id });
         a.arriving = true; a.plan = [Object.assign(X.go(d[0], d[1], 'Kehrt vom Regiment heim'), { trail: true }), X.act('arrive')];
         sag(`${a.name} ist vom Regiment entlassen und steigt den Saumpfad herauf – im zerschlissenen Rock, aber auf eigenen Beinen!`, 'good');
       } }] }],

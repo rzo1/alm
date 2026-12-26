@@ -1143,7 +1143,7 @@ Sim.schmuggel = (() => {
         }
         if (pack.straf && on() && (pack.fest || 0) < C.mil.festnahmen) {   // Festnahmen: wer unbewaffnet in Reichweite ist
           const c = ai.nearestAgent(f.x, f.z, 2.6, q => !armed(q) && !q.arriving && q.base !== 'vroni' && q.base !== 'sepp' && !(q.duty && q.duty.k === 'schwarz' && q.duty.role === 'arrest'));
-          if (c) { pack.fest = (pack.fest || 0) + 1; festnahme(c, C.mil.haft, 'Soldaten nehmen ' + c.name + ' fest und führen ihn ins Tal ab.'); }
+          if (c) { pack.fest = (pack.fest || 0) + 1; festnahme(c, C.mil.haft, Leute.frau(c) ? `Soldaten nehmen ${c.name} fest und führen sie ins Tal ab.` : `Soldaten nehmen ${c.name} fest und führen ihn ins Tal ab.`); }
         }
         let b = f.b && Sim.getB(f.b);
         if (!b || pack.done[b.id]) {

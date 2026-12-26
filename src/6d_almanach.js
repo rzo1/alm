@@ -33,7 +33,7 @@ const Almanach = (() => {
       <p>Unten in der Bauleiste wählst du ein Gebäude und setzt es auf die Wiese; <b>R</b> dreht es. Ab ${Oberflaeche.FLAT_MAX + 1} freigeschalteten Gebäuden ist die Leiste nach Kategorien geordnet (<b>Tab</b> wechselt). Gebaut wird nur im Umkreis einer Alm – siehe „Almen“. Wer abreißt, bekommt die halben Baukosten zurück.</p>
       <p>Beschädigte Gebäude zeigen im Infofenster ihren Zustand. Unter der Hälfte steht der Betrieb still, bis du reparierst.</p>
       <h4>Leute und Arbeit</h4>
-      <p>Jeder freie Schlafplatz lockt einen Knecht aus dem Tal herauf (etwa alle ${sek(B.immigration)}, solange Betten frei sind). Betriebe mit Arbeitsplatz holen sich von selbst einen freien Bewohner. Wer keine Stelle hat, steht im Bewohnerfenster als <b>„ohne Arbeit“</b>.</p>
+      <p>Jeder freie Schlafplatz lockt einen Knecht oder eine Magd aus dem Tal herauf (etwa alle ${sek(B.immigration)}, solange Betten frei sind). Betriebe mit Arbeitsplatz holen sich von selbst einen freien Bewohner. Wer keine Stelle hat, steht im Bewohnerfenster als <b>„ohne Arbeit“</b>.</p>
       <p>Gearbeitet wird von ${uhr(B.nightTo)} bis ${uhr(B.nightFrom)} – läuft das Jahr, hängt das Tagwerk von der Jahreszeit ab. Nachts schlafen die Leute, und die Uhr läuft ${num(B.nightSpeed)}-mal so schnell.</p>
       <h4>Bedürfnisse</h4>
       <p>Vier Dinge machen die Zufriedenheit aus: <b>Nahrung</b>, <b>Unterkunft</b> (ein Bett für jeden, im Winter eine warme Stube), <b>Glaube</b> (die Bergkapelle) und <b>Feiern</b> (Feuerstelle, Schmankerl aus der Küche, Feste). Zufriedene Leute arbeiten schneller, unzufriedene trödeln.</p>
@@ -110,7 +110,7 @@ const Almanach = (() => {
       ${built('wirtshaus') ? '<p>Besser als der Händler zahlen die Gäste im Berggasthaus – siehe „Gasthaus und Ruf“.</p>' : ''}
       ${E ? `<h4>Der Händler bleibt aus</h4>
       <p>Manchmal ist der Weg ins Tal versperrt – dann fallen bis zu ${E.markets} Markttage aus. ${R ? `Mögliche Gründe: ${R.map(r => r.text).join('; ')}.` : ''}</p>
-      <p>Lässt sich der Grund beheben, erscheint im Gefahren-Fenster links der Knopf <b>„Knecht ins Tal entsenden“</b>. Der Knecht ist etwa ${sek(E.away)} unten beschäftigt, dazu kommt der Weg${R && R.some(r => r.cost && Object.keys(r.cost).length) ? '; manche Arbeit kostet Bretter' : ''}. Danach ist der Pfad wieder frei.</p>` : ''}`; } },
+      <p>Lässt sich der Grund beheben, erscheint im Gefahren-Fenster links der Knopf <b>„Jemanden ins Tal entsenden“</b>. Der Bote ist etwa ${sek(E.away)} unten beschäftigt, dazu kommt der Weg${R && R.some(r => r.cost && Object.keys(r.cost).length) ? '; manche Arbeit kostet Bretter' : ''}. Danach ist der Pfad wieder frei.</p>` : ''}`; } },
 
     { id: 'gasthaus', title: 'Gasthaus und Ruf', need: () => !!B.gaeste && built('wirtshaus'), html: () => { const G = B.gaeste, W = BUILDINGS.wirtshaus, L = BUILDINGS.lager_gaeste;
       return `<h3>Gasthaus und Ruf</h3>
@@ -159,7 +159,7 @@ const Almanach = (() => {
       <h4>Viehseuche</h4>
       <p>Kranke Kühe stecken die Herde an. Im Infofenster kannst du sie <b>absondern</b>, mit Medizin <b>behandeln</b> oder <b>notschlachten</b> (${E.cattle.meat} ${ware('proviant')}).</p>
       <h4>Hunger</h4>
-      <p>Reicht das Essen für weniger als ${E.hunger.warnMeals} Mahlzeiten, warnt das Gefahren-Fenster. Ist nichts mehr da, sinkt die Arbeitsleistung auf ${pct(E.hunger.work[1])}; nach ${sek(E.hunger.leaveAt)} ziehen die ersten Knechte fort, nach ${sek(E.hunger.sickAt)} werden die Leute krank.</p>`; } },
+      <p>Reicht das Essen für weniger als ${E.hunger.warnMeals} Mahlzeiten, warnt das Gefahren-Fenster. Ist nichts mehr da, sinkt die Arbeitsleistung auf ${pct(E.hunger.work[1])}; nach ${sek(E.hunger.leaveAt)} ziehen die ersten Leute fort, nach ${sek(E.hunger.sickAt)} werden die Leute krank.</p>`; } },
 
     { id: 'wehr', title: 'Wehr', need: () => !!B.kampf, html: () => { const K = B.kampf, W = K.weapons, F = K.foes;
       return `<h3>Wehr</h3>

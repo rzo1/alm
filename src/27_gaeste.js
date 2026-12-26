@@ -105,6 +105,8 @@ BALANCE.gaeste = {
   menuHikers: 3,             // Wanderer im Titelbild (nur Belebung)
 };
 NAMES.wanderer = ['Alois', 'Bärbel', 'Christa', 'Dieter', 'Erika', 'Fritz', 'Gerda', 'Heinz', 'Inge', 'Jakob', 'Karin', 'Ludwig', 'Monika', 'Norbert', 'Ottilie', 'Paul', 'Rosa', 'Sigi', 'Theres', 'Ulli', 'Vroni M.', 'Werner', 'Xaverl', 'Zita'];
+NAMES.wanderer.push('Amalie', 'Emanuel', 'Esther', 'Gabriel', 'Miriam', 'Samuel');
+NAMES.wandrerin = ['Bärbel', 'Christa', 'Erika', 'Gerda', 'Inge', 'Karin', 'Monika', 'Ottilie', 'Rosa', 'Theres', 'Vroni M.', 'Zita', 'Amalie', 'Esther', 'Miriam'];   // die Frauen darunter
 NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'München', 'Innsbruck', 'Lenggries', 'Schliersee', 'Salzburg', 'Augsburg', 'Reutte'];
 
 (() => {
@@ -653,6 +655,7 @@ NAMES.orte = ['Rosenheim', 'Tölz', 'Kufstein', 'Garmisch', 'Mittenwald', 'Münc
     for (let i = 0; i < (n || 1); i++) {
       const g = { id: S.nextId++, grp, name: pick(NAMES.wanderer), from, v: Math.floor(Math.random() * 1e6), x: Terrain.pathX(X.VALLEY.z) + (i % 2) * 0.9, z: X.VALLEY.z + i * 1.7, hd: Math.PI, anim: 'walk',
         state: 'walk', path: [], pi: 0, then: 'look', t: 0, goal, mood: 50, paid: 0, meals: 0, inn: null, seat: null, sit: 0, bed: null, status: '', cos: !!opt.cosmetic };
+      Object.assign(g, Leute.gast(g.v, g.name));
       if (opt.stay > 0 && b) { g.stay = opt.stay; g.rich = opt.rich || 1; g.goal = 'einkehr'; }
       if (opt.stur) g.stur = 1;
       S.guests.push(g);

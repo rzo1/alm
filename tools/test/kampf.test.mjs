@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { boot, ALM } from './harness.mjs';
+const holzer = a => a.g === 'f' ? 'Holzfällerin' : 'Holzknecht';   // Berufsbezeichnung je nach Person
 
 const start = extra => Object.assign({}, ALM, extra);
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -485,16 +486,16 @@ test('Beruf im Todesereignis: agent:dead und agent:died tragen die letzte Stelle
   const g = boot(start({ clock: 10 })), kf = g.Sim.kampf;
   g.run(5);
   const got = []; g.Bus.on('agent:dead', (a, cause, job) => got.push(['dead', a.name, job])); g.Bus.on('agent:died', (a, cause, job) => got.push(['died', a.name, job]));
-  const a = holz(g); assert.deepEqual(kf.jobOf(a), { type: 'holzfaeller', name: 'Holzknecht' });
+  const a = holz(g); assert.deepEqual(kf.jobOf(a), { type: 'holzfaeller', name: holzer(a) });
   kf.hurtAgent(a, 999, 'wolf');
   assert.equal(a.job, null, 'die Stelle ist beim Ereignis schon frei …');
-  assert.deepEqual(got[0], ['dead', a.name, { type: 'holzfaeller', name: 'Holzknecht' }], '… steht aber im Ereignis');
-  if (g.Sim.kadaver) assert.equal(g.Sim.kadaver.list().find(c => c.name === a.name).title, 'Holzknecht', 'die Grabinschrift nimmt sie von dort');
+  assert.deepEqual(got[0], ['dead', a.name, { type: 'holzfaeller', name: holzer(a) }], '… steht aber im Ereignis');
+  if (g.Sim.kadaver) assert.equal(g.Sim.kadaver.list().find(c => c.name === a.name).title, holzer(a), 'die Grabinschrift nimmt sie von dort');
   // ein Aufgebotener: die Stelle vor dem Aufgebot
   const h = g.S().agents.find(q => q.job && g.Sim.getB(q.job).type === 'stall');
   kf.muster(h.id); assert.equal(h.job, null);
   kf.hurtAgent(h, 999, 'soeldner');
-  assert.deepEqual(got[1][2], { type: 'stall', name: 'Hirte' });
+  assert.deepEqual(got[1][2], { type: 'stall', name: g.Leute.beruf('stall', h) });
   // Fieber: infect() gibt die Stelle schon beim Erkranken frei
   if (!g.Sim.events) return;
   g.run(5);
@@ -504,7 +505,7 @@ test('Beruf im Todesereignis: agent:dead und agent:died tragen die letzte Stelle
   g.S().fed = 0; s.crisis = g.BALANCE.events.plague.crisisEnd; g.S().eatT = 1e9;
   assert.ok(g.run(10, () => got.some(e => e[0] === 'died')) >= 0, 'er stirbt am Fieber');
   const e = got.find(q => q[0] === 'died');
-  assert.deepEqual(e[2], { type, name: g.BUILDINGS[type].worker });
+  assert.deepEqual(e[2], { type, name: g.Leute.beruf(type, s) });
 });
 
 // ================================================ Sturmläuten ================================================
