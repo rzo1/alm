@@ -338,6 +338,9 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
   X.ACTIONS.woolStore = a => { storeWool(a.wool || 0, a); delete a.wool; a.carry = null; };
   X.ACTIONS.sheepFetch = (a, stp) => { const s = st().sheep.find(q => q.id === stp.sheep); if (s && s.st === 's' && dist2(s.x, s.z, a.x, a.z) < 6) backToHerd(s, 'schaefer'); };
   X.ACTIONS.whistle = a => Bus.emit('shepherd:whistle', a);
+  // Gewitter: Steht die Herde im Pferch, wartet der Schäfer unter Dach; sonst treibt er sie heim (Pferch, Hund und Wetter regelt control)
+  X.GEWITTER.schaeferei = { ruht: (a, b) => !a.wool && (!herdOf(b.id).length || flk(b).m === 'pen') };
+  X.GEWITTER.webstube = { drin: true };
   X.PLANNERS.schaeferei = (a, b) => {
     const S = st(), fl = flk(b), d = Sim.doorOf(b), herd = herdOf(b.id);
     if (a.wool) return [X.go(d[0], d[1], 'Trägt die Wolle zur Schäferei'), X.act('woolStore')];
@@ -521,7 +524,7 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
   // ----------------------------- Wölfe und Diebe ---------------------------
   const guarded = (s, S) => {
     for (const d of S.dogs) if (dogFit(d) && dist2(d.x, d.z, s.x, s.z) < ZD.guard) return true;
-    for (const a of S.agents) if (!a.asleep && !a.arriving && dist2(a.x, a.z, s.x, s.z) < Z.guard && (!Sim.kampf || Sim.kampf.isWehr(a) || (a.job && isFold(Sim.getB(a.job))))) return true;
+    for (const a of S.agents) if (!a.asleep && !X.imHaus(a) && !a.arriving && dist2(a.x, a.z, s.x, s.z) < Z.guard && (!Sim.kampf || Sim.kampf.isWehr(a) || (a.job && isFold(Sim.getB(a.job))))) return true;
     return false;
   };
   const exposed = s => !s.in && s.st !== 'd';
@@ -829,6 +832,7 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
     }
     if (X.isNight()) return null;   // nachts schläft auch der Bergführer (der Auftrag bleibt)
     if (Y.lostG.length) { Y.tour = { id: S.nextId++, st: 'bergung', g: Y.lostG[0] }; return [X.wait(0.5, 'Macht sich bereit')]; }
+    if (X.gewitter()) return X.schutz(a);   // ohne Führung wartet auch er unter Dach
     const home = X.nearestB('wirtshaus', a.x, a.z) || folds()[0] || X.depot(a.x, a.z), d = home ? Sim.doorOf(home) : [a.x, a.z];
     return dist2(a.x, a.z, d[0] + 2, d[1] + 1) > 4 ? [X.go(d[0] + 2, d[1] + 1, 'Bergführer')] : [X.wait(4, home && home.type === 'wirtshaus' ? 'Wartet auf Wanderer' : 'Bergführer – wartet auf Arbeit')];
   };

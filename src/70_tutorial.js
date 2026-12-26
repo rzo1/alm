@@ -93,7 +93,7 @@ const Tutorial = (() => {
     if (typeof m === 'function') return () => m(Sim.S);
     if (Array.isArray(m)) return () => ({ x: m[0], z: m[1] });
     if (m === 'trader') return () => Sim.S.trader && { x: Sim.S.trader.x, z: Sim.S.trader.z, h: 5 };
-    if (m === 'agent') return () => { const a = Sim.S.agents.find(a => !a.asleep) || Sim.S.agents[0]; return a && { x: a.x, z: a.z, h: 4.5 }; };
+    if (m === 'agent') return () => { const a = Sim.S.agents.find(a => !a.asleep && !Sim.imHaus(a)) || Sim.S.agents[0]; return a && { x: a.x, z: a.z, h: 4.5 }; };
     if (m === 'foe') return () => { const f = (Sim.S.foes || [])[0]; return f && { x: f.x, z: f.z, h: 4 }; };
     const [kind, type] = m.split(':');
     if (kind === 'agent') return () => { const a = Sim.S.agents.find(a => a.base === type); return a && { x: a.x, z: a.z, h: 4.5 }; };

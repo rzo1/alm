@@ -37,10 +37,12 @@ Sim.bruchholz = (() => {
     const S = Sim.S;
     if (!need() || X.isNight()) { X.endDuty(a, 'fertig'); return null; }
     const home = X.depot(a.x, a.z) || S.buildings[0]; if (!home) { X.endDuty(a, 'fertig'); return null; }
+    if (X.gewitter()) return X.schutz(a);
     const p = spot(home), d = Sim.doorOf(home);
     return [X.go(p[0], p[1], 'Geht Bruchholz sammeln'), X.anim('gather', B.time, 'Sammelt Bruchholz am Waldrand', { fx: p[2], fz: p[3], snd: 'rustle' }),
       X.act('bruchTake'), X.go(d[0], d[1], 'Trägt Bruchholz heim'), X.act('bruchStore')];
   };
+  X.GEWITTER_DIENST.bruchholz = 'leer';
   X.DUTY_END.bruchholz = a => { if (a.carry === 'korb') a.carry = null; if (a.plan.some(st => st.f === 'bruchTake' || st.f === 'bruchStore')) a.plan = []; };
   X.ACTIONS.bruchTake = a => { a.carry = 'korb'; };
   X.ACTIONS.bruchStore = a => {
@@ -51,7 +53,7 @@ Sim.bruchholz = (() => {
   };
   Sim.hooks.update.push((dt, S) => {
     tick -= dt; if (tick > 0) return; tick = B.check;
-    if (!need() || X.isNight() || who()) return;
+    if (!need() || X.isNight() || X.gewitter() || who()) return;
     // zuerst, wer keine Stelle hat (Vroni zuletzt); notfalls unterbricht einer seine Arbeit – die Stelle behält er
     const c = S.agents.filter(fit); if (!c.length) return;
     const rank = a => (a.job ? 2 : 0) + (a.base === 'vroni' ? 1 : 0);

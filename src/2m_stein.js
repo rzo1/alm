@@ -117,6 +117,7 @@ Sim.stein = (() => {
 
   // ----------------------------- Steinbrecher ------------------------------
   // Wie die Holzknechte: hingehen, brechen, Block heimtragen, am Bruch behauen – dann liegt ein Stein im Vorrat.
+  X.GEWITTER.steinbruch = { ruht: true };
   X.PLANNERS.steinbruch = (a, b) => {
     const d = Sim.doorOf(b), s = site(b.x, b.z), f = s.q * seasonF(s.art);
     if (!(f > 0)) return dist2(a.x, a.z, d[0], d[1]) > 2.5 ? [X.go(d[0], d[1], 'Geht zum Steinbruch')] : [X.wait(5, s.art === 'lese' ? 'Wartet aufs Frühjahr – unter dem Schnee findet sich kein Lesestein' : 'Findet kein Gestein')];

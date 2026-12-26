@@ -232,7 +232,7 @@ BALANCE.berg = {
     return out.concat(Sim.findPath(pts[0][0], pts[0][1], tx, tz));
   }
   X.ACTIONS.bergPi = a => { a.pi = 0; };
-  const walk = (path, s) => [X.act('bergPi'), Object.assign(X.go(path[path.length - 1][0], path[path.length - 1][1], s), { path })];
+  const walk = (path, s) => [X.act('bergPi'), Object.assign(X.go(path[path.length - 1][0], path[path.length - 1][1], s), { path, berg: 1 })];
   const onMountain = (a, rn) => { const r = Terrain.routes[rn]; if (!r || !r.pts.length) return false; const n = nearIdx(r.pts, a.x, a.z); return n[1] < 14 && n[0] > 0; };
 
   // ------------------------- Klettersteig und Bergzeug ----------------------
@@ -306,6 +306,9 @@ BALANCE.berg = {
   }
   function enlist(a, duty) { X.releaseHolds(a); a.carry = null; a.asleep = false; a.plan = []; if (a.duty && a.duty.k === 'fuehrer') duty.back = a.duty; a.duty = duty; }
   const depotDoor = a => { const d = Sim.depot(a.x, a.z) || Sim.S.buildings.find(b => b.prog >= 1); return d ? Sim.doorOf(d) : [a.x, a.z]; };
+  // Gewitter: Wer schon am Steig ist, kauert sich hin und macht danach weiter; wer noch unten ist, geht unter Dach
+  const abwarten = (a, rn) => onMountain(a, rn) ? [X.wait(2, 'Kauert in einer Felsnische, bis das Gewitter vorbei ist')] : X.schutz(a);
+  X.GEWITTER_DIENST.steigbau = 'leer'; X.GEWITTER_DIENST.kreuz = 'immer';
   // Rückzug bei Wettersturz: ins Biwak (wenn eines am Steig steht und näher liegt), sonst hinunter zum Einstieg
   function retreat(a, rn) {
     const r = Terrain.routes[rn]; if (!r || !onMountain(a, rn)) return [X.wait(4, 'Wartet, bis sich das Wetter bessert')];
@@ -592,7 +595,7 @@ BALANCE.berg = {
     const Y = S.schafe, g = Y && Y.guide ? Sim.getA(Y.guide) : null;
     if (g && g.duty && g.duty.back && MINE[g.duty.k] && g.duty.k !== 'bergung' && (Y.tour || Y.trieb || (Y.lostG && Y.lostG.length) || gipfelGast()) && !onMountain(g, 'gipfel')) { g.carry = null; release(g); g.plan = []; }
     if (g && !g.duty && !g.arriving && !(g.sick > 0)) g.duty = { k: 'fuehrer' };
-    if (stormy() || X.isNight()) return;
+    if (stormy() || X.isNight() || X.gewitter()) return;
     for (const q of segs()) {
       const s = B.seg[q.id]; if (!s || !s.job || s.job.mat) continue;   // job.mat: wartet auf Material (2n_saumzug.js)
       const have = S.agents.filter(a => a.duty && a.duty.k === 'steigbau' && a.duty.seg === q.id).length, m = segMid(q);
@@ -618,6 +621,7 @@ BALANCE.berg = {
     if (felsJob(q)) a.duty.zg = 1;
     // Feierabend: absteigen, dann ist der Auftrag für heute zu Ende (am Morgen stellt crews() den Trupp neu zusammen)
     if (X.isNight()) { if (onMountain(a, q.route)) return walk(pathDown(a.x, a.z, q.route, ...depotDoor(a)), 'Steigt zum Feierabend ab'); release(a); return null; }
+    if (X.gewitter()) return abwarten(a, q.route);
     const m = segMid(q), mi = Math.round((q.def.a + q.def.b) / 2);
     if (dist2(a.x, a.z, m[0], m[1]) > 4) return walk(pathTo(a.x, a.z, q.route, mi), `Steigt zum ${q.def.name} auf`);
     return [X.anim('work', 8, `${s.job.fix ? 'Bessert aus' : 'Baut'}: ${K.secure[s.job.art].name}`, { fx: m[0] + 1, fz: m[1], snd: 'chop' }), X.act('bergWork', { seg: q.id })];
@@ -703,6 +707,7 @@ BALANCE.berg = {
     const done = () => { release(a); a.carry = null; return down('Steigt vom Gipfel ab'); };
     const atTop = dist2(a.x, a.z, G.x, G.z) < 4;
     if (k.st === 1) {
+      if (X.gewitter()) return X.schutz(a);
       if (dist2(a.x, a.z, door[0], door[1]) > 3) return [X.go(door[0], door[1], 'Geht zum Zimmerplatz')];
       return [X.anim('saw', 10, 'Zimmert die Balken fürs Gipfelkreuz', { snd: 'saw' }), X.act('kreuzWork')];
     }
@@ -712,6 +717,7 @@ BALANCE.berg = {
     if (sperre() || !takeGear(a)) { release(a); a.carry = null; return down('Steigt ab – hier geht es nicht weiter'); }
     d.zg = 1;
     if (X.isNight()) { if (onMountain(a, 'gipfel')) return down('Steigt zum Feierabend ab'); release(a); a.carry = null; return null; }
+    if (X.gewitter() && !(d.load && atTop)) return abwarten(a, 'gipfel');
     if (k.st === 2) {
       if (!d.load) {
         if (k.up + loaded() >= KZ.balken) return done();
@@ -924,6 +930,6 @@ BALANCE.berg = {
     gefahr: () => st() && Terrain.pass && !zeugFrei() ? ZG.schmuggel : 1,
     schneiseFrei,
     // Innenleben für 2n_saumzug.js (Träger über den Steig)
-    X: { segById, pathTo, pathDown, walk, stormy, tell, dichte, onMountain },
+    X: { segById, pathTo, pathDown, walk, abwarten, stormy, tell, dichte, onMountain },
   };
 })();

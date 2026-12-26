@@ -223,7 +223,7 @@ BUILD_ORDER.push('saustall', 'raeucherkammer');
   // Große Sauen sind ihnen zu wehrhaft, und im Koben ist jedes Tier sicher. Kommt ein Wolf nahe, drängen die Schweine hinein.
   let wolves = [];
   const wolfNear = p => { for (const f of wolves) if (dist2(f.x, f.z, p.x, p.z) < P.wolfScare) return f; return null; };
-  const guardOf = p => S().agents.find(a => !a.asleep && !a.arriving && dist2(a.x, a.z, p.x, p.z) < 5);
+  const guardOf = p => S().agents.find(a => !a.asleep && !X.imHaus(a) && !a.arriving && dist2(a.x, a.z, p.x, p.z) < 5);
   // Der Auslauf liegt im (für Wege gesperrten) Grundriss: Der Wolf schnappt das Ferkel durch den Zaun – sein Ziel ist der Punkt außen am Gatter
   function fencePoint(p, b) {
     if (p.o) return [p.x, p.z];
@@ -413,6 +413,7 @@ BUILD_ORDER.push('saustall', 'raeucherkammer');
   const unmark = id => { const p = getPig(id); if (p) p.mark = false; return !!p; };
 
   // ------------------------------- Sauhirt ---------------------------------
+  X.GEWITTER.saustall = X.GEWITTER.raeucherkammer = { drin: true };   // das Vieh will auch bei Gewitter versorgt sein
   X.PLANNERS.saustall = (a, b) => {
     if (a.base === 'knecht' && a.look !== 'sauhirt') { a.look = 'sauhirt'; Bus.emit('agent:look', a); }
     const s = S(), d = Sim.doorOf(b), pigs = pigsOf(b), g = W(b, GATE_OUT);

@@ -683,6 +683,7 @@ NAMES.musikant = ['Bartl', 'Kilian', 'Wolferl', 'Sepperl', 'Lois', 'Hartl', 'Naz
     if (!s.beeren) S.res.sirup -= B.sirup;
     a.carry = 'korb';
   };
+  X.GEWITTER.brennerei = { drin: true };   // nur das Vogelbeerbrocken ruht
   X.PLANNERS.brennerei = (a, b) => {
     const S = st(), B = G.brenn, d = Sim.doorOf(b), keep = S.gaudi ? S.gaudi.keepSirup : B.keep, at = { busy: b.id, fx: b.x, fz: b.z, snd: 'stir' };
     const idle = s => dist2(a.x, a.z, d[0], d[1]) > 2.5 ? [X.go(d[0], d[1], 'Geht zur Brennerei')] : [X.wait(3, s)];
@@ -693,9 +694,9 @@ NAMES.musikant = ['Bartl', 'Kilian', 'Wolferl', 'Sepperl', 'Lois', 'Hartl', 'Naz
         X.anim('work', B.time, 'Brennt Schnaps', at), X.act('deliver', { res: 'schnaps', n: B.n })];
     }
     // Herbst: Vogelbeeren vom nächsten Baum – brennt länger, braucht aber keinen Sirup
-    if (S.seasons && S.season === 'herbst') {
+    if (S.seasons && S.season === 'herbst' && !X.gewitter()) {
       const i = X.treesNear(b.x, b.z, 45)[0];
-      if (i !== undefined) { const t = World.trees[i]; return [X.go(t.x + 1.2, t.z + 0.6, 'Geht Vogelbeeren brocken'), X.anim('gather', B.beeren, 'Brockt Vogelbeeren', { fx: t.x, fz: t.z, snd: 'rustle' }), X.act('brennNimm', { beeren: true }),
+      if (i !== undefined) { const t = World.trees[i]; return [X.go(t.x + 1.2, t.z + 0.6, 'Geht Vogelbeeren brocken'), X.anim('gather', B.beeren, 'Brockt Vogelbeeren', { fx: t.x, fz: t.z, snd: 'rustle', draussen: 1 }), X.act('brennNimm', { beeren: true }),
         X.go(d[0], d[1], 'Trägt die Vogelbeeren zur Brennblase'), X.anim('work', B.beerenZeit, 'Brennt Vogelbeerschnaps', at), X.act('deliver', { res: 'schnaps', n: B.n })]; }
     }
     return idle(keep ? `Wartet auf Holundersirup (${keep} bleiben im Vorrat)` : 'Wartet auf Holundersirup');

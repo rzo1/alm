@@ -154,7 +154,7 @@ Sim.kampf = (() => {
   const isWehr = a => !!a && !!a.duty && a.duty.k === 'wehr';
   const isDown = a => !!a.duty && a.duty.k === 'down';
   const isHiding = a => !!a && !!a.duty && a.duty.k === 'flucht';
-  const canTarget = a => !a.asleep && !a.onTower && !isDown(a);
+  const canTarget = a => !a.asleep && !X.imHaus(a) && !a.onTower && !isDown(a);
   const alive = f => !!f && !f.dead && !f.gone;
   const getFoe = id => { const f = Sim.S.foes.find(f => f.id === id); return alive(f) ? f : null; };
   const hasArmory = () => Sim.S.buildings.some(b => b.type === 'waffenkammer' && Sim.usable(b));
@@ -424,7 +424,7 @@ Sim.kampf = (() => {
   function huntersVsEagle(S) {
     const e = eagleNow(); if (!e || !Sim.nahrung || !Sim.nahrung.hunters) return;
     for (const a of Sim.nahrung.hunters()) {
-      if (a.duty || a.asleep || a.arriving || a.carry || S.t < (a.adlerT || 0) || !eagleNear(a, e)) continue;
+      if (a.duty || a.asleep || X.imHaus(a) || a.arriving || a.carry || S.t < (a.adlerT || 0) || !eagleNear(a, e)) continue;
       const st = a.plan[0]; if (st && st.k !== 'go' && st.k !== 'wait') continue;   // nicht mitten im Aufbrechen oder Anlegen
       if (S.game) for (const g of S.game) if (g.hold === a.id) g.hold = null;
       X.releaseHolds(a); a.adlerT = S.t + K.eagle.hunterCd;
@@ -1046,7 +1046,7 @@ Sim.kampf = (() => {
       const wolfHunters = S.foes.length && Sim.nahrung && Sim.nahrung.wolfAlarm && Sim.nahrung.wolfAlarm() ? Sim.nahrung.hunters() : null;
       huntersVsEagle(S);
       if (S.foes.length && S.foes.some(scary)) for (const a of S.agents) {
-        if (a.duty || a.arriving || a.asleep || a.onTower || (wolfHunters && wolfHunters.includes(a))) continue;   // Jäger im Wolfsalarm stellen sich
+        if (a.duty || a.arriving || a.asleep || X.imHaus(a) || a.onTower || (wolfHunters && wolfHunters.includes(a))) continue;   // Jäger im Wolfsalarm stellen sich
         const f = nearestFoe(a.x, a.z, K.civil.radius, scary);
         if (f) startFlight(a, f);
       }

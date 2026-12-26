@@ -49,12 +49,14 @@ Bus.on('agent:hurt', a => { const S = Sim.S, m = S && MISSIONS[S.mission]; if (a
   const done = t => Sim.S.buildings.filter(b => b.type === t && b.prog >= 1 && !(b.fire > 0));
   const at = (b, dx, dz) => Sim.localToWorld(b, dx, BUILDINGS[b.type].size[1] / 2 + dz);
   X.ACTIONS.k3stube = a => { a.asleep = true; a.anim = 'idle'; };   // in der Stube (wie nachts im Haus)
+  X.GEWITTER_DIENST.altenteil = 'leer';
   X.DUTIES.altenteil = a => {
     const S = Sim.S;
     if (!k3(S)) { a.duty = null; return null; }
     const home = (a.home && Sim.getB(a.home)) || X.depot(a.x, a.z), hd = home ? Sim.doorOf(home) : [a.x, a.z];
     const ws = Sim.berg && Sim.berg.storm(), gefahr = (Sim.kampf && Sim.kampf.threat()) || (ws && ws.phase === 'run');
     if (gefahr) return dist2(a.x, a.z, hd[0], hd[1]) > 1.5 ? [X.go(hd[0], hd[1], 'Geht ins Haus')] : [X.act('k3stube'), X.wait(3, 'Sitzt in der Stube am Ofen')];
+    if (X.gewitter() && !X.isNight()) return X.schutz(a);
     const feuer = done('feuerstelle')[0];
     if (X.isNight()) {
       // Feierabend: eine Weile ans Feuer, dann greift die Nachtruhe des Kerns (null)

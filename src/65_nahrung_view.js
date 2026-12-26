@@ -133,7 +133,7 @@
       const nx = extras(h), fishing = a.anim === 'fish', aiming = a.anim === 'aim';
       nx.rod.visible = fishing; nx.rifleAim.visible = aiming; nx.rifleBack.visible = hunter && !aiming;
       nx.fish.visible = a.carry === 'forelle'; nx.meat.visible = a.carry === 'wildbret';
-      if (a.asleep) continue;
+      if (a.asleep || Sim.imHaus(a)) continue;
       if (fishing) {
         const t = h.t, twitch = Math.max(0, Math.sin(t * 0.9) - 0.93) * 3;
         h.armR.rotation.x = -0.6 + Math.sin(t * 1.3) * 0.03 - twitch; h.armR.rotation.z = -0.04; h.armL.rotation.x = -0.45; h.armL.rotation.z = -0.3;

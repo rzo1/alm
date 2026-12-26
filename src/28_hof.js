@@ -269,7 +269,7 @@ const RECIPES = [
   const canFetch = a => !a.arriving && !a.duty && !a.asleep && !(a.sick > 0) && !(a.hp < 0.5);
   function sendCollector(b, a) { a.duty = { k: 'eier', stall: b.id, s: 0, n: 0 }; b.col = a.id; }
   function assignCollectors() {
-    if (X.isNight()) return;
+    if (X.isNight() || X.gewitter()) return;   // die Eier laufen im Gewitter nicht davon
     for (const b of S().buildings) {
       if (b.type !== 'huehnerstall' || b.prog < 1) continue;
       if (b.col) { const c = Sim.getA(b.col); if (c && c.duty && c.duty.k === 'eier' && c.duty.stall === b.id) continue; b.col = null; }
@@ -287,7 +287,7 @@ const RECIPES = [
   }
 
   // -------------------------------- Adler ----------------------------------
-  const guardOf = h => S().agents.find(a => !a.asleep && !a.arriving && dist2(a.x, a.z, h.x, h.z) < H.eagleGuard);
+  const guardOf = h => S().agents.find(a => !a.asleep && !X.imHaus(a) && !a.arriving && dist2(a.x, a.z, h.x, h.z) < H.eagleGuard);
   const prey = h => h.st !== 'in' && !guardOf(h);
   function eagle(opt = {}) {
     let cx = opt.x, cz = opt.z;
@@ -389,13 +389,14 @@ const RECIPES = [
     }
     return null;
   }
+  X.GEWITTER.kueche = { drin: true };
   X.PLANNERS.kueche = (a, b) => {
     if (a.base === 'knecht' && a.look !== 'koch') { a.look = 'koch'; Bus.emit('agent:look', a); }
     const d = Sim.doorOf(b), r = nextRecipe(b);
     if (!r) {
       const on = RECIPES.filter(q => recipeOn(b, q.id));
       // fehlen nur die Eier, holt die Köchin sie selbst aus dem Nest
-      if (on.some(q => q.in.ei) && !a.duty) {
+      if (on.some(q => q.in.ei) && !a.duty && !X.gewitter()) {
         const st = S().buildings.find(q => q.type === 'huehnerstall' && q.prog >= 1 && q.eggs > 0 && !q.col);
         if (st) { sendCollector(st, a); const p = X.DUTIES.eier(a); if (p) return p; }
       }
