@@ -135,6 +135,35 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
   // ------------------------------- Herde -----------------------------------
   // Tränke und Heuraufe im Pferch (am Modell gemessen, 6j_schafe_view.js): Die Schafe stehen daneben und laufen darum herum
   const TROG = [X.rectO([0.05, 0.55, 0.95, 2.25]), X.rectO([4.05, 4.65, -2.65, -0.75])], imPferch = q => Math.abs(q[0] - PEN.x) <= PEN.hw + 0.05 && Math.abs(q[1] - PEN.z) <= PEN.hd + 0.05;
+  // Hürden des Pferchs (Maße wie im Modell) und das ganze Haus samt Pferch: Die Schafe kommen nur durchs Gatter hinein und hinaus und gehen sonst außen herum
+  const HURDE = { x0: PEN.x - PEN.hw - 0.3, x1: PEN.x + PEN.hw + 0.3, z0: PEN.z - PEN.hd - 0.3, z1: PEN.z + PEN.hd + 0.3 }, HOF = { x0: -DEF.size[0] / 2, x1: DEF.size[0] / 2, z0: -DEF.size[1] / 2, z1: DEF.size[1] / 2 };
+  const imRechteck = (r, p) => p[0] > r.x0 && p[0] < r.x1 && p[1] > r.z0 && p[1] < r.z1;
+  const HOF_R = Math.hypot(DEF.size[0], DEF.size[1]) / 2 + 2, GASSE = 0.6;   // GASSE: halbe Breite, in der ein Schaf durchs Gatter passt
+  // Ein Platz im Haus (die Herde steht dicht am Pferch) rückt vor das Haus; null = der Platz ist gut
+  function vorsHaus(tx, tz) {
+    for (const b of folds()) {
+      if (dist2(tx, tz, b.x, b.z) > HOF_R) continue;
+      const Q = X.toLocal(b, tx, tz); if (!imRechteck(HOF, Q) || imRechteck(HURDE, Q)) continue;
+      return Sim.localToWorld(b, Q[0], Q[1] > -2 ? HOF.z1 + 0.8 : HOF.z0 - 0.8);
+    }
+    return null;
+  }
+  // Nächster Punkt auf dem Weg von (x, z) nach (tx, tz), wenn die gerade Linie durch Hürden oder Haus führte; null = der Weg ist frei
+  function umPferch(s, tx, tz) {
+    for (const b of folds()) {
+      const dx = tx - s.x, dz = tz - s.z, l2 = dx * dx + dz * dz, t = l2 ? Math.max(0, Math.min(1, ((b.x - s.x) * dx + (b.z - s.z) * dz) / l2)) : 0;
+      if (dist2(s.x + dx * t, s.z + dz * t, b.x, b.z) > HOF_R) continue;
+      const P = X.toLocal(b, s.x, s.z), Q = X.toLocal(b, tx, tz), iP = imRechteck(HURDE, P), iQ = imRechteck(HURDE, Q), gx = PEN.gx + clamp(s.ox, -1, 1) * 0.4;
+      if (iP && iQ) continue;
+      const gasse = Math.abs(P[0] - PEN.gx) <= GASSE, vorn = HOF.z1 + 0.8; let W = null;
+      if (iP) W = gasse ? [P[0], vorn] : [gx, HURDE.z1 - 0.5];                                   // hinaus: erst vors Gatter, dann gerade durch
+      else if (iQ && gasse && P[1] >= HURDE.z1 && P[1] < vorn + 0.6) W = [P[0], HURDE.z1 - 0.6];     // hinein, steht schon vor dem Gatter
+      else if (imRechteck(HOF, P)) W = P[1] >= HURDE.z1 ? [P[0], vorn] : P[0] > HURDE.x1 - 0.1 ? [HOF.x1 + 0.6, P[1]] : P[0] < 0 ? [HOF.x0 - 0.6, P[1]] : [P[0], HOF.z0 - 0.6];   // am Haus: erst weg davon
+      else { const Z1 = iQ ? [gx, vorn] : Q; W = X.aussenrum(HOF, P, Z1).find(e => Math.hypot(e[0] - P[0], e[1] - P[1]) > 0.25) || (iQ ? Z1 : null); }
+      if (W) return Sim.localToWorld(b, W[0], W[1]);
+    }
+    return null;
+  }
   const flk = b => b.fl || (b.fl = (() => { const p = penMid(b); return { m: 'pen', x: p[0], z: p[1], hd: 0, path: null, pi: 0, t: 0, sT: Z.strayEvery, hu: 0, why: '' }; })());
   const sheepOf = id => st().sheep.filter(s => s.f === id);
   const herdOf = id => st().sheep.filter(s => s.f === id && !s.c);
@@ -294,14 +323,17 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
         const q = X.heraus(TROG, X.toLocal(a.b, tx, tz), 0.45, imPferch), P = X.toLocal(a.b, s.x, s.z), L = (imPferch(P) && X.eckenweg(TROG, P, q, 0.4, imPferch)) || [], z = Sim.localToWorld(a.b, ...(L.find(e => Math.hypot(e[0] - P[0], e[1] - P[1]) > 0.8) || q)); tx = z[0]; tz = z[1];
       }
     }
+    // Wer einem Dieb gehört, wird über die Hürde gezerrt; alle anderen nehmen das Gatter
+    const frei = s.st === 'd' || pen ? null : vorsHaus(tx, tz); if (frei) { tx = frei[0]; tz = frei[1]; }
+    const um = s.st === 'd' ? null : umPferch(s, tx, tz), weit = Math.hypot(tx - s.x, tz - s.z); if (um) { tx = um[0]; tz = um[1]; }
     const dx = tx - s.x, dz = tz - s.z, d2 = dx * dx + dz * dz;
-    if (d2 < 0.5) {
+    if (!um && d2 < 0.5) {
       s.mv = 0; s.in = pen;
       if (s.st === 'g') { s.t -= dt; if (s.t <= 0) { s.t = pen ? rnd(10, 30) : rnd(5, 16); reroll(s); if (Math.random() < 0.08) Bus.emit('sheep:bleat', s); } }
       return;
     }
     if (!pen) s.in = false;
-    const d = Math.sqrt(d2), fast = run || d > 9, v = (fast ? Z.run * (d > 16 ? 1.3 : 1) : Z.speed) * (s.lamb > 0 ? 1.1 : 1), m = Math.min(d, v * dt);
+    const d = Math.sqrt(d2) || 1e-6, fast = run || weit > 9, v = (fast ? Z.run * (weit > 16 ? 1.3 : 1) : Z.speed) * (s.lamb > 0 ? 1.1 : 1), m = Math.min(d, v * dt);
     if (X.wandVor(s.x, s.z, s.x + dx / d * m, s.z + dz / d * m)) { s.mv = 0; return; }   // kein Schaf geht durch ein Wandstück
     s.x += dx / d * m; s.z += dz / d * m; s.hd = Math.atan2(dx, dz); s.mv = fast ? 2 : 1;
   }

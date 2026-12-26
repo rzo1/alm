@@ -1765,7 +1765,7 @@ const Sim = (() => {
     prop, comfortOf, worth, upgrade, nextLevel, annexesOf, annexOptions, addAnnex, annexBlock, annexCost,
     hooks: HOOKS,
     // Innenleben für Erweiterungsmodule (nicht für Oberfläche/Grafik gedacht)
-    X: { GEWITTER, GEWITTER_DIENST, gewitter, schutz, imHaus, PLANNERS, ACTIONS, DUTIES, DUTY_END, endDuty, NIGHT, depot, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley, FENCES, toLocal, eckenweg, heraus, rectO, baueHindernisse, get solids() { return solids; }, zaunQuer: (ax, az, bx, bz) => fenceList.some(F => zaunQuer(F, [ax, az], [bx, bz])),
+    X: { aussenrum, GEWITTER, GEWITTER_DIENST, gewitter, schutz, imHaus, PLANNERS, ACTIONS, DUTIES, DUTY_END, endDuty, NIGHT, depot, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley, FENCES, toLocal, eckenweg, heraus, rectO, baueHindernisse, get solids() { return solids; }, zaunQuer: (ax, az, bx, bz) => fenceList.some(F => zaunQuer(F, [ax, az], [bx, bz])),
       done, isNight, driveToStall, trimMilk, liveIn, rehome, isUnlocked, get navWater() { return navWater; }, cellX, cellZ, pasturePoint, freshName, freshPerson, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
       blocked: (x, z) => { const c = cellOf(x, z); return c < 0 || !!nav[c]; },
       // Ring ohne Tor: wandTrennt(ax, az, bx, bz) = zwischen den Stellen liegt eine Wand ohne Tor; inWand(x, z) = Stelle in einem Wandstück (kein Tor);

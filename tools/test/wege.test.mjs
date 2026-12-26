@@ -138,3 +138,26 @@ test('Gewitter: Knechte, Mägde und der Hirte gehen durchs Gatter und nicht durc
     assert.deepEqual(fehl, { trog: 0, zaun: 0, stufen: 0 }, `Drehung ${rot}, Stufe ${lvl}`);
   }
 });
+
+// Schafe gehen beim Aus- und Eintrieb durchs Gatter des Pferchs, nicht durch die Hürden und nicht durch das Haus
+test('Schafe: Aus- und Eintrieb nur durchs Gatter, alle kommen an', () => {
+  for (const rot of [0, 1, 2, 3]) {
+    const g = boot(ALM, 3 + rot), S = g.S(), f = g.put('schaeferei', -10, 32, rot); g.run(3); g.Sim.schafe.add(20, { f: f.id, wool: 0.2 }); S.frozenClock = true; S.clock = 10;
+    g.Sim.setWeather('clear', 99999); g.Sim.events.random(false);
+    const war = new Map(), P = [-0.5, 5.1, -3.8, 3.4], fehl = { hurde: 0, haus: 0 }; let quer = 0;
+    const schau = () => {
+      for (const s of S.sheep) {
+        const p = lokal(f, s.x, s.z), i = drin(P, p);
+        if (war.has(s.id) && war.get(s.id) !== i) { quer++; if (!(Math.abs(p[0] - 2.3) < 0.85 && p[1] > 2.5)) fehl.hurde++; } war.set(s.id, i);
+        if (drin([-5.4, -0.6, -4.4, 4.4], p)) fehl.haus++;
+      }
+    };
+    f.keep = true; g.run(60); Object.assign(fehl, { hurde: 0, haus: 0 }); schau(); Object.assign(fehl, { hurde: 0, haus: 0 });
+    assert.equal(g.Sim.schafe.flock(f.id).pen, 20, `Drehung ${rot}: zu Beginn alle im Pferch`);
+    for (let k = 0; k < 3; k++) {
+      f.keep = false; g.run(50, () => { schau(); }); assert.equal(g.Sim.schafe.flock(f.id).pen, 0, `Drehung ${rot}: alle draußen`);
+      f.keep = true; g.run(90, () => { schau(); }); assert.ok(g.Sim.schafe.flock(f.id).pen >= 19, `Drehung ${rot}: wieder im Pferch (${g.Sim.schafe.flock(f.id).pen})`);
+    }
+    assert.ok(quer >= 100, `${quer} Durchgänge`); assert.deepEqual(fehl, { hurde: 0, haus: 0 }, `Drehung ${rot}`);
+  }
+});
