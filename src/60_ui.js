@@ -612,10 +612,12 @@ const UI = (() => {
     $('#modal-box').onclick = e => { const b = e.target.closest('[data-p]'); if (b) { click(); const p = b.dataset.p; if (p !== 'save' && p !== 'fullscreen') closeModal(); if (p === 'almanach') Almanach.open(null, () => openPause(endless)); else if (p === 'feedback') Feedback.open(null, () => openPause(endless)); else Bus.emit('ui:pausemenu', p); } };
   }
   // stats: [[Symbol, Wert, Beschriftung], …]; next: Titel der nächsten Mission oder null
+  // Jede Mission bringt ihre eigene Alm mit (Issue #28): Gibt es eine nächste, sagt der Kasten das vor der Wahl – und wie man die eigene behält
   function victory(v, stats, next) {
     openModal('victory', `<div class="v-orn">✦ ✦ ✦</div><h2>${v.title}</h2><p>${v.text}</p>
       <div class="v-stats">${stats.map(([i, n, t]) => `<div>${ic(i, 'lg')}<b>${n}</b><small>${t}</small></div>`).join('')}</div>
       <p class="v-next">${next ? `Als Nächstes: <b>„${next}“</b>` : v.outlook || 'Die Kampagne <b>„Käse und Holunder“</b> geht bald weiter. Bis dahin gehört die Alm dir.'}</p>
+      ${next ? `<div class="v-keep"><p>Die nächste Mission beginnt mit einer vorgegebenen Alm – deine Gebäude und Ausbauten kommen nicht mit.</p><p><b>Willst du deine Alm behalten, wähle „Hier weiterspielen (Endlosspiel)“.</b></p><p class="sm">Startest du später eine Mission, ersetzt sie diesen Spielstand. Mit „als Datei sichern“ im Hauptmenü hebst du ihn vorher auf.</p></div>` : ''}
       ${next ? '<button class="btn gold wide" data-v="next">Nächste Mission</button>' : ''}<button class="btn ${next ? '' : 'gold'} wide" data-v="endless">Hier weiterspielen (Endlosspiel)</button><button class="btn wide" data-v="menu">Zum Hauptmenü</button>`);
     $('#modal-box').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { click(); closeModal(); Bus.emit('ui:victory', b.dataset.v); } };
   }
