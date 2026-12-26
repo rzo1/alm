@@ -290,6 +290,7 @@ test('Der Zöllner, Weg List: Wer sauber spielt, scheitert nicht am Würfel – 
   const goal = stepOf(g, 'zoellner', 'wahl').goals[0];
   assert.match(goal.text, /nichts offen liegen/); assert.match(goal.text, /kein Gang unterwegs/);
   assert.ok(stepOf(g, 'zoellner', 'wahl').intro.some(l => /offen/.test(l.text) && /Visier/.test(l.text)), 'der Sepp sagt, was „sauber“ heißt');
+  const f1 = sw(g, 'funde');   // bei der ersten Durchsuchung kann schon etwas gefunden worden sein
   S.res.tabak = 5;
   assert.equal(goal.test(S)[1], '5 Stück offen', 'die Aufgabenzeile zeigt offene Ware schon vor dem Tipp');
   assert.ok(M.informant()); for (let t = 0; t < 300 && !(S.schmuggel.razzia && S.schmuggel.razzia.st === 'warn'); t++) g.tick(1);
@@ -297,7 +298,7 @@ test('Der Zöllner, Weg List: Wer sauber spielt, scheitert nicht am Würfel – 
   assert.equal(goal.test(S)[1], 'Durchsuchung: 5 Stück offen!');
   const voll = M.stashes().reduce((n, s) => n + s.used, 0);
   for (let t = 0; t < 900 && S.schmuggel.razzia; t += 2) g.tick(2);
-  assert.equal(sw(g, 'funde'), 1, 'die offene Ware ist gefunden'); assert.equal(Math.floor(S.res.tabak), 0);
+  assert.equal(sw(g, 'funde') - f1, 1, 'die offene Ware ist gefunden'); assert.equal(Math.floor(S.res.tabak), 0);
   assert.equal(M.stashes().reduce((n, s) => n + s.used, 0), voll, 'die Verstecke bleiben trotzdem unentdeckt');
   assert.ok(toasts.some(t => /schon am Saumweg/.test(t)), 'zweite Warnung, als die Finanzer heraufsteigen');
   assert.ok(toasts.some(t => /Der Tipp war umsonst/.test(t)), 'Erklärung nach dem Fund');

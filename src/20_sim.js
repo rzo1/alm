@@ -26,6 +26,7 @@ const Sim = (() => {
   const CELL = 2;
   let NH, NN, navStatic, navWater, nav, navFoe, navOpen, wallId, gS, fS, from, mark, shut, pathGuard;
   let wallN = 0;
+  let navSoft, zaunC, solids = [], solidAt = new Map(), tueren = [], qid = 0;   // was über die Grundrisse hinausragt oder auf der Weide steht (siehe baueHindernisse)
   let comp = null, compOpen = null, fremd = false;   // Zusammenhangsgebiete des Wegegitters (siehe wandTrennt); fremd = Wegsuche auf einem anderen Gitter (pathOn)
   const gridSnap = v => Math.floor(v / CELL) * CELL + CELL / 2;   // Mitte der Gitterzelle (für Bauten mit grid: true)
   const VALLEY = { z: 128 };                   // Tal-Eingang des Saumpfads (wandert mit der Kartengröße)
@@ -33,6 +34,7 @@ const Sim = (() => {
     NH = NN = Terrain.PLAY_R + 10; VALLEY.z = Terrain.valleyZ;
     navStatic = new Uint8Array(NN * NN); navWater = new Uint8Array(NN * NN); nav = new Uint8Array(NN * NN);
     navFoe = new Uint8Array(NN * NN); navOpen = new Uint8Array(NN * NN); wallId = new Int32Array(NN * NN); wallN = 0;
+    navSoft = new Uint8Array(NN * NN); zaunC = new Uint8Array(NN * NN); solids = []; solidAt = new Map(); tueren = [];
     gS = new Float32Array(NN * NN); fS = new Float32Array(NN * NN); from = new Int32Array(NN * NN); mark = new Uint32Array(NN * NN); shut = new Uint32Array(NN * NN); markId = 0;
     pathGuard = Math.max(20000, NN * NN * 4);  // Abbruchgrenze der Wegsuche: jede Zelle darf mehrfach in die Warteschlange (Wald und Wasser kosten unterschiedlich)
     for (let j = 0; j < NN; j++) for (let i = 0; i < NN; i++) {
@@ -184,9 +186,17 @@ const Sim = (() => {
   // Trennt eine Wand ohne Tor Start und Ziel, endet der Weg vor der Wand – an der Stelle, die dem Ziel am nächsten liegt (path.cut = true).
   // Niemand außer den Feinden geht durch ein Wandstück: follow hält davor an. Ob das Ziel hinter der Wand liegt, sagt X.wandTrennt.
   // luft: wie früher – ohne Weg die Luftlinie, auch durch die Wand (nur für Feinde: sie brechen durch oder ziehen ab; X.pathRaw).
+  // Wer kein Feind ist (luft, fremd), geht dabei um Vorbauten und Weidezäune herum: Zellen im Vorbau und Schritte über einen Zaun kosten viel
+  // (sind aber nie ganz gesperrt – es bleibt immer ein Weg), abgekürzt wird nur, wo nichts im Weg steht; putzen räumt die Reste aus.
   function findPath(ax, az, bx, bz, strict, luft) {
+    const alt = fein; fein = !luft && !fremd && (solids.length > 0 || fenceList.length > 0);
+    try { const p = suche(ax, az, bx, bz, strict, luft); return p && fein ? putzen(ax, az, p) : p; } finally { fein = alt; }
+  }
+  let fein = false;
+  function suche(ax, az, bx, bz, strict, luft) {
     const s = freeCell(ax, az), g = freeCell(bx, bz);
     if (strict && (s < 0 || g < 0)) return null;
+    if (fein && s === g && s >= 0 && nav[cellOf(bx, bz)]) return [[cellX(g), cellZ(g)]];   // Ziel im Haus, man steht schon davor: nicht durch die Wand
     if (s < 0 || g < 0 || s === g) return [[bx, bz]];
     if (wallN && !luft && !fremd && zellenGetrennt(s, g)) {
       if (strict) return null;
@@ -194,7 +204,7 @@ const Sim = (() => {
       o.cut = true; return o;
     }
     // Luftlinie: nur, wenn sie frei ist und (fast) keinen Wald durchquert – oder das Ziel gleich nebenan liegt
-    if (!nav[cellOf(bx, bz)]) { const lf = lineForest(ax, az, bx, bz); if (lf >= 0 && (lf <= 1.5 || dist2(ax, az, bx, bz) < 9)) return [[bx, bz]]; }
+    if (!nav[cellOf(bx, bz)]) { const lf = lineForest(ax, az, bx, bz); if (lf >= 0 && (lf <= 1.5 || dist2(ax, az, bx, bz) < 9) && !(fein && quer(ax, az, bx, bz))) return [[bx, bz]]; }
     const WC = BALANCE.wald ? BALANCE.wald.cost : 0;
     markId++;
     const heap = [s]; gS[s] = 0; fS[s] = 0; from[s] = -1; mark[s] = markId;
@@ -221,7 +231,7 @@ const Sim = (() => {
         const i = ci + di, j = cj + dj; if (i < 0 || j < 0 || i >= NN || j >= NN) continue;
         const k = j * NN + i; if (nav[k] || shut[k] === markId) continue;
         if (di && dj && (nav[cj * NN + i] || nav[j * NN + ci])) continue;
-        const ng = gS[cur] + (di && dj ? 1.4142 : 1) * (1 + WF[navForest[k]] * WC) + navWater[k] * 2.5;
+        const ng = gS[cur] + (di && dj ? 1.4142 : 1) * (1 + WF[navForest[k]] * WC) + navWater[k] * 2.5 + (fein ? navSoft[k] + (zaunC[cur] !== zaunC[k] && zaunSchritt(cur, k) ? 30 : 0) : 0);
         if (mark[k] === markId && ng >= gS[k]) continue;
         gS[k] = ng; from[k] = cur; mark[k] = markId;
         fS[k] = ng + Math.hypot(i - gx, j - gj);
@@ -239,7 +249,7 @@ const Sim = (() => {
     const out = []; let i = 0;
     while (i < pts.length - 1) {
       let j = pts.length - 1;
-      for (; j > i + 1; j--) { const lf = lineForest(pts[i][0], pts[i][1], pts[j][0], pts[j][1]); if (lf >= 0 && lf <= pf[j] - pf[i] + 1) break; }
+      for (; j > i + 1; j--) { const lf = lineForest(pts[i][0], pts[i][1], pts[j][0], pts[j][1]); if (lf >= 0 && lf <= pf[j] - pf[i] + 1 && !(fein && quer(pts[i][0], pts[i][1], pts[j][0], pts[j][1]))) break; }
       out.push(pts[j]); i = j;
     }
     return out;
@@ -268,14 +278,153 @@ const Sim = (() => {
   }
   // ------------------------------- Zäune ---------------------------------
   // Ein Zaun ist ein Rechteck mit einem Gatter (lokale Koordinaten des Gebäudes): FENCES[typ] = { x0, x1, z0, z1, gate: [gx, gz], gw }.
-  // Vieh (Kühe, Schafe – wer follow mit wood > 1 benutzt) kommt nur durchs Gatter hinein und hinaus und geht sonst außen herum.
-  // Leute steigen über den Zaun (sonst würde jede Weide zum Umweg), Feinde (raw) und Wild kümmert er nicht. Weitere Zäune meldet ein Modul über Sim.X.FENCES an.
-  const FENCES = { weide: { x0: -8.6, x1: 8.6, z0: -6.6, z1: 6.6, gate: [0, 6.6], gw: 1.5 } };
-  let fenceList = [];
+  // Vieh und Leute kommen nur durchs Gatter hinein und hinaus und gehen sonst außen herum; Feinde (raw) und Wild kümmert er nicht.
+  // Ist das Gatter verbaut (Wand, Fels, Haus davor oder dahinter), hält der Zaun niemanden auf. Weitere Zäune meldet ein Modul über Sim.X.FENCES an.
+  const FENCES = { weide: { x0: -8.6, x1: 8.6, z0: -6.6, z1: 6.6, gate: [0, 6.6], gw: 1.3 } };
+  let fenceList = [];   // zaunC: Zelle liegt im Gehege Nummer n (0 = draußen)
   function buildFences() {
-    fenceList = [];
-    for (const b of S.buildings) { const f = FENCES[b.type]; if (f && !b.host) fenceList.push({ b, f, r: Math.hypot(f.x1 - f.x0, f.z1 - f.z0) / 2 + 3 }); }
+    fenceList = []; zaunC.fill(0);
+    for (const b of S.buildings) {
+      const f = FENCES[b.type]; if (!f || b.host) continue;
+      const G = gatter(f), F = { b, f, G, r: Math.hypot(f.x1 - f.x0, f.z1 - f.z0) / 2 + 3, zu: false, hin: hindernisse(b) }; fenceList.push(F);
+      F.zu = [G.out, G.inn].some(q => { const w = localToWorld(b, q[0], q[1]), c = cellOf(w[0], w[1]); return c < 0 || !!nav[c]; });
+      if (b.prog < 1 || F.zu) continue;
+      const w = rectW(b, [f.x0, f.x1, f.z0, f.z1]); zellen(w, 0, c => { if (inRect(w, [cellX(c), cellZ(c)])) zaunC[c] = fenceList.length; });
+    }
   }
+  // Führt der Schritt von einer Zelle zur nächsten abseits des Gatters über einen Zaun?
+  function zaunSchritt(a, b) { const A = [cellX(a), cellZ(a)], B = [cellX(b), cellZ(b)]; for (const n of [zaunC[a], zaunC[b]]) if (n && zaunQuer(fenceList[n - 1], A, B)) return true; return false; }
+  function zaunQuer(F, P, Q, m) {   // m: außen am Zaun entlang so viel Abstand halten (Ecken nicht schneiden)
+    const b = F.b, f = F.f; if (F.zu || b.prog < 1 || (dist2(P[0], P[1], b.x, b.z) > F.r && dist2(Q[0], Q[1], b.x, b.z) > F.r && dist2(P[0], P[1], Q[0], Q[1]) < 4)) return false;
+    const A = toLocal(b, P[0], P[1]), B = toLocal(b, Q[0], Q[1]), iA = inRect(f, A), iB = inRect(f, B);
+    return iA && iB ? false : iA !== iB ? !amGatter(f, A, B, iA) : m ? schneidet(f, A, B, m) : segRect(f, A, B, 0) >= 0;
+  }
+  // Schneidet die Strecke (ein Ende drinnen, eines draußen) den Zaun am Gatter?
+  function amGatter(f, A, B, iA) {
+    const O = iA ? B : A, I = iA ? A : B, t = Math.max(0, segRect(f, O, I, 0));
+    return Math.hypot(lerp(O[0], I[0], t) - f.gate[0], lerp(O[1], I[1], t) - f.gate[1]) < f.gw;
+  }
+
+  // ---------------- Hindernisse: Vorbauten, Anbauten, Tröge ----------------
+  // Das Wegegitter kennt nur Grundrisse in 2-m-Zellen. Genauer steht hier, was wirklich im Weg ist: die Grundrisse selbst, ihre Vorbauten (VORBAU),
+  // die Anbauten der Einbauten (EINBAU_PLATZ), am Hang die Stützmauer ringsum – und Trog, Leckstein, Unterstand auf der Weide (HINDERNIS).
+  // solids = Rechtecke in Weltkoordinaten, solidAt = je Zelle die Rechtecke in der Nähe.
+  const rectO = r => ({ x0: r[0], x1: r[1], z0: r[2], z1: r[3] });
+  const rectW = (b, r) => { const p = localToWorld(b, r[0], r[2]), q = localToWorld(b, r[1], r[3]); return { x0: Math.min(p[0], q[0]), x1: Math.max(p[0], q[0]), z0: Math.min(p[1], q[1]), z1: Math.max(p[1], q[1]) }; };
+  const zellen = (r, m, fn) => { for (let j = Math.floor((r.z0 - m + NH) / CELL); j <= Math.floor((r.z1 + m + NH) / CELL); j++) for (let i = Math.floor((r.x0 - m + NH) / CELL); i <= Math.floor((r.x1 + m + NH) / CELL); i++) if (i >= 0 && j >= 0 && i < NN && j < NN) fn(j * NN + i); };
+  const stufe = b => { const H = HINDERNIS[b.type]; return H && b.prog >= 1 ? H[Math.min(b.lvl || 0, H.length - 1)] : null; };
+  const hindernisse = b => { const H = stufe(b); return H ? H.r.map(rectO) : []; };
+  // Anbau an Platz s: rund 2,9 m breit und 1,3 m tief vor der Wand
+  const platzRect = (s, w, t) => { const c = Math.cos(s[2]), n = Math.sin(s[2]), P = [[-w, 0], [w, 0], [-w, t], [w, t]].map(p => [s[0] + p[0] * c + p[1] * n, s[1] - p[0] * n + p[1] * c]); return [Math.min(...P.map(p => p[0])), Math.max(...P.map(p => p[0])), Math.min(...P.map(p => p[1])), Math.max(...P.map(p => p[1]))]; };
+  function vorbauten(b) {
+    const s = BUILDINGS[b.type].size, X = s[0] / 2, Z = s[1] / 2, vor = Z + 1.2, out = (VORBAU[b.type] || []).slice();
+    let P = null; for (let l = b.lvl || 0; l >= 0 && !P; l--) P = EINBAU_PLATZ[l ? b.type + ':' + l : b.type];
+    const plaetze = P || [], n = annexesOf(b).length; for (let i = 0; i < Math.min(n, plaetze.length); i++) out.push(platzRect(plaetze[i], 1.45, 1.3));
+    // am Hang reicht die Stützmauer (settle in 34_models.js) rundum bis unter alles, was am Boden steht – auch unter noch leere Plätze
+    const T = [-X, X, -Z, Z]; for (const r of (VORBAU[b.type] || []).concat(plaetze.map(p => platzRect(p, 1.7, 1.75)))) { T[0] = Math.min(T[0], r[0]); T[1] = Math.max(T[1], r[1]); T[2] = Math.min(T[2], r[2]); T[3] = Math.max(T[3], r[3]); }
+    const y0 = Math.max(...[[-X, -Z], [X, -Z], [-X, Z], [X, Z], [0, 0]].map(p => { const w = localToWorld(b, p[0], p[1]); return Terrain.h(w[0], w[1]); })) - 0.1;
+    const tief = (ax, az, bx, bz) => { for (let i = 0; i <= 4; i++) { const w = localToWorld(b, lerp(ax, bx, i / 4), lerp(az, bz, i / 4)); if (y0 - Terrain.h(w[0], w[1]) > 0.4) return true; } return false; };
+    const t0 = T[0] - 0.25, t1 = T[1] + 0.25, t2 = T[2] - 0.25, t3 = Math.min(T[3] + 0.25, vor);
+    if (tief(t0, -Z, t0, Z)) out.push([t0, -X, -Z, Z]); if (tief(t1, -Z, t1, Z)) out.push([X, t1, -Z, Z]); if (tief(-X, t2, X, t2)) out.push([-X, X, t2, -Z]); if (tief(-X, t3, X, t3)) out.push([-X, X, Z, t3]);
+    return out;
+  }
+  function baueHindernisse() {
+    solids = []; solidAt = new Map(); tueren = []; navSoft.fill(0);
+    for (const b of S.buildings) {
+      const def = BUILDINGS[b.type]; if (b.host || def.wall || def.gate || (b.rod && b.rod.left.length)) continue;
+      tueren.push(doorOf(b));
+      const X = def.size[0] / 2, Z = def.size[1] / 2, L = def.open ? (stufe(b) || { r: [] }).r : [[-X, X, -Z, Z]].concat(vorbauten(b));
+      L.forEach((r, i) => {
+        const w = rectW(b, r); w.haus = !def.open && !i; solids.push(w);
+        zellen(w, 0.6, c => { const l = solidAt.get(c); if (l) l.push(w); else solidAt.set(c, [w]); const x = cellX(c), z = cellZ(c); if (!nav[c] && x > w.x0 - 0.3 && x < w.x1 + 0.3 && z > w.z0 - 0.3 && z < w.z1 + 0.3) navSoft[c] = 8; });
+      });
+    }
+    buildFences();
+  }
+  const abstand = (r, P) => Math.hypot(Math.max(0, r.x0 - P[0], P[0] - r.x1), Math.max(0, r.z0 - P[1], P[1] - r.z1));
+  // Führt die Strecke durch das Rechteck (mit m Abstand, soweit die Enden nicht selbst näher dran sind)? Wer drinsteht oder hineinwill, darf.
+  function schneidet(r, A, B, m) {
+    if (inRect(r, A) || inRect(r, B)) return false;
+    return segRect(r, A, B, 0) >= 0 || segRect(r, A, B, Math.max(0, Math.min(m, abstand(r, A) - 0.02, abstand(r, B) - 0.02))) >= 0;
+  }
+  // alle Rechtecke, die der Strecke im Weg stehen
+  function imWeg(ax, az, bx, bz, eins) {
+    const d = dist2(ax, az, bx, bz), n = Math.max(1, Math.ceil(d / 0.9)), A = [ax, az], B = [bx, bz], out = []; qid++;
+    if (solids.length) for (let i = 0; i <= n; i++) {
+      const l = solidAt.get(cellOf(lerp(ax, bx, i / n), lerp(az, bz, i / n))); if (!l) continue;
+      for (const r of l) if (r.q !== qid) { r.q = qid; if (schneidet(r, A, B, 0.3)) { out.push(r); if (eins) return out; } }
+    }
+    return out;
+  }
+  // Streift die Strecke ein Wandstück? follow hält davor an – deshalb feiner geprüft als in lineForest
+  function anWand(ax, az, bx, bz) { if (!wallN || wallCell(ax, az)) return false; const n = Math.ceil(dist2(ax, az, bx, bz) / 0.15); for (let i = 1; i <= n; i++) if (wallCell(lerp(ax, bx, i / n), lerp(az, bz, i / n))) return true; return false; }
+  function quer(ax, az, bx, bz) {
+    if (anWand(ax, az, bx, bz) || imWeg(ax, az, bx, bz, true).length) return true;
+    for (const F of fenceList) if (zaunQuer(F, [ax, az], [bx, bz], 0.4)) return true;
+    return false;
+  }
+  // Kürzester Weg von P nach Q über die Ecken der Rechtecke R (m Abstand); ok(Punkt) = dort darf man gehen. [] = frei, null = es gibt keinen
+  function eckenweg(R, P, Q, m, ok) {
+    const frei = (A, B) => !R.some(r => schneidet(r, A, B, m - 0.2)); if (frei(P, Q)) return [];
+    const N = [P, Q]; for (const r of R) for (const q of [[r.x0 - m, r.z0 - m], [r.x1 + m, r.z0 - m], [r.x1 + m, r.z1 + m], [r.x0 - m, r.z1 + m]]) if (!R.some(o => abstand(o, q) < 0.25) && ok(q)) N.push(q);
+    const D = N.map(() => 1e9), V = N.map(() => -1), zu = []; D[0] = 0;
+    for (;;) {
+      let k = -1; for (let i = 0; i < N.length; i++) if (!zu[i] && D[i] < 1e9 && (k < 0 || D[i] < D[k])) k = i;
+      if (k < 0) return null; if (k === 1) break; zu[k] = 1;
+      for (let i = 1; i < N.length; i++) { const d = D[k] + Math.hypot(N[i][0] - N[k][0], N[i][1] - N[k][1]); if (!zu[i] && d < D[i] && frei(N[k], N[i])) { D[i] = d; V[i] = k; } }
+    }
+    const L = []; for (let i = V[1]; i > 0; i = V[i]) L.unshift(N[i]); return L;
+  }
+  // Punkt aus den Rechtecken R heraus auf die nächste Seite schieben (m Abstand); ok wie oben
+  function heraus(R, P, m, ok) {
+    const nah = q => R.some(r => abstand(r, q) < m - 0.01); if (!nah(P)) return P;
+    let best = null, bd = 1e9;
+    for (const r of R) for (const q of [[r.x0 - m, P[1]], [r.x1 + m, P[1]], [P[0], r.z0 - m], [P[0], r.z1 + m], [r.x0 - m, r.z0 - m], [r.x1 + m, r.z0 - m], [r.x1 + m, r.z1 + m], [r.x0 - m, r.z1 + m]]) {
+      const d = Math.hypot(q[0] - P[0], q[1] - P[1]); if (d < bd && !nah(q) && ok(q)) { bd = d; best = q; }
+    }
+    return best || P;
+  }
+  const begehbar = q => { const c = cellOf(q[0], q[1]); return c >= 0 && !nav[c] && navWater[c] < 2; };
+  // Letzter Schliff am Weg: Ecken, die das Gitter nicht sieht, außen herum; und niemand bleibt in einem Vorbau stehen (außer vor einer Tür)
+  function putzen(ax, az, path) {
+    const e = path[path.length - 1], l = solidAt.get(cellOf(e[0], e[1]));
+    if (l && !tueren.some(d => dist2(d[0], d[1], e[0], e[1]) < 0.1)) { const q = heraus(l, e, 0.3, begehbar); if (q !== e && dist2(q[0], q[1], e[0], e[1]) < 4 && !fenceList.some(F => zaunQuer(F, e, q))) path[path.length - 1] = q; }
+    // auch nicht auf der Zaunlinie: einen halben Meter hinein oder hinaus
+    for (const F of fenceList) {
+      if (F.zu || F.b.prog < 1) continue;
+      const E = path[path.length - 1], f = F.f, P = toLocal(F.b, E[0], E[1]), w = 0.5; if (Math.hypot(P[0] - f.gate[0], P[1] - f.gate[1]) < f.gw) continue;
+      const da = abstand(f, P), q = inRect(f, P) ? [clamp(P[0], f.x0 + w, f.x1 - w), clamp(P[1], f.z0 + w, f.z1 - w)] : da < w ? vomZaun(f, P) : P;
+      if (q[0] !== P[0] || q[1] !== P[1]) { const g = localToWorld(F.b, q[0], q[1]); if (begehbar(g)) path[path.length - 1] = g; }
+    }
+    let A = [ax, az];
+    for (let i = 0; i < path.length; i++) {
+      const B = path[i]; let R = imWeg(A[0], A[1], B[0], B[1]);
+      if (R.length) {
+        // die Nachbarn mitnehmen (Haus hinter dem Vorbau), sonst führte der Umweg um das eine durch das andere
+        const N = new Set(R); for (const r of R) zellen(r, 1, c => { for (const o of solidAt.get(c) || []) N.add(o); });
+        const L = eckenweg([...N], A, B, 0.6, begehbar);
+        if (L && L.length && !fenceList.some(F => { let p = A; return L.concat([B]).some(q => { const z = zaunQuer(F, p, q); p = q; return z; }); }) && !L.concat([B]).some((q, k) => { const p = k ? L[k - 1] : A; return anWand(p[0], p[1], q[0], q[1]); })) { path.splice(i, 0, ...L); i += L.length; }
+      }
+      A = B;
+    }
+    return path;
+  }
+  // Wer in einem Hindernis der Weide steht (alter Spielstand, eben ausgebaut), geht gleich heraus
+  function raeumen() {
+    for (const F of fenceList) if (F.hin.length && F.b.prog >= 1) for (const c of S.cows) {
+      if (c.state !== 'graze' || c.moving) continue;
+      const P = toLocal(F.b, c.x, c.z); if (!F.hin.some(r => inRect(r, P))) continue;
+      const q = heraus(F.hin, P, KUH_FREI, innen(F.f, 1.4)); if (q !== P) { c.path = [localToWorld(F.b, q[0], q[1])]; c.pi = 0; c.moving = true; c.t = 7; }
+    }
+  }
+  const KUH_FREI = 1.25, innen = (f, m) => q => q[0] > f.x0 + m && q[0] < f.x1 - m && q[1] > f.z0 + m && q[1] < f.z1 - m;   // so viel Platz braucht eine Kuh, die irgendwie herum dasteht
+  // Standplatz im Gehege: Punkt (Welt) aus allem herausgeschoben, was dort steht
+  function freierPlatz(b, x, z, m, rand) {
+    const f = FENCES[b.type], R = hindernisse(b); if (!f) return [x, z];
+    const P = toLocal(b, x, z), K = [clamp(P[0], f.x0 + rand, f.x1 - rand), clamp(P[1], f.z0 + rand, f.z1 - rand)], q = heraus(R, K, m, innen(f, rand - 0.01));
+    return q[0] === P[0] && q[1] === P[1] ? [x, z] : localToWorld(b, q[0], q[1]);
+  }
+  for (const ev of ['building:done', 'building:upgraded', 'building:add']) Bus.on(ev, b => { if (!S || !S.buildings.includes(b) || BUILDINGS[b.type].wall || BUILDINGS[b.type].gate) return; baueHindernisse(); if (HINDERNIS[b.type]) raeumen(); });
   const toLocal = (b, x, z) => { const a = b.rot * Math.PI / 2, c = Math.cos(a), s = Math.sin(a), dx = x - b.x, dz = z - b.z; return [dx * c - dz * s, dx * s + dz * c]; };
   // Schnitt der Strecke P→Q mit dem Rechteck (um m erweitert): Parameter des Eintritts oder -1
   function segRect(f, P, Q, m) {
@@ -326,30 +475,42 @@ const Sim = (() => {
     if (path.zn >= 8) return;
     const p = path[e.pi];
     for (const F of fenceList) {
-      const b = F.b, f = F.f; if (b.prog < 1 || (dist2(e.x, e.z, b.x, b.z) > F.r && dist2(p[0], p[1], b.x, b.z) > F.r && dist2(e.x, e.z, p[0], p[1]) < 4)) continue;
+      const b = F.b, f = F.f; if (F.zu || b.prog < 1 || (dist2(e.x, e.z, b.x, b.z) > F.r && dist2(p[0], p[1], b.x, b.z) > F.r && dist2(e.x, e.z, p[0], p[1]) < 4)) continue;
       const A = toLocal(b, e.x, e.z), B = toLocal(b, p[0], p[1]), iA = inRect(f, A), iB = inRect(f, B);
-      if (iA && iB) continue;
       let L;
-      const G = gatter(f);
+      const G = F.G, hin = F.hin.length && F.hin.some(r => schneidet(r, A, B, 0.45));
+      if (iA && iB) {   // drinnen: um Trog, Leckstein und Unterstand herum
+        if (!hin || path.hn >= 12 || !(L = eckenweg(F.hin, A, B, 0.7, innen(f, 0.3))) || !L.length) continue;
+        path.hn = (path.hn || 0) + 1; path.splice(e.pi, 0, ...L.map(q => localToWorld(b, q[0], q[1]))); return;
+      }
       if (iA !== iB) {
         // einmal über den Zaun: nur am Gatter erlaubt
-        const t = iA ? segRect(f, B, A, 0) : segRect(f, A, B, 0), O = iA ? B : A, I = iA ? A : B, X = [lerp(O[0], I[0], Math.max(0, t)), lerp(O[1], I[1], Math.max(0, t))];
-        if (Math.hypot(X[0] - f.gate[0], X[1] - f.gate[1]) < f.gw) continue;
+        if (amGatter(f, A, B, iA)) {
+          if (!hin) continue;
+          L = iA ? [G.inn, G.out] : [G.inn];   // durchs Gatter, aber nicht schnurgerade durch den Trog dahinter
+          if (Math.hypot(A[0] - G.inn[0], A[1] - G.inn[1]) < 0.3) continue;
+        } else {
+        // kommt man außen gar nicht ans Gatter (Wand ohne Tor dazwischen), geht es über den Zaun
+        const o = localToWorld(b, G.out[0], G.out[1]), w = iA ? p : [e.x, e.z]; if (wandTrennt(w[0], w[1], o[0], o[1])) continue;
         L = iA ? [G.inn, G.out].concat(aussenrum(f, G.out, B)) : aussenrum(f, A, G.out).concat([G.out, G.inn]);
         if (iA && Math.hypot(A[0] - G.inn[0], A[1] - G.inn[1]) < 0.3) L.shift();
         if (!iA && Math.hypot(A[0] - G.out[0], A[1] - G.out[1]) < 0.3) L.splice(L.length - 2, 1);
+        }
       } else { if (segRect(f, A, B, 0) < 0) continue; L = aussenrum(f, A, B); }
       while (L.length && Math.hypot(L[0][0] - A[0], L[0][1] - A[1]) < 0.25) L.shift();   // nichts einfügen, wo man schon steht
       if (!L.length) continue;
       path.zn = (path.zn || 0) + 1;
-      path.splice(e.pi, 0, ...L.map(q => localToWorld(b, q[0], q[1])));
+      const W = L.map(q => localToWorld(b, q[0], q[1])), end = W[W.length - 1];
+      // Steht außen etwas im Weg (Haus, Wand, Fels dicht am Zaun), sucht die Wegsuche den Umweg
+      if (W.some(q => !begehbar(q)) && begehbar(p)) { const um = findPath(e.x, e.z, iA !== iB ? end[0] : p[0], iA !== iB ? end[1] : p[1], true); if (um && um.length) { path.splice(e.pi, iA !== iB ? 0 : 1, ...um); return; } }
+      path.splice(e.pi, 0, ...W);
       return;
     }
   }
   // raw: Wegstücke nicht um Palisaden und Zäune herumführen (Feinde – sie brechen durch oder haben ihr eigenes Wegegitter)
   function follow(e, path, speed, dt, wood, raw) {
     if (wallN && !raw && e.pi < path.length && !(e.nw > S.t)) umWand(e, path);
-    if (fenceList.length && !raw && wood > 1 && e.pi < path.length) umZaun(e, path);   // nur Vieh (wood > 1): Leute steigen über den Zaun
+    if (fenceList.length && !raw && e.pi < path.length) umZaun(e, path);
     const fc = cellOf(e.x, e.z), fo = fc >= 0 ? WF[navForest[fc]] : 0;
     if (fo && BALANCE.wald) speed *= Math.max(0.3, 1 - fo * (1 - BALANCE.wald.slow) * (wood || 1));
     let rem = speed * dt;
@@ -440,7 +601,7 @@ const Sim = (() => {
     navFoe.set(nav);
     if (wallN) for (let c = 0; c < wallId.length; c++) if (wallId[c]) navFoe[c] = 1;
     comp = compOpen = null;
-    buildFences();
+    baueHindernisse();
   }
 
   function canAfford(type) {
@@ -739,6 +900,18 @@ const Sim = (() => {
   const act = (f, extra) => Object.assign({ k: 'do', f }, extra);
   const wait = (t, s) => ({ k: 'wait', t, s });
 
+  function melkplatz(c) {
+    const S2 = [1, -1].map(k => [c.x + k * Math.cos(c.hd) * 1.25, c.z - k * Math.sin(c.hd) * 1.25]), F = fenceList.find(F => F.b.prog >= 1 && inRect(F.f, toLocal(F.b, c.x, c.z))); if (!F) return S2[0];
+    const gut = q => { const P = toLocal(F.b, q[0], q[1]); return innen(F.f, 0.3)(P) && !F.hin.some(r => abstand(r, P) < 0.25); };
+    return S2.find(gut) || freierPlatz(F.b, S2[0][0], S2[0][1], 0.3, 0.4);
+  }
+  // Kannen je Gang: so viele, dass er mit dem Umweg durchs Gatter ungefähr so schnell melkt wie quer über den Zaun (3,2 s je Kuh, etwa 6 m von Kuh zu Kuh)
+  function kannen(d, c) {
+    const lang = quer => { let l = 0, x = d[0], z = d[1]; for (const q of findPath(d[0], d[1], c.x, c.z, false, quer)) { l += dist2(x, z, q[0], q[1]); x = q[0]; z = q[1]; } return l; };
+    const l = lang(false), v = BALANCE.walkSpeed, je = 1 / (2 * lang(true) / v + 3.2);
+    let n = 1; while (n < 4 && n / ((2 * l + (n - 1) * 6) / v + n * 3.2) < 0.86 * je) n++;
+    return n;
+  }
   const X_WOOD = { plan: null, fell: null };   // vom Modul Wald gesetzt (Sim.X.wood)
   const PLANNERS = {
     holzfaeller(a, b) {
@@ -763,15 +936,27 @@ const Sim = (() => {
       let cow = null, bm = 0.99;
       for (const c of S.cows) if (c.stall === b.id && c.state === 'graze' && !c.hold && c.milk > bm) { bm = c.milk; cow = c; }
       if (cow) {
-        cow.hold = a.id; cow.state = 'wait'; cow.t = 40; cow.anim = 'idle';
-        const sx = cow.x + Math.cos(cow.hd) * 1.25, sz = cow.z - Math.sin(cow.hd) * 1.25;
-        return [go(sx, sz, 'Geht zu ' + cow.name), anim('milk', 3.2, 'Melkt ' + cow.name, { fx: cow.x, fz: cow.z, snd: 'milk' }), act('takeMilk', { cow: cow.id }),
-          go(d[0], d[1], 'Bringt Milch in den Stall'), act('deliver', { res: 'milch', n: 1, at: b.id })];
+        // Der Weg führt durchs Gatter: Muss der Hirte dafür weit außen herum, melkt er auf einem Gang gleich mehrere Kühe (so bringt er je Tag etwa so viel
+        // heim, wie wenn er geradewegs über den Zaun stiege)
+        const herde = [cow], n = kannen(d, cow); let von = cow;
+        while (herde.length < n) {
+          let q = null, bq = 1e9; for (const c of S.cows) if (c.stall === b.id && c.state === 'graze' && !c.hold && c.milk >= 1 && !herde.includes(c)) { const e = dist2(c.x, c.z, von.x, von.z); if (e < bq) { bq = e; q = c; } }
+          if (!q) break; herde.push(von = q);
+        }
+        const plan = [];
+        herde.forEach((c, i) => {
+          c.hold = a.id; c.state = 'wait'; c.t = 40 + i * 12; c.anim = 'idle';
+          // an der Seite melken, an der Platz ist (nicht im Trog, nicht jenseits des Zauns)
+          const [sx, sz] = melkplatz(c);
+          plan.push(go(sx, sz, 'Geht zu ' + c.name), anim('milk', 3.2, 'Melkt ' + c.name, { fx: c.x, fz: c.z, snd: 'milk' }), act('takeMilk', { cow: c.id }));
+        });
+        return plan.concat([go(d[0], d[1], 'Bringt Milch in den Stall'), act('deliver', { res: 'milch', n: herde.length, at: b.id })]);
       }
       const p = pastureOfStall(b);
       if (p && S.cows.some(c => c.stall === b.id)) {
         const r = rectOf(p.type, p.x, p.z, p.rot);
-        return [go(lerp(r.x0, r.x1, Math.random()), lerp(r.z0, r.z1, Math.random()), 'Hütet die Kühe'), wait(3 + Math.random() * 3, 'Hütet die Kühe')];
+        const q = freierPlatz(p, lerp(r.x0, r.x1, Math.random()), lerp(r.z0, r.z1, Math.random()), 0.5, 1);
+        return [go(q[0], q[1], 'Hütet die Kühe'), wait(3 + Math.random() * 3, 'Hütet die Kühe')];
       }
       return [go(d[0] + Math.random() * 3 - 1.5, d[1] + Math.random() * 2, 'Wartet auf Kühe'), wait(4, S.cows.length ? 'Wartet auf eine Weide' : 'Wartet auf Kühe')];
     },
@@ -831,7 +1016,10 @@ const Sim = (() => {
     },
     takeMilk(a, st) {
       const c = S.cows.find(c => c.id === st.cow);
-      if (!c) { a.plan = []; a.carry = null; return; }   // die Kuh gibt es nicht mehr (gekeult, verendet, gestohlen): keine Milch
+      if (!c) {   // die Kuh gibt es nicht mehr (gekeult, verendet, gestohlen): keine Milch – war sie eine von mehreren, geht der Gang weiter
+        const ab = a.plan.find(s => s.f === 'deliver' && s.res === 'milch'); if (ab && ab.n > 1) { ab.n--; return; }
+        a.plan = []; a.carry = null; return;
+      }
       c.milk = Math.max(0, c.milk - 1); c.hold = null; if (c.state === 'wait') { c.state = 'graze'; c.t = 2; }
       a.carry = 'milch';
     },
@@ -863,8 +1051,9 @@ const Sim = (() => {
     // ohne Arbeit: gemütlich ums Haus schlendern
     const home = (a.home && getB(a.home)) || depot(a.x, a.z);
     const d = home ? doorOf(home) : [a.x, a.z];
-    const ang = Math.random() * TAU, r = 2 + Math.random() * 6;
-    a.plan = [wait(3 + Math.random() * 5, a.base === 'vroni' ? 'Sieht sich auf der Alm um' : 'Wartet auf Arbeit'), go(d[0] + Math.sin(ang) * r, d[1] + 2 + Math.abs(Math.cos(ang)) * r, 'Schlendert umher')];
+    const ang = Math.random() * TAU, r = 2 + Math.random() * 6, vorm = (x, z) => localToWorld({ x: d[0], z: d[1], rot: home ? home.rot : 0 }, x, z);   // vor dem Haus, wie es auch gedreht ist
+    let w = vorm(Math.sin(ang) * r, 2 + Math.abs(Math.cos(ang)) * r); if (fenceList.some(F => inRect(F.f, toLocal(F.b, w[0], w[1])))) w = vorm(Math.sin(ang), 1.5);   // nicht zum Spazieren auf die Weide
+    a.plan = [wait(3 + Math.random() * 5, a.base === 'vroni' ? 'Sieht sich auf der Alm um' : 'Wartet auf Arbeit'), go(w[0], w[1], 'Schlendert umher')];
   }
   // Das Ziel liegt hinter einer Wand ohne Tor: Der Bewohner bleibt an der Wand stehen, lässt den Plan fallen (samt Vormerkungen) und versucht es
   // gleich wieder – sobald ein Tor steht, geht alles seinen gewohnten Gang. Gemeldet wird es gedrosselt (S.wandT, je Art); Bus 'wand:halt' (wer, art).
@@ -984,7 +1173,16 @@ const Sim = (() => {
     c.pk = (p && p.lvl && prop(p, 'milk')) || 1; c.calm = !!(p && p.lvl && prop(p, 'calm'));
     if (!p) { const a = Math.random() * TAU; return [c.x + Math.sin(a) * 5, c.z + Math.cos(a) * 5]; }
     const r = rectOf(p.type, p.x, p.z, p.rot), m = 2;
-    return [lerp(r.x0 + m, r.x1 - m, Math.random()), lerp(r.z0 + m, r.z1 - m, Math.random())];
+    return freierPlatz(p, lerp(r.x0 + m, r.x1 - m, Math.random()), lerp(r.z0 + m, r.z1 - m, Math.random()), KUH_FREI, 1.5);
+  }
+  // Ab und zu geht eine Kuh saufen: ein freier Platz am Trog (Winkel und Takt aus Nummer und Zeit – der Zufall der Simulation bleibt unberührt)
+  function trinkplatz(c) {
+    const p = pastureOf(c), H = p && stufe(p); if (!H || !H.trink || (c.id * 7 + Math.floor(S.t / 15)) % 6 || !inRect(FENCES[p.type], toLocal(p, c.x, c.z))) return null;
+    for (let i = 0; i < H.trink.length; i++) {
+      const t = H.trink[(i + c.id) % H.trink.length], w = localToWorld(p, t[0], t[1]);
+      if (!S.cows.some(q => { if (q === c || q.state === 'inStall') return false; const z = q.moving && q.path ? q.path[q.path.length - 1] : null; return dist2(q.x, q.z, w[0], w[1]) < 1.6 || (z && dist2(z[0], z[1], w[0], w[1]) < 1.6); })) return [w, localToWorld(p, t[2], t[3])];
+    }
+    return null;
   }
   // Kühe, die im Tal überwintern (Almabtrieb, 2a_jahr.js), behalten ihren Platz im Stall
   const awayCows = b => ((S.jahr && S.jahr.tal) || []).filter(o => o.stall === b.id).length;
@@ -1106,10 +1304,14 @@ const Sim = (() => {
         c.t -= dt;
         if (c.moving) {
           c.anim = 'walk';
-          if (follow(c, c.path, BALANCE.cowSpeed, dt, COW_WOOD)) { c.moving = false; c.anim = Math.random() < 0.8 ? 'graze' : 'idle'; }
+          if (follow(c, c.path, BALANCE.cowSpeed, dt, COW_WOOD)) {
+            c.moving = false; c.anim = Math.random() < 0.8 ? 'graze' : 'idle';
+            if (c.trog) { if (dist2(c.x, c.z, c.trog[0], c.trog[1]) < 3) { c.hd = Math.atan2(c.trog[0] - c.x, c.trog[1] - c.z); c.anim = 'graze'; } delete c.trog; }   // säuft
+          }
           if (Math.random() < dt * 0.35) Bus.emit('cow:bell', c);
         } else if (c.t <= 0) {
-          const p = pasturePoint(c); c.path = [p]; c.pi = 0; c.moving = true; c.t = 7 + Math.random() * 12;
+          const p = pasturePoint(c), t = trinkplatz(c); if (t) c.trog = t[1]; else delete c.trog;
+          c.path = [t ? t[0] : p]; c.pi = 0; c.moving = true; c.t = 7 + Math.random() * 12;
         } else if (Math.random() < dt * 0.06) Bus.emit('cow:bell', c);
         break;
       }
@@ -1427,7 +1629,7 @@ const Sim = (() => {
       S.map = Terrain.sizeOf(S.map);   // alte Stände: klein, Alm
       Terrain.configure(S.map);
       migrate();
-      rebuildNav(); buildForest();
+      rebuildNav(); buildForest(); raeumen();
     } catch (e) {
       // zurück zum vorigen Stand – samt seiner Karte (die Module richten ihre kartenabhängigen Zwischenspeicher über migrate wieder ein)
       S = prev; if (S) { if (Terrain.configure(S.map)) for (const h of HOOKS.migrate) h(S); rebuildNav(); buildForest(); }
@@ -1495,7 +1697,7 @@ const Sim = (() => {
     prop, comfortOf, worth, upgrade, nextLevel, annexesOf, annexOptions, addAnnex, annexBlock, annexCost,
     hooks: HOOKS,
     // Innenleben für Erweiterungsmodule (nicht für Oberfläche/Grafik gedacht)
-    X: { PLANNERS, ACTIONS, DUTIES, DUTY_END, endDuty, NIGHT, depot, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley, FENCES,
+    X: { PLANNERS, ACTIONS, DUTIES, DUTY_END, endDuty, NIGHT, depot, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley, FENCES, toLocal, eckenweg, heraus, rectO, baueHindernisse, get solids() { return solids; }, zaunQuer: (ax, az, bx, bz) => fenceList.some(F => zaunQuer(F, [ax, az], [bx, bz])),
       done, isNight, driveToStall, trimMilk, liveIn, rehome, isUnlocked, get navWater() { return navWater; }, cellX, cellZ, pasturePoint, freshName, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
       blocked: (x, z) => { const c = cellOf(x, z); return c < 0 || !!nav[c]; },
       // Ring ohne Tor: wandTrennt(ax, az, bx, bz) = zwischen den Stellen liegt eine Wand ohne Tor; inWand(x, z) = Stelle in einem Wandstück (kein Tor);

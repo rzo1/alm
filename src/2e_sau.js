@@ -116,7 +116,10 @@ BUILD_ORDER.push('saustall', 'raeucherkammer');
   // Orte am Stall (Gebäudekoordinaten: Koben hinten, Auslauf vorn)
   const PEN = { x0: -4.1, x1: 4.1, z0: 0.6, z1: 3.3 }, DOOR = [-2.4, 0.5], GATE_IN = [0, 3.4], GATE_OUT = [0, HZ + 1.3], MUD = [2.5, 2.0], TROUGH = [-3.1, 2.9];
   const W = (b, p) => Sim.localToWorld(b, p[0], p[1]);
-  const penSpot = b => Sim.localToWorld(b, lerp(PEN.x0, PEN.x1, Math.random()), lerp(PEN.z0, PEN.z1, Math.random()));
+  // Der Trog im Auslauf (am Modell gemessen): Niemand liegt darin, und der Weg führt daran vorbei
+  const TROG = [X.rectO([-4.25, -1.95, 2.9, 3.6])], imPferch = q => q[0] > PEN.x0 - 0.1 && q[0] < PEN.x1 + 0.1 && q[1] > PEN.z0 - 0.1 && q[1] < GATE_IN[1] + 0.1;
+  const penSpot = b => { const q = X.heraus(TROG, [lerp(PEN.x0, PEN.x1, Math.random()), lerp(PEN.z0, PEN.z1, Math.random())], 0.7, imPferch); return W(b, q); };
+  const penWeg = (p, b, q) => (X.eckenweg(TROG, X.toLocal(b, p.x, p.z), X.toLocal(b, q[0], q[1]), 0.5, imPferch) || []).map(e => W(b, e)).concat([q]);
   const mudSpot = b => Sim.localToWorld(b, MUD[0] + Math.random() * 1.2 - 0.6, MUD[1] + Math.random() * 0.9 - 0.45);
 
   // ------------------------------ Schweine ---------------------------------
@@ -177,9 +180,9 @@ BUILD_ORDER.push('saustall', 'raeucherkammer');
       if (q) { p.path = [q]; } else { p.path = [W(b, GATE_OUT), W(b, GATE_IN), penSpot(b)]; p.back = true; }
     } else {
       const q = mast && Math.random() < 0.4 ? outSpot(b) : null;
-      if (q) { p.path = [W(b, GATE_IN), W(b, GATE_OUT), q]; p.o = true; }
-      else if (s.season !== 'winter' && Math.random() < 0.3) { p.path = [mudSpot(b)]; p.mud = true; }
-      else p.path = [penSpot(b)];
+      if (q) { p.path = penWeg(p, b, W(b, GATE_IN)).concat([W(b, GATE_OUT), q]); p.o = true; }
+      else if (s.season !== 'winter' && Math.random() < 0.3) { p.path = penWeg(p, b, mudSpot(b)); p.mud = true; }
+      else p.path = penWeg(p, b, penSpot(b));
     }
     p.pi = 0; p.mv = true; p.wal = false;
   }

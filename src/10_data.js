@@ -110,6 +110,44 @@ const NAMES = {
 
 const PORTRAITS = { sepp: 'Sepp', vroni: 'Vroni', xaver: 'Händler Xaver' };
 
+// ------------------------- Was im Weg steht (Wegsuche) ---------------------
+// Alles in Gebäudekoordinaten [x0, x1, z0, z1], am Modell nachgemessen (34_models.js und die Ansichten der Module) – wer dort etwas umstellt, zieht hier nach.
+// VORBAU: feste Teile, die über den Grundriss (size) hinausragen: Stufen, Laubenpfosten, Fässer, Trog, Miste. Höchstens 1,2 m vor der Front –
+// der Platz vor der Tür (Sim.doorOf: 1,5 m davor) bleibt frei. Module ergänzen ihre Gebäude selbst (VORBAU.x = …). Was keine 0,3 m übersteht, fehlt hier: So viel Abstand hält ohnehin jeder.
+const VORBAU = {
+  almhaus: [[-5.1, 4.4, 4, 5.2], [-5, -2.6, 4, 5.55]], kapelle: [[-1.45, 1.45, -4.45, -3.5]], heustadel: [[-0.75, 0.75, 2.5, 3.7]],
+  holzfaeller: [[-3.4, -2.6, -2.5, 2.5]], wohnhuette: [[-3.2, 3.2, 3, 3.5], [-2.4, -0.4, 3, 4.1]], stall: [[-4.6, 4.75, 3.5, 4.65], [5, 6.4, -3.15, -0.9]],
+  wirtshaus: [[-1.3, 1.3, 4.5, 5.25]], waffenkammer: [[-2.25, 2.2, 2.5, 3.07]], jagdhuette: [[1.8, 2.6, 2.5, 3.3]], almhuette: [[-3.8, 3.9, 3, 3.9]],
+  speicher: [[-0.5, 0.5, 3, 4.1], [3, 3.56, -1.35, 0.55]], kraxenkammer: [[-2.9, 2.9, -2.36, 2.36]],
+};
+// HINDERNIS: was in einem umzäunten Gelände herumsteht, je Ausbaustufe. Beim Unterstand gehört der Winkel bis zum Zaun dazu (da passt keine Kuh durch).
+// trink: Stellen am Trog [x, z, Blick auf x, z] – dort stehen die Kühe beim Saufen.
+const HINDERNIS = {
+  weide: [
+    { r: [[4.1, 6.9, -4.3, -2.7], [-5.7, -5.3, 2.3, 2.7]], trink: [[5.4, -1.64, 4.88, -3.31], [6.64, -2.02, 6.12, -3.69], [4.98, -5.17, 5.5, -3.5]] },
+    { r: [[4.1, 6.9, -4.3, -2.7], [-5.7, -5.3, 2.3, 2.7], [-8.6, -2.85, -6.6, -2.85], [0.75, 4.15, -5.3, -3.9]], trink: [[5.4, -1.64, 4.88, -3.31], [6.64, -2.02, 6.12, -3.69], [3.02, -2.72, 3.29, -4.5], [1.64, -2.92, 1.91, -4.7]] },
+  ],
+};
+// Plätze der Einbauten am Wirtsgebäude: wirtstyp[:stufe] = [[x, z, Drehung], …] – siehe 34_models.js (ANNEX_SLOTS)
+const EINBAU_PLATZ = {
+  almhaus: [[4.8, -1.2, Math.PI / 2], [-4.8, -1.9, -Math.PI / 2], [0.5, -3.8, Math.PI]],
+  almhuette: [[-3.6, -0.9, -Math.PI / 2], [0.4, -2.6, Math.PI]],
+  wirtshaus: [[4.95, -2.5, Math.PI / 2], [-4.95, -2.5, -Math.PI / 2], [0, -4.32, Math.PI]],
+  heustadel: [[2.75, -0.3, Math.PI / 2]],
+  sennerei: [[0, -2.72, Math.PI]],
+  heuschober: [[2.55, -0.2, Math.PI / 2], [-2.55, -0.2, -Math.PI / 2]],
+  kaesekeller: [[3.42, 1.0, Math.PI / 2], [-3.42, 1.0, -Math.PI / 2]], 'kaesekeller:1': [[3.5, 1.0, Math.PI / 2], [-3.5, 1.0, -Math.PI / 2]],
+  'holzfaeller:1': [[-1.25, -2.32, Math.PI]],        // Rückwand der Hütte (Werkstatt, Rüstkammer)
+  'kapelle:1': [[-2.02, -0.9, -Math.PI / 2]],
+  'stall:1': [[-4.75, -0.2, -Math.PI / 2]],
+  // Wohnhaus: Rückwand (kein Balkon, kein Holzstoß); Großes Wohnhaus: Rückwand links und rechts – die Lauben an Front und Seiten bleiben frei
+  'wohnhuette:1': [[0.3, -2.6, Math.PI]],
+  'wohnhuette:2': [[1.55, -2.6, Math.PI], [-1.55, -2.6, Math.PI]],
+  'stall:2': [[-4.75, -0.2, -Math.PI / 2], [0, -3.25, Math.PI]],   // Stallsennerei an der linken Traufseite, zweiter Platz an der Rückwand
+  'wachturm:1': [[0, -1.3, Math.PI]],               // Rüstkammer an der Rückseite des Turms
+  'wachturm:2': [[0, -1.52, Math.PI]],
+};
+
 // ------------------------------- Missionen ---------------------------------
 // Hier steht das Tutorial (Mission 1) samt Endlosspiel und Titelbild; die Missionen 2–5 der Kampagne I liegen in 6c_missionen.js.
 // Aufbau der Missionsdaten: siehe Kopf von 70_tutorial.js.

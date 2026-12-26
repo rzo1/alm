@@ -260,7 +260,7 @@ test('Sennerei, Käsekeller, Sudhütte: großer Kessel, mehr und schnellere Reif
   assert.ok(g.run(400, () => first('sirup')) >= 0); assert.equal(first('sirup')[1], 1);
   up(g, sen); up(g, sud); g.run(60); got.length = 0; S.res.milch = 40; for (const bu of S.bushes) bu.n = g.BALANCE.bushMax;
   const m0 = S.res.milch, h0 = g.Sim.stat('harvested.holunder');
-  assert.ok(g.run(400, () => first('kaese')) >= 0); assert.equal(first('kaese')[1], 2, 'zwei Laibe je Arbeitsgang');
+  assert.ok(g.run(400, () => got.filter(e => e[0] === 'kaese').length >= 2) >= 0); assert.equal(first('kaese')[1], 2, 'zwei Laibe je Arbeitsgang');   // zwei Gänge: Die Milch für den ersten kann sie schon vorher geholt haben
   assert.ok(m0 - S.res.milch >= 4, 'der große Kessel braucht auch doppelt so viel Milch');
   got.length = 0; for (const bu of S.bushes) bu.n = g.BALANCE.bushMax;
   assert.ok(g.run(400, () => got.filter(e => e[0] === 'sirup').length >= 2) >= 0); assert.equal(got.filter(e => e[0] === 'sirup')[1][1], 2, 'zwei Flaschen je Gang');
