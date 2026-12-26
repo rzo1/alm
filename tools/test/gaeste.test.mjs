@@ -562,18 +562,18 @@ test('Gasthaus mit eingebautem Matratzenlager: das Fenster zählt die Betten unt
   assert.doesNotMatch(text(A), /eingebauten Matratzenlager/, 'solange gebaut wird, gibt es dort keine Betten');
   L.prog = 1; const lcap = g.Sim.prop(L, 'beds'), alle = 2 * cap + lcap;
   S.guests[0].bed = L.id;   // einer der drei liegt im Lager
-  assert.match(text(A), new RegExp(`Betten belegt 2 / ${cap} dazu im eingebauten Matratzenlager 1 / ${lcap} auf der ganzen Alm 3 / ${alle} `));
+  assert.match(text(A), new RegExp(`Betten belegt 2 / ${cap} dazu im Matratzenlager 1 / ${lcap} auf der ganzen Alm 3 / ${alle} `));
   assert.match(text(B), new RegExp(`Betten belegt 0 / ${cap} auf der ganzen Alm 3 / ${alle} `)); assert.doesNotMatch(text(B), /eingebauten/, 'das Lager gehört zum anderen Haus');
   // A ohne Wirt, B offen: das Lager vergibt weiter Betten, nur die des Hauses sind zu
   const wA = A.worker, wB = B.worker; A.worker = null;
-  assert.match(text(A), new RegExp(`Betten noch 2 belegt · geschlossen .* dazu im eingebauten Matratzenlager 1 / ${lcap} auf der ganzen Alm 1 / ${cap + lcap} Ruf der Alm`));
+  assert.match(text(A), new RegExp(`Betten noch 2 belegt · geschlossen .* dazu im Matratzenlager 1 / ${lcap} auf der ganzen Alm 1 / ${cap + lcap} Ruf der Alm`));
   // alle Häuser zu: beide Zeilen des Hauses nennen zusammen alle drei – keine Alm-Zeile, kein „1 / 0“
   B.worker = null;
-  assert.match(text(A), /Betten noch 2 belegt · geschlossen .* dazu im eingebauten Matratzenlager noch 1 belegt Ruf der Alm/);
+  assert.match(text(A), /Betten noch 2 belegt · geschlossen .* dazu im Matratzenlager noch 1 belegt Ruf der Alm/);
   assert.match(text(B), /Alm: kein Haus offen noch 3 belegt/); assert.doesNotMatch(text(A), /\d+ \/ 0\b/);
   // das Lager allein ist nicht nutzbar: sein Gast steht in der eigenen Zeile, nicht noch einmal unter „in geschlossenen Häusern“
   A.worker = wA; B.worker = wB; L.prog = 0.5;
-  assert.match(text(A), new RegExp(`Betten belegt 2 / ${cap} dazu im eingebauten Matratzenlager noch 1 belegt auf der ganzen Alm 2 / ${2 * cap} Ruf der Alm`));
+  assert.match(text(A), new RegExp(`Betten belegt 2 / ${cap} dazu im Matratzenlager noch 1 belegt auf der ganzen Alm 2 / ${2 * cap} Ruf der Alm`));
   assert.match(text(B), /in geschlossenen Häusern noch 1 belegt/);
 });
 

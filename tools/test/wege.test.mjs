@@ -111,3 +111,30 @@ test('Pferch und Koben: Schweine und Schafe stehen nicht im Trog', () => {
   }
   assert.ok(n > 3000, `${n} Proben`); assert.equal(bad, 0);
 });
+
+// Zusammenspiel mit dem Gewitter (#27, #29) und den Mägden (#31): Wer beim Losbrechen auf der Weide steht, geht durchs Gatter heim und um die Stufen herum
+test('Gewitter: Knechte, Mägde und der Hirte gehen durchs Gatter und nicht durch Vorbauten unter Dach', () => {
+  for (const rot of [0, 1, 2, 3]) for (const lvl of [0, 1]) {
+    const g = alm(rot, lvl), S = g.S(), X = g.Sim.X, H = lvl ? TROG2 : TROG;
+    const neu = ['f', 'm', 'f', 'm'].map((geschlecht, i) => X.addAgent({ name: 'Probe' + i, look: 'knecht', g: geschlecht, x: S.agents[0].x, z: S.agents[0].z })); g.run(20);
+    // in der freien Mitte und an der gatterfernen Seite der Weide verteilt
+    neu.forEach((a, i) => { const p = g.Sim.localToWorld(g.w, -4 + i * 2, 0); Object.assign(a, { x: p[0], z: p[1], plan: [], path: null }); });
+    g.Sim.setWeather('storm', 200, 'clear', 4000);
+    const war = new Map(), fehl = { trog: 0, zaun: 0, stufen: 0 }, schau = () => {
+      for (const a of S.agents) {
+        const p = lokal(g.w, a.x, a.z), i = Math.abs(p[0]) < 8.6 && Math.abs(p[1]) < 6.6;
+        if (H.some(r => drin(r, p))) fehl.trog++;
+        if (war.has(a.id) && war.get(a.id) !== i && !(Math.abs(p[0]) < 1.6 && p[1] > 5)) fehl.zaun++; war.set(a.id, i);
+        for (const b of S.buildings) if (STUFEN[b.type]) { const l = lokal(b, a.x, a.z); if (STUFEN[b.type].some(r => drin(r, l))) fehl.stufen++; }
+      }
+    };
+    g.run(60, () => { schau(); return neu.every(a => g.Sim.imHaus(a)); });
+    assert.ok(neu.every(a => g.Sim.imHaus(a)), `Drehung ${rot}, Stufe ${lvl}: alle unter Dach (${neu.map(a => a.status)})`);
+    const h = S.agents.find(a => a.job === g.st.id); assert.ok(h, 'es gibt einen Hirten'); g.Sim.setShelter(g.st.id, true);
+    g.run(120, () => { schau(); return g.Sim.imHaus(h); });
+    assert.ok(g.Sim.imHaus(h), `Drehung ${rot}, Stufe ${lvl}: der Hirte folgt der Herde in den Stall (${h.status})`);
+    g.Sim.setWeather('clear', 4000); g.run(30, () => { schau(); });
+    assert.ok(!S.agents.some(a => g.Sim.imHaus(a)), 'danach sind alle wieder draußen');
+    assert.deepEqual(fehl, { trog: 0, zaun: 0, stufen: 0 }, `Drehung ${rot}, Stufe ${lvl}`);
+  }
+});

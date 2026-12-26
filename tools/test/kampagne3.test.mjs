@@ -250,10 +250,13 @@ test('Der Hirtenhund: Hund holt Streuner, schlägt an; die Streife lockt das Rud
   const dt = g.tick(300, () => !!S.flags.k3versprengt); assert.ok(dt >= 0, 'das Gewitter kommt, sobald die Herde wieder weidet');
   assert.ok(S.sheep.filter(s => s.st === 's').length >= 5, 'ein Drittel der Herde ist versprengt'); assert.equal(S.weather.type, 'storm');
   playTo(g, 'hirtenhund', 'wolfszeit'); assert.ok(S.sheep.length >= n - 2, 'der Hund bringt fast alle zurück'); assert.equal(S.season, 'herbst');
+  // Der Schäfer kommt beim Hüten auch einmal an den Rand des Eises (selten bricht er dort ein und wird geborgen) – hier zählt, wer als Wehrmann stürzt
+  const wehr = new Set(), jagd = []; g.Bus.on('berg:fall', (f, a) => { if (a && wehr.has(a.id)) jagd.push(a.name); });
+  g.Sim.hooks.update.push(() => { for (const a of S.agents) if (a.duty && a.duty.k === 'wehr') wehr.add(a.id); else if (!a.duty) wehr.delete(a.id); });
   // Wolfszeit ohne Zutun: Hund und Pferch halten das Ärgste ab – eine Niederlage ist das nicht, und wer niemanden aufgeboten hat, hängt danach nicht fest
   g.tick(400); assert.ok(!g.ui.lost, 'eine Nacht ohne Wehr ist keine Niederlage'); assert.ok(g.Sim.stat('kampf.ueberfaelle') >= 3);
   const dt2 = botRun(g, 'hirtenhund', A, 3000, () => g.ui.won); assert.ok(dt2 >= 0 && g.ui.won, 'danach lässt sich die Mission noch gewinnen');
-  assert.equal(dead(g), 0, 'auch ohne Wehr in der ersten Wolfsnacht stirbt niemand'); assert.equal(g.Sim.stat('berg.stuerze'), 0, 'niemand jagt dem Rudel aufs Eis nach');
+  assert.equal(dead(g), 0, 'auch ohne Wehr in der ersten Wolfsnacht stirbt niemand'); assert.deepEqual(jagd, [], 'niemand jagt dem Rudel aufs Eis nach');
   g.restoreRandom();
 });
 
