@@ -199,6 +199,7 @@ BALANCE.saum = {
     return out.sort((p, q) => (q.eilt ? 1 : 0) - (p.eilt ? 1 : 0) || q.n / last(q.res) - p.n / last(p.res));
   }
   const ende = a => { a.duty = null; a.carry = null; };
+  X.GEWITTER_DIENST.saum = 'immer';   // die Last merkt sich der Auftrag
   X.DUTIES.saum = a => {
     const d = a.duty;
     if (!aktiv()) { ende(a); return null; }
@@ -207,10 +208,12 @@ BALANCE.saum = {
       if (dist2(a.x, a.z, z[0], z[1]) <= 3) return [X.anim('work', W.abladen, 'Lädt die Traglast ab', { fx: z[0], fz: z[1] - 1.5 }), X.act('saumAb')];
       if (!z[2] && BX().stormy() && a.z > fuss()[1] - 1) return [X.wait(5, 'Wartet mit der Last unter der Stufe den Wettersturz ab')];
       a.carry = CARRY[d.load.res] || 'korb';
+      if (X.gewitter()) return BX().abwarten(a, 'pass');
       return BX().walk(wegHinauf(a, z), `Trägt ${d.load.n} ${nameOf(d.load.res)} ${z[3]}`);
     }
     a.carry = null;
     if (X.isNight() || gefahr()) { ende(a); return null; }
+    if (X.gewitter()) return BX().abwarten(a, 'pass');
     const storm = BX().stormy(), j = bedarf().find(q => !storm || q.to === 'seg:stufe');
     if (!j) { ende(a); return null; }
     const L = ladeplatz();
@@ -236,7 +239,7 @@ BALANCE.saum = {
       if (!Sim.berg.offen('hochleger') && auftraege().some(o => !o.fuss)) BX().tell('saum:zu', 'Die Träger warten: Über die Geländestufe kommt keine Last, solange „Stufen und Leitern“ fehlen oder verfallen sind.');
       return;
     }
-    if (X.isNight() || gefahr() || !(M.n > 0)) return;
+    if (X.isNight() || gefahr() || X.gewitter() || !(M.n > 0)) return;
     const storm = BX().stormy(); let gaenge = 0;
     for (const j of jobs) if (!storm || j.to === 'seg:stufe') gaenge += Math.ceil(j.n / last(j.res));
     const want = Math.min(M.n, gaenge); if (have >= want) return;

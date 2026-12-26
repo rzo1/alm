@@ -226,7 +226,7 @@ BUILD_ORDER.push('saustall', 'raeucherkammer');
   // Große Sauen sind ihnen zu wehrhaft, und im Koben ist jedes Tier sicher. Kommt ein Wolf nahe, drängen die Schweine hinein.
   let wolves = [];
   const wolfNear = p => { for (const f of wolves) if (dist2(f.x, f.z, p.x, p.z) < P.wolfScare) return f; return null; };
-  const guardOf = p => S().agents.find(a => !a.asleep && !a.arriving && dist2(a.x, a.z, p.x, p.z) < 5);
+  const guardOf = p => S().agents.find(a => !a.asleep && !X.imHaus(a) && !a.arriving && dist2(a.x, a.z, p.x, p.z) < 5);
   // Der Auslauf liegt im (für Wege gesperrten) Grundriss: Der Wolf schnappt das Ferkel durch den Zaun – sein Ziel ist der Punkt außen am Gatter
   function fencePoint(p, b) {
     if (p.o) return [p.x, p.z];
@@ -416,6 +416,7 @@ BUILD_ORDER.push('saustall', 'raeucherkammer');
   const unmark = id => { const p = getPig(id); if (p) p.mark = false; return !!p; };
 
   // ------------------------------- Sauhirt ---------------------------------
+  X.GEWITTER.saustall = X.GEWITTER.raeucherkammer = { drin: true };   // das Vieh will auch bei Gewitter versorgt sein
   X.PLANNERS.saustall = (a, b) => {
     if (a.base === 'knecht' && a.look !== 'sauhirt') { a.look = 'sauhirt'; Bus.emit('agent:look', a); }
     const s = S(), d = Sim.doorOf(b), pigs = pigsOf(b), g = W(b, GATE_OUT);
@@ -503,6 +504,7 @@ BUILD_ORDER.push('saustall', 'raeucherkammer');
       return walk(d, 'Geht zur Räucherkammer').concat([X.wait(3, 'Kein Holz zum Räuchern!')]);
     }
     if (free > 0 && meat >= 1) return walk(sd, 'Holt Frischfleisch').concat([X.act('carry', { what: 'korb' })], walk(d, 'Trägt Fleisch zur Räucherkammer'), [X.anim('work', 4, 'Hängt Fleisch in den Rauch', { busy: b.id, fx: b.x, fz: b.z }), X.act('smokeHang', { b: b.id })]);
+    if (X.gewitter() && dist2(a.x, a.z, d[0], d[1]) <= 2.5) return [X.wait(3, st.paused === 'wind' ? 'Glut abgedeckt – wartet, bis der Wind nachlässt' : st.raw ? 'Hütet die Glut' : 'Wartet auf Frischfleisch')];
     return walk(d, 'Geht zur Räucherkammer').concat([X.wait(3, st.paused === 'wind' ? 'Glut abgedeckt – wartet, bis der Wind nachlässt' : st.raw ? 'Hütet die Glut' : 'Wartet auf Frischfleisch')]);
   };
   X.ACTIONS.smokeFuel = (a, st) => {

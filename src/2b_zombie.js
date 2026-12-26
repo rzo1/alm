@@ -85,11 +85,11 @@ Sim.zombie = (() => {
   }
   const nearFire = (x, z) => { for (const b of fireList) if (dist2(b.x, b.z, x, z) < Z.fireRadius) return b; return null; };
   // Wer wach und draußen ist, kann gejagt werden – am Feuer, auf dem Turm und im Bett nicht
-  const canTarget = (a, def) => !!a && !a.arriving && !a.asleep && !a.onTower && !isDown(a) && ((def && def.fearless) || !nearFire(a.x, a.z));
-  const shelterOf = a => (a.home && Sim.getB(a.home)) || Sim.depot(a.x, a.z);
+  const canTarget = (a, def) => !!a && !a.arriving && !a.asleep && !X.imHaus(a) && !a.onTower && !isDown(a) && ((def && def.fearless) || !nearFire(a.x, a.z));
+  const shelterOf = a => (X.imHaus(a) && Sim.getB(a.plan[0].drin)) || (a.home && Sim.getB(a.home)) || Sim.depot(a.x, a.z);
   function refreshSleepers(S) {
     sleepers = {};
-    for (const a of S.agents) if (a.asleep && !isDown(a)) { const b = shelterOf(a); if (b) (sleepers[b.id] || (sleepers[b.id] = [])).push(a); }
+    for (const a of S.agents) if ((a.asleep || X.imHaus(a)) && !isDown(a)) { const b = shelterOf(a); if (b) (sleepers[b.id] || (sleepers[b.id] = [])).push(a); }
   }
   const hurtAgent = (a, pts) => { if (Sim.kampf) Sim.kampf.hurtAgent(a, pts, 'zombie'); };
 
@@ -220,7 +220,7 @@ Sim.zombie = (() => {
         else {
           face(u, b.x, b.z); u.anim = 'claw'; u.path = null;
           if (u.cd <= 0) {
-            const hp = Sim.hpOf(b), sl = (sleepers[b.id] || []).filter(q => q.asleep && S.agents.includes(q));
+            const hp = Sim.hpOf(b), sl = (sleepers[b.id] || []).filter(q => (q.asleep || X.imHaus(q)) && S.agents.includes(q));
             if (hp < Z.breach && sl.length) { u.cd = def.cd; const v = sl[Math.floor(Math.random() * sl.length)]; Bus.emit('kampf:hit', u, v); hurtAgent(v, def.dmg); }
             else if (hp > Z.razeTo) { u.cd = Z.buildCd; Bus.emit('kampf:hit', u, b); Sim.damage(b.id, Math.min(def.bdmg, hp - Z.razeTo + 0.001), 'zombie'); }
             else u.b = null;

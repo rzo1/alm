@@ -672,7 +672,7 @@ BALANCE.events = {
           const c = [];
           for (const q of S.buildings) if (!q.host && slopePath(q.x, q.z).risk > R.risk) c.push([q.x, q.z, bname(q)]);
           for (const q of S.cows) if (q.state !== 'inStall' && slopePath(q.x, q.z).risk > R.risk) c.push([q.x, q.z, 'der Weide']);
-          for (const q of S.agents) if (!q.asleep && !q.arriving && Terrain.inPlay(q.x, q.z) && slopePath(q.x, q.z).risk > R.risk) c.push([q.x, q.z, 'dem Weg']);
+          for (const q of S.agents) if (!q.asleep && !X.imHaus(q) && !q.arriving && Terrain.inPlay(q.x, q.z) && slopePath(q.x, q.z).risk > R.risk) c.push([q.x, q.z, 'dem Weg']);
           if (!c.length) return false;
           const t = pick(c); x = t[0]; z = t[1]; e.what = t[2];
         }
@@ -684,7 +684,7 @@ BALANCE.events = {
       warnText: e => `Steinschlag! Über ${e.what || 'der Alm'} lösen sich Felsbrocken – weg da!`,
       start(e, S) {     // wer es merkt, rennt (nur wer gerade nichts Dringenderes tut)
         for (const a of S.agents) {
-          if (a.asleep || a.duty || a.arriving || dist2(a.x, a.z, e.x, e.z) > E.rockfall.radius + 2 || Math.random() < 0.4) continue;
+          if (a.asleep || X.imHaus(a) || a.duty || a.arriving || dist2(a.x, a.z, e.x, e.z) > E.rockfall.radius + 2 || Math.random() < 0.4) continue;
           const dx = a.x - e.x, dz = a.z - e.z, d = Math.hypot(dx, dz) || 1; X.releaseHolds(a); a.carry = null;
           a.plan = [X.go(a.x + dx / d * 11, a.z + dz / d * 11, 'Rennt vor dem Steinschlag davon')];
         }
@@ -706,7 +706,7 @@ BALANCE.events = {
             else { hit.push(c.name + ' (verletzt)'); if (c.state === 'graze' || c.state === 'wait') { c.state = 'panic'; c.t = 6; c.path = [[c.x, c.z]]; c.pi = 0; c.hold = null; } }
           }
           for (const a of S.agents.slice()) {
-            if (a.asleep || a.arriving || dist2(a.x, a.z, e.x, e.z) > R.radius) continue;
+            if (a.asleep || X.imHaus(a) || a.arriving || dist2(a.x, a.z, e.x, e.z) > R.radius) continue;
             // verletzt, aber nie tödlich: Lebenspunkte verwaltet das Kampfmodul (heilt mit der Zeit)
             const hpNow = a.hp === undefined ? 1 : a.hp, pts = Math.min(R.hurt * e.power, (hpNow - 0.15) * 100);
             if (pts <= 0) continue;

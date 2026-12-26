@@ -58,6 +58,7 @@ BUILD_ORDER.push('fischer');                                        // erscheint
   `Sim.repairCost(b)` rechnet aus den Baukosten samt Stufen; Waren mit `RES.x.repair = false` (Stein) werden dabei **nie** fällig – wer Stein als
   Kosten einführt, kann so keine Reparatur-Sackgasse bauen (bliebe nichts übrig, kostet die Reparatur ein Brett).
 - Wege: `Sim.findPath(ax, az, bx, bz)`, `X.follow(e, path, speed, dt)` (braucht `e.pi`), `X.blocked(x, z)`, `X.trailFromValley(tx, tz)`; Tal-Eingang `X.VALLEY`.
+- Gewitter: `Sim.X.GEWITTER[typ] = { ruht, drin, s }` – `ruht` (true oder `(a, b) => bool`): Arbeit im Freien, der Arbeiter wartet drinnen (`Sim.X.schutz(a)`); `drin`: wer nur wartet, wartet im Haus. Einzelne Schritte im Freien: `{ draussen: 1 }`. Ohne Eintrag läuft die Arbeit weiter. Sonderaufträge laufen weiter, außer `Sim.X.GEWITTER_DIENST[k] = 'leer' | 'immer'` – dann liefert der Planer bei `Sim.X.gewitter()` selbst `schutz(a)`. `Sim.imHaus(a)`: unsichtbar wie Schlafende, aber wach.
 - Nachtarbeit: `Sim.X.NIGHT[typ] = (a, b) => true|false` – liefert der Haken `true`, plant der Arbeiter dieses Gebäudes auch nachts wie am Tag (Jäger bei Wolfsalarm).
 - Lagerstelle: `Sim.depot(x, z)` (auch `X.depot`) liefert den nächstgelegenen fertigen Almmittelpunkt (`BUILDINGS.x.almCenter`, das eigene Bachufer geht vor). Wer Ware „aus dem Lager“ holt
   oder Leute irgendwo unterbringt, nimmt diese Stelle statt fest das Almhaus – die Waren selbst bleiben ein gemeinsamer Vorrat.

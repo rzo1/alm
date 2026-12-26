@@ -251,7 +251,7 @@ Sim.kadaver = (() => {
       return;
     }
     if (calmT > 0) { calmT -= 1; return; }   // erst wenn die Luft eine Weile rein ist
-    const open = S.corpses.filter(c => !c.by);
+    const open = S.corpses.filter(c => !c.by && (c.prio || !X.gewitter()));   // im Gewitter geht nur hinaus, wer eigens geschickt wird
     if (!open.length) return;
     const rank = c => (c.prio ? 1000 : 0) + (c.kind === 'mensch' ? 500 : 0) + (c.rot ? 100 : 0) + Math.min(99, c.age);
     open.sort((p, q) => rank(q) - rank(p));
@@ -297,7 +297,7 @@ Sim.kadaver = (() => {
       if (!c.rot) continue;
       const k = rotK(c) * dh * Sim.diff('corpse');
       if (Math.random() < K.plague * k) {
-        const near = S.agents.filter(a => !a.arriving && !a.asleep && !(a.sick > 0) && !(S.t < a.immune) && dist2(a.x, a.z, c.x, c.z) < K.radius);
+        const near = S.agents.filter(a => !a.arriving && !a.asleep && !X.imHaus(a) && !(a.sick > 0) && !(S.t < a.immune) && dist2(a.x, a.z, c.x, c.z) < K.radius);
         if (near.length) {
           const a = pick(near);
           toast(`${der(c)} verwest ${where(c)} – ${a.name} hat sich daran das Fieber geholt! Räumt ihn endlich weg.`, 'warn');

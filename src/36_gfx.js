@@ -329,7 +329,7 @@ const Gfx = (() => {
     for (const a of S.agents) {
       let h = aObj.get(a.id); if (!h) { addAgent(a); h = aObj.get(a.id); }
       if (h.look !== a.look) { drop(h.root); aObj.delete(a.id); addAgent(a); h = aObj.get(a.id); }
-      h.root.visible = !a.asleep;   // wer schläft, ist im Haus
+      h.root.visible = !(a.asleep || Sim.imHaus(a));   // wer schläft oder das Gewitter abwartet, ist im Haus
       if (!h.root.visible) continue;
       place(h.root, a.x, a.z, a.hd, dt);
       Models.animateHuman(h, a.anim, dt, a.carry, S.workSpeed);
@@ -393,7 +393,7 @@ const Gfx = (() => {
     let best = null, bt = g ? g.t + 1.5 : 1e9;
     const test = (t, kind, ref) => { if (t > 0 && t < bt) { bt = t; best = { kind, ref }; } };
     const big = clamp(Cam.dist / 45, 1, 2.4);
-    for (const a of S.agents) if (!a.asleep) test(sphereT(r, a.x, Terrain.h(a.x, a.z) + 1.1, a.z, 1.0 * big) - 3, 'agent', a);
+    for (const a of S.agents) if (!a.asleep && !Sim.imHaus(a)) test(sphereT(r, a.x, Terrain.h(a.x, a.z) + 1.1, a.z, 1.0 * big) - 3, 'agent', a);
     for (const c of S.cows) if (c.state !== 'inStall') test(sphereT(r, c.x, Terrain.h(c.x, c.z) + 1.0, c.z, 1.3 * big) - 3, 'cow', c);
     if (S.trader) { test(sphereT(r, S.trader.x, Terrain.h(S.trader.x, S.trader.z) + 1.1, S.trader.z, 1.2 * big) - 3, 'trader', S.trader); if (mule) test(sphereT(r, mule.x, Terrain.h(mule.x, mule.z) + 1.1, mule.z, 1.4 * big) - 3, 'trader', S.trader); }
     World.bushes.forEach((b, i) => test(sphereT(r, b.x, Terrain.h(b.x, b.z) + 1.7, b.z, 1.9), 'bush', i));

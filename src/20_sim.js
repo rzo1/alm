@@ -1040,6 +1040,52 @@ const Sim = (() => {
     arrive(a) { a.arriving = false; a.status = 'Ist eingezogen'; addStat('arrived', 1); Bus.emit('agent:arrived', a); },
   };
 
+  // ---- Gewitter: Die Arbeit im Freien ruht, die Leute warten unter dem nächsten Dach (Wohnhaus oder Arbeitsstätte) und machen danach weiter.
+  // GEWITTER[typ] = { ruht, drin, s }: ruht = Arbeit im Freien (true oder (a, b) => bool), drin = wer hier bloß wartet, wartet im Haus
+  // (true oder (a, b) => bool), s = eigener Status. Ohne Eintrag geht die Arbeit weiter wie immer. Arbeitsschritte im Freien in einem
+  // sonst häuslichen Beruf tragen { draussen: 1 }. GEWITTER_DIENST[k] = Sonderauftrag, der ruht: 'leer' = nur ohne Last abbrechen, 'immer' = auch mit Last
+  // (der Auftrag merkt sie sich); sein Planer liefert dann schutz(a). Alle anderen Sonderaufträge (Wehr, Löschen, Bergung …) laufen weiter.
+  // Wer drinnen ist, hat plan[0].drin = Id des Hauses: unsichtbar wie Schlafende, aber wach (a.asleep bleibt false) und jederzeit abrufbar.
+  const gewitter = () => S.weather.type === 'storm';
+  const GEWITTER = {
+    holzfaeller: { ruht: true }, sudhuette: { ruht: true }, sennerei: { drin: true },
+    // der Hirte bleibt bei der Herde, solange sie draußen ist; steht sie im Stall, wacht er drinnen
+    stall: { ruht: (a, b) => !S.cows.some(c => c.stall === b.id), drin: (a, b) => S.cows.every(c => c.stall !== b.id || c.state === 'inStall') },
+  };
+  const GEWITTER_DIENST = {};
+  const gilt = (v, a, b) => typeof v === 'function' ? !!v(a, b) : !!v;
+  const imHaus = a => !!(a.plan && a.plan.length && a.plan[0].drin);
+  function schutz(a, s) {
+    const brennt = q => q.fire > 0 || !!(q.host && (getB(q.host) || {}).fire > 0), dach = q => !!q && q.prog >= 1 && !brennt(q);
+    const b = a.job && getB(a.job), weit = q => { const d = doorOf(q); return dist2(a.x, a.z, d[0], d[1]) + (wallN && wandTrennt(a.x, a.z, d[0], d[1]) ? 1000 : 0); };
+    let l = [a.home && getB(a.home), b && usable(b) && !BUILDINGS[b.type].open ? b : null].filter(dach);
+    if (!l.length) l = [depot(a.x, a.z)].filter(dach);
+    if (!l.length) l = S.buildings.filter(q => { const d = BUILDINGS[q.type]; return dach(q) && !d.open && !d.wall && !d.gate && d.h >= 3 && q.type !== 'bruecke'; });
+    let best = null, bd = 1e9; for (const q of l) { const d = weit(q); if (d < bd) { bd = d; best = q; } }
+    if (!best) return [Object.assign(wait(2, 'Duckt sich vor dem Gewitter'), { schutz: 1 })];   // nirgends ein Dach
+    const d = doorOf(best);
+    return dist2(a.x, a.z, d[0], d[1]) > 2.5 ? [Object.assign(go(d[0], d[1], s || 'Sucht Schutz vor dem Gewitter'), { schutz: 1 })]
+      : [Object.assign(wait(2, s || 'Wartet drinnen das Gewitter ab'), { schutz: 1, drin: best.id })];
+  }
+  // Es bricht los: Angefangenes im Freien bleibt liegen. Wer schon etwas trägt, bringt es heim und arbeitet es unter Dach auf – nichts geht verloren.
+  function gewitterBeginnt() {
+    for (const a of S.agents) {
+      if (a.arriving || a.asleep || !a.plan.length || a.plan[0].k === 'do') continue;
+      if (a.duty) { const k = GEWITTER_DIENST[a.duty.k]; if (k && (k === 'immer' || !a.carry)) a.plan = []; continue; }
+      if (a.carry) continue;
+      const b = a.job && getB(a.job), g = b && GEWITTER[b.type];
+      if (!b) { if (a.plan[0].frei) a.plan = []; }
+      else if (g && !a.plan.some(q => q.berg) && (gilt(g.ruht, a, b) || a.plan.some(q => q.draussen))) { releaseHolds(a); a.plan = []; }
+    }
+  }
+  // … und vorüber: einer nach dem anderen kommt heraus; wer noch unterwegs zum Dach war, kehrt gleich um
+  function gewitterEndet() {
+    for (const a of S.agents) {
+      const st = a.plan[0]; if (!st || !st.schutz) continue;
+      if (st.drin) st.t = 0.4 + a.id % 6 * 0.5; else a.plan = [];
+    }
+  }
+
   function planAgent(a) {
     const b = a.job && getB(a.job);
     if (a.job && !b) freeAgent(a);
@@ -1055,13 +1101,21 @@ const Sim = (() => {
     }
     a.asleep = false;
     if (b && !usable(b)) { freeAgent(a); }
-    else if (b && PLANNERS[b.type]) { a.plan = PLANNERS[b.type](a, b); return; }
+    else if (b && PLANNERS[b.type]) {
+      const g = gewitter() ? GEWITTER[b.type] : null;
+      if (g && gilt(g.ruht, a, b)) { a.plan = schutz(a, g.s); return; }
+      a.plan = PLANNERS[b.type](a, b);
+      if (g && a.plan.length === 1 && a.plan[0].k === 'wait' && gilt(g.drin, a, b)) a.plan[0].drin = b.id;
+      return;
+    }
+    if (gewitter()) { a.plan = schutz(a); return; }
     // ohne Arbeit: gemütlich ums Haus schlendern
     const home = (a.home && getB(a.home)) || depot(a.x, a.z);
     const d = home ? doorOf(home) : [a.x, a.z];
     const ang = Math.random() * TAU, r = 2 + Math.random() * 6, vorm = (x, z) => localToWorld({ x: d[0], z: d[1], rot: home ? home.rot : 0 }, x, z);   // vor dem Haus, wie es auch gedreht ist
     let w = vorm(Math.sin(ang) * r, 2 + Math.abs(Math.cos(ang)) * r); if (fenceList.some(F => inRect(F.f, toLocal(F.b, w[0], w[1])))) w = vorm(Math.sin(ang), 1.5);   // nicht zum Spazieren auf die Weide
     a.plan = [wait(3 + Math.random() * 5, a.base === 'vroni' ? 'Sieht sich auf der Alm um' : 'Wartet auf Arbeit'), go(w[0], w[1], 'Schlendert umher')];
+    for (const st of a.plan) st.frei = 1;
   }
   // Das Ziel liegt hinter einer Wand ohne Tor: Der Bewohner bleibt an der Wand stehen, lässt den Plan fallen (samt Vormerkungen) und versucht es
   // gleich wieder – sobald ein Tor steht, geht alles seinen gewohnten Gang. Gemeldet wird es gedrosselt (S.wandT, je Art); Bus 'wand:halt' (wer, art).
@@ -1105,7 +1159,7 @@ const Sim = (() => {
         if (st.snd) { st.sn = (st.sn || 0) - dt; if (st.sn <= 0) { st.sn = st.snd === 'chop' ? 0.95 : st.snd === 'saw' ? 0.7 : 1.6; Bus.emit('worksound', st.snd, a); } }
         st.t -= dt * S.workSpeed * rate; if (st.t <= 0) a.plan.shift();
         break;
-      case 'wait': a.anim = S.celebrate ? 'cheer' : 'idle'; st.t -= dt; if (st.t <= 0) a.plan.shift(); break;
+      case 'wait': a.anim = S.celebrate ? 'cheer' : 'idle'; st.t -= dt; if (st.t <= 0) { a.plan.shift(); if (st.drin && !a.plan.length) planAgent(a); } break;   // drinnen: gleich weiterplanen, sonst stünde er ein Bild lang vor der Tür
       case 'do': a.plan.shift(); ACTIONS[st.f](a, st); break;
     }
   }
@@ -1336,7 +1390,8 @@ const Sim = (() => {
 
   // ------------------------------- Wetter ----------------------------------
   function setWeather(type, dur, then, thenDur) {
-    const w = S.weather; w.type = type; w.t = dur || 1e9; w.then = then || null; w.thenDur = thenDur || 0; w.lt = 3;
+    const w = S.weather, war = w.type; w.type = type; w.t = dur || 1e9; w.then = then || null; w.thenDur = thenDur || 0; w.lt = 3;
+    if (type !== war) { if (type === 'storm') gewitterBeginnt(); else if (war === 'storm') gewitterEndet(); }
     Bus.emit('weather', type);
   }
   function stepWeather(dt) {
@@ -1693,7 +1748,7 @@ const Sim = (() => {
   return {
     get S() { return S; }, newGame, load, serialize, update, diff,
     canPlace, canAfford, place, demolish, rectOf, doorOf, localToWorld, getB, getA, builtOf,
-    buyCow, removeCow, cowBlock, milkCow, milkBlock, adoptStrays, isNight, setShelter, cowsSheltered, cowsGrazing, setWeather, spawnTrader, sell, buy, setRation,
+    buyCow, removeCow, cowBlock, milkCow, milkBlock, adoptStrays, isNight, setShelter, imHaus, cowsSheltered, cowsGrazing, setWeather, spawnTrader, sell, buy, setRation,
     stat, addStat, housing, findPath, MARKET, marketIn, buyPrice, nightFrom, nightTo, depot,
     // Übergang ins Endlosspiel (nach einer Mission): Jahreslauf und Markttage beginnen
     unlockAll,
@@ -1705,7 +1760,7 @@ const Sim = (() => {
     prop, comfortOf, worth, upgrade, nextLevel, annexesOf, annexOptions, addAnnex, annexBlock, annexCost,
     hooks: HOOKS,
     // Innenleben für Erweiterungsmodule (nicht für Oberfläche/Grafik gedacht)
-    X: { PLANNERS, ACTIONS, DUTIES, DUTY_END, endDuty, NIGHT, depot, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley, FENCES, toLocal, eckenweg, heraus, rectO, baueHindernisse, get solids() { return solids; }, zaunQuer: (ax, az, bx, bz) => fenceList.some(F => zaunQuer(F, [ax, az], [bx, bz])),
+    X: { GEWITTER, GEWITTER_DIENST, gewitter, schutz, imHaus, PLANNERS, ACTIONS, DUTIES, DUTY_END, endDuty, NIGHT, depot, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley, FENCES, toLocal, eckenweg, heraus, rectO, baueHindernisse, get solids() { return solids; }, zaunQuer: (ax, az, bx, bz) => fenceList.some(F => zaunQuer(F, [ax, az], [bx, bz])),
       done, isNight, driveToStall, trimMilk, liveIn, rehome, isUnlocked, get navWater() { return navWater; }, cellX, cellZ, pasturePoint, freshName, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
       blocked: (x, z) => { const c = cellOf(x, z); return c < 0 || !!nav[c]; },
       // Ring ohne Tor: wandTrennt(ax, az, bx, bz) = zwischen den Stellen liegt eine Wand ohne Tor; inWand(x, z) = Stelle in einem Wandstück (kein Tor);

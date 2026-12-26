@@ -308,16 +308,17 @@ if (BALANCE.kampf) {
   });
   Bus.on('building:add', b => { if (b.type === 'speicher' && b.staff === undefined) b.staff = 0; });   // gedörrt wird erst, wenn der Spieler jemanden einteilt
   // Vorratsmeister: dörrt Fleisch aus dem Lager und Holunder, den er selbst pflückt
+  X.GEWITTER.speicher = { drin: true };   // nur das Holunderpflücken ruht
   X.PLANNERS.speicher = (a, b) => {
     const S = Sim.S, d = Sim.doorOf(b), fl = K.doerr.fleisch.find(k => RES[k] && S.res[k] >= 1);
     const work = s => X.anim('work', K.doerr.zeit, s, { busy: b.id, fx: b.x, fz: b.z, snd: 'stir' });
     if (fl) { const src = Sim.depot(b.x, b.z), sd = src ? Sim.doorOf(src) : d; return [X.go(sd[0], sd[1], 'Holt ' + RES[fl].name), X.act('take', { res: fl, n: 1 }), X.go(d[0], d[1], 'Trägt ' + RES[fl].name + ' zum Speicher'), work('Hängt Fleisch zum Dörren auf'), X.act('deliver', { res: 'doerrfleisch', n: 1 })]; }
     let best = -1, bd = 90;
-    S.bushes.forEach((bu, i) => { if (bu.n < BALANCE.berriesPerTrip || bu.hold) return; const w = World.bushes[i], dd = dist2(w.x, w.z, b.x, b.z); if (dd < bd) { bd = dd; best = i; } });
+    if (!X.gewitter()) S.bushes.forEach((bu, i) => { if (bu.n < BALANCE.berriesPerTrip || bu.hold) return; const w = World.bushes[i], dd = dist2(w.x, w.z, b.x, b.z); if (dd < bd) { bd = dd; best = i; } });
     if (best < 0) return dist2(a.x, a.z, d[0], d[1]) > 2.5 ? [X.go(d[0], d[1], 'Geht zum Vorratsspeicher')] : [X.wait(4, 'Sieht nach den Vorräten')];
     S.bushes[best].hold = a.id;
     const w = World.bushes[best], ang = Math.atan2(d[0] - w.x, d[1] - w.z);
-    return [X.go(w.x + Math.sin(ang) * 1.8, w.z + Math.cos(ang) * 1.8, 'Geht zum Holunder'), X.anim('gather', 4, 'Pflückt Holunder zum Dörren', { fx: w.x, fz: w.z, snd: 'rustle' }), X.act('pick', { bush: best }),
+    return [X.go(w.x + Math.sin(ang) * 1.8, w.z + Math.cos(ang) * 1.8, 'Geht zum Holunder'), X.anim('gather', 4, 'Pflückt Holunder zum Dörren', { fx: w.x, fz: w.z, snd: 'rustle', draussen: 1 }), X.act('pick', { bush: best }),
       X.go(d[0], d[1], 'Trägt Holunder zum Speicher'), work('Dörrt Holunder'), X.act('cook'), X.act('deliver', { res: 'doerrobst', n: 1 })];
   };
 

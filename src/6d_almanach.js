@@ -146,6 +146,7 @@ const Almanach = (() => {
       <p>Im Endlosspiel schlägt der Berg von Zeit zu Zeit zu – frühestens nach ${sek(E.grace)} Schonfrist und nie zweimal zugleich. Was droht oder läuft, zeigt das Fenster <b>„Gefahren“</b> links; ein Klick springt zum Ort. Alle Meldungen stehen im Protokoll (Taste <b>M</b>).</p>
       <h4>Gewitter</h4>
       <p>Zieht ein Gewitter auf, gehören die Kühe in den Stall (siehe „Vieh und Milch“). Im Sommer können Blitz und Funkenflug Gebäude in Brand setzen.</p>
+      <p>Solange es blitzt, <b>ruht die Arbeit im Freien</b>: Holzfällen, Holunderpflücken, Mahd, Jagd, Angeln und Steinbruch. Die Leute warten drinnen und machen danach von selbst weiter. Unter Dach wird weitergearbeitet, und der Hirte bleibt bei der Herde, bis sie im Stall steht.</p>
       <h4>Hochwasser</h4>
       <p>Nach starkem Regen und zur Schneeschmelze steigt der Bach. Zwischen Warnung und Flut liegen etwa ${sek(E.flood.warn)}. Gebäude am Ufer nehmen Schaden, und ein Teil der Vorräte geht verloren. Ein <b>Uferverbau</b> (${kosten(E.flood.shoreCost)}, im Infofenster ufernaher Gebäude) senkt den Schaden auf ${pct(E.flood.shoreK)}.</p>
       <h4>Mure und Lawine</h4>

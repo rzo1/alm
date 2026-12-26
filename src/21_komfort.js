@@ -190,7 +190,7 @@ BALANCE.fireFestRate = 0.6;        // … je Sekunde
   }
   X.DUTIES.feuer = a => {
     const S = Sim.S, b = Sim.getB(a.duty.f);
-    if (!b || b.lit !== true || !gatherTime(S)) { a.duty = null; return null; }
+    if (!b || b.lit !== true || !gatherTime(S) || X.gewitter()) { a.duty = null; return null; }
     const s = seatOf(b, a.duty.s || 0);
     if (dist2(a.x, a.z, s[0], s[1]) > 0.6) {
       // nicht mitten durchs Feuer: führt der gerade Weg über die Feuerstelle, geht es außen herum
@@ -205,7 +205,7 @@ BALANCE.fireFestRate = 0.6;        // … je Sekunde
     return [X.anim('idle', 2.5, a.duty.s < (Sim.prop(b, 'seats') || BENCH.seats) ? 'Sitzt am Feuer' : 'Steht am Feuer', { fx: b.x, fz: b.z })];
   };
   function gather(S) {
-    if (!gatherTime(S)) return;
+    if (!gatherTime(S) || X.gewitter()) return;   // bei Gewitter gehen alle gleich ins Haus
     if (Sim.kampf && (Sim.kampf.threat() || Sim.kampf.pending())) return;   // während eines Überfalls setzt sich niemand ans Feuer
     const lit = S.buildings.filter(b => b.type === 'feuerstelle' && b.lit === true); if (!lit.length) return;
     for (const a of S.agents) {

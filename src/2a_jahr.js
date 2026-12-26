@@ -111,6 +111,7 @@ SEASONS.herbst.buy = { proviant: 1.5, mehl: 1.5 };
       X.act('hayTake'), X.go(d[0], d[1], 'Trägt Heu zum ' + name), X.act('hayStore', { n: J.hayPerTrip })];
   }
   X.PLANNERS.heustadel = mowPlan; X.PLANNERS.heuschober = mowPlan;
+  X.GEWITTER.heustadel = X.GEWITTER.heuschober = { ruht: true };
   X.ACTIONS.hayTake = a => { a.carry = 'heu'; };
   X.ACTIONS.hayStore = (a, st) => {
     const S = Sim.S, n = Math.max(0, Math.min(st.n * (Sim.krise ? Sim.krise.faktor('heu') : 1), hayCap(S) - S.res.heu)); a.carry = null;   // Jahrgang (2j_krise.js)

@@ -188,7 +188,7 @@ Sim.nahrung = (() => {
   }
   function threat(g) {
     const st = S();
-    for (const a of st.agents) if (!a.asleep && dist2(a.x, a.z, g.x, g.z) < N.alertDist) return a;
+    for (const a of st.agents) if (!a.asleep && !X.imHaus(a) && dist2(a.x, a.z, g.x, g.z) < N.alertDist) return a;
     if (st.foes) for (const f of st.foes) if (dist2(f.x, f.z, g.x, g.z) < N.alertDist * 1.6) return f;
     return null;
   }
@@ -311,6 +311,9 @@ Sim.nahrung = (() => {
   };
   // Bei Wolfsalarm bleibt der Jäger auch nachts auf den Beinen
   X.NIGHT.jagdhuette = () => wolfAlarm();
+  // Gewitter: Angel und Pirsch ruhen. Bei Wolfsalarm stellt sich der Jäger trotzdem, und ein erlegtes Stück bringt er noch heim.
+  X.GEWITTER.fischer = { ruht: true, s: 'Hochwasser – der Bach ist zu wild zum Angeln' };
+  X.GEWITTER.jagdhuette = { ruht: a => !wolfAlarm() && !S().game.some(g => g.state === 'dead' && g.hold === a.id) };
 
   // ---- Schonzeit: Hege statt Jagd ----
   function hegePlan(a, b, d) {
