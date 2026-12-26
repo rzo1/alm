@@ -22,7 +22,7 @@ const ZombieView = (() => {
   Models.LOOKS.senner = () => ({ shirt: 0x8b8674, vest: 0x35402e, pants: 0x2e261c, hair: 0xbdbdb0, sock: 0x6b6558, hat: 0x26301f, beard: 0x9a9a8e });
   const PALE = { schlurfer: 0x9fb08f, laeufer: 0xa9ad98, senner: 0x869a80 };
   function figure(u) {
-    const o = Models.human(KINDS_LOOK[u.kind] || 'schlurfer', u.id, PALE[u.kind] || PALE.schlurfer), big = u.kind === 'senner';
+    const o = Models.human(KINDS_LOOK[u.kind] || 'schlurfer', u.id, PALE[u.kind] || PALE.schlurfer, u.g ? { g: u.g } : undefined), big = u.kind === 'senner';
     // zerrissene Tracht: Risse, Flecken, ein Fetzen am Saum
     const r = mulberry32(u.id * 31 + 7);
     o.body.add(Models.partMesh(b => {
@@ -95,7 +95,7 @@ const ZombieView = (() => {
     const def = Z.kinds[u.kind], n = Sim.kampf ? Sim.kampf.wehr().length : 0;
     return `<h3>${u.name ? 'Untoter ' + u.name : def.name}</h3><div class="sub">${u.name ? 'War einmal einer von uns' : SUB[u.kind]}</div><div class="status bad">${u.ag ? 'Hat jemanden gewittert' : u.anim === 'claw' ? 'Rüttelt an der Tür' : STATE[u.state] || ''}</div>
       <div class="row"><span>Lebenskraft</span>${UI.bar(Math.ceil(u.hp / u.max * 20) * 5, 'low')}</div>` +
-      (n ? `<button class="btn gold wide" data-act="zAttack">Alle Wehrleute: angreifen!</button>` : `<div class="hint">Biete Knechte auf (Bewohner anwählen → „Aufbieten“). Ein brennendes Feuer am Dorfplatz hält die meisten Untoten fern.</div>`);
+      (n ? `<button class="btn gold wide" data-act="zAttack">Alle Wehrleute: angreifen!</button>` : `<div class="hint">Biete Leute auf (Bewohner anwählen → „Aufbieten“). Ein brennendes Feuer am Dorfplatz hält die meisten Untoten fern.</div>`);
   };
   UI.ext.act.zAttack = sel => { if (Sim.kampf) zs.attack(Sim.kampf.wehr().map(a => a.id), sel.ref.id); };
   UI.ext.sel.gefallen = (sel, S) => {

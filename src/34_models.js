@@ -1520,8 +1520,24 @@ const Models = (() => {
   // -------------------------------- Figuren --------------------------------
   const SKIN = 0xe2b08c;
   function partMesh(fn) { const b = new MB(); fn(b); const g = b.build(); return g; }
-  function human(look, seed = 0, skinOverride) {
-    const r = mulberry32(seed * 97 + 5);
+  // Menschen mit festgelegtem Geschlecht (wer.g, dazu wer.haut: 1 braun, 2 dunkel – siehe Leute in 10_data.js): Haut, Haar und bei Mägden Mieder und Rock
+  // hängen nur an der Person, nicht am Beruf; Berufskleidung (Farben, Hut, Umhang) tragen alle gleich. Ohne wer.g bleibt alles wie bei älteren Spielständen.
+  const TON = [null, [0xaf7b55, 0xa06e4b, 0xba885f], [0x84604a, 0x72503d, 0x916a51]], HAAR = [[0x4a3222, 0x2b2019, 0x8a5a2e, 0x6b4526, 0xa9834a], [0x1d1512, 0x2a1d16], [0x17120f, 0x1f1815]];
+  const MIEDER = [0x2f5a48, 0x34506e, 0x6e3448, 0x6a4a2c, 0x4a4468, 0x7a3a2a], ROCK = [0x3e4f5e, 0x5a4636, 0x4c5540, 0x63414a, 0x3c3a48];
+  function tracht(look, L, wer, seed) {
+    const r = mulberry32(seed * 131 + 77), q = [r(), r(), r(), r(), r(), r()], w = (list, x) => list[Math.floor(x * list.length)], hc = C(L.hair || 0), grau = Math.min(hc.r, hc.g, hc.b) > .26;
+    if (!grau) L.hair = w(HAAR[wer.haut || 0], q[0]);   // graues Haar älterer Gäste bleibt
+    if (L.beard && !grau) L.beard = L.hair;
+    if (wer.g !== 'f') return L;
+    L.beard = 0; if (look === 'wanderer') return L;
+    if (!L.vest) L.vest = w(MIEDER, q[1]);
+    if (look !== 'festgast') L.pants = w(ROCK, q[2]);
+    if (look === 'festgast' && L.hat) L.hat = 0;
+    if (look === 'knecht') { L.shirt = w([0xf0ebdf, 0xe9e0cc, 0xd8e0e4], q[3]); L.sock = 0xe6dfcf; L.hat = q[4] < .30 ? 0xc2a566 : 0; L.tuch = !L.hat && !wer.haut && q[4] < .62 ? w([0xa8493c, 0x4a6a8a, 0xd9cfb4, 0x5d7a4a], q[5]) : 0; }   // Strohhut, Kopftuch oder bloßes Haar
+    return L;
+  }
+  function human(look, seed = 0, skinOverride, wer) {
+    const r = mulberry32(seed * 97 + 5); if (!wer || !wer.g) wer = null;
     const L = {
       vroni: { shirt: 0xf3eee3, vest: 0x8e3439, pants: 0x3e596c, hair: 0xb3945c, sock: 0xf1ece0 },
       sepp: { shirt: 0xeee8da, vest: 0x4f5b3b, pants: 0x4a3828, hair: 0xcfcfca, sock: 0xe6dfcf, hat: 0x38543b, beard: 0xd6d6d0 },
@@ -1529,8 +1545,9 @@ const Models = (() => {
       hirte: { shirt: 0x545b4b, vest: 0, pants: 0x3d3329, hair: 0x4a3222, sock: 0x6b6558, hat: 0x2b2722, cape: 0x4f5747 },
       haendler: { shirt: 0x2f4d80, vest: 0x24365a, pants: 0x2a2a30, hair: 0x2b2019, sock: 0x2a2a30, hat: 0x1d1d22, beard: 0x3a2a1f },
     }[look] || (LOOKS[look] && LOOKS[look](r)) || {};
-    const skin = skinOverride === undefined ? [0xd9ad8b, 0xc99a78, 0xe2b999, 0xc39170][seed % 4] : skinOverride;
-    const h = Characters.build(look, seed, L, skin), { root, body, legL, legR, armL, armR, head } = h;
+    if (wer) tracht(look, L, wer, seed);
+    const skin = skinOverride !== undefined ? skinOverride : wer && wer.haut ? TON[wer.haut][Math.floor(mulberry32(seed * 57 + 9)() * 3)] : [0xd9ad8b, 0xc99a78, 0xe2b999, 0xc39170][seed % 4];
+    const h = Characters.build(look, seed, L, skin, wer), { root, body, legL, legR, armL, armR, head } = h;
     // Werkzeuge & Traglasten
     const props = {};
     const prop = (name, parent, fn, x, y, z) => { const g = partMesh(fn); g.position.set(x, y, z); g.visible = false; if(parent.userData.hand){g.userData.held=true;g.position.y+=.515;g.position.z-=.028;parent.userData.hand.add(g);}else parent.add(g); props[name] = g; };

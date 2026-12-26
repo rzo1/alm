@@ -333,7 +333,7 @@ BALANCE.events = {
         a.crisis = c0 + rate;
         if (c0 < P.crisisWarn && a.crisis >= P.crisisWarn) { const c = care(a); if (!c.safe) toast(`${a.name} geht es sehr schlecht! Ohne Medizin${a.sev === 2 ? '' : ' oder üppige Kost'} ist es in etwa ${mmss(c.left)} vorbei.`, 'warn'); }
         if (a.crisis >= P.crisisEnd) {
-          toast(`${a.name} ist am Fieber gestorben.`, 'warn'); Sim.addStat('ev.deaths', 1); Bus.emit('agent:died', a, 'plague', a.wasJob ? { type: a.wasJob, name: (BUILDINGS[a.wasJob] || {}).worker || '' } : null); removeAgent(a); continue;
+          toast(`${a.name} ist am Fieber gestorben.`, 'warn'); Sim.addStat('ev.deaths', 1); Bus.emit('agent:died', a, 'plague', a.wasJob ? { type: a.wasJob, name: Leute.beruf(a.wasJob, a) } : null); removeAgent(a); continue;
         }
       }
       a.sick -= healRate(a, S);
@@ -425,7 +425,7 @@ BALANCE.events = {
     if (hungry) {
       S.workSpeed *= H.work[stage];
       if (!e) e = begin('famine', { warn: 0 }); else if (e.phase === 'warn') launch(e);
-      if (!ev.leaveSaid && stage === 1 && ev.hunger >= H.leaveAt - H.leaveWarn && S.agents.some(a => !core(a))) { ev.leaveSaid = true; toast('Die Knechte schnüren schon ihre Bündel! Wenn nicht gleich Essen auf den Tisch kommt, geht der erste ins Tal.', 'warn'); }
+      if (!ev.leaveSaid && stage === 1 && ev.hunger >= H.leaveAt - H.leaveWarn && S.agents.some(a => !core(a))) { ev.leaveSaid = true; toast('Mägde und Knechte schnüren schon ihre Bündel! Wenn nicht gleich Essen auf den Tisch kommt, ziehen die Ersten ins Tal.', 'warn'); }
     } else if (e && e.phase === 'run') {
       if (ev.hunger <= 0) { finish(e); e = null; }     // erst wenn sich die Leute erholt haben, ist die Not vorbei
     } else if (m < H.warnMeals) {
@@ -741,7 +741,7 @@ BALANCE.events = {
       },
       start(e) {
         const R = REASONS[e.r], c = Object.keys(R.cost || {}).map(k => `${R.cost[k]} ${RES[k].name}`).join(', ');
-        toast(`Der Händler bleibt aus: ${R.text}. ${R.fix ? `Schick einen Knecht ins Tal, der das richtet (Gefahren-Fenster oder Almhaus${c ? ', kostet ' + c : ''}) – sonst fallen ${e.left === 1 ? 'der nächste Markttag' : 'die nächsten ' + e.left + ' Markttage'} aus.` : 'Da hilft nur warten.'}`, 'warn');
+        toast(`Der Händler bleibt aus: ${R.text}. ${R.fix ? `Schick einen Knecht oder eine Magd ins Tal, um das zu richten (Gefahren-Fenster oder Almhaus${c ? ', kostet ' + c : ''}) – sonst fallen ${e.left === 1 ? 'der nächste Markttag' : 'die nächsten ' + e.left + ' Markttage'} aus.` : 'Da hilft nur warten.'}`, 'warn');
       },
       text(e, S) {
         const R = REASONS[e.r], a = e.sent && Sim.getA(e.sent);
@@ -755,7 +755,7 @@ BALANCE.events = {
         if (e.sent && !on) {      // der Entsandte ist ausgefallen (krank geworden, umgekommen …)
           e.sent = null;
           if (e.fixed) { e.cleared = 1; if (S.nextMarket > S.day + 1) S.nextMarket = S.day + 1; toast('Der Weg ins Tal ist frei – der Händler kommt bald wieder.', 'good'); }
-          else toast('Der entsandte Knecht ist nicht bis ins Tal gekommen – der Weg bleibt versperrt.', 'warn');
+          else toast('Wer entsandt war, ist nicht bis ins Tal gekommen – der Weg bleibt versperrt.', 'warn');
         }
         if (on && a.duty.st === 'work') {
           e.wt -= dt;
@@ -768,8 +768,8 @@ BALANCE.events = {
     famine: {
       name: e => e.phase === 'warn' ? 'Vorräte knapp' : 'Hunger', manual: true,
       setup(e, o, S) { const alm = S.buildings.find(b => b.type === 'almhaus') || S.buildings[0]; if (alm) { e.x = alm.x; e.z = alm.z; } },
-      start() { toast('Hunger! Mit leerem Magen geht die Arbeit nur noch schleppend. Kommt nicht bald Essen auf den Tisch, ziehen die Knechte ins Tal ab.', 'warn'); },
-      text(e, S) { if (e.phase === 'warn') return `Essen für etwa ${mealText(e.left || 0)}`; const st = S.ev.stage, H = E.hunger; return st >= 3 ? 'Die Leute werden krank' : st === 2 ? 'Die Knechte wandern ab' : S.fed < 0.5 ? `Arbeit schleppend · Abwanderung in ${Math.max(0, Math.ceil(H.leaveAt - S.ev.hunger))} s` : 'Es gibt wieder zu essen – die Leute erholen sich'; },
+      start() { toast('Hunger! Mit leerem Magen geht die Arbeit nur noch schleppend. Kommt nicht bald Essen auf den Tisch, ziehen Mägde und Knechte ins Tal ab.', 'warn'); },
+      text(e, S) { if (e.phase === 'warn') return `Essen für etwa ${mealText(e.left || 0)}`; const st = S.ev.stage, H = E.hunger; return st >= 3 ? 'Die Leute werden krank' : st === 2 ? 'Mägde und Knechte wandern ab' : S.fed < 0.5 ? `Arbeit schleppend · Abwanderung in ${Math.max(0, Math.ceil(H.leaveAt - S.ev.hunger))} s` : 'Es gibt wieder zu essen – die Leute erholen sich'; },
       end(e) { if (e.phase === 'run') toast('Es gibt wieder genug zu essen – der Hunger ist überstanden.', 'good'); },
     },
   };

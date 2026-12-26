@@ -85,19 +85,20 @@ Sim.kadaver = (() => {
     const S = Sim.S; opt = opt || {};
     if (!S || !S.corpses || S.mode === 'menu' || !['mensch', 'feind', 'kuh', 'wolf', 'sau'].includes(kind)) return null;
     const c = { id: S.nextId++, kind, sub: opt.sub || null, name: opt.name || (kind === 'wolf' ? 'Wolf' : kind === 'feind' ? FOE[opt.sub] || 'Fremder' : kind === 'kuh' ? 'Kuh' : kind === 'sau' ? 'Schwein' : 'Unbekannt'),
-      title: opt.title || (kind === 'mensch' ? 'Knecht' : ''), x, z, hd: opt.hd === undefined ? (S.nextId * 2.4) % TAU : opt.hd, age: opt.age || 0, day: S.day, cause: opt.cause || null,
+      title: opt.title || (kind === 'mensch' ? Leute.stand(opt) : ''), x, z, hd: opt.hd === undefined ? (S.nextId * 2.4) % TAU : opt.hd, age: opt.age || 0, day: S.day, cause: opt.cause || null,
       look: opt.look || null, hue: opt.hue || 0, seed: opt.seed || S.nextId, tainted: !!opt.tainted, rot: false, warned: false, by: null, carried: false, prio: false };
     if (opt.loot) c.loot = opt.loot.map(l => ({ res: l.res, n: l.n }));
     if (opt.gun) c.gun = true;
+    if (opt.g) c.g = opt.g; if (opt.haut) c.haut = opt.haut;
     if (opt.kg) c.kg = opt.kg;   // Schwein: Gewicht (für die Größe des Kadavers)
     if (c.age >= K.rotAfter) { c.rot = true; c.warned = true; } else if (c.age >= K.warnAt) c.warned = true;
     S.corpses.push(c); slowT = 0;
     Bus.emit('corpse:add', c);
     return c;
   }
-  Bus.on('agent:job', (a, b) => { if (a && b && BUILDINGS[b.type]) a.beruf = BUILDINGS[b.type].worker; });
-  const roleOf = a => a.beruf || (a.base === 'knecht' ? 'Knecht' : a.base === 'vroni' ? 'Sennerin' : a.base === 'sepp' ? 'Altknecht' : 'Bewohner');
-  const fromAgent = (a, cause, tainted, job) => a && add('mensch', a.x, a.z, { name: a.name, title: (job && job.name) || roleOf(a), look: a.base || a.look, seed: a.id, hd: a.hd, cause, tainted });
+  Bus.on('agent:job', (a, b) => { if (a && b && BUILDINGS[b.type]) a.beruf = Leute.beruf(b.type, a); });
+  const roleOf = a => a.beruf || (['knecht', 'vroni', 'sepp'].includes(a.base) ? Leute.stand(a) : 'Bewohner');
+  const fromAgent = (a, cause, tainted, job) => a && add('mensch', a.x, a.z, { name: a.name, title: (job && job.name) || roleOf(a), look: a.base || a.look, seed: a.v || a.id, hd: a.hd, cause, tainted, g: a.g, haut: a.haut });
   Bus.on('agent:dead', (a, cause, job) => fromAgent(a, cause || 'kampf', a.sick > 0, job));   // job = { type, name } der letzten Stelle (drittes Argument des Ereignisses)
   Bus.on('agent:died', (a, cause, job) => fromAgent(a, cause || 'plague', true, job));
   Bus.on('foe:dead', f => { if (f) add(f.kind === 'wolf' ? 'wolf' : 'feind', f.x, f.z, { sub: f.kind === 'wolf' ? null : f.kind, seed: f.id, hd: f.hd, cause: 'kampf', gun: !!f.gun, look: f.kind }); });
@@ -197,7 +198,7 @@ Sim.kadaver = (() => {
       }
     } else if (how === 'zerfall') {
       Sim.addStat('kadaver.zerfallen', 1);
-      if (c.kind === 'mensch') { S.kadaver.trauer = Math.min(K.sat.trauerMax, S.kadaver.trauer + K.sat.lost); toast(`Von ${c.name} sind nur Gebeine geblieben – niemand hat ihn zur Kapelle getragen. Das lastet auf den Leuten.`, 'warn'); }
+      if (c.kind === 'mensch') { S.kadaver.trauer = Math.min(K.sat.trauerMax, S.kadaver.trauer + K.sat.lost); toast(`Von ${c.name} sind nur Gebeine geblieben – niemand hat den Leichnam zur Kapelle getragen. Das lastet auf den Leuten.`, 'warn'); }
       else toast(`${der(c)} ist zu Knochen zerfallen.`);
     }
     Bus.emit('corpse:cleared', c, how, got, a || null);
@@ -372,7 +373,7 @@ Sim.kadaver = (() => {
     hAcc += dh; slowT -= dt;
     if (slowT > 0) return;
     slowT = 1; const span = hAcc; hAcc = 0;
-    for (const a of S.agents) if (a.job && !a.beruf) { const b = Sim.getB(a.job); if (b) a.beruf = BUILDINGS[b.type].worker; }
+    for (const a of S.agents) if (a.job && !a.beruf) { const b = Sim.getB(a.job); if (b) a.beruf = Leute.beruf(b.type, a); }
     for (const c of S.corpses.slice()) {
       if (c.age >= K.boneAfter) { settle(c, 'zerfall'); continue; }
       if (!c.warned && c.age >= K.warnAt) {

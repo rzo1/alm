@@ -118,7 +118,7 @@ PORTRAITS.griesbacher = 'Oberaufseher Griesbacher';
     for (let i = 0; i < (o.knechte || 0); i++) {
       const h = Sim.housing().free[0]; if (!h) break;
       const d = Sim.doorOf(h);
-      X.addAgent({ name: X.freshName(NAMES.knecht, S.agents.map(a => a.name), NAMES.hof), look: 'knecht', x: d[0] + (i % 3) - 1, z: d[1] + 1 + (i % 2), home: h.id });
+      X.addAgent({ ...X.freshPerson(), x: d[0] + (i % 3) - 1, z: d[1] + 1 + (i % 2), home: h.id });
     }
     const st = S.buildings.filter(b => b.type === 'stall');
     if (o.stall2 && st[1]) for (const c of S.cows.slice(-o.stall2)) { c.stall = st[1].id; const p = X.pasturePoint(c); c.x = p[0]; c.z = p[1]; }
@@ -286,10 +286,10 @@ PORTRAITS.griesbacher = 'Oberaufseher Griesbacher';
       },
       { id: 'vollmond', chapter: 3, title: 'Vollmond',
         onStart: [{ do: 'weather', type: 'rain', dur: 420, then: 'cloudy', thenDur: 4000 },
-          call(S => { const a = S.agents.find(q => M.canCarry(q) && !q.job && q.base !== 'sepp') || S.agents.find(q => M.canCarry(q) && q.base !== 'sepp'); if (a) M.arrest(a.id, 2, `${a.name} ist auf eigene Faust gegangen – bei Vollmond, quer über die Wiese. Die Streife hat ihn gestellt: zwei Tage Arrest im Tal.`); })],
+          call(S => { const a = S.agents.find(q => M.canCarry(q) && !q.job && q.base !== 'sepp') || S.agents.find(q => M.canCarry(q) && q.base !== 'sepp'); if (a) M.arrest(a.id, 2, `${a.name} hat es auf eigene Faust versucht – bei Vollmond, quer über die Wiese. Die Streife war schneller: zwei Tage Arrest im Tal.`); })],
         intro: [
-          { who: 'sepp', text: 'Vollmond – taghell is\'s am Grat. Und oana von de Buam hat\'s ned derwart\'n kenna: alloa los, mitt\'n über d\'Wies. Jetzt hockt er im Tal im Arrest, und d\'Krax\'n hat da Finanzer.' },
-          { who: 'vroni', text: 'In zwei Tagen ist er wieder da, sagt der Xaver. Aber der Termin wartet nicht – und bei dem Mond sieht uns die Streife von weitem.' },
+          { who: 'sepp', text: 'Vollmond – taghell is\'s am Grat. Und oans von unsere Leut hat\'s ned derwart\'n kenna: alloa los, mitt\'n über d\'Wies. Jetzt hoaßt\'s Arrest im Tal, und d\'Krax\'n hat da Finanzer.' },
+          { who: 'vroni', text: 'In zwei Tagen ist der Arrest vorbei, sagt der Xaver. Aber der Termin wartet nicht – und bei dem Mond sieht uns die Streife von weitem.' },
           { who: 'sepp', text: 'Drum wart ma auf\'s Wetter. Es ziagt zua, und ausm Grab\'n steigt da Nebel. Im Büachl steht, wia weit a Finanzer grad siagt: Unter zwölf Meter, dann geh\'n ma.' },
         ],
         timers: [{ id: 'nebel', at: 12, do: [call(() => { M.trigger('nebel'); }), { do: 'toast', text: 'Aus dem Graben steigt dichter Nebel. Jetzt sieht ein Finanzer kaum über seine Laterne hinaus.', kind: 'good' }] }],

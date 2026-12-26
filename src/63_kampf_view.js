@@ -178,7 +178,7 @@ const KampfView = (() => {
   const wehrSel = ids => ({ kind: 'wehr', ref: { ids, x: 1e5, z: 1e5 } });
   function selectAll() {
     const ids = kf.wehr().map(a => a.id);
-    if (!ids.length) { UI.toast('Niemand ist aufgeboten – wähle einen Knecht an und biete ihn auf.'); return; }
+    if (!ids.length) { UI.toast('Niemand ist aufgeboten – wähle jemanden an und klick auf „Aufbieten“.'); return; }
     Sound.play('click'); UI.select(wehrSel(ids));
   }
 
@@ -329,7 +329,7 @@ const KampfView = (() => {
     const n = kf.wehr().length;
     const def = fdef(f.kind);
     return `<h3>${def.name}</h3><div class="sub">${def.sub || ''}</div><div class="status bad">${(def.states && def.states[f.state]) || ''}</div><div class="row"><span>Lebenskraft</span>${UI.bar(Math.ceil(f.hp / f.max * 20) * 5, 'low')}</div>` +
-      (n ? `<button class="btn gold wide" data-act="kAttack">Alle Wehrleute: angreifen!</button>` : `<div class="hint">Biete Knechte auf (Bewohner anwählen → „Aufbieten“), um dich zu wehren.</div>`);
+      (n ? `<button class="btn gold wide" data-act="kAttack">Alle Wehrleute: angreifen!</button>` : `<div class="hint">Biete Leute auf (Bewohner anwählen → „Aufbieten“), um dich zu wehren.</div>`);
   };
   // Der Adler (Hof-Modul) ist anklickbar: Schützen holen ihn herunter
   UI.ext.sel.eagle = (sel, S) => {
@@ -377,7 +377,7 @@ const KampfView = (() => {
   UI.ext.act.kDismiss = sel => { kf.dismiss(sel.ref.id); };
   UI.ext.act.kDismissSel = sel => { for (const id of sel.ref.ids.slice()) kf.dismiss(id); UI.select(null); };
   UI.ext.act.kHold = sel => { kf.order(sel.ref.ids, { hold: true }); };
-  UI.ext.act.kMusterAll = () => { const n = kf.muster('all'); UI.toast(n ? `${n} Mann aufgeboten – die Arbeit ruht, bis du sie wieder entlässt.` : 'Es ist niemand mehr frei.'); if (n) Sound.play('alarm', 0.6); };
+  UI.ext.act.kMusterAll = () => { const n = kf.muster('all'); UI.toast(n ? `Aufgeboten: ${n} – die Arbeit ruht, bis du sie wieder entlässt.` : 'Es ist niemand mehr frei.'); if (n) Sound.play('alarm', 0.6); };
   UI.ext.act.kDismissAll = () => { const n = kf.dismiss('all'); if (n) UI.toast(`${n} Wehrleute gehen zurück an die Arbeit.`); };
   UI.ext.act.kSelAll = () => selectAll();
   UI.ext.act.kAttack = sel => { kf.order(kf.wehr().map(a => a.id), { attack: sel.ref.id }); };

@@ -71,6 +71,7 @@ BUILD_ORDER.push('fischer');                                        // erscheint
 - Gasthaus-Karte: Waren mit `RES.x.dish = true` (und einem Händlerpreis) stehen von selbst als Gericht auf der Karte des Berggasthauses (`Sim.gaeste.menu()`, Preis × `BALANCE.gaeste.dishMarkup`);
   `Sim.gaeste.demand()` nennt, wonach gerade gefragt wird.
 - Jagd- und Fangzeiten: `SEASONS[k].hunt` / `.fish` (Anteil der vollen Zeit, nur bei laufendem Jahr), `SEASONS[k].ice` (Bach zugefroren); Abfrage `Sim.nahrung.season()`.
+- Neue Leute: `X.addAgent({ ...X.freshPerson(), x, z })`. `freshPerson` liefert Name, `g` (`f` Magd, `m` Knecht) und `haut` (fehlt = hell, 1 braun, 2 dunkel) ohne Zufallszahl der Simulation; fehlt `g`, ist es jemand aus einem alten Spielstand (Knecht, Aussehen wie bisher). Bezeichnungen über `Leute.beruf(typ, a)`, `Leute.stand(a)`, `Leute.frau(a)` (`10_data.js`); neue Berufe mit `Leute.FRAU.typ = …` bzw. `Leute.MANN.typ = …`. Wer fortgeht und wiederkommt, behält sein Aussehen mit `Leute.merk(a)`. Bilder: `node tools/probe-vielfalt.mjs <ordner> low|medium|high`.
 - Sonst: `X.isNight()`, `X.nearestB(typ, x, z)`, `Sim.builtOf(typ)`, `X.addAgent`, `X.freshName`, `Sim.addStat/stat`.
 - Jahreslauf (`2a_jahr.js`, greift nur bei `S.seasons`): Arbeitszeit je Jahreszeit `Sim.nightFrom()/nightTo()` (`SEASONS[k].nightFrom/nightTo`);
   verderbliche Ware kennzeichnen mit `RES.x.perish = Sekunden` (720 = ein Spieltag); Heulager `BUILDINGS.x.hay = Menge`; Hilfskraft, die ein Modul

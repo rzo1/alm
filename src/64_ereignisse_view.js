@@ -90,7 +90,7 @@
   function sendBtn(S, agentId) {
     const b = Sim.events.blockade(); if (!b || !b.fix || b.sent || b.cleared) return '';
     const c = b.cost || {}, can = Object.keys(c).every(k => (S.res[k] || 0) >= c[k]) && (agentId ? Sim.events.canSend(Sim.getA(agentId)) : S.agents.some(Sim.events.canSend));
-    return `<button class="btn gold ev-send" data-ev="send${agentId ? ':' + agentId : ''}" ${can ? '' : 'disabled'}>${agentId ? 'Ins Tal schicken: Weg frei machen' : 'Knecht ins Tal entsenden'}${Object.keys(c).length ? ' (' + Object.keys(c).map(k => `${UI.ic(k)} ${c[k]}`).join(' ') + ')' : ''}</button>`;
+    return `<button class="btn gold ev-send" data-ev="send${agentId ? ':' + agentId : ''}" ${can ? '' : 'disabled'}>${agentId ? 'Ins Tal schicken: Weg frei machen' : 'Jemanden ins Tal entsenden'}${Object.keys(c).length ? ' (' + Object.keys(c).map(k => `${UI.ic(k)} ${c[k]}`).join(' ') + ')' : ''}</button>`;
   }
   function jump(id) {
     const S = Sim.S, e = S.ev.list.find(q => q.id === id); if (!e) return;

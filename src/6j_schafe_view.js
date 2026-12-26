@@ -386,8 +386,8 @@
   UI.ext.agent.push((a, S) => {
     let h = a.loden ? `<div class="row sm"><span>${ic('loden')} Trägt einen Lodenjanker</span></div>` : '';
     const g = sf.guide();
-    if (g === a) h += `<div class="row"><span><b>Bergführer</b></span></div><div class="hint">Führt Wanderer gegen ${ZG.fee} Taler je Kopf auf den Berg, geht beim Trieb voran und holt Verstiegene.</div><button class="btn wide" data-act="sfGuideOff">Wieder als Knecht arbeiten</button>`;
-    else if (!a.arriving && guideUseful(S) && !sf.guideBlock(a.id)) h += `<button class="btn wide" data-act="sfGuideOn" title="Führt Wanderer und den Schaftrieb, holt Verstiegene">${g ? 'Als Bergführer ablösen: ' + esc(g.name) : 'Zum Bergführer machen'}</button>`;
+    if (g === a) h += `<div class="row"><span><b>${Leute.frau(a) ? 'Bergführerin' : 'Bergführer'}</b></span></div><div class="hint">Führt Wanderer gegen ${ZG.fee} Taler je Kopf auf den Berg, geht beim Trieb voran und holt Verstiegene.</div><button class="btn wide" data-act="sfGuideOff">Wieder auf der Alm arbeiten</button>`;
+    else if (!a.arriving && guideUseful(S) && !sf.guideBlock(a.id)) h += `<button class="btn wide" data-act="sfGuideOn" title="Führt Wanderer und den Schaftrieb, holt Verstiegene">${g ? 'Als Bergführer ablösen: ' + esc(g.name) : (Leute.frau(a) ? 'Zur Bergführerin machen' : 'Zum Bergführer machen')}</button>`;
     return h;
   });
   UI.ext.act.sfGuideOn = sel => { Sound.play(sf.setGuide(sel.ref.id) ? 'place' : 'error'); };

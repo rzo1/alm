@@ -296,6 +296,7 @@ NAMES.musikant = ['Bartl', 'Kilian', 'Wolferl', 'Sepperl', 'Lois', 'Hartl', 'Naz
     const g = S.gaudi, used = g.leut.filter(l => l.k === k).map(l => l.s); let s = 0; while (used.includes(s)) s++;
     const l = { id: S.nextId++, k, s, inst: k === 'musi' ? fehlt(eigene(S).concat(g.leut.filter(q => q.k === 'musi').map(q => q.inst)), s) : null, name: pick(k === 'musi' ? NAMES.musikant : NAMES.wanderer || NAMES.musikant), v: Math.floor(Math.random() * 1e6),
       x: Terrain.pathX(X.VALLEY.z) + (i % 2) * 0.9, z: X.VALLEY.z + (i % 4) * 1.6, hd: Math.PI, st: 'wart', w: (o && o.w) || 0, path: null, pi: 0, anim: 'walk', paid: 0, status: 'Steigt den Saumpfad herauf' };
+    Object.assign(l, Leute.gast(l.v, l.name));
     if (o && o.at) { l.x = o.at[0]; l.z = o.at[1]; l.st = 'da'; l.anim = 'idle'; }
     g.leut.push(l); Bus.emit('gaudi:leut', l);
     return l;

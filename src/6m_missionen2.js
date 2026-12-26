@@ -52,7 +52,7 @@ for (const ev of ['guest:rated', 'guest:left']) Bus.on(ev, g => { const S = Sim.
     for (let i = 0; i < (o.knechte || 0); i++) {
       const h = Sim.housing().free[0]; if (!h) break;
       const d = Sim.doorOf(h);
-      X.addAgent({ name: X.freshName(NAMES.knecht, S.agents.map(a => a.name), NAMES.hof), look: 'knecht', x: d[0] + (i % 3) - 1, z: d[1] + 1 + (i % 2), home: h.id });
+      X.addAgent({ ...X.freshPerson(), x: d[0] + (i % 3) - 1, z: d[1] + 1 + (i % 2), home: h.id });
     }
     const st = S.buildings.filter(b => b.type === 'stall');
     if (o.stall2 && st[1]) for (const c of S.cows.slice(-o.stall2)) { c.stall = st[1].id; const p = X.pasturePoint(c); c.x = p[0]; c.z = p[1]; }
@@ -106,7 +106,7 @@ for (const ev of ['guest:rated', 'guest:left']) Bus.on(ev, g => { const S = Sim.
         ],
         goals: [
           { id: 'b', type: 'built', b: 'saustall', n: 1, text: 'Baue einen Saustall am Waldrand – mit Abstand zu Wohnhäusern und Gasthaus (Bauleiste: Vieh)', hl: '[data-build="saustall"]', mark: [SAU.x, SAU.z] },
-          { id: 'w', type: 'fn', test: () => stys().some(b => b.worker), text: 'Warte, bis ein Knecht als Sauhirt antritt', after: 'b' },
+          { id: 'w', type: 'fn', test: () => stys().some(b => b.worker), text: 'Warte, bis jemand die Stelle als Sauhirt antritt', after: 'b' },
         ],
         onComplete: [{ do: 'pigs', kg: [66, 63, 60, 57] }, { do: 'flag', key: 'k2sau' }, { do: 'give', res: { molke: 6 } }, { do: 'toast', text: 'Der Xaver treibt vier Läufer in den neuen Koben.', kind: 'good' }],
         outro: [{ who: 'xaver', text: 'Vier Läufer, guat im Fuada – de Rosa, de Berta und wia s\' alle hoaß\'n. De san scho halbert auf\'m Weg zum Speck. Fackerl hätt i aa no, acht Taler as Stück!' }],

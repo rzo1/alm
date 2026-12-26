@@ -330,9 +330,9 @@ const UI = (() => {
     const S = Sim.S;
     if (sel.kind === 'agent') {
       const a = sel.ref; if (!S.agents.includes(a)) return null;
-      const job = a.job && Sim.getB(a.job), role = a.base === 'vroni' ? 'Sennerin' : job ? BUILDINGS[job.type].worker || BUILDINGS[job.type].hand : a.base === 'sepp' ? 'Altknecht' : 'Knecht';
+      const job = a.job && Sim.getB(a.job), role = a.base !== 'vroni' && job ? Leute.beruf(job.type, a) : Leute.stand(a);
       const idle = !job && !a.duty && !a.arriving && a.base !== 'vroni';
-      return `<h3>${esc(a.name)}</h3><div class="sub">${role}${job ? ' · ' + BUILDINGS[job.type].name : idle ? ' · <span class="idle">ohne Arbeit</span>' : ''}</div>${idle ? '<div class="hint idle-hint">Hat gerade keine Stelle. Ein Betrieb mit freiem Arbeitsplatz gibt ihm zu tun.</div>' : ''}<div class="status">${esc(a.status)}</div>${EXT.agent.map(f => f(a, S) || '').join('')}${needsBlock(S, a)}${rationCtl(S)}<div class="hint">Satte, gut untergebrachte Leute arbeiten schneller.</div>`;
+      return `<h3>${esc(a.name)}</h3><div class="sub">${role}${job ? ' · ' + BUILDINGS[job.type].name : idle ? ' · <span class="idle">ohne Arbeit</span>' : ''}</div>${idle ? '<div class="hint idle-hint">Hat gerade keine Stelle – ein Betrieb mit freiem Arbeitsplatz bringt wieder Arbeit.</div>' : ''}<div class="status">${esc(a.status)}</div>${EXT.agent.map(f => f(a, S) || '').join('')}${needsBlock(S, a)}${rationCtl(S)}<div class="hint">Satte, gut untergebrachte Leute arbeiten schneller.</div>`;
     }
     if (sel.kind === 'cow') {
       const c = sel.ref; if (!S.cows.includes(c)) return null;
@@ -354,10 +354,10 @@ const UI = (() => {
     const pg = Seiten.seite, paged = infoPaged === b;
     if (d.worker) {
       const crew = Sim.crewOf(b), want = Sim.staffOf(b), max = Sim.maxStaff(b); let h0 = h; h = '';
-      h += crew.map(w => `<div class="row"><span>${d.worker}</span><b>${esc(w.name)}</b></div><div class="status">${esc(w.status)}</div>`).join('');
+      h += crew.map(w => `<div class="row"><span>${Leute.beruf(b.type, w)}</span><b>${esc(w.name)}</b></div><div class="status">${esc(w.status)}</div>`).join('');
       if (max > 1 || want === 0) h += `<div class="row"><span>${ic('pop')} Personal</span><div class="seg"><button data-act="staff-" ${want > 0 ? '' : 'disabled'}>−</button><button class="on" disabled>${crew.length} / ${want}</button><button data-act="staff+" ${want < max ? '' : 'disabled'}>+</button></div></div>`;
       if (want === 0) h += `<div class="status">Der Betrieb ruht – niemand ist zugeteilt.</div>`;
-      else if (crew.length < want) h += `<div class="status bad">${crew.length ? 'Es fehlen Leute' : 'Kein Arbeiter frei'} – baue oder erweitere eine Wohnhütte, dann zieht ein Knecht zu.</div>`;
+      else if (crew.length < want) h += `<div class="status bad">${crew.length ? 'Es fehlen Leute' : 'Kein Arbeiter frei'} – baue oder erweitere eine Wohnhütte, dann zieht jemand zu.</div>`;
       h = h0 + pg('leute', h);
     }
     if (Sim.prop(b, 'housing')) { const res = S.agents.filter(a => a.home === b.id); h += `<div class="row"><span>${ic('pop')} Bewohner</span><b>${res.length} / ${Sim.prop(b, 'housing')}</b></div><div class="list">${res.map(a => a.name).join(', ') || '– noch niemand –'}</div>`;

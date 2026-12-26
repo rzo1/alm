@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { boot, ALM } from './harness.mjs';
+const holzer = a => a.g === 'f' ? 'Holzfällerin' : 'Holzknecht';   // Berufsbezeichnung je nach Person
 
 const start = extra => Object.assign({}, ALM, extra);
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -152,7 +153,7 @@ test('Dienstplan: die Nachtstreife schläft am Tag, ihre Stelle bleibt gemerkt; 
   assert.equal(p.shift, 'nacht'); assert.equal(a.job, null);
   assert.ok(g.run(120, () => a.asleep && a.duty && a.duty.k === 'ruhe' && /Schläft bis zur nächsten Schicht/.test(a.status)) >= 0, 'am Tag schläft er daheim: ' + a.status);
   assert.ok(!g.Sim.isNight());
-  assert.deepEqual(kf.jobOf(a), { type: 'holzfaeller', name: 'Holzknecht' }, 'die frühere Stelle ist gemerkt');
+  assert.deepEqual(kf.jobOf(a), { type: 'holzfaeller', name: holzer(a) }, 'die frühere Stelle ist gemerkt');
   assert.equal(kf.patrol.onDuty(p).length, 0); assert.equal(kf.patrol.of(a), p);
   g.run(30); assert.notEqual(hut.worker, a.id, 'bei der Arbeit fehlt er');
   // nachts geht er

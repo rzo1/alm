@@ -341,7 +341,7 @@ BALANCE.berg = {
     X.endDuty(a, 'sturz'); X.releaseHolds(a); a.carry = null; a.asleep = false; a.anim = 'idle';
     a.duty = { k: 'spalte' }; a.plan = []; a.status = what === 'lawine' ? 'Liegt unter dem Schnee – ruft um Hilfe' : 'Liegt in der Spalte – ruft um Hilfe';
     const weg = a.zeug === 1 && Math.random() < ZG.lose && loseGear(a);
-    toast(`${a.name} ist ${WO[what] || WO.spalte}! Schnell: Jemand muss mit dem Seil hin, sonst erfriert ${a.base === 'vroni' ? 'sie' : 'er'}.${weg ? ' Das Bergzeug ist im Eis geblieben.' : ''}`, 'warn');
+    toast(`${a.name} ist ${WO[what] || WO.spalte}! Schnell: Jemand muss mit dem Seil hin, sonst erfriert ${Leute.frau(a) ? 'sie' : 'er'}.${weg ? ' Das Bergzeug ist im Eis geblieben.' : ''}`, 'warn');
     return fallRec('agent', a, what);
   }
   function hurt(a, why) {

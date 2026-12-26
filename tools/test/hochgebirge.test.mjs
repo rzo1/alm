@@ -139,12 +139,14 @@ test('Sturz in eine Spalte: abseits des Steigs möglich, am Steig nicht', () => 
   const g = boot(hgAlm()), T = g.Terrain, B = g.Sim.berg, S = g.S(), c = T.crevasses[0], r = T.route('pass');
   quiet(g); B.autoRescue(false); S.res.bergzeug = 4;   // mit Bergzeug im Vorrat (ohne: eigener Test unten)
   const falls = []; g.Bus.on('berg:fall', (f, e) => falls.push([f, e]));
+  S.agents[2].g = 'f';   // eine Magd: „sonst erfriert sie“
   const off = S.agents[2], on = S.agents[3], mid = r[Math.round(r.length * 0.55)];
   assert.ok(T.ice(mid[0], mid[1]) > 0.9, 'der Steigpunkt liegt auf dem Eis');
   assert.ok(B.risk(c.x, c.z) > 0.01); assert.equal(B.risk(mid[0], mid[1]), 0); assert.equal(B.danger(c.x, c.z).crevasse, 1); assert.ok(B.danger(mid[0], mid[1]).crevasse <= g.BALANCE.berg.herd.crev, 'am Steig bleibt für eine Herde nur ein Restrisiko');
   const hold = () => { off.x = c.x; off.z = c.z; on.x = mid[0]; on.z = mid[1]; };
   off.plan = [g.Sim.X.wait(9999)]; on.plan = [g.Sim.X.wait(9999)]; hold();
   assert.ok(g.run(400, () => { if (!falls.length) hold(); return falls.length > 0; }) >= 0, 'in der Spaltenzone stürzt man');
+  assert.ok(g.toasts.some(t => t.includes(off.name) && /sonst erfriert sie\./.test(t)), 'die Meldung passt zur Magd');
   assert.equal(falls[0][1], off); assert.equal(falls[0][0].kind, 'agent'); assert.equal(off.duty.k, 'spalte'); assert.equal(B.falls().length, 1); assert.equal(g.Sim.stat('berg.stuerze'), 1);
   for (let t = 0; t < 280; t += 1 / 10) { on.x = mid[0]; on.z = mid[1]; if (!on.plan.length) on.plan = [g.Sim.X.wait(9999)]; g.Sim.update(1 / 10); }
   assert.equal(falls.length, 1, 'am Steig stürzt bei gutem Wetter niemand'); assert.ok(!on.duty);

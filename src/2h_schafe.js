@@ -613,6 +613,7 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
   });
 
   // ------------------------------- Bergführer ------------------------------
+  const titel = a => Leute.frau(a) ? 'Bergführerin' : 'Bergführer';
   const guide = () => { const S = st(), a = S.schafe.guide && Sim.getA(S.schafe.guide); return a && a.duty && a.duty.k === 'fuehrer' ? a : null; };
   function guideBlock(id) {
     const a = Sim.getA(id);
@@ -631,7 +632,7 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
     if (guideBlock(id)) return false;
     const a = Sim.getA(id);
     X.endDuty(a, 'fuehrer'); X.freeAgent(a); a.plan = [];
-    a.duty = { k: 'fuehrer' }; Y.guide = a.id; a.status = 'Bergführer';
+    a.duty = { k: 'fuehrer' }; Y.guide = a.id; a.status = titel(a);
     if (a.look !== 'fuehrer') { a.look = 'fuehrer'; Bus.emit('agent:look', a); }
     S.jobT = 0; Bus.emit('guide:set', a);
     return true;
@@ -712,7 +713,7 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
     g.vs = 1; g.t = (g.t || 0) + ZG.lost; S.schafe.lostG.push(g.id);
     if (stg(g)) Sim.gaeste.halt(g, ZG.lost, ZG.irr);   // er steigt noch ein Stück, kommt vom Steig ab und sitzt dann sichtbar fest
     Sim.addStat('schafe.verstiegen', 1); Bus.emit('guide:accident', g);
-    warn(`${g.name} hat sich am Berg verstiegen! ${guide() ? 'Der Bergführer steigt auf und holt ihn.' : 'Ohne Bergführer muss er sich allein durchschlagen – das kostet den Ruf der Alm.'}`, 'warn');
+    const w = Leute.frau(g); warn(`${g.name} hat sich am Berg verstiegen! ${guide() ? w ? 'Der Bergführer steigt auf und holt sie.' : 'Der Bergführer steigt auf und holt ihn.' : w ? 'Ohne Bergführer muss sie sich allein durchschlagen – das kostet den Ruf der Alm.' : 'Ohne Bergführer muss er sich allein durchschlagen – das kostet den Ruf der Alm.'}`, 'warn');
     return g;
   }
   // Ein Gipfelgeher bricht auf: Der Führer nimmt mit, wer aufbricht, solange er noch am Gasthaus sammelt (bis ZG.max an einem Seil) – er sammelt
@@ -761,7 +762,7 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
       for (const q of S.guests) if (q.gf === t.id && !(q.state === 'walk' && q.then === 'exitN' && Sim.gaeste.wartet(q))) delete q.gf;
       for (const q of S.guests) anschluss(S, q);   // wer in diesem Augenblick aufgestanden ist, gehört schon dazu (stepGuests läuft nur zweimal je Sekunde)
       const ms = marschierer(S, t), m = treff(S, t);
-      if (!ms.length || !m) { endTour(S, false); return [X.wait(1, 'Bergführer')]; }
+      if (!ms.length || !m) { endTour(S, false); return [X.wait(1, titel(a))]; }
       if (dist2(a.x, a.z, m[0], m[1]) > 3) return [X.go(m[0], m[1], 'Holt seine Gäste am Gasthaus ab')];
       t.g = (t.g || 0) + 1;
       // Tischnachbarn, die noch essen und auch auf den Gipfel wollen: kurz warten, dann geht es ohne sie los
@@ -791,7 +792,7 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
       for (const q of up) { const k = stg(q); if (k && k.ph !== 'seil' && !q.seil) delete q.gf; }
       ms = ms.filter(q => q.gf === t.id); up = up.filter(q => q.gf === t.id);
       const los = ms.filter(q => q.state === 'walk' && q.then === 'exitN'), wartet = up.filter(q => stg(q));
-      if (!up.length && !los.length) { endTour(S, true); return [X.wait(1, 'Bergführer')]; }
+      if (!up.length && !los.length) { endTour(S, true); return [X.wait(1, titel(a))]; }
       if (up.length && !wartet.length) { t.st = 'oben'; for (const q of up) q.gs = 1; return [X.wait(2, 'Führt Wanderer über den Grat')]; }   // ohne Gipfelanstieg (alter Spielstand): die Gäste sind „fort“
       // Anmarsch als Gruppe: Solange Gäste unterwegs sind und er bei ihnen ist, geht er im Gleichschritt vor ihnen her (stepMarsch)
       if (los.length && t.m) return [X.wait(1, `Führt ${los.length + up.length === 1 ? 'seinen Gast' : 'seine Gäste'} zum Einstieg`)];
@@ -808,7 +809,7 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
     }
     if (t) {
       const g = (S.guests || []).find(q => q.id === t.g && q.state === 'away' && (q.vs === 1 || t.s === 2));
-      if (!g) { Y.tour = null; delete a.roped; return [X.wait(1, 'Bergführer')]; }
+      if (!g) { Y.tour = null; delete a.roped; return [X.wait(1, titel(a))]; }
       if (t.s === 2) return [X.wait(1, `Bringt ${g.name} am Seil herunter`)];   // den Platz über dem Geborgenen hält stepSeil
       const k = stg(g), near = dist2(a.x, a.z, g.x, g.z) <= 3;
       if (!near) return k ? zumGast(a, g, 'Steigt auf, um einen Verstiegenen zu holen') : [X.go(g.x, g.z, 'Steigt auf, um einen Verstiegenen zu holen')];
@@ -819,7 +820,7 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
       if (Sim.gaeste) Sim.gaeste.setReputation(Sim.gaeste.reputation() + 1);
       if (k) {   // am Seil hinunter: der Geborgene voraus, der Führer sichert von oben (kein Führerlohn: g.pd)
         g.gf = t.id; g.pd = 1; Sim.gaeste.seilschaft([g], true); t.s = 2;
-        warn(`${a.name} hat ${g.name} gefunden und bringt ihn am Seil vom Berg herunter.`, 'good');
+        warn(Leute.frau(g) ? `${a.name} hat ${g.name} gefunden und bringt sie am Seil vom Berg herunter.` : `${a.name} hat ${g.name} gefunden und bringt ihn am Seil vom Berg herunter.`, 'good');
         return [X.wait(1, `Bringt ${g.name} am Seil herunter`)];
       }
       Y.tour = null;
@@ -841,7 +842,7 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
     if (Y.lostG.length) { Y.tour = { id: S.nextId++, st: 'bergung', g: Y.lostG[0] }; return [X.wait(0.5, 'Macht sich bereit')]; }
     if (X.gewitter()) return X.schutz(a);   // ohne Führung wartet auch er unter Dach
     const home = X.nearestB('wirtshaus', a.x, a.z) || folds()[0] || X.depot(a.x, a.z), d = home ? Sim.doorOf(home) : [a.x, a.z];
-    return dist2(a.x, a.z, d[0] + 2, d[1] + 1) > 4 ? [X.go(d[0] + 2, d[1] + 1, 'Bergführer')] : [X.wait(4, home && home.type === 'wirtshaus' ? 'Wartet auf Wanderer' : 'Bergführer – wartet auf Arbeit')];
+    return dist2(a.x, a.z, d[0] + 2, d[1] + 1) > 4 ? [X.go(d[0] + 2, d[1] + 1, titel(a))] : [X.wait(4, home && home.type === 'wirtshaus' ? 'Wartet auf Wanderer' : Leute.frau(a) ? 'Bergführerin – wartet auf Arbeit' : 'Bergführer – wartet auf Arbeit')];
   };
 
   // Wege des Führers am Gipfelanstieg: über den Steig (Sim.berg.pathTo), weil die Punkte jenseits der Spielfläche außerhalb des Wegegitters liegen

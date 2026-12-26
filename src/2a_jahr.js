@@ -139,7 +139,7 @@ SEASONS.herbst.buy = { proviant: 1.5, mehl: 1.5 };
       a.job = b.id; b.worker = a.id; a.plan = []; X.releaseHolds(a);
       Bus.emit('jahr:mahder', a, b);
       // nur beim ersten Mal melden – der Mahder springt ein und aus, sooft anderswo jemand fehlt
-      if (S.t > 1 && !S.jahr.told.mahder) { S.jahr.told.mahder = 1; warn(S, `${a.name} arbeitet jetzt: ${BUILDINGS[b.type].hand} (${BUILDINGS[b.type].name}). Er hilft aus, solange anderswo niemand fehlt.`); }
+      if (S.t > 1 && !S.jahr.told.mahder) { S.jahr.told.mahder = 1; warn(S, `${a.name} arbeitet jetzt: ${Leute.beruf(b.type, a)} (${BUILDINGS[b.type].name}) – als Aushilfe, solange anderswo niemand fehlt.`); }
     }
     if (S.res.heu > hayCap(S)) S.res.heu = hayCap(S);
   }

@@ -815,6 +815,11 @@ const Sim = (() => {
       if (!used.includes(name)) return name;
     }
   }
+  // Wer als Nächstes auf die Alm kommt: Name, Magd oder Knecht, Hautton – Vorlage für addAgent (used = vergebene Namen)
+  function freshPerson(used, look) {
+    const p = Leute.los(S);
+    return Object.assign({ name: freshName(p.g === 'f' ? NAMES.magd : NAMES.knecht, used || S.agents.map(a => a.name), NAMES.hof), look: look || 'knecht' }, p);
+  }
   // Feierabend: nachts wird nicht gearbeitet (bei angehaltener Uhr – Titelbild, Siegesfeier – gibt es keine Nacht)
   // Läuft das Jahr, folgt der Arbeitstag der Jahreszeit (SEASONS[k].nightFrom/nightTo): lange Sommertage, kurze Wintertage
   const nightFrom = () => { const s = S.seasons && SEASONS[S.season]; return s && s.nightFrom !== undefined ? s.nightFrom : BALANCE.nightFrom; };
@@ -823,6 +828,7 @@ const Sim = (() => {
   function addAgent(o) {
     const a = { id: S.nextId++, name: o.name, look: o.look, base: o.look, x: o.x, z: o.z, hd: o.hd || 0, anim: 'idle', carry: null,
       job: null, home: o.home || null, plan: [], status: 'Ruht sich aus', arriving: false, mood: Math.random() * 8 - 4 };
+    for (const k of ['g', 'haut', 'v']) if (o[k]) a[k] = o[k];   // Magd oder Knecht, Hautton, Aussehen (Leute in 10_data.js)
     S.agents.push(a); Bus.emit('agent:add', a); return a;
   }
   function releaseHolds(a) {
@@ -1164,8 +1170,7 @@ const Sim = (() => {
     }
   }
   function spawnKnecht(home) {
-    const name = freshName(NAMES.knecht, S.agents.map(a => a.name), NAMES.hof);
-    const a = addAgent({ name, look: 'knecht', x: Terrain.pathX(VALLEY.z), z: VALLEY.z, home: home.id });
+    const a = addAgent({ ...freshPerson(), x: Terrain.pathX(VALLEY.z), z: VALLEY.z, home: home.id });
     const d = doorOf(home);
     a.arriving = true; a.plan = [Object.assign(go(d[0], d[1], 'Steigt vom Tal herauf'), { trail: true }), act('arrive')];
     return a;
@@ -1630,7 +1635,7 @@ const Sim = (() => {
     for (const a of st.agents || []) addAgent(Object.assign({ home: alm && alm.id }, a));
     if (st.knechte) for (let i = 0; i < st.knechte; i++) {
       const h = housing().free.find(b => b.type === 'wohnhuette'); if (!h) break;
-      const d = doorOf(h); addAgent({ name: freshName(NAMES.knecht, S.agents.map(a => a.name), NAMES.hof), look: 'knecht', x: d[0] + i % 2, z: d[1] + 1, home: h.id });
+      const d = doorOf(h); addAgent({ ...freshPerson(), x: d[0] + i % 2, z: d[1] + 1, home: h.id });
     }
     assignJobs();
     if (st.cows) {
@@ -1761,7 +1766,7 @@ const Sim = (() => {
     hooks: HOOKS,
     // Innenleben für Erweiterungsmodule (nicht für Oberfläche/Grafik gedacht)
     X: { GEWITTER, GEWITTER_DIENST, gewitter, schutz, imHaus, PLANNERS, ACTIONS, DUTIES, DUTY_END, endDuty, NIGHT, depot, go, anim, act, wait, follow, freeCell, los, nearestB, addAgent, freeAgent, releaseHolds, trailFromValley, FENCES, toLocal, eckenweg, heraus, rectO, baueHindernisse, get solids() { return solids; }, zaunQuer: (ax, az, bx, bz) => fenceList.some(F => zaunQuer(F, [ax, az], [bx, bz])),
-      done, isNight, driveToStall, trimMilk, liveIn, rehome, isUnlocked, get navWater() { return navWater; }, cellX, cellZ, pasturePoint, freshName, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
+      done, isNight, driveToStall, trimMilk, liveIn, rehome, isUnlocked, get navWater() { return navWater; }, cellX, cellZ, pasturePoint, freshName, freshPerson, rebuildNav, assignJobs, VALLEY, cellOf, CELL,
       blocked: (x, z) => { const c = cellOf(x, z); return c < 0 || !!nav[c]; },
       // Ring ohne Tor: wandTrennt(ax, az, bx, bz) = zwischen den Stellen liegt eine Wand ohne Tor; inWand(x, z) = Stelle in einem Wandstück (kein Tor);
       // wandVor(x0, z0, x1, z1) = der Schritt führte in ein Wandstück (für Läufer ohne follow); cowHalt(kuh) = Kuh am Wegende vor der Wand anhalten
