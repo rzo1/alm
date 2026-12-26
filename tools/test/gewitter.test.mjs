@@ -135,3 +135,33 @@ test('Gipfelkreuz: Gewitter an jedem Abschnitt hält den Bau nur auf', () => {
   }
   assert.ok(g.run(20000, () => B.kreuz().st >= 4) >= 0, 'das Kreuz steht');
 });
+
+test('Räucherkammer: der Selcher wartet drinnen, nicht vor der Tür', () => {
+  const g = boot(alm({ knechte: 8 })); g.Sim.events.random(false); const b = g.put('raeucherkammer', 30, 35); g.run(30);
+  const a = byJob(g, 'raeucherkammer'); assert.ok(a, 'die Räucherkammer ist besetzt');
+  storm(g, 120); assert.ok(g.run(60, () => drin(g, a)) >= 0); assert.equal(a.plan[0].drin, b.id);
+  g.run(40, () => { assert.ok(drin(g, a), 'bleibt drinnen: ' + a.status); return false; });
+});
+
+test('Abgebrochene Schur: kein Schaf bleibt vorgemerkt stehen', () => {
+  const g = boot(alm({ knechte: 8 })), S = g.S(), f = g.put('schaeferei', -10, 32); g.Sim.events.random(false); g.run(3); g.Sim.schafe.add(20, { f: f.id, wool: 1 });
+  g.Sim.schafe.keep(f.id, true); const a = () => byJob(g, 'schaeferei');
+  assert.ok(g.run(300, () => g.Sim.schafe.flock(f.id).mode === 'pen' && a() && !a().carry && S.sheep.some(s => s.hold === a().id) && a().plan[0].k === 'go') >= 0, 'geschoren wird im Pferch');
+  storm(g, 60); assert.ok(!S.sheep.some(s => s.hold), 'alle Schafe sind wieder frei');
+  assert.ok(g.run(40, () => drin(g, a())) >= 0, 'der Schäfer ist drinnen');
+});
+
+test('Träger oben auf dem Hochleger steigen im Gewitter nicht ins Tal ab', () => {
+  const g = boot(alm({ seasons: true, map: { size: 'gross', land: 'bergalm' } })), S = g.S(), T = g.Terrain, oben = a => ['hoch', 'kar'].includes(T.region(a.x, a.z));
+  g.Sim.events.random(false); S.berg.wsGap = 1e9; S.frozenClock = true; Object.assign(S.res, { bretter: 900, eisen: 90, stein: 90, taler: 2000, proviant: 9000, bergzeug: 6 });
+  for (const z of [-70, -92, -108]) g.Sim.wald.clearing(-12, z, z === -108 ? 12 : 14);
+  S.berg.seg.stufe = { s: { stufen: 1 }, job: null }; g.run(2);
+  for (let i = 0; i < 5; i++) g.Sim.X.addAgent({ name: 'Träger' + i, look: 'knecht', x: i, z: 4, home: S.buildings.find(b => b.type === 'almhaus').id });
+  const b = g.Sim.place('almhuette', -60, -150, 0, {}); assert.ok(b);
+  const weg = a => { const p = T.routes.pass.pts; return Math.min(...p.map(q => Math.hypot(q[0] - a.x, q[1] - a.z))); };
+  const last = () => S.agents.find(a => a.duty && a.duty.k === 'saum' && a.duty.load && oben(a) && weg(a) > 20 && a.plan.some(q => q.k === 'go'));
+  assert.ok(g.run(1500, () => !!last()) >= 0, 'ein Träger ist oben unterwegs zur Baustelle');
+  const a = last(), p = [a.x, a.z]; storm(g, 60); g.run(40);
+  assert.match(a.status, /Felsnische/); assert.ok(Math.hypot(a.x - p[0], a.z - p[1]) < 1, 'er bleibt oben'); assert.ok(a.duty.load);
+  assert.ok(g.run(4000, () => g.Sim.getB(b.id).prog >= 1) >= 0, 'danach wird fertig geliefert und gebaut');
+});

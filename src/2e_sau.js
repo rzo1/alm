@@ -501,6 +501,7 @@ BUILD_ORDER.push('saustall', 'raeucherkammer');
       return walk(d, 'Geht zur Räucherkammer').concat([X.wait(3, 'Kein Holz zum Räuchern!')]);
     }
     if (free > 0 && meat >= 1) return walk(sd, 'Holt Frischfleisch').concat([X.act('carry', { what: 'korb' })], walk(d, 'Trägt Fleisch zur Räucherkammer'), [X.anim('work', 4, 'Hängt Fleisch in den Rauch', { busy: b.id, fx: b.x, fz: b.z }), X.act('smokeHang', { b: b.id })]);
+    if (X.gewitter() && dist2(a.x, a.z, d[0], d[1]) <= 2.5) return [X.wait(3, st.paused === 'wind' ? 'Glut abgedeckt – wartet, bis der Wind nachlässt' : st.raw ? 'Hütet die Glut' : 'Wartet auf Frischfleisch')];
     return walk(d, 'Geht zur Räucherkammer').concat([X.wait(3, st.paused === 'wind' ? 'Glut abgedeckt – wartet, bis der Wind nachlässt' : st.raw ? 'Hütet die Glut' : 'Wartet auf Frischfleisch')]);
   };
   X.ACTIONS.smokeFuel = (a, st) => {

@@ -306,8 +306,13 @@ BALANCE.berg = {
   }
   function enlist(a, duty) { X.releaseHolds(a); a.carry = null; a.asleep = false; a.plan = []; if (a.duty && a.duty.k === 'fuehrer') duty.back = a.duty; a.duty = duty; }
   const depotDoor = a => { const d = Sim.depot(a.x, a.z) || Sim.S.buildings.find(b => b.prog >= 1); return d ? Sim.doorOf(d) : [a.x, a.z]; };
-  // Gewitter: Wer schon am Steig ist, kauert sich hin und macht danach weiter; wer noch unten ist, geht unter Dach
-  const abwarten = (a, rn) => onMountain(a, rn) ? [X.wait(2, 'Kauert in einer Felsnische, bis das Gewitter vorbei ist')] : X.schutz(a);
+  // Gewitter: Wer schon am Steig oder oben auf dem Hochleger ist, kauert sich hin und macht danach weiter (niemand steigt bei Blitz über die
+  // Stufe ab, nur weil sein Bett im Tal steht); wer noch unten ist, geht unter Dach
+  const droben = (x, z) => ['hoch', 'kar'].includes(Terrain.region(x, z));
+  function abwarten(a, rn) {
+    const p = onMountain(a, rn) ? null : X.schutz(a);
+    return !p || (p[0].k === 'go' && droben(a.x, a.z) && !droben(p[0].x, p[0].z)) ? [X.wait(2, 'Kauert in einer Felsnische, bis das Gewitter vorbei ist')] : p;
+  }
   X.GEWITTER_DIENST.steigbau = 'leer'; X.GEWITTER_DIENST.kreuz = 'immer';
   // Rückzug bei Wettersturz: ins Biwak (wenn eines am Steig steht und näher liegt), sonst hinunter zum Einstieg
   function retreat(a, rn) {

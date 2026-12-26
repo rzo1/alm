@@ -592,6 +592,8 @@ BUILD_ORDER.push('schaeferei', 'webstube', 'unterstand');
     }
     return n;
   }
+  // Bricht der Schäfer die Schur wegen des Gewitters ab, sind die vorgemerkten Schafe wieder frei (sonst stünden sie bis zu zwei Minuten angewurzelt da)
+  Bus.on('weather', type => { const S = st(); if (S && S.sheep && type === 'storm') for (const s of S.sheep) if (s.hold) { const a = Sim.getA(s.hold); if (!a || !a.plan.some(q => q.f === 'sheepShear' && q.sheep === s.id)) s.hold = 0; } });
   Bus.on('weather', type => { const S = st(); if (S && S.sheep && S.sheep.length && type === 'storm' && S.mode !== 'menu') { const n = panicFlocks(S, 0.12); if (n) warn(`Das Gewitter hat ${plural(n, 'Schaf', 'Schafe')} versprengt – Schäfer und Hund müssen sie suchen.`, 'warn'); } });
   // Wettersturz (Bergmodul): Dauer aus dem Ereignis, wenn es eine nennt (opt.dur / opt.t / Zahl); false oder { phase: 'end' } beendet ihn
   function wettersturz(sec) {
