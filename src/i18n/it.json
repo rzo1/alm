@@ -424,7 +424,7 @@
 "Turmwächter": "Guardia della torre",
 "Der Turmwächter sieht Gefahr früher kommen und schießt von oben weit ins Land. Ohne Munition wirft er Steine.": "La guardia della torre vede arrivare prima il pericolo e dall’alto spara lontano. Senza munizioni lancia pietre.",
 "Palisade": "Palizzata",
-"Zugespitzte Stämme, dicht an dicht. Wandstücke stoßen lückenlos aneinander – mit gedrückter Maustaste ziehst du eine ganze Linie. Wölfe kommen nicht hinüber, Diebe suchen eine Lücke, Söldner müssen sich erst durchhacken. Vergiss das Tor nicht!": "Tronchi appuntiti, fitti fitti. I tratti di muro si uniscono senza lasciare varchi – tenendo premuto il tasto del mouse ne tracci un’intera linea. I lupi non la superano, i ladri cercano un varco, i mercenari devono prima aprirsi la strada a colpi d’ascia. Non dimenticare la porta!",
+"Zugespitzte Stämme, dicht an dicht. Wandstücke stoßen lückenlos aneinander – mit gedrückter Maustaste oder dem Finger ziehst du eine ganze Linie. Wölfe kommen nicht hinüber, Diebe suchen eine Lücke, Söldner müssen sich erst durchhacken. Vergiss das Tor nicht!": "Tronchi appuntiti, fitti fitti. I tratti di muro si uniscono senza lasciare varchi – tenendo premuto il tasto del mouse o con il dito ne tracci un’intera linea. I lupi non la superano, i ladri cercano un varco, i mercenari devono prima aprirsi la strada a colpi d’ascia. Non dimenticare la porta!",
 "Palisadentor": "Porta della palizzata",
 "Ein Tor in der Palisade: Deine Leute, das Vieh und der Händler gehen hindurch, Feinde nicht – sie müssen es erst einschlagen.": "Una porta nella palizzata: la tua gente, il bestiame e il mercante ci passano, i nemici no – devono prima sfondarla.",
 "Liegt verwundet am Boden": "Giace a terra ferito",
@@ -2246,7 +2246,6 @@
 "Der Händler bleibt heute aus: Im Tal ist selber nichts zu holen.": "Oggi il mercante non viene: anche in valle non si trova nulla.",
 "Über Nacht ist der Winter eingebrochen – Wochen zu früh!": "Nella notte è piombato l’inverno – con settimane d’anticipo!",
 "Der Winter will nicht weichen: Es schneit weiter.": "L’inverno non vuole andarsene: continua a nevicare.",
-"Mäuse im Vorrat: {0} Proviant sind angefressen. Was im Vorratsspeicher liegt, ist vor ihnen sicher.": "Topi tra le scorte: {0} provviste rosicchiate. Ciò che sta nel granaio delle scorte è al sicuro.",
 "Die Dürre: Ein Funke genügt, und ein Dach steht in Flammen!": "La siccità: basta una scintilla e un tetto va in fiamme!",
 "Der Hunger treibt die Wölfe bis an die Häuser.": "La fame spinge i lupi fino alle case.",
 "Die Datei enthält keinen Spielstand.": "Il file non contiene un salvataggio.",
@@ -6213,5 +6212,12 @@
 "Die Kamerafahrt am Ende einer Mission lässt sich überspringen: mit dem Knopf unten rechts, Esc, Leertaste oder Enter.": "La ripresa alla fine di una missione si può saltare: con il pulsante in basso a destra, Esc, Spazio o Invio.",
 "Leiserer Bach": "Ruscello più silenzioso",
 "Der Bach rauscht nur noch halb so laut und übertönt die anderen Geräusche nicht mehr.": "Il ruscello fa la metà del rumore e non copre più gli altri suoni.",
-"Überspringen ▸": "Salta ▸"
+"Überspringen ▸": "Salta ▸",
+"Mäuse im Vorrat! Angefressen: {0}. Was im Vorratsspeicher liegt, ist vor ihnen sicher.": "Topi nelle scorte! Rosicchiato: {0}. Quello che sta nel granaio è al sicuro.",
+"– Mit einem Finger eine Linie ziehen, mit zweien die Ansicht verschieben": "– Traccia una linea con un dito, sposta la vista con due",
+"Dichte Palisaden, auch per Finger": "Palizzate senza varchi, anche con il dito",
+"Wandstücke, die sich nur über Eck berühren, schließen jetzt ohne Lücke. Am Tablet ziehst du die Palisade mit einem Finger als Linie.": "I tratti che si toccano solo ad angolo ora si chiudono senza varchi. Sul tablet tracci la palizzata come linea con un dito.",
+"Abwechslung im Gasthaus": "Varietà alla locanda",
+"Es bleiben nicht mehr jeden Abend dieselben hängen. Und im Infofenster steht beim Personal, wie viele Leute höchstens hier arbeiten können.": "Non sono più ogni sera gli stessi a fermarsi. E la finestra informativa mostra quante persone possono lavorare qui al massimo.",
+"Zugeteilt": "Assegnati"
 }

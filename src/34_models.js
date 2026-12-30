@@ -790,8 +790,8 @@ const Models = (() => {
         b.balcony(4.2, r.top + 0.1, 3.75, { flowers: 0xf2c230 });
         b.chimney(2.9, r.roofAt(2.9) - 0.5, -1.6, 1.9, { rate: 0.9 }); b.chimney(-2.8, r.roofAt(-2.8) - 0.5, 0.9, 1.6, { rate: 0.6 });
         turret(b, 0, r.ridge + 0.2, -0.6);
-        b.cyl('wood', 0.06, 0.08, 8.6, -5.25, -0.4, 4.25, { c: 0xd9d2c0, seg: 6 });
-        b.box('plain', 1.5, 0.42, 0.04, -4.45, 7.5, 4.25, { c: 0xf4f1e8 }); b.box('plain', 1.5, 0.42, 0.04, -4.45, 7.08, 4.25, { c: 0x3f77b8 });
+        b.cyl('wood', 0.06, 0.08, 8.6, -5.25, -0.4, 5.2, { c: 0xd9d2c0, seg: 6 });
+        b.box('plain', 1.5, 0.42, 0.04, -4.45, 7.5, 5.2, { c: 0xf4f1e8 }); b.box('plain', 1.5, 0.42, 0.04, -4.45, 7.08, 5.2, { c: 0x3f77b8 });
         b.stones(9, 9, 7, r.roofAt, 3);
         almProps(b);
       }],

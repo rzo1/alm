@@ -424,7 +424,7 @@
 "Turmwächter": "Guetteur",
 "Der Turmwächter sieht Gefahr früher kommen und schießt von oben weit ins Land. Ohne Munition wirft er Steine.": "Le guetteur voit venir le danger plus tôt et tire loin depuis sa tour. Sans munitions, il jette des pierres.",
 "Palisade": "Palissade",
-"Zugespitzte Stämme, dicht an dicht. Wandstücke stoßen lückenlos aneinander – mit gedrückter Maustaste ziehst du eine ganze Linie. Wölfe kommen nicht hinüber, Diebe suchen eine Lücke, Söldner müssen sich erst durchhacken. Vergiss das Tor nicht!": "Des troncs taillés en pointe, serrés l’un contre l’autre. Les pans se raccordent sans faille – glisse avec le bouton de la souris enfoncé pour tracer toute une ligne. Les loups ne passent pas, les voleurs cherchent une brèche, les mercenaires doivent d’abord s’y tailler un passage. N’oublie pas la porte !",
+"Zugespitzte Stämme, dicht an dicht. Wandstücke stoßen lückenlos aneinander – mit gedrückter Maustaste oder dem Finger ziehst du eine ganze Linie. Wölfe kommen nicht hinüber, Diebe suchen eine Lücke, Söldner müssen sich erst durchhacken. Vergiss das Tor nicht!": "Des troncs taillés en pointe, serrés l’un contre l’autre. Les pans se raccordent sans faille – glisse avec le bouton de la souris enfoncé ou avec le doigt pour tracer toute une ligne. Les loups ne passent pas, les voleurs cherchent une brèche, les mercenaires doivent d’abord s’y tailler un passage. N’oublie pas la porte !",
 "Palisadentor": "Porte de palissade",
 "Ein Tor in der Palisade: Deine Leute, das Vieh und der Händler gehen hindurch, Feinde nicht – sie müssen es erst einschlagen.": "Une porte dans la palissade : tes gens, le bétail et le marchand la franchissent, pas les ennemis – ils doivent d’abord l’enfoncer.",
 "Liegt verwundet am Boden": "Gît blessé au sol",
@@ -2246,7 +2246,6 @@
 "Der Händler bleibt heute aus: Im Tal ist selber nichts zu holen.": "Le marchand ne vient pas aujourd’hui : même dans la vallée, il n’y a plus rien.",
 "Über Nacht ist der Winter eingebrochen – Wochen zu früh!": "L’hiver est tombé en une nuit – des semaines trop tôt !",
 "Der Winter will nicht weichen: Es schneit weiter.": "L’hiver ne veut pas céder : il neige encore.",
-"Mäuse im Vorrat: {0} Proviant sind angefressen. Was im Vorratsspeicher liegt, ist vor ihnen sicher.": "Des souris dans la réserve : {0} provisions sont grignotées. Ce qui est au grenier à provisions est à l’abri.",
 "Die Dürre: Ein Funke genügt, und ein Dach steht in Flammen!": "La sécheresse : il suffit d’une étincelle pour qu’un toit s’embrase !",
 "Der Hunger treibt die Wölfe bis an die Häuser.": "La faim pousse les loups jusqu’aux maisons.",
 "Die Datei enthält keinen Spielstand.": "Le fichier ne contient pas de sauvegarde.",
@@ -6213,5 +6212,12 @@
 "Die Kamerafahrt am Ende einer Mission lässt sich überspringen: mit dem Knopf unten rechts, Esc, Leertaste oder Enter.": "Le survol à la fin d’une mission peut être passé : avec le bouton en bas à droite, Échap, Espace ou Entrée.",
 "Leiserer Bach": "Ruisseau plus discret",
 "Der Bach rauscht nur noch halb so laut und übertönt die anderen Geräusche nicht mehr.": "Le ruisseau est deux fois moins bruyant et ne couvre plus les autres sons.",
-"Überspringen ▸": "Passer ▸"
+"Überspringen ▸": "Passer ▸",
+"Mäuse im Vorrat! Angefressen: {0}. Was im Vorratsspeicher liegt, ist vor ihnen sicher.": "Des souris dans les réserves ! Rongé : {0}. Ce qui est dans le grenier est à l’abri.",
+"– Mit einem Finger eine Linie ziehen, mit zweien die Ansicht verschieben": "– Trace une ligne avec un doigt, déplace la vue avec deux",
+"Dichte Palisaden, auch per Finger": "Palissades sans faille, au doigt aussi",
+"Wandstücke, die sich nur über Eck berühren, schließen jetzt ohne Lücke. Am Tablet ziehst du die Palisade mit einem Finger als Linie.": "Les pans qui ne se touchent que par un angle se ferment désormais sans faille. Sur tablette, tu traces la palissade d’un doigt.",
+"Abwechslung im Gasthaus": "De la variété à l’auberge",
+"Es bleiben nicht mehr jeden Abend dieselben hängen. Und im Infofenster steht beim Personal, wie viele Leute höchstens hier arbeiten können.": "Ce ne sont plus chaque soir les mêmes qui s’attardent. Et la fenêtre d’info indique combien de personnes peuvent travailler ici au maximum.",
+"Zugeteilt": "Affectés"
 }

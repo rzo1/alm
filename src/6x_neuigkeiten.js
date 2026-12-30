@@ -7,6 +7,10 @@
 const Neuigkeiten = (() => {
   // d = Tag der Veröffentlichung, punkte = [Symbol, Titel, Text]
   const LISTE = [
+    { d: '2026-12-30', punkte: [
+      ['fo_pfosten', 'Dichte Palisaden, auch per Finger', 'Wandstücke, die sich nur über Eck berühren, schließen jetzt ohne Lücke. Am Tablet ziehst du die Palisade mit einem Finger als Linie.'],
+      ['pop', 'Abwechslung im Gasthaus', 'Es bleiben nicht mehr jeden Abend dieselben hängen. Und im Infofenster steht beim Personal, wie viele Leute höchstens hier arbeiten können.'],
+    ] },
     { d: '2026-12-29', punkte: [
       ['neu_pause', 'Abspann überspringen', 'Die Kamerafahrt am Ende einer Mission lässt sich überspringen: mit dem Knopf unten rechts, Esc, Leertaste oder Enter.'],
       ['fo_weg', 'Leiserer Bach', 'Der Bach rauscht nur noch halb so laut und übertönt die anderen Geräusche nicht mehr.'],

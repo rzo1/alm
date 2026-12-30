@@ -255,7 +255,7 @@ const UI = (() => {
   }
   function setPlacing(type, why, note) {
     show('#placebar', !!type); show('#buildbar', !type && bbUnlocked.length > 0);
-    if (type) $('#place-hint').innerHTML = `<b>${BUILDINGS[type].name}</b> ${why ? `<span class="bad">– ${why}</span>` : note ? `<span class="note">– ${note}</span>` : IS_TOUCH ? '– Tippe auf die Wiese, dann „Bauen“' : '– Klicken zum Bauen, Rechtsklick bricht ab'}`;
+    if (type) $('#place-hint').innerHTML = `<b>${BUILDINGS[type].name}</b> ${why ? `<span class="bad">– ${why}</span>` : note ? `<span class="note">– ${note}</span>` : IS_TOUCH ? (BUILDINGS[type].line ? '– Mit einem Finger eine Linie ziehen, mit zweien die Ansicht verschieben' : '– Tippe auf die Wiese, dann „Bauen“') : '– Klicken zum Bauen, Rechtsklick bricht ab'}`;
     document.querySelectorAll('.bbtn').forEach(b => b.classList.toggle('active', b.dataset.build === type));
   }
 
@@ -355,7 +355,8 @@ const UI = (() => {
     if (d.worker) {
       const crew = Sim.crewOf(b), want = Sim.staffOf(b), max = Sim.maxStaff(b); let h0 = h; h = '';
       h += crew.map(w => `<div class="row"><span>${Leute.beruf(b.type, w)}</span><b>${esc(w.name)}</b></div><div class="status">${esc(w.status)}</div>`).join('');
-      if (max > 1 || want === 0) h += `<div class="row"><span>${ic('pop')} Personal</span><div class="seg"><button data-act="staff-" ${want > 0 ? '' : 'disabled'}>−</button><button class="on" disabled>${crew.length} / ${want}</button><button data-act="staff+" ${want < max ? '' : 'disabled'}>+</button></div></div>`;
+      if (max > 1 || want === 0) h += `<div class="row"><span>${ic('pop')} Personal</span><div class="seg"><button data-act="staff-" ${want > 0 ? '' : 'disabled'}>−</button><button class="on" disabled>${crew.length} / ${max}</button><button data-act="staff+" ${want < max ? '' : 'disabled'}>+</button></div></div>`;   // besetzt / höchstens möglich
+      if (max > 1 && crew.length < want) h += `<div class="row sm"><span>Zugeteilt</span><b>${want}</b></div>`;
       if (want === 0) h += `<div class="status">Der Betrieb ruht – niemand ist zugeteilt.</div>`;
       else if (crew.length < want) h += `<div class="status bad">${crew.length ? 'Es fehlen Leute' : 'Kein Arbeiter frei'} – baue oder erweitere eine Wohnhütte, dann zieht jemand zu.</div>`;
       h = h0 + pg('leute', h);

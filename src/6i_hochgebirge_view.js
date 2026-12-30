@@ -252,7 +252,7 @@ const BergView = (() => {
   const pct = v => Math.round(v * 100) + ' %';
   function kreuzBlock(S) {
     const k = Sim.berg.kreuz(), Z = K.kreuz;
-    let h = `<div class="row big"><span>Gipfelkreuz am ${esc(k.name)}</span><b>${['noch keines', 'Balken werden gezimmert', `Balken ${k.balken} / ${k.von} oben`, 'wird aufgerichtet', 'steht – Weihe steht an', k.hp < 0.5 ? 'vom Blitz beschädigt' : 'geweiht'][k.st]}</b></div>`;
+    let h = `<div class="row"><span>Gipfelkreuz am ${esc(k.name)}</span><b>${['noch keines', 'Balken werden gezimmert', `Balken ${k.balken} / ${k.von} oben`, 'wird aufgerichtet', 'steht – Weihe steht an', k.hp < 0.5 ? 'vom Blitz beschädigt' : 'geweiht'][k.st]}</b></div>`;
     if (k.st > 0 && k.st < 5) h += UI.bar(k.progress * 100);
     if (k.st === 0) h += `<button class="btn gold wide" data-berg="kreuz" ${Object.keys(Z.cost).every(r => S.res[r] >= Z.cost[r]) ? '' : 'disabled'}>Gipfelkreuz stiften (${cost(Z.cost)})</button><div class="hint">Balken zimmern, ${Z.balken} Traglasten auf den Gipfel tragen, aufrichten, weihen. Das Kreuz hebt den Glauben (${Z.faith} %), den Ruf der Alm und lockt Gipfelgeher.</div>`;
     if (k.st === 4) h += `<button class="btn gold wide" data-berg="weihe">Kreuzweihe jetzt halten</button>`;

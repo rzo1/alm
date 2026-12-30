@@ -142,7 +142,7 @@ BUILDINGS.wachturm = { name: 'Wachturm', size: [4, 4], h: 8, cost: { bretter: 12
   desc: 'Der Turmwächter sieht Gefahr früher kommen und schießt von oben weit ins Land. Ohne Munition wirft er Steine.' };
 // Palisade: wall = sperrt alle Wege, gate = sperrt nur die Feinde, grid = rastet im Wegegitter ein, line = lässt sich als Linie ziehen
 BUILDINGS.palisade = { name: 'Palisade', size: [2, 2], h: 2.9, cost: { bretter: 1 }, buildTime: 3, small: true, wall: true, grid: true, line: true, fireproof: true,
-  desc: 'Zugespitzte Stämme, dicht an dicht. Wandstücke stoßen lückenlos aneinander – mit gedrückter Maustaste ziehst du eine ganze Linie. Wölfe kommen nicht hinüber, Diebe suchen eine Lücke, Söldner müssen sich erst durchhacken. Vergiss das Tor nicht!' };
+  desc: 'Zugespitzte Stämme, dicht an dicht. Wandstücke stoßen lückenlos aneinander – mit gedrückter Maustaste oder dem Finger ziehst du eine ganze Linie. Wölfe kommen nicht hinüber, Diebe suchen eine Lücke, Söldner müssen sich erst durchhacken. Vergiss das Tor nicht!' };
 BUILDINGS.tor = { name: 'Palisadentor', size: [2, 2], h: 3.3, cost: { bretter: 5 }, buildTime: 6, small: true, gate: true, grid: true, fireproof: true,
   desc: 'Ein Tor in der Palisade: Deine Leute, das Vieh und der Händler gehen hindurch, Feinde nicht – sie müssen es erst einschlagen.' };
 for (const k of ['waffenkammer', 'wachturm', 'palisade', 'tor']) if (!BUILD_ORDER.includes(k)) BUILD_ORDER.push(k);
@@ -851,6 +851,11 @@ Sim.kampf = (() => {
 
   // ------------------------------- Palisade --------------------------------
   const isBar = b => { const d = BUILDINGS[b.type]; return !!(d && (d.wall || d.gate)); };
+  // Schräge Nachbarn, zwischen denen sonst ein Spalt klaffte: Für die Wege ist die Ecke dicht (niemand geht schräg durch), also schließt die Ansicht sie auch
+  function wallCorners(b) {
+    const C = X.CELL, nb = (dx, dz) => { const id = X.wallAt(b.x + dx * C, b.z + dz * C); return !!id && id !== b.id; };
+    return [[1, 1], [1, -1], [-1, 1], [-1, -1]].filter(d => nb(d[0], d[1]) && !nb(d[0], 0) && !nb(0, d[1]));
+  }
   // Lückenlose Linie von Rasterpunkt zu Rasterpunkt (Nachbarn teilen immer eine Kante – keine diagonalen Schlupflöcher)
   function wallLine(x0, z0, x1, z1) {
     const C = X.CELL; let x = X.snap(x0), z = X.snap(z0); const ex = X.snap(x1), ez = X.snap(z1);
@@ -1126,7 +1131,7 @@ Sim.kampf = (() => {
   return { spawn, muster, dismiss, order, foes: () => Sim.S.foes, threat: () => Sim.S.foes.length > 0, pending: () => Sim.S.kampf.pending,
     wehr: () => Sim.S.agents.filter(isWehr), isWehr, hpOf: hpA, weaponOf, meleeFor, eligible, hurtAgent, hurtFoe, hasArmory, towerManned,
     nearFire: (x, z) => { refreshFires(); return nearFire(x, z); },
-    sight, cover, hiding: () => Sim.S.agents.filter(isHiding), isHiding, jobOf, wallLine, buildLine, enclosed, gateBlock, toGate, locked: () => !!Sim.S.kampf.locked,
+    sight, cover, hiding: () => Sim.S.agents.filter(isHiding), isHiding, jobOf, wallLine, buildLine, wallCorners, enclosed, gateBlock, toGate, locked: () => !!Sim.S.kampf.locked,
     alarm, allClear, alarmed, setSturm, towerAlert, roster, lures: LURES, shootEagle, warners: WARNERS, towerLead, signalLit,
     kinds: KINDS, defOf, ai: { moveTo, foeTo, fight, attacker, nearestAgent, nearestFoe, exitPath, face, breach, approach, canTarget, alive } };
 })();

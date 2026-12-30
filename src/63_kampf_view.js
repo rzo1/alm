@@ -16,7 +16,7 @@
 //   Streife:  Wehrleute auswählen, dann P oder „Streife festlegen“: Wegpunkte anklicken/antippen, Rechtsklick, Doppelklick oder „Fertig“ schließt ab,
 //             Esc bricht ab. Vorgefertigte Wege per Knopf (Um die Alm, Am Waldrand, Zur Weide, An der Palisade). Schichtplan, Späher, Ablösung im
 //             Auswahlfenster und in der Wehr-Übersicht. Der Weg ist sichtbar, solange die Streife ausgewählt ist (Einstellung „Streifen zeigen“: immer).
-//   Palisade: Wandstück wählen und mit gedrückter linker Maustaste eine Linie ziehen (Klick = ein Stück); auf Touch Stück für Stück.
+//   Palisade: Wandstück wählen und mit gedrückter linker Maustaste eine Linie ziehen (Klick = ein Stück); auf Touch zieht ein Finger die Linie, zwei verschieben die Ansicht.
 //
 // Feindarten: Aussehen und Texte kommen aus BALANCE.kampf.foes[kind] (model, look, weapon, plural, sub, states); eigene Modelle meldet ein
 // Modul mit KampfView.models.name = seed => ({ root, body, legs, head, tail, t, quad: true }) an. Unbekannte Arten erscheinen als Gestalt im Diebsgewand.
@@ -621,7 +621,7 @@ const KampfView = (() => {
   const L_LEAN = [0.07, 0.24, 0.42, 0.55], L_GONE = [0, 0, 0.24, 0.62], L_BROKE = [0, 0.34, 0.66, 1];
   function rebuildWalls(S) {
     wallsDirty = false; wallsBusy = false;
-    const walls = S.buildings.filter(b => BUILDINGS[b.type].wall && !(b.lvl > 0)), need = walls.length * 12;   // gemauerte Stücke (Ausbaustufe) zeichnet 6t_stein_view.js
+    const walls = S.buildings.filter(b => BUILDINGS[b.type].wall && !(b.lvl > 0)), need = walls.length * 17;   // gemauerte Stücke (Ausbaustufe) zeichnet 6t_stein_view.js
     if (!walls.length) { if (logs) logs.count = 0; return; }
     if (!logs || logCap < need) { if (logs) { Gfx.scene.remove(logs); logs.dispose(); } logCap = Math.ceil(need / 512) * 512 + 512; logs = logMesh(logCap); }
     const X = Sim.X, C = X.CELL; let n = 0;
@@ -630,9 +630,11 @@ const KampfView = (() => {
       const o = Gfx.buildingObj(b.id); if (o && o.g.visible) o.g.visible = false;   // das Einzelmodell dient nur als Vorschau
       const nb = (dx, dz) => { const id = X.wallAt(b.x + dx, b.z + dz); return !!id && id !== b.id; };
       let dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(d => nb(d[0] * C, d[1] * C));
-      if (!dirs.length) dirs = b.rot & 1 ? [[0, 1], [0, -1]] : [[1, 0], [-1, 0]];
-      else if (dirs.length === 1) dirs.push([-dirs[0][0], -dirs[0][1]]);   // Endstück: füllt seine Zelle ganz
+      const eck = kf.wallCorners(b);
+      if (!dirs.length && !eck.length) dirs = b.rot & 1 ? [[0, 1], [0, -1]] : [[1, 0], [-1, 0]];
+      else if (dirs.length === 1 && !eck.length) dirs.push([-dirs[0][0], -dirs[0][1]]);   // Endstück: füllt seine Zelle ganz
       const pts = [[0, 0]]; for (const d of dirs) for (const r of [0.4, 0.8]) pts.push([d[0] * r, d[1] * r]);
+      for (const d of eck) for (const r of d[0] > 0 ? [0.33, 0.67, 1] : [0.33, 0.67]) pts.push([d[0] * r, d[1] * r]);   // schräg bis zur gemeinsamen Ecke
       const hp = Sim.hpOf(b), sg = stage(hp), pr = b.prog < 1 ? 0.04 + 0.96 * b.prog : 1; if (b.prog < 1) wallsBusy = true;
       for (const p of pts) {
         const x = b.x + p[0], z = b.z + p[1], h = rnd(x, z), h2 = (h * 17.31) % 1;
@@ -644,7 +646,7 @@ const KampfView = (() => {
         logs.setMatrixAt(n, dummy.matrix); logs.setColorAt(n, tint.setHex(0x8a6a48).multiplyScalar((0.85 + 0.4 * h) * (broke ? 0.72 : 1 - 0.1 * sg))); n++;
       }
       for (let i = 0; i < sg && b.prog >= 1; i++) {   // herausgebrochene Stämme liegen beiderseits der Wand
-        const d = dirs[0], h = rnd(b.x + i * 3.1, b.z - i * 1.7), side = i & 1 ? 1 : -1, off = 0.75 + 0.55 * h, al = (h - 0.5) * 1.3;
+        const d = dirs[0] || eck[0], h = rnd(b.x + i * 3.1, b.z - i * 1.7), side = i & 1 ? 1 : -1, off = 0.75 + 0.55 * h, al = (h - 0.5) * 1.3;
         const x = b.x - d[1] * off * side + d[0] * al, z = b.z + d[0] * off * side + d[1] * al;
         dummy.position.set(x, Terrain.h(x, z) + 0.17, z); dummy.rotation.set(Math.PI / 2 - 0.04, 0, Math.atan2(d[1], d[0]) + (h - 0.5) * 1.6 + 1.57); dummy.scale.set(1, 0.4 + 0.3 * h, 1); dummy.updateMatrix();
         logs.setMatrixAt(n, dummy.matrix); logs.setColorAt(n, tint.setHex(0x8a6a48).multiplyScalar(0.7 + 0.3 * h)); n++;
@@ -785,9 +787,9 @@ const KampfView = (() => {
       if (touch && cur.length && (!hit || hit.kind === 'foe' || hit.kind === 'eagle')) return orderAt(sx, sy, hit);
       return false;
     });
-    // Palisade: mit gedrückter linker Taste eine Linie ziehen (Kosten je Stück); ein Klick ohne Ziehen setzt wie gewohnt ein Stück
+    // Palisade: mit gedrückter linker Taste oder einem Finger eine Linie ziehen (Kosten je Stück); ein Klick ohne Ziehen setzt wie gewohnt ein Stück
     G.hooks.drag.push(e => {
-      const p = G.placing; if (!p || !BUILDINGS[p.type].line || e.pointerType === 'touch' || e.button !== 0) return null;
+      const p = G.placing; if (!p || !BUILDINGS[p.type].line || e.button !== 0) return null;
       const g0 = Gfx.groundAt(e.clientX, e.clientY); if (!g0) return null;
       const type = p.type; let g1 = g0;
       return {

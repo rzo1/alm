@@ -424,7 +424,7 @@
 "Turmwächter": "Turmwächter",
 "Der Turmwächter sieht Gefahr früher kommen und schießt von oben weit ins Land. Ohne Munition wirft er Steine.": "Dr Turmwächter gseht Gfahr früecher cho und schiesst vo obe wit is Land. Ohni Munition rüert er Steine.",
 "Palisade": "Palisade",
-"Zugespitzte Stämme, dicht an dicht. Wandstücke stoßen lückenlos aneinander – mit gedrückter Maustaste ziehst du eine ganze Linie. Wölfe kommen nicht hinüber, Diebe suchen eine Lücke, Söldner müssen sich erst durchhacken. Vergiss das Tor nicht!": "Zuegspitzti Stämm, dicht a dicht. Wandstück stosse ohni Lücke anenand – mit drückter Muustaschte ziehsch e ganzi Linie. Wölf chöme nid drüber, Diebe sueche e Lücke, Söldner müesse sich zersch dürehacke. Vergiss ds Tor nid!",
+"Zugespitzte Stämme, dicht an dicht. Wandstücke stoßen lückenlos aneinander – mit gedrückter Maustaste oder dem Finger ziehst du eine ganze Linie. Wölfe kommen nicht hinüber, Diebe suchen eine Lücke, Söldner müssen sich erst durchhacken. Vergiss das Tor nicht!": "Zuegspitzti Stämm, dicht a dicht. Wandstück stosse ohni Lücke anenand – mit drückter Muustaschte oder em Finger ziehsch e ganzi Linie. Wölf chöme nid drüber, Diebe sueche e Lücke, Söldner müesse sich zersch dürehacke. Vergiss ds Tor nid!",
 "Palisadentor": "Palisadetor",
 "Ein Tor in der Palisade: Deine Leute, das Vieh und der Händler gehen hindurch, Feinde nicht – sie müssen es erst einschlagen.": "Es Tor i dr Palisade: Dini Lüt, ds Veh und dr Händler chöme düre, Finde nid – die müesse's zersch iischla.",
 "Liegt verwundet am Boden": "Ligt verwundet am Bode",
@@ -2246,7 +2246,6 @@
 "Der Händler bleibt heute aus: Im Tal ist selber nichts zu holen.": "Dr Händler blibt hütt us: Im Tal git's sälber nüt z hole.",
 "Über Nacht ist der Winter eingebrochen – Wochen zu früh!": "Über Nacht isch dr Winter iibroche – Wuche z früech!",
 "Der Winter will nicht weichen: Es schneit weiter.": "Dr Winter wott nid ga: Es schneit witer.",
-"Mäuse im Vorrat: {0} Proviant sind angefressen. Was im Vorratsspeicher liegt, ist vor ihnen sicher.": "Müüs im Vorrat: {0} Proviant si aagfrässe. Was im Vorratsspiicher ligt, isch vor ine sicher.",
 "Die Dürre: Ein Funke genügt, und ein Dach steht in Flammen!": "D Dürri: Ei Funke längt, und es Dach steit i Flamme!",
 "Der Hunger treibt die Wölfe bis an die Häuser.": "Dr Hunger tribt d Wölf bis a d Hüser.",
 "Die Datei enthält keinen Spielstand.": "I dr Datei het's ke Spielstand.",
@@ -6213,5 +6212,12 @@
 "Die Kamerafahrt am Ende einer Mission lässt sich überspringen: mit dem Knopf unten rechts, Esc, Leertaste oder Enter.": "D Kamerafahrt am Schluss vo ere Mission chasch überspringe: mit em Chnopf unde rächts, Esc, Leertaste oder Enter.",
 "Leiserer Bach": "Liislere Bach",
 "Der Bach rauscht nur noch halb so laut und übertönt die anderen Geräusche nicht mehr.": "De Bach ruuscht nur no halb so luut und übertönt di andere Grüüsch nüme.",
-"Überspringen ▸": "Überspringe ▸"
+"Überspringen ▸": "Überspringe ▸",
+"Mäuse im Vorrat! Angefressen: {0}. Was im Vorratsspeicher liegt, ist vor ihnen sicher.": "Müüs im Vorrat! Aagfrässe: {0}. Was im Vorratsspycher ligt, isch vor ihne sicher.",
+"– Mit einem Finger eine Linie ziehen, mit zweien die Ansicht verschieben": "– Mit eim Finger e Linie zieh, mit zwöine d Aasicht verschiebe",
+"Dichte Palisaden, auch per Finger": "Dichti Palisade, ou mit em Finger",
+"Wandstücke, die sich nur über Eck berühren, schließen jetzt ohne Lücke. Am Tablet ziehst du die Palisade mit einem Finger als Linie.": "Wandstück, wo sich nume über Egg berüehre, schliesse jetz ohni Lücke. Am Tablet ziehsch d Palisade mit eim Finger als Linie.",
+"Abwechslung im Gasthaus": "Abwächslig im Gasthuus",
+"Es bleiben nicht mehr jeden Abend dieselben hängen. Und im Infofenster steht beim Personal, wie viele Leute höchstens hier arbeiten können.": "Es blybe nümme jede Abe di glyche hocke. Und im Infofänschter steit bim Personal, wie vil Lüt höchschtens hie chöi schaffe.",
+"Zugeteilt": "Zueteilt"
 }

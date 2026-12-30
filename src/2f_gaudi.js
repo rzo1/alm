@@ -46,7 +46,7 @@
 //       gaudi.note.<note> (Feste je Wertung), gaudi.best (höchste Bewertung), gaudi.gaeste, earned.fest, gaudi.ausgaben, gaudi.musikanten, gaudi.kater, gaudi.abende, gaudi.stufe,
 //       gaudi.frischler, produced.schnaps, ausgeschenkt.schnaps (Gasthaus), gaudi.schnaps (bei Festen getrunken)
 //
-// Zustand (JSON):  S.gaudi = { clock, plan, fest, leut: [], kater: { id: 0…1 }, gewohnt, schlendrian, stufe, best, tief, last, grossS, grossDay,
+// Zustand (JSON):  S.gaudi = { clock, plan, fest, leut: [], kater: { id: 0…1 }, gewohnt, schlendrian, stufe, best, tief, last, grossS, grossDay, dran: { id: letzter Abend im Gasthaus },
 //                              night, hired, laut (Tag, an dem es spät laut war), musik (Tag mit Unterhaltung), fr (Zähler Sommerfrischler), seq }
 //                    freude = Festfreude (Punkte Zufriedenheit, klingt über Tage ab)
 //   Fest:      { id, art, day, von, dauer, phase, b (Ort), vk, opt, paid, h (Spielstunden seit Beginn), acc, tafel, schn, holz, kasse, kamen, mus }
@@ -129,6 +129,8 @@ NAMES.musikant = ['Bartl', 'Kilian', 'Wolferl', 'Sepperl', 'Lois', 'Hartl', 'Naz
 
   // ------------------------------- Talente ---------------------------------
   const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
+  // 0…1 aus einem Text, gut durchgemischt: hash allein ordnet Texte, die sich nur am Ende unterscheiden, immer gleich
+  const zufall = s => { let h = hash(s); h = Math.imul(h ^ h >>> 16, 0x45d9f3b); h = Math.imul(h ^ h >>> 16, 0x45d9f3b); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
   const INSTR = Object.keys(G.instr);
   function talent(a) {
     if (!a) return null;
@@ -591,7 +593,11 @@ NAMES.musikant = ['Bartl', 'Kilian', 'Wolferl', 'Sepperl', 'Lois', 'Hartl', 'Naz
     const inn = S.buildings.find(b => b.type === 'wirtshaus' && Sim.usable(b));
     if (inn && g.schlendrian >= G.hocker && !(g.fest && g.fest.phase === 'fest') && !danger(S)) {
       const pool = S.agents.filter(a => can(a) && a.base !== 'vroni'), n = Math.min(pool.length, Math.ceil(g.schlendrian * residents(S).length * 0.3)), names = [];
-      for (const a of pool.sort((p, q) => hash(p.name + S.day) - hash(q.name + S.day)).slice(0, n)) {
+      // Jeden Abend neu gelost; wer an den letzten beiden Abenden dabei war, kommt erst wieder dran, wenn sonst niemand mehr da ist
+      const dran = g.dran || (g.dran = {}), los = a => (S.day - (dran[a.id] || -9) <= 2 ? 2 : 0) + zufall(S.day + '|' + a.name);
+      for (const id in dran) if (S.day - dran[id] > 2) delete dran[id];
+      for (const a of pool.map(a => [los(a), a]).sort((p, q) => p[0] - q[0]).slice(0, n).map(p => p[1])) {
+        dran[a.id] = S.day;
         const sn = (S.res.schnaps || 0) >= 1; if (sn) { S.res.schnaps -= 1; Sim.addStat('gaudi.schnaps', 1); }
         give(a, { r: 'hocker', b: inn.id, sn }); names.push(a.name);
       }

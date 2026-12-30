@@ -60,8 +60,8 @@
     b.box('metal', 0.04, 0.3, 0.04, 0, r.ridge - 0.6, 3.5, { c: 0x2a2a2c });
     b.cyl('metal', 0.14, 0.3, 0.42, 0, r.ridge - 1.0, 3.5, { c: 0xc9a23a, seg: 10 });
     // Fahnenmast (weiß-blau)
-    b.cyl('wood', 0.05, 0.07, 7.2, -3.75, -0.4, 2.85, { c: 0xd9d2c0, seg: 6 });
-    b.box('plain', 1.3, 0.36, 0.04, -3.05, 6.04, 2.85, { c: 0xf4f1e8 }); b.box('plain', 1.3, 0.36, 0.04, -3.05, 5.68, 2.85, { c: 0x3f77b8 });
+    b.cyl('wood', 0.05, 0.07, 7.2, -3.75, -0.4, 3.75, { c: 0xd9d2c0, seg: 6 });
+    b.box('plain', 1.3, 0.36, 0.04, -3.05, 6.04, 3.75, { c: 0xf4f1e8 }); b.box('plain', 1.3, 0.36, 0.04, -3.05, 5.68, 3.75, { c: 0x3f77b8 });
     // Lager und Handelsplatz: Fässer, Kisten, Milchkannen, Bank
     b.barrel(-2.9, 0, 3.4); b.barrel(-2.25, 0, 3.6, 0.85);
     b.box('wood', 0.8, 0.6, 0.8, 3.4, 0, 3.4, { c: 0x8a6a45, ry: 0.3 }); b.box('wood', 0.65, 0.5, 0.65, 3.45, 0.6, 3.38, { c: 0x77583a, ry: -0.2 });

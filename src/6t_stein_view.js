@@ -269,7 +269,7 @@
     if (!n) { if (B.im) { B.im.count = 0; B.im.visible = false; } return; }
     if (!B.im || B.cap < n) { free(B.im); B.cap = Math.ceil(n / 64) * 64 + 64; B.im = inst(B.fn, B.cap); }
     for (let i = 0; i < n; i++) {
-      const q = B.rec[i]; dummy.position.set(q[0], q[1], q[2]); dummy.rotation.set(0, q[3], 0); dummy.scale.set(q[5], q[4], q[5]); dummy.updateMatrix();
+      const q = B.rec[i]; dummy.position.set(q[0], q[1], q[2]); dummy.rotation.set(0, q[3], 0); dummy.scale.set(q[7] || q[5], q[4], q[5]); dummy.updateMatrix();
       B.im.setMatrixAt(i, dummy.matrix); B.im.setColorAt(i, tint.setScalar(q[6]));
     }
     B.im.count = n; B.im.visible = true; B.im.instanceMatrix.needsUpdate = true; if (B.im.instanceColor) B.im.instanceColor.needsUpdate = true; B.rec.length = 0;
@@ -288,12 +288,14 @@
       const h = Math.abs(Math.sin(b.x * 12.9898 + b.z * 78.233) * 43758.5453) % 1, col = (0.9 + 0.2 * h) * (1 - 0.07 * sg);
       const nb = (dx, dz) => { const id = X.wallAt(b.x + dx, b.z + dz); return !!id && id !== b.id; };
       let dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(d => nb(d[0] * CL, d[1] * CL));
-      if (!dirs.length) dirs = b.rot & 1 ? [[0, 1], [0, -1]] : [[1, 0], [-1, 0]];
-      else if (dirs.length === 1) dirs.push([-dirs[0][0], -dirs[0][1]]);   // Endstück: füllt seine Zelle ganz
+      const eck = Sim.kampf.wallCorners(b);   // schräge Nachbarn: Arm bis zur gemeinsamen Ecke
+      if (!dirs.length && !eck.length) dirs = b.rot & 1 ? [[0, 1], [0, -1]] : [[1, 0], [-1, 0]];
+      else if (dirs.length === 1 && !eck.length) dirs.push([-dirs[0][0], -dirs[0][1]]);   // Endstück: füllt seine Zelle ganz
       for (const d of dirs) BAT.arm[sg].rec.push([b.x, y, b.z, Math.atan2(-d[1], d[0]), sy * (sg === 3 ? 0.8 + 0.5 * h : 1), 1, col]);
+      for (const d of eck) BAT.arm[sg].rec.push([b.x, y, b.z, Math.atan2(-d[1], d[0]), sy * (sg === 3 ? 0.8 + 0.5 * h : 1), 1, col, 1.42]);
       BAT.core[sg].rec.push([b.x, y, b.z, 0, sy, 1, col * 0.96]);
       if (sg) {   // Trümmer beiderseits (angeschlagen: nur auf einer Seite), auf Höhe des Geländes daneben
-        const d = dirs[0], a0 = Math.atan2(-d[1], d[0]);
+        const d = dirs[0] || eck[0], a0 = Math.atan2(-d[1], d[0]);
         for (const s of sg === 1 ? [h < 0.5 ? 1 : -1] : [1, -1]) BAT.rub.rec.push([b.x, Terrain.h(b.x - d[1] * 0.9 * s, b.z + d[0] * 0.9 * s), b.z, s > 0 ? a0 : a0 + Math.PI, [0, 0.75, 1, 1.3][sg], [0, 0.8, 1, 1.12][sg], 0.92 + 0.16 * h]);
       }
     }

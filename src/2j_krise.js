@@ -1123,8 +1123,8 @@ if (BALANCE.kampf) {
       if (S.season === 'herbst' && S.seasonDay === SEASONS.herbst.days - 1) report(S, Y);
       // Mäuse gehen an alles, was offen liegt
       if ((S.season === 'herbst' || S.season === 'winter') && Sim.diff('spoil') > 0) {
-        let lost = 0; for (const k of ['proviant', 'mehl']) { const n = Math.floor((S.res[k] || 0) * K.maeuse * Sim.diff('spoil')); if (n > 0) { S.res[k] -= n; lost += n; } }
-        if (lost) { Sim.addStat('krise.maeuse', lost); if (!Y.told.maus || lost >= 4) { Y.told.maus = 1; toast(`Mäuse im Vorrat: ${lost} Proviant sind angefressen. Was im Vorratsspeicher liegt, ist vor ihnen sicher.`, 'warn'); } }
+        let lost = 0; const was = []; for (const k of ['proviant', 'mehl']) { const n = Math.floor((S.res[k] || 0) * K.maeuse * Sim.diff('spoil')); if (n > 0) { S.res[k] -= n; lost += n; was.push(`${n} ${RES[k].name}`); } }
+        if (lost) { Sim.addStat('krise.maeuse', lost); if (!Y.told.maus || lost >= 4) { Y.told.maus = 1; toast(`Mäuse im Vorrat! Angefressen: ${was.join(', ')}. Was im Vorratsspeicher liegt, ist vor ihnen sicher.`, 'warn'); } }
       }
       if (S.mode === 'endless') {
         if (faktor('brand') > 1 && Sim.events && !Sim.events.busy() && S.weather.rain < 0.1 && Math.random() < 0.07 * (faktor('brand') - 1) * Sim.diff('krise')) {

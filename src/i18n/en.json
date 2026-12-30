@@ -424,7 +424,7 @@
 "Turmwächter": "Tower guard",
 "Der Turmwächter sieht Gefahr früher kommen und schießt von oben weit ins Land. Ohne Munition wirft er Steine.": "The tower guard spots danger earlier and shoots far across the land from above. Without ammunition he throws stones.",
 "Palisade": "Palisade",
-"Zugespitzte Stämme, dicht an dicht. Wandstücke stoßen lückenlos aneinander – mit gedrückter Maustaste ziehst du eine ganze Linie. Wölfe kommen nicht hinüber, Diebe suchen eine Lücke, Söldner müssen sich erst durchhacken. Vergiss das Tor nicht!": "Sharpened logs, set tight together. Wall sections join up without gaps – hold down the mouse button to draw a whole line. Wolves can’t get over it, thieves look for a gap, mercenaries have to hack their way through. Don’t forget the gate!",
+"Zugespitzte Stämme, dicht an dicht. Wandstücke stoßen lückenlos aneinander – mit gedrückter Maustaste oder dem Finger ziehst du eine ganze Linie. Wölfe kommen nicht hinüber, Diebe suchen eine Lücke, Söldner müssen sich erst durchhacken. Vergiss das Tor nicht!": "Sharpened logs, set tight together. Wall sections join up without gaps – hold down the mouse button or use your finger to draw a whole line. Wolves can’t get over it, thieves look for a gap, mercenaries have to hack their way through. Don’t forget the gate!",
 "Palisadentor": "Palisade Gate",
 "Ein Tor in der Palisade: Deine Leute, das Vieh und der Händler gehen hindurch, Feinde nicht – sie müssen es erst einschlagen.": "A gate in the palisade: your people, the cattle and the trader can pass through, enemies can’t – they have to break it down first.",
 "Liegt verwundet am Boden": "Lying wounded on the ground",
@@ -2246,7 +2246,6 @@
 "Der Händler bleibt heute aus: Im Tal ist selber nichts zu holen.": "The trader isn’t coming today: there’s nothing to be had even in the valley.",
 "Über Nacht ist der Winter eingebrochen – Wochen zu früh!": "Winter has struck overnight – weeks too early!",
 "Der Winter will nicht weichen: Es schneit weiter.": "Winter won’t let go: it keeps on snowing.",
-"Mäuse im Vorrat: {0} Proviant sind angefressen. Was im Vorratsspeicher liegt, ist vor ihnen sicher.": "Mice in the stores: {0} provisions have been gnawed. What’s in the granary is safe from them.",
 "Die Dürre: Ein Funke genügt, und ein Dach steht in Flammen!": "The drought: a single spark and a roof is in flames!",
 "Der Hunger treibt die Wölfe bis an die Häuser.": "Hunger is driving the wolves right up to the houses.",
 "Die Datei enthält keinen Spielstand.": "The file contains no saved game.",
@@ -6213,5 +6212,12 @@
 "Die Kamerafahrt am Ende einer Mission lässt sich überspringen: mit dem Knopf unten rechts, Esc, Leertaste oder Enter.": "You can skip the camera flight at the end of a mission: with the button at the bottom right, Esc, space or Enter.",
 "Leiserer Bach": "Quieter stream",
 "Der Bach rauscht nur noch halb so laut und übertönt die anderen Geräusche nicht mehr.": "The stream is only half as loud and no longer drowns out the other sounds.",
-"Überspringen ▸": "Skip ▸"
+"Überspringen ▸": "Skip ▸",
+"Mäuse im Vorrat! Angefressen: {0}. Was im Vorratsspeicher liegt, ist vor ihnen sicher.": "Mice in the stores! Gnawed: {0}. What’s in the granary is safe from them.",
+"– Mit einem Finger eine Linie ziehen, mit zweien die Ansicht verschieben": "– Draw a line with one finger, move the view with two",
+"Dichte Palisaden, auch per Finger": "Tight palisades, by finger too",
+"Wandstücke, die sich nur über Eck berühren, schließen jetzt ohne Lücke. Am Tablet ziehst du die Palisade mit einem Finger als Linie.": "Wall sections that only touch at a corner now close without a gap. On a tablet you draw the palisade as a line with one finger.",
+"Abwechslung im Gasthaus": "Variety at the inn",
+"Es bleiben nicht mehr jeden Abend dieselben hängen. Und im Infofenster steht beim Personal, wie viele Leute höchstens hier arbeiten können.": "It is no longer the same people who stay on every evening. And the info window now shows how many staff a building can have at most.",
+"Zugeteilt": "Assigned"
 }

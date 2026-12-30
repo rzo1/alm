@@ -883,3 +883,12 @@ test('Adler: wer ein Gewehr führt, kann ihn verscheuchen oder herunterholen', (
     assert.ok(t.run(60, () => t.S().res.munition < 20) >= 0, 'der Turmwächter schießt auf den Adler');
   } finally { Math.random = real; }
 });
+
+test('Palisade: Wandstücke, die sich nur über Eck berühren, gelten als dichte Ecke – die Ansicht schließt sie (#45)', () => {
+  const g = boot(start({ clock: 11, knechte: 0 })), K = g.Sim.kampf, o = { free: true, instant: true };
+  let p = null; for (let r = 14; r < 60 && !p; r += 2) for (let a = 0; a < 6.2 && !p; a += 0.3) { const x = Math.round(Math.cos(a) * r / 2) * 2, z = Math.round(Math.sin(a) * r / 2) * 2; if ([[0, 0], [2, 2], [2, 0], [0, 2]].every(d => g.Sim.canPlace('palisade', x + d[0], z + d[1], 0, o).ok)) p = [x, z]; }
+  assert.ok(p, 'freier Platz');
+  const a = g.Sim.place('palisade', p[0], p[1], 0, o), b = g.Sim.place('palisade', p[0] + 2, p[1] + 2, 0, o);
+  const D = q => JSON.stringify(K.wallCorners(q)); assert.equal(D(a), '[[1,1]]'); assert.equal(D(b), '[[-1,-1]]');
+  g.Sim.place('palisade', p[0] + 2, p[1], 0, o); assert.equal(D(a), '[]', 'mit Eckstück schließt die Reihe gerade'); assert.equal(D(b), '[]');
+});

@@ -515,3 +515,16 @@ test('Zusammenspiel: Feuer-Runde weicht dem Fest, Wanderer am Abend freuen sich 
   // die Werkzeuge kennen das Modul
   for (const f of ['dauerlauf.mjs', 'chaos.mjs']) assert.match(readFileSync(new URL('../' + f, import.meta.url), 'utf8'), /gaudi/);
 });
+
+test('Schlendrian: Es bleiben nicht jeden Abend dieselben im Gasthaus hängen (#42)', () => {
+  const g = alm({ clock: 19.5 }), S = g.S(), wer = [];
+  for (let d = 0; d < 6; d++) {
+    g.G.setGewohnt(5); g.run(600, () => g.G.moral().schlendrian > 0.6);
+    S.clock = 20.5; if (g.run(120, () => festler(g, 'hocker').length > 0) < 0) continue;
+    wer.push(festler(g, 'hocker').map(a => a.id).sort().join());
+    g.run(900, () => S.clock > 12 && S.clock < 13);
+  }
+  assert.ok(wer.length >= 4, 'an mehreren Abenden: ' + wer.length);
+  for (let i = 1; i < wer.length; i++) assert.notEqual(wer[i], wer[i - 1], 'zwei Abende nacheinander dieselben: ' + wer.join(' | '));
+  assert.ok(new Set(wer.join().split(',')).size >= 3, 'mehrere Leute kommen dran: ' + wer.join(' | '));
+});
