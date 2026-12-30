@@ -8,6 +8,8 @@ const Neuigkeiten = (() => {
   // d = Tag der Veröffentlichung, punkte = [Symbol, Titel, Text]
   const LISTE = [
     { d: '2026-12-30', punkte: [
+      ['gewehr', 'Musik bei Gefahr', 'Drei kurze Motive kündigen an, was droht: Unwetter, Wölfe oder Banden. Der Ländler schweigt solange. Laut oder leise stellst du sie mit dem Musikregler.'],
+      ['storm', 'Wetter im Endlosspiel', 'Im Endlosspiel blieb das Wetter oft für immer schön. Jetzt gibt es dort Wolken, Regen und Gewitter, auch in bestehenden Spielständen.'],
       ['fo_pfosten', 'Dichte Palisaden, auch per Finger', 'Wandstücke, die sich nur über Eck berühren, schließen jetzt ohne Lücke. Am Tablet ziehst du die Palisade mit einem Finger als Linie.'],
       ['pop', 'Abwechslung im Gasthaus', 'Es bleiben nicht mehr jeden Abend dieselben hängen. Und im Infofenster steht beim Personal, wie viele Leute höchstens hier arbeiten können.'],
     ] },

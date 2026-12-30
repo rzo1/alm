@@ -46,7 +46,9 @@ const Game = (() => {
     if (first) { Cam.fade = 0; go(); } else transition(go);
   }
   function transition(fn) { Cam.tfade = 0; setTimeout(() => { fn(); Cam.tfade = 1; }, 650); }
-  function enterGame() { simBad = simHalt = false; simErr = 0; guardTold = 0; Cam.orbit = null; Cam.cine = null; Cam.lift = Cam.tlift = 0; UI.hideMenu(); UI.showHUD(true); state = 'game'; speed = 1; saveT = 30; UI.setBuildList(Sim.S.unlocked); }
+  // Neue Endlosspiele beginnen mit schönem Wetter; ohne Frist bliebe es für immer dabei (weder Regen noch Gewitter). Hilft auch älteren Spielständen.
+  function wetterUhr() { const S = Sim.S, w = S.weather; if (S.mode === 'endless' && !w.then && w.t > 1e6) w.t = 200; }
+  function enterGame() { wetterUhr(); simBad = simHalt = false; simErr = 0; guardTold = 0; Cam.orbit = null; Cam.cine = null; Cam.lift = Cam.tlift = 0; UI.hideMenu(); UI.showHUD(true); state = 'game'; speed = 1; saveT = 30; UI.setBuildList(Sim.S.unlocked); }
   const startTutorial = () => startMission('tutorial');
   function startMission(id, opt) {
     let m = MISSIONS[id]; if (!m || id === 'menu') return;
@@ -412,4 +414,4 @@ const Game = (() => {
   };
   return { exportSave, importSave, dev, startMission, hooks: HOOKS, canvas, get speed() { return speed; }, get state() { return state; }, startTutorial, startMenu, save, setSpeed, get simBad() { return simBad; }, get simHalt() { return simHalt; }, startPlacing, confirmPlacing, outro, get placing() { return placing; } };
 })();
-window.ALM = { Game, Sim, Gfx, UI, Tutorial, Sound, Terrain, World, MISSIONS, BUILDINGS, BALANCE, Bus, Almanach, WaldView };
+window.ALM = { Game, Sim, Gfx, UI, Tutorial, Sound, Terrain, World, MISSIONS, BUILDINGS, BALANCE, Bus, Almanach, WaldView, Motive };

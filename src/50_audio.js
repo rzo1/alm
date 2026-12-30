@@ -4,7 +4,7 @@
 // Festmusik (Polka, Boarischer, Zwiefacher) für das Gaudi-Modul: Sound.setBand({ on, instr, x, z }) – siehe „Festmusik“ unten.
 // ---------------------------------------------------------------------------
 const Sound = (() => {
-  let ctx = null, master, sfx, amb, music, rev, noiseBuf, fest;
+  let ctx = null, master, sfx, amb, music, rev, noiseBuf, fest, song, hall, duckF, duckT = 0;
   let wind, stream, rain, vol = { master: 0.8, music: 0.6, sfx: 0.8 };
   let birdT = 3, yodelT = 40, mooT = 15, musicOn = false, nextBar = 0, bar = 0, musicPause = 0, listener = { x: 0, z: 0, dist: 60 };
 
@@ -31,13 +31,17 @@ const Sound = (() => {
     for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6) * (i < 400 ? i / 400 : 1); }
     rev.buffer = ir; const rg = ctx.createGain(); rg.gain.value = 0.5; rev.connect(rg); rg.connect(comp);
     // Festmusik: eigener Regler (Lautstärke nach Entfernung zum Tanzboden), hängt an der Musiklautstärke und bekommt etwas Hall
-    fest = ctx.createGain(); fest.gain.value = 0; fest.connect(music); const fr = ctx.createGain(); fr.gain.value = 0.3; fest.connect(fr); fr.connect(rev);
+    fest = ctx.createGain(); fest.gain.value = 0; duckF = ctx.createGain(); fest.connect(duckF); duckF.connect(music); const fr = ctx.createGain(); fr.gain.value = 0.3; duckF.connect(fr);
+    // hall: Hallweg der Musik, folgt dem Musikregler (sonst klänge stumm gestellte Musik als Hall weiter); song: der Ländler, tritt zurück, wenn ein Motiv erklingt (duck)
+    hall = ctx.createGain(); hall.connect(rev); fr.connect(hall); song = ctx.createGain(); song.connect(music); song.connect(hall);
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate); const nd = noiseBuf.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
     const loop = (type, freq, q, to) => { const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true; const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q; const g = ctx.createGain(); g.gain.value = 0; s.connect(f); f.connect(g); g.connect(to); s.start(0, Math.random() * 2); return { f, g }; };
     wind = loop('bandpass', 420, 0.6, amb); stream = loop('bandpass', 1100, 0.7, amb); rain = loop('highpass', 1800, 0.4, amb);
     applyVolume(); unlock();
   }
-  function applyVolume() { if (!ctx) return; master.gain.value = vol.master; music.gain.value = vol.music * (IS_TOUCH ? 1.7 : 0.9);   /* kleine Handylautsprecher geben die leise Musik sonst kaum wieder */ sfx.gain.value = vol.sfx; amb.gain.value = vol.sfx; }
+  function applyVolume() { if (!ctx) return; master.gain.value = vol.master; music.gain.value = vol.music * (IS_TOUCH ? 1.7 : 0.9);   /* kleine Handylautsprecher geben die leise Musik sonst kaum wieder */ sfx.gain.value = vol.sfx; amb.gain.value = vol.sfx; hall.gain.value = vol.music / 0.6; }
+  // Ländler und Festmusik für d Sekunden zurücknehmen: rasch leise, danach langsam wieder da (Gefahren-Motive, 51_motive.js)
+  function duck(d) { const t = now(); duckT = t + d; for (const [g, tief] of [[song.gain, 0.0001], [duckF.gain, 0.25]]) { g.cancelScheduledValues(t); g.setTargetAtTime(tief, t, 0.12); g.setTargetAtTime(1, t + d, 0.5); } }
   function setVolume(v) { Object.assign(vol, v); applyVolume(); }
   const now = () => ctx.currentTime;
   const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
@@ -130,17 +134,18 @@ const Sound = (() => {
     const g = ctx.createGain(), f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2100; f.Q.value = 0.6;
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + 0.045); g.gain.setValueAtTime(peak * 0.85, t + dur * 0.8); g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.06);
     for (const [type, det, oct] of [['sawtooth', -6, 1], ['sawtooth', 7, 1], ['square', 0, 0.5]]) { const o = ctx.createOscillator(); o.type = type; o.frequency.value = mtof(m) * oct; o.detune.value = det; o.connect(f); o.start(t); o.stop(t + dur + 0.1); }
-    f.connect(g); if (dest) g.connect(dest); else { g.connect(music); g.connect(rev); }
+    f.connect(g); if (dest) g.connect(dest); else g.connect(song);
   }
-  function pluck(m, t, peak, dur = 0.5, dest) { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'triangle'; o.frequency.value = mtof(m); env(g, t, 0.004, dur, peak); o.connect(g); if (dest) g.connect(dest); else { g.connect(music); g.connect(rev); } o.start(t); o.stop(t + dur + 0.1); const o2 = ctx.createOscillator(), g2 = ctx.createGain(); o2.type = 'sine'; o2.frequency.value = mtof(m) * 2; env(g2, t, 0.003, dur * 0.4, peak * 0.4); o2.connect(g2); g2.connect(dest || music); o2.start(t); o2.stop(t + dur); }
+  function pluck(m, t, peak, dur = 0.5, dest) { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'triangle'; o.frequency.value = mtof(m); env(g, t, 0.004, dur, peak); o.connect(g); if (dest) g.connect(dest); else g.connect(song); o.start(t); o.stop(t + dur + 0.1); const o2 = ctx.createOscillator(), g2 = ctx.createGain(); o2.type = 'sine'; o2.frequency.value = mtof(m) * 2; env(g2, t, 0.003, dur * 0.4, peak * 0.4); o2.connect(g2); g2.connect(dest || song); o2.start(t); o2.stop(t + dur); }
   function scheduleMusic() {
     if (!musicOn || !ctx || festLoud) return;   // spielt am Tanzboden die Kapelle, schweigt der Ländler
     const beat = 60 / 100, t = now();
+    if (t < duckT) { nextBar = Math.max(nextBar, duckT); return; }
     if (nextBar < t) nextBar = t + 0.15;
     while (nextBar < t + 0.6) {
       if (musicPause > 0) { musicPause--; nextBar += beat * 3; continue; }
       const [ch, mel] = SONG[bar], c = CH[ch], soft = bar >= 16;
-      pluck(c[0] + 12, nextBar, 0.2, 0.7); tone('sine', mtof(c[0]), nextBar, 0.01, 0.6, 0.16, music);
+      pluck(c[0] + 12, nextBar, 0.2, 0.7); tone('sine', mtof(c[0]), nextBar, 0.01, 0.6, 0.16, song);
       for (const b of [1, 2]) for (const n of c[1]) pluck(n, nextBar + b * beat, 0.05, 0.3);
       let bt = 0;
       for (const [m, d] of mel) { if (m) { const tt = nextBar + bt * beat, du = d * beat * 0.92; if (soft) { pluck(m, tt, 0.13, du + 0.4); pluck(thirdBelow(m), tt, 0.07, du + 0.3); } else { accordion(m, tt, du, 0.035); accordion(thirdBelow(m), tt, du, 0.022); } } bt += d; }
@@ -239,5 +244,5 @@ const Sound = (() => {
   // FX: eigene Klänge ergänzen (Sound.FX.name = (a, b) => { … } mit Sound.kit)
   return { init, play, playAt, update, setVolume, setMusic, get ready() { return !!ctx; }, FX,
     // Festmusik: setBand({ on, instr: ['harmonika', …], x, z, muffled, piece }); festInfo() für Prüfungen; festNode = Regler (zum Messen)
-    setBand, festInfo: () => ({ on: band.on, instr: (band.instr || []).slice(), piece: FEST[fPiece % FEST.length].name, bar: fBar, notes: fNotes, gain: fGain, laendler: !festLoud }), get festNode() { return fest; }, near, kit: { tone, noise, now, env, get ctx() { return ctx; }, get sfx() { return sfx; } } };
+    setBand, festInfo: () => ({ on: band.on, instr: (band.instr || []).slice(), piece: FEST[fPiece % FEST.length].name, bar: fBar, notes: fNotes, gain: fGain, laendler: !festLoud }), get festNode() { return fest; }, near, duck, kit: { tone, noise, now, env, mtof, get music() { return music; }, get hall() { return hall; }, get ctx() { return ctx; }, get sfx() { return sfx; } } };
 })();

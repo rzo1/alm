@@ -433,6 +433,7 @@ Speichern/Laden, Reparaturkosten (Baukosten samt Stufen, `Sim.worth`), Almanach 
   in `10_data.js` (oder im eigenen Modul), Tröge und Unterstände auf der Weide je Stufe in `HINDERNIS.weide`, die Plätze der Einbauten in `EINBAU_PLATZ`
   (= `Models.ANNEX_SLOTS`). Leute und Vieh gehen darum herum. Wer ein Modell ändert, misst dort nach. Trittflächen, auf denen Figuren stehen dürfen:
   `b.ud.tritt = [[x0, x1, z0, z1, Höhe], …]`; `Gfx.boden(x, z)` liefert die Höhe samt Hangterrasse und Brückenbelag – für jede Figur benutzen, nicht `Terrain.h`.
+- Gefahr mit Musik ankündigen: `Motive.spiele('gewitter' | 'katastrophe' | 'wolf' | 'bande')` (`51_motive.js`). Neue Feindarten bekommen ihr Motiv über `raid:warn`/`raid:start` von selbst (`beast: true` → Wölfe, sonst Bande).
 - `Sim.X.anim('work', …, { art })` sagt, wie gearbeitet wird: `hand` (Vorgabe), `hammer`, `gabel`, `hoch`, `zug`, `eimer`, `ruf`. Klopfgeräusche (`snd: 'chop' | 'meissel' | 'amboss'`) ergeben von selbst `hammer`.
 - Wird an einem Betrieb in einem Kessel gerührt, steht er in `RUEHR` (`10_data.js`): Mitte, Höhe des Suds und Platz davor je Ausbaustufe. `Sim.X.ruehrplatz(b)`
   liefert das in Weltkoordinaten; die Darstellung stellt die Person dorthin und führt den Stock im Sud. Dampf nie unter einem Dach aufsteigen lassen (`rauchfang` in `34_models.js`).

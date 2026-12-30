@@ -6219,5 +6219,9 @@
 "Wandstücke, die sich nur über Eck berühren, schließen jetzt ohne Lücke. Am Tablet ziehst du die Palisade mit einem Finger als Linie.": "Wall sections that only touch at a corner now close without a gap. On a tablet you draw the palisade as a line with one finger.",
 "Abwechslung im Gasthaus": "Variety at the inn",
 "Es bleiben nicht mehr jeden Abend dieselben hängen. Und im Infofenster steht beim Personal, wie viele Leute höchstens hier arbeiten können.": "It is no longer the same people who stay on every evening. And the info window now shows how many staff a building can have at most.",
-"Zugeteilt": "Assigned"
+"Zugeteilt": "Assigned",
+"Musik bei Gefahr": "Music in times of danger",
+"Drei kurze Motive kündigen an, was droht: Unwetter, Wölfe oder Banden. Der Ländler schweigt solange. Laut oder leise stellst du sie mit dem Musikregler.": "Three short motifs announce what is coming: storms, wolves or gangs. The Ländler falls silent meanwhile. You set their volume with the music slider.",
+"Wetter im Endlosspiel": "Weather in endless mode",
+"Im Endlosspiel blieb das Wetter oft für immer schön. Jetzt gibt es dort Wolken, Regen und Gewitter, auch in bestehenden Spielständen.": "In endless mode the weather often stayed fine forever. Now there are clouds, rain and thunderstorms, in existing saves too."
 }
